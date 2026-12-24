@@ -86,7 +86,8 @@ the box around its edges. Ask for its drawing, or leave room for that box. Edges
 - A `flat` on a shaft reaches from one round side to the other. A `groove or step` is narrower, such as the groove for a key
 - Copies that lie another way round have a line that starts with `turned`, with their own box. The holes and faces are told for the first copy only
 - A turned oval around its own middle can mean a dome or a hollow. Its seam tells which, or the rest of the body. When both would close, the
-  body is `NOT READ`, so a dome never comes out as a hollow
+  body is `NOT READ`, so a dome never comes out as a hollow. The same holds when one of them needs too many triangles to finish, and
+  there a coarser tolerance can help
 - A corner that lies more than 0.05 mm beside its face is an error of the file, and the body is `NOT READ`
 - So are splines whose weights differ more than a million times, and bodies with more than a million controls
   in cubic splines, or fewer of a higher degree. Real parts are far from both
@@ -122,6 +123,7 @@ let every = model.solids()?
 | `StepFault.Loose` | The file has only surfaces or lines there, which enclose nothing |
 | `StepFault.Nested` | The file has only surfaces, one inside another, and does not say which of them is a hollow |
 | `StepFault.Apart` | An edge lies this far beside its face, so the file is wrong |
+| `StepFault.Broken(Shape(TooFine))` | The body needs too many triangles to come that close to its faces. A coarser tolerance can help |
 | `StepFault.Broken(Tangled(place))` | The body passes through itself near that place. A finer tolerance can help |
 | `StepFault.Broken` | The faces do not close |
 | `StepFault.BadPlace`, `Damaged` | The assembly stretches or mirrors the body, or a record of it is damaged |

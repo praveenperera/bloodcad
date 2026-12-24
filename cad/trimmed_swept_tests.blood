@@ -136,6 +136,18 @@ fn egg_plate(cap: TrimmedSurface, is_open_side: bool, z: f64, has_seam: bool) ->
     }
 }
 
+test "a balloon that is too large to finish does not become the hollow that its rim also allows" {
+    // 2 m wide on a hole of 6 mm. The hollow is a dent of 0.005 mm
+    let (wide, high) = (1000.0f64, 1010.0f64)
+    let middle = v3(0.0, 0.0, high * (1.0 - 9.0 / (wide * wide)).sqrt())
+    let made = SurfaceSpline.turned(ellipse_at(middle, v3(wide, 0.0, 0.0), v3(0.0, 0.0, high)), Z_LINE, [v3(3.0, 0.0, 0.0), v3(0.0, 3.0, 0.0)])?
+    assert made.is_open_side
+    for guess in [true, false] {
+        let body = egg_plate(made.spline.clone().simplest(guess), true, 5.0, false)
+        assert (try body.to_solid()).err() == .Some(TrimmedError.Shape(.TooFine))
+    }
+}
+
 test "half an egg on a plate is a dome or a hollow as its seam says, whichever half of the oval was meant" {
     let pi = std.f64.PI
     let up = ellipse_at(ORIGIN, v3(3.0, 0.0, 0.0), v3(0.0, 0.0, 5.0))
