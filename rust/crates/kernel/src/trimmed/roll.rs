@@ -10,7 +10,7 @@ use crate::ids::{PointId, Table};
 use crate::plane::Direction;
 use crate::region::polygon_area;
 use crate::surface::Surface;
-use crate::tolerance::{LEVEL, Tolerance};
+use crate::tolerance::Tolerance;
 use crate::trig::{atan2, cos, hypot, sin, sin_cos_degrees};
 use crate::vector::{V2, V3, v2, v3};
 
@@ -163,7 +163,9 @@ impl RoundSide {
     fn normal(&self, p: V3) -> Option<V3> {
         let d = p - self.from;
         let across = d - self.z * d.dot(self.z);
-        if across.len() <= 1e-9 {
+        // a corner of a file is never quite at the tip, and the way from there says nothing
+        let is_tip = matches!(self.kind, SideKind::Cone { .. }) && d.len() <= SHEET_SAME;
+        if is_tip || across.len() <= 1e-9 {
             return None;
         }
         let out = match self.kind {
@@ -458,11 +460,10 @@ impl Roll {
         let around = self.period(Way::X);
         let over = self.period(Way::Y);
         let tips = self.tips();
-        let room = match self.surface {
-            Rolled::Free(_) => SHEET_SAME,
-            Rolled::Side(_) | Rolled::Ball(_) => LEVEL,
+        let tip_at = |i: PointId| {
+            let is_at = |t: &&Tip| points[i].distance_to(t.at) <= SHEET_SAME;
+            tips.iter().find(is_at)
         };
-        let tip_at = |i: PointId| tips.iter().find(|t| points[i].distance_to(t.at) <= room);
         let Some(first) = ring.iter().position(|&i| tip_at(i).is_none()) else {
             return RollRing {
                 ids: ring.to_vec(),

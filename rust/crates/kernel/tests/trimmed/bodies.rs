@@ -147,6 +147,52 @@ fn an_edge_that_misses_a_face_a_little_still_closes_the_body() {
 }
 
 #[test]
+fn a_corner_that_is_nearly_at_the_tip_of_a_cone_is_the_tip() {
+    let slope = Surface::Cone {
+        axis: Axis {
+            through: v3(0.0, 0.0, 5.0),
+            direction: Direction::Z.reversed(),
+        },
+        degrees: 45.0,
+        hollow: false,
+    };
+    // so far as a file with six digits rounds it
+    for off in [0.0, 2e-6, 6e-6] {
+        for way in [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), UP, DOWN] {
+            let tip = v3(0.0, 0.0, 5.0) + way * off;
+            let b = TrimmedBody {
+                corners: vec![v3(5.0, 0.0, 0.0), v3(-5.0, 0.0, 0.0), tip].into(),
+                edges: vec![
+                    edge(0, 1, circle_at(0.0, 5.0)),
+                    edge(1, 0, circle_at(0.0, 5.0)),
+                    edge(0, 2, EdgeCurve::Line),
+                    edge(1, 2, EdgeCurve::Line),
+                ]
+                .into(),
+                faces: vec![
+                    plain(flat(ORIGIN, DOWN), vec![vec![back(1), back(0)]]),
+                    plain(slope, vec![vec![along(0), along(3), back(2)]]),
+                    plain(slope, vec![vec![along(1), along(2), back(3)]]),
+                ]
+                .into(),
+            };
+            let s = solid(&b, fine());
+            near(s.volume(), 125.0 * PI / 3.0, 0.1);
+            for t in s.places() {
+                let middle = (t[0] + t[1] + t[2]) * (1.0 / 3.0);
+                let away = v3(middle.x, middle.y, 0.0).len();
+                let beside = (away + middle.z - 5.0).abs() / 2f64.sqrt();
+                let most = 0.0016;
+                assert!(
+                    beside.min(middle.z) < most,
+                    "{way:?} {off} {middle:?} {beside}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn faces_with_corners_and_edges_of_their_own_are_sewn_together() {
     let mut b = bar(11.0, None, 7.0);
     // the lid gets its own corner and its own rim, which runs the other way
