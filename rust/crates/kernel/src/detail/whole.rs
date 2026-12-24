@@ -27,6 +27,9 @@ impl Solid {
     /// the face, as in [`skin_at`](Self::skin_at). Works on faces that
     /// [`revolve`](crate::revolve) makes, also on cylinders, cones and balls
     pub fn whole_skin_at(&self, at: V3, up: Direction) -> Result<WholeSkin, DetailError> {
+        if let Some(known) = self.known_at(at)? {
+            return known.whole_skin_at(at, up);
+        }
         let face = self.skin_face(at)?;
         let axis = self
             .skin_axis(face, up)

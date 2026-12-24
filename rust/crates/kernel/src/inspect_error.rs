@@ -33,8 +33,6 @@ pub enum InspectErrorKind {
     UnknownCurve,
     /// A name that the solid does not have, or a part that the feature does not have
     NoSuchName,
-    /// Triangles that nobody recorded a surface for, as from a file
-    Unrecorded,
     /// A step on the way to the answer went wrong, or the budget of the run is used up
     Shape(ShapeErrorKind),
 }
@@ -79,7 +77,6 @@ impl fmt::Display for InspectErrorKind {
             Self::Empty => "the list has nothing in it",
             Self::UnknownCurve => "nobody knows how the face bends there",
             Self::NoSuchName => "the solid has no such name",
-            Self::Unrecorded => "nobody recorded the surfaces of some triangles",
             Self::Shape(kind) => return kind.fmt(f),
         })
     }
