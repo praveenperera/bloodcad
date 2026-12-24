@@ -1,0 +1,91 @@
+# BloodCAD in Rust
+
+One geometry engine, one typed SDK on top of it, and two ways to write a part: a Rust program, or a model in the
+BloodCAD language that runs without a compiler. Both call the same SDK. The Blood packages in the rest of this
+repository stay as the reference that results are compared with.
+
+## Crates
+
+| Crate | Holds | May use |
+| --- | --- | --- |
+| `units` | quantities, dimensions, the table of units | nothing here |
+| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | nothing here |
+| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files | `units`, `kernel` |
+| `check` | reads finished files and judges them against facts | nothing here, on purpose |
+| `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
+| `cli` | the `bloodcad` command | all |
+
+`check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
+requirement and no verdict: if a model needs one, it goes into the SDK, where Rust models get it too.
+
+## Quantities
+
+- Values are stored as `f64` in one consistent system: mm, tonne, second, newton, degree, kelvin. So force over
+  area is MPa without a factor, and a right angle is exactly 90
+- `Dimension` has whole exponents of length, mass, time, temperature and **angle**. Angle is a dimension of its own.
+  It turns into a plain number only by name, as in `angle.radians()`
+- Rust has a type for each dimension that the SDK takes: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Force`,
+  `Pressure`, `Density`, `Time`, `Torque`. Operators exist only where the result has a type. `Quantity { value,
+  dimension }` is the form for the language, with checked conversion to and from each type
+- One table of units serves literals, parsing and printing in both
+- `Positive<Q>` and `Clearance` can only be made from a finite value above zero. Contact, clearance and press fit are
+  separate calls, so a gap of zero is an error and never a kind of clearance
+
+## Geometry
+
+- `Path` (open) → `Loop` (closed, does not cross itself) → `Drawing` (outlines with holes) → `Solid` (closed, sound).
+  Each step can fail, and a value of a later kind has passed it. There is no way to extrude an open path
+- All operations take references and return `Result<_, Fault>`. No operation returns a damaged solid: refusing is
+  right, guessing is not
+- Measurements (`bounds`, `area`, `volume`, `gap`) return numbers at once, so that later sizes can depend on them.
+  A measurement that cannot be decided is an error or an `Unclear`, and never a number
+- Faces keep their identity and exact surface through operations. Names of faces survive changed sizes, or say why not
+- Long work looks at a `Budget` (time, triangles, a flag to stop) and fails with `Fault` code `budget`. The caller sets it
+  with `Budget::run(|| ..)`, and the language always does
+
+## Faults
+
+`Fault { code, subject, reason, place, measured, required, hints }`. `code` is an enum with a stable text form, `place` a
+point in the part, `measured` and `required` are quantities. Every hint is something the reader can do. The language adds
+the span in the source and the chain of calls. JSON output has the same fields.
+
+## From sizes to a file
+
+```text
+Inputs (declared sizes with ranges) + Printer
+        │ build: no files, no clock, no network, no randomness
+        ▼
+      Design (named parts, fits, movements, requirements)
+        │ verify, consumes the design
+        ▼
+   Verified (the design, its report, a digest of inputs + printer + geometry + requirements)
+        │ export
+        ▼
+   3MF, STL, report.json with the digest
+```
+
+- Only `Verified` can be exported, and it cannot be changed. Changing a part starts from a new `Design`. So a report about
+  an older shape cannot travel with a newer one
+- A folder of files holds the digest. A command that reads it later compares, and calls a stale report stale
+- A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
+  `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
+  which the report then shows
+- Every answer gives its assumptions. No years of service from a static strength
+
+## The language
+
+Files end in `.bcad`. A model declares inputs with ranges, builds with functions, and returns a `Design`.
+
+- Unit literals (`2.5mm`, `30deg`, `2kg`), arithmetic with dimensions, named arguments, immutable bindings, local
+  inference with types at function borders, records, closed variants with payloads, `match` that has to be complete,
+  `Result` with `?`, bounded `for`, no recursion without a bound
+- Solids, drawings and designs are opaque values. The states above are types of the language too
+- Fonts and other files are declared inputs. Nothing else reaches outside
+- Limits on steps, depth, memory, list lengths, triangles and time, each with a clear error
+- An error has a code, a span, what was found, what was expected, and a hint. `--json` prints the same
+
+## Comparing with Blood
+
+A ported operation is done when its cases agree with the reference, its negative cases are refused for the same reason,
+and an independent judge accepts the results. The same triangles are the aim where the method is the same. Where the method
+is better on purpose, the volume, the bounds, the faces and the judge decide, and the difference is written down.

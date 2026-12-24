@@ -1,0 +1,13 @@
+[package]
+name = "bloodcad-kernel"
+description = "The geometry engine: closed solids, drawings and Booleans in plain numbers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

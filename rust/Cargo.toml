@@ -1,0 +1,27 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/praveenperera/bloodcad"
+publish = false
+
+[workspace.dependencies]
+bloodcad = { path = "crates/bloodcad" }
+bloodcad-check = { path = "crates/check" }
+bloodcad-kernel = { path = "crates/kernel" }
+bloodcad-lang = { path = "crates/lang" }
+bloodcad-units = { path = "crates/units" }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[profile.release]
+# a wrong index or an overflow in geometry must stop, not make a wrong part
+overflow-checks = true
+debug = "line-tables-only"
