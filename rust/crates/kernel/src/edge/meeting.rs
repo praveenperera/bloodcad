@@ -195,7 +195,7 @@ pub(super) fn corner_ends(
             .fold(0.0, f64::max);
         ends.push(CornerEnd {
             near: hidden_tube(&near.rings, surface)?,
-            wall: way.wall(near),
+            wall: way.wall(near)?,
             other: way.walls.other,
             along: way.on.along,
             depth,
@@ -296,7 +296,7 @@ impl CornerWay<'_> {
 
     /// Lines on the wall that the edge has for itself, across the edge: a little before the corner,
     /// at it, and one step farther than the tool with the same facets
-    fn wall(&self, near: &Near) -> Vec<Vec<V3>> {
+    fn wall(&self, near: &Near) -> Result<Vec<Vec<V3>>, Flaw> {
         let walls = &self.walls;
         let cut = self.cut;
         let wall = walls.own;
@@ -309,24 +309,92 @@ impl CornerWay<'_> {
             wall.height_over(cut.at + up * by)
                 .is_none_or(|h| h.abs() < SPECK)
         });
-        let own: Vec<V3> = if is_straight {
-            vec![cut.at - up * reach, cut.at + up * reach]
-        } else {
-            (-8..=8)
-                .map(|k| onto(wall, cut.at + up * (reach * f64::from(k) / 8.0)))
+        // the corner itself lies on facets, a little beside the one of the surfaces
+        let here = self.corner_over(up, 0.0)?;
+        let row = |half: i32| -> Result<Vec<(V3, f64)>, Flaw> {
+            (-half..=half)
+                .map(|k| {
+                    let height = reach * f64::from(k) / f64::from(half);
+                    let p = cut.at + up * height;
+                    let p = if is_straight { p } else { onto(wall, p) };
+                    let ahead = self.corner_over(up, height)? - here;
+                    Ok((p, if ahead.abs() < SPECK { 0.0 } else { ahead }))
+                })
                 .collect()
         };
-        let on = |k: usize| near.past * k as f64 / near.steps as f64;
+        let mut steps = near.steps;
+        let mut own = row(if is_straight { 1 } else { 8 })?;
+        // over an edge that leans the corner is at another place at each height
+        if own.iter().any(|(_, ahead)| *ahead != 0.0) {
+            steps *= 2;
+            let facet = near.past / steps as f64;
+            let mut half = 16;
+            own = row(half)?;
+            while half < 256 && own.windows(2).any(|w| (w[0].1 - w[1].1).abs() > facet) {
+                half *= 2;
+                own = row(half)?;
+            }
+        }
         // before the corner nothing of this wall may show, so it lies in the solid there
         let depth = self.tolerance.chord.min(0.5 * cut.margin());
-        let before = own.iter().map(|&p| {
-            let at = onto(wall, p - self.on.along * self.overlap());
+        let before = own.iter().map(|&(p, ahead)| {
+            let at = onto(
+                wall,
+                self.on.moved(p, ahead) - self.on.along * self.overlap(),
+            );
             let out = wall.outward_beside(at).map_or(ORIGIN, |out| out.vector());
             at + out * (depth * self.turn.sign())
         });
         let mut rows = vec![before.collect()];
-        rows.extend((0..=near.steps + 1).map(|k| self.on.ring_at(&own, on(k))));
-        rows
+        rows.extend((0..=steps + 1).map(|k| {
+            let share = k as f64 / steps as f64;
+            own.iter()
+                .map(|&(p, ahead)| {
+                    let by = near.past * share + ahead * (1.0 - share).max(0.0);
+                    self.on.moved(p, by)
+                })
+                .collect()
+        }));
+        Ok(rows)
+    }
+
+    /// How far past the corner on the face the own wall meets the one of the other edge, `height`
+    /// mm over the edge
+    ///
+    /// Only the tools need this place, so farther up it stays where it is over the tools
+    fn corner_over(&self, up: V3, height: f64) -> Result<f64, Flaw> {
+        let tools = 1.2 * self.widest;
+        let p = self.cut.at + up * height.clamp(-tools, tools);
+        let p = onto(self.walls.own, p);
+        // above zero before the corner
+        let behind = |by: f64| {
+            let height = self.walls.other.height_over(self.on.moved(p, by));
+            height.map(|height| height * self.turn.sign())
+        };
+        let Some(first) = behind(0.0) else {
+            return Ok(0.0);
+        };
+        if first == 0.0 {
+            return Ok(0.0);
+        }
+        let way = first.signum();
+        let (mut near, mut far) = (0.0, 0.05 * self.widest);
+        while behind(way * far).is_some_and(|b| b * way > 0.0) {
+            near = far;
+            far *= 1.5;
+            if far > 10.0 * self.widest {
+                return Err(Flaw::TooLarge);
+            }
+        }
+        for _ in 0..40 {
+            let middle = 0.5 * (near + far);
+            if behind(way * middle).is_some_and(|b| b * way > 0.0) {
+                near = middle;
+            } else {
+                far = middle;
+            }
+        }
+        Ok(way * far)
     }
 }
 
@@ -348,7 +416,10 @@ impl CornerEnd {
         let back = other.along * -deep;
         // once the wall runs along the other edge, nothing lies behind it any more
         let side = self.along.cross(back).unit();
-        let turns = |w: &[Vec<V3>]| (w[1][0] - w[0][0]).unit().cross(back.unit()).dot(side) > 1e-3;
+        let turns = |w: &[Vec<V3>]| {
+            let mut steps = w[0].iter().zip(&w[1]).map(|(&p, &q)| (q - p).unit());
+            steps.all(|step| step.cross(back.unit()).dot(side) > 1e-3)
+        };
         let past = &self.wall[1..];
         let rows = 1 + past.windows(2).take_while(|w| turns(w)).count();
         let ways: Vec<V3> = (0..=rows)

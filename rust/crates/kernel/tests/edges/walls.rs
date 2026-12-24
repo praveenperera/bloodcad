@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, hypot, sin};
+use bloodcad_kernel::trig::{cos, hypot, sin, tan};
 use bloodcad_kernel::{
     Affine, ChamferSize, EdgeError, EdgeRound, FilletRoom, Loop, ORIGIN, Solid, Tolerance, V2, V3,
     v2, v3,
@@ -495,4 +495,44 @@ fn a_size_of_the_flat_reaches_the_same_places_as_the_round() {
     // a prism beside each wall, and at each corner the lower of two slopes
     let more = 4.0 * 12.0 * 2.0 + 4.0 * 2.0 * 2.0 * 2.0 / 3.0;
     assert_near(cut.volume() - s.volume(), more, 1e-6);
+}
+
+#[test]
+fn unlike_rounds_meet_where_the_wall_that_cuts_a_post_leans() {
+    // a wall that leans meets the post at another place at every height
+    let slope = |degrees: f64, z: f64| z * tan(degrees * PI / 180.0);
+    for (at, degrees, [on_flat, on_arc]) in [
+        (6.55, 6.0, [1.2, 1.9]),
+        (4.6, 9.0, [1.6, 2.0]),
+        (-3.0, -4.0, [1.0, 1.5]),
+        (3.0, 15.0, [1.0, 3.0]),
+    ] {
+        let t = fineness(0.002, 3.0);
+        let wall = |z: f64| {
+            let x = at + slope(degrees, z);
+            [v2(x, -15.0), v2(30.0, -15.0), v2(30.0, 15.0), v2(x, 15.0)]
+        };
+        let post = rod_of(10.0, 12.0, ORIGIN, t)
+            .cut(&slanted(&wall(-1.0), &wall(13.0), [-1.0, 13.0]))
+            .unwrap();
+        let s = cornered(50.0, 50.0, 5.0, v3(-25.0, -25.0, -5.0))
+            .union(&post)
+            .unwrap();
+        let rounds = [(v3(at, 0.0, 0.0), on_flat), (v3(-10.0, 0.0, 0.0), on_arc)];
+        let made = sound(s.fillet_each(&rounds_at(&s, &rounds), t));
+        // where the wall is upright over the end of its round only the other round is left
+        let corner = |p: V3| {
+            let wall = (p.x - at - slope(degrees, p.z)) * cos(degrees * PI / 180.0);
+            wall.max(air_at_foot(hypot(p.x, p.y) - 10.0, p.z, on_arc))
+                .abs()
+        };
+        let high = on_flat / tan(PI / 4.0 - degrees * PI / 360.0) + 0.01;
+        let off = made
+            .places()
+            .flat_map(|[a, b, c]| [a, b, c, (a + b + c) * (1.0 / 3.0)])
+            .filter(|p| p.z > high && p.z < 11.99)
+            .map(corner)
+            .fold(0.0, f64::max);
+        assert!(off < 0.004, "{off} mm off at {at} with {degrees} degrees");
+    }
 }

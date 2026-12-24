@@ -98,7 +98,7 @@ impl Onward {
     }
 
     /// A point that goes along with the edge by some mm
-    fn moved(&self, p: V3, by: f64) -> V3 {
+    pub(super) fn moved(&self, p: V3, by: f64) -> V3 {
         match self.around {
             Some(Circling { axis, rate }) => Affine::turn(rate * by, axis).point(p),
             None => p + self.along * by,
