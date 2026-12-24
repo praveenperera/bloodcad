@@ -10,6 +10,7 @@ use super::which::{Both, Which};
 use super::{Counting, Look, Operation, fill_all, near_parts};
 use crate::affine::Affine;
 use crate::budget::Limit;
+use crate::error::ShapeError;
 use crate::ids::Table;
 use crate::primitive::{RoundOptions, cylinder};
 use crate::solid::Solid;
@@ -43,6 +44,8 @@ struct Pieces {
     turned: usize,
     /// The largest height of a turned one, in mm
     deep: f64,
+    /// Solids that could not be made, and pairs that could not be cut
+    refused: usize,
 }
 
 fn height(t: [V2; 3]) -> f64 {
@@ -172,7 +175,7 @@ impl Dice {
 }
 
 /// Fins that all go through one line of a plate, or nearly so, as one solid
-fn star(d: &mut Dice) -> Solid {
+fn star(d: &mut Dice) -> Result<Solid, ShapeError> {
     let count = 2 + d.pick(4);
     let fins: Vec<Solid> = (0..count)
         .map(|i| {
@@ -193,7 +196,7 @@ fn star(d: &mut Dice) -> Solid {
                 .unwrap()
         })
         .collect();
-    Solid::join_all(&fins.iter().collect::<Vec<_>>()).unwrap()
+    Solid::join_all(&fins.iter().collect::<Vec<_>>())
 }
 
 fn grid_block(d: &mut Dice) -> Solid {
@@ -202,34 +205,41 @@ fn grid_block(d: &mut Dice) -> Solid {
     stood(size.x, size.y, size.z, low)
 }
 
-fn pair(seed: u64) -> (Solid, Solid) {
+fn pair(seed: u64) -> Result<(Solid, Solid), ShapeError> {
     let mut d = Dice(seed);
     let (p, q) = match seed % 4 {
         // blocks that share faces, edges and corners
         0 => (grid_block(&mut d), grid_block(&mut d)),
         // lines that meet in one place of a triangle
-        1 => (stood(9.0, 9.0, 1.0, v3(-4.5, -4.5, -0.5)), star(&mut d)),
+        1 => (stood(9.0, 9.0, 1.0, v3(-4.5, -4.5, -0.5)), star(&mut d)?),
         2 => {
             let radius = 0.5 + 2.0 * d.part();
             let bar = |r: f64| cylinder(r, 4.0, RoundOptions::default()).unwrap();
             let by = Affine::shift(v3(radius, 0.0, 1.0));
             (bar(radius), bar(1.0 + d.part()).moved(by).unwrap())
         }
-        _ => (star(&mut d), star(&mut d)),
+        _ => (star(&mut d)?, star(&mut d)?),
     };
     if d.pick(2) == 0 {
-        return (p, q);
+        return Ok((p, q));
     }
     let by = d.place();
-    (p.moved(by).unwrap(), q.moved(by).unwrap())
+    Ok((p.moved(by).unwrap(), q.moved(by).unwrap()))
 }
 
 fn sum_of(seeds: std::ops::Range<u64>) -> Pieces {
     let mut all = Pieces::default();
     for seed in seeds {
-        let (p, q) = pair(seed);
+        // a refusal does not end the count, so that the pieces of all others are still judged
+        let Ok((p, q)) = pair(seed) else {
+            all.refused += 1;
+            continue;
+        };
         for op in [Operation::Union, Operation::Cut, Operation::Intersect] {
-            let one = pieces_of(&p, &q, op).unwrap();
+            let Ok(one) = pieces_of(&p, &q, op) else {
+                all.refused += 1;
+                continue;
+            };
             all.faces += one.faces;
             all.pieces += one.pieces;
             all.flat += one.flat;
@@ -248,7 +258,8 @@ fn pieces_of_a_cut_triangle_lie_the_right_way_round() {
     );
     let count = std::env::var("PIECES").map_or(60, |n| n.parse().unwrap());
     let all = sum_of(0..count);
-    assert!(all.pieces > 1000 && all.faces > 500, "{all:?}");
     // a piece is turned only where rounding moved a point over a side, by less than a hair
     assert!(all.deep < 1e-8, "{all:?}");
+    assert_eq!(all.refused, 0, "{all:?}");
+    assert!(all.pieces > 1000 && all.faces > 500, "{all:?}");
 }

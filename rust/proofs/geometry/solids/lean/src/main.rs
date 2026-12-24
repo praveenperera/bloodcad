@@ -26,7 +26,7 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 /// The tests of the kernel that tie the proofs to the code
 const TIES: [&str; 2] = [
     "boolean::pieces::pieces_of_a_cut_triangle_lie_the_right_way_round",
-    "boolean::clean::ties::edits_are_those_of_the_proofs_and_keep_the_surface_closed",
+    "boolean::clean::merge::ties::edits_are_those_of_the_proofs_and_keep_the_surface_closed",
 ];
 
 #[derive(Parser)]
