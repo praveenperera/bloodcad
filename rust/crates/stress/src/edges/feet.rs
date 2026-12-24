@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{Affine, Axis, Direction, ORIGIN, ShapeError, Solid, V3, v3};
+use bloodcad_kernel::{Affine, Axis, Direction, ORIGIN, ShapeError, Solid, Tolerance, V3, v3};
 
 use super::{CaseError, EdgeCase, EdgeWork, block_at};
 use crate::dice::Dice;
@@ -139,18 +139,22 @@ fn foot(d: &mut Dice, i: usize, work: FootWork, lean: f64) -> Result<Foot, Shape
     })
 }
 
+/// The most that a foot may add too much or too little, as a part of what it adds
+const GAIN_OFF: f64 = 6e-3;
+
 impl Foot {
     /// What is wrong with the result
     pub fn faults(&self, made: &Solid) -> Result<Vec<String>, CaseError> {
-        let mut right = block_at(v3(80.0, 80.0, 19.0), v3(0.0, 0.0, 4.5))?;
-        for case in &self.alone {
-            right = right.intersect(&case.made()?)?;
-        }
         let mut out = Vec::new();
         let s = &self.case.solid;
-        let off = (made.volume() - right.volume()) / (right.volume() - s.volume());
-        // the facets of both may differ
-        if off.is_nan() || off.abs() >= 6e-3 {
+        // the facets of a foot and of the walls alone may differ. When that is all, they come
+        // closer with finer facets
+        let mut off = self.gain_off(made, Tolerance::STANDARD)?;
+        if !is_near(off) {
+            let fine = Tolerance::new(0.001, 5.0)?;
+            off = self.gain_off(&self.case.made_to(fine)?, fine)?;
+        }
+        if !is_near(off) {
             out.push(format!("off by {off}"));
         }
         let (was, now) = (s.bounds(), made.bounds());
@@ -159,4 +163,19 @@ impl Foot {
         }
         Ok(out)
     }
+
+    /// How much too much a foot adds beside what the walls alone have in common, as a part of that
+    fn gain_off(&self, made: &Solid, tolerance: Tolerance) -> Result<f64, CaseError> {
+        let mut right = block_at(v3(80.0, 80.0, 19.0), v3(0.0, 0.0, 4.5))?;
+        for case in &self.alone {
+            right = right.intersect(&case.made_to(tolerance)?)?;
+        }
+        let (right, before) = (right.volume(), self.case.solid.volume());
+        Ok((made.volume() - right) / (right - before))
+    }
+}
+
+/// Never for a number that is none
+fn is_near(off: f64) -> bool {
+    off.abs() < GAIN_OFF
 }

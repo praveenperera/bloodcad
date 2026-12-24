@@ -54,11 +54,15 @@ pub struct EdgeCase {
 }
 
 impl EdgeCase {
-    /// The solid with the work done
+    /// The solid with the work done, in facets of the usual size
     pub fn made(&self) -> Result<Solid, CaseError> {
+        self.made_to(Tolerance::STANDARD)
+    }
+
+    /// The solid with the work done
+    pub fn made_to(&self, tolerance: Tolerance) -> Result<Solid, CaseError> {
         let s = &self.solid;
         let all = || s.edges_at(&self.places);
-        let tolerance = Tolerance::STANDARD;
         Ok(match &self.work {
             EdgeWork::Round(radius) => s.fillet(&all()?, *radius, tolerance)?,
             EdgeWork::Each(radii) => {

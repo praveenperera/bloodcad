@@ -59,6 +59,32 @@ pub fn digest_of(s: &Solid) -> String {
     format!("{}:{}", s.triangle_count(), h.0)
 }
 
+/// Three texts for a solid: its points and triangles, its face numbers, and how many faces it has
+///
+/// So that a change to the faces does not hide whether the shape is still the same
+fn digest_shape(s: &Solid) -> String {
+    let mut shape = Hash::new();
+    for n in [s.points().len(), s.triangle_count()] {
+        shape.add(n as u64);
+    }
+    for p in s.points() {
+        for x in [p.x, p.y, p.z] {
+            shape.add((x + 0.0).to_bits());
+        }
+    }
+    for c in s.corners() {
+        shape.add(c.row() as u64);
+    }
+    let mut numbers = Hash::new();
+    numbers.add(s.face_count() as u64);
+    for f in s.face_numbers() {
+        numbers.add(f.index() as u64);
+    }
+    let found = s.topology();
+    let found = found.map_or_else(|_| "none".into(), |t| t.faces().len().to_string());
+    format!("{}:{}/{}/{found}", s.triangle_count(), shape.0, numbers.0)
+}
+
 fn digest_answer(a: &Answer) -> String {
     match a {
         Answer::Solid(s) => digest_of(s),
@@ -218,7 +244,7 @@ pub fn digest_edges(family: Edges, seed: u64) -> String {
         Err(e) => return format!("unbuilt {e}"),
     };
     let one = |Worked { solid, made }: &Worked| {
-        let made = made.as_ref().map_or_else(digest_edge_error, digest_of);
+        let made = made.as_ref().map_or_else(digest_edge_error, digest_shape);
         format!("{}={made}", digest_of(solid))
     };
     made.iter().map(one).collect::<Vec<_>>().join(" ")

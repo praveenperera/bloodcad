@@ -184,6 +184,9 @@ fn torn(before: &Solid, s: &Solid) -> Vec<String> {
             shape(before)
         ));
     }
+    if let Err(e) = s.topology() {
+        out.push(format!("its faces are not known: {e}"));
+    }
     if let Err(fault) = files_well(s) {
         out.push(fault);
     }
