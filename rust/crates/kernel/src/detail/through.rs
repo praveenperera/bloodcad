@@ -76,12 +76,29 @@ impl Solid {
         let middle = on.place(area.loops()[0].bounds().center(), 0.0);
         let most = on.deepest(self, area, tolerance)?;
         let mut look = FIRST_LOOK.min(most);
+        // the deepest look so far, and the least depth at which no hole can be made
+        let (mut seen, mut folds) = (0.0, f64::INFINITY);
         loop {
             let heights = Span {
                 low: -look,
                 high: crest,
             };
-            let shared = Tool::of(&[on.wrap(area, heights, tolerance)?])?.shared(self)?;
+            let hole = match on.wrap(area, heights, tolerance) {
+                Ok(hole) => hole,
+                // near the axis or the center the sides of a hole meet. How near depends on the
+                // drawing, and the wall can end long before that
+                Err(e) if matches!(e.kind, DetailErrorKind::TooDeep | DetailErrorKind::TooFine) => {
+                    if look - seen <= crest {
+                        return Err(DetailErrorKind::TooDeep.at(middle));
+                    }
+                    folds = look;
+                    look = f64::midpoint(seen, look);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            seen = look;
+            let shared = Tool::of(&[hole])?.shared(self)?;
             // the end of the wall, and the nearest material behind it
             let (mut end, mut next, mut place) = (0.0_f64, look, middle);
             for body in shared.bodies()? {
@@ -111,7 +128,13 @@ impl Solid {
             if look >= most {
                 return Err(DetailErrorKind::TooDeep.at(middle));
             }
-            look = (2.0 * look).min(most);
+            look = if 2.0 * look < folds {
+                (2.0 * look).min(most)
+            } else if folds - look > crest {
+                f64::midpoint(look, folds)
+            } else {
+                return Err(DetailErrorKind::TooDeep.at(middle));
+            };
         }
     }
 }
