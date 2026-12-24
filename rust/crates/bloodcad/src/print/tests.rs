@@ -7,7 +7,6 @@ mod overlap;
 mod parts;
 mod reference;
 mod replays;
-mod room;
 mod save;
 
 use std::fmt::Debug;

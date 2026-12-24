@@ -88,6 +88,7 @@ mod tangle;
 #[cfg(test)]
 mod test_support;
 mod text;
+mod thick;
 mod thin;
 mod threads;
 mod tolerance;
@@ -215,6 +216,7 @@ pub use sweep::{Section, extrude, loft, revolve};
 pub use text::{
     FontMetrics, RoundLetters, TextAlign, TextError, TextMetrics, TextOptions, TextSpacing,
 };
+pub use thick::BallRoom;
 pub use threads::in_parallel;
 pub use tolerance::{REACH, SPECK, Tolerance};
 pub use topology::{
