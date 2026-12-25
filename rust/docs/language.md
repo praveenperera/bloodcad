@@ -562,7 +562,8 @@ Numbers
 - `==` compares numbers, quantities, `Bool`, `Text`, and enums whose cases hold no values
 - `dbg` and texts show a number with six places after its point at most, and calculate with all of them: `0.1 + 0.2` shows as `0.3`, but is not
   equal to it, and `0.0000001` shows as `0`. Print `x * 1000000` to see more
-- `dbg` shows a bare `0` as what it stands for, such as `0mm3` where a `Volume` is wanted, and as `0` where nothing gives it a unit
+- `dbg` shows a bare `0` as what it stands for, such as `0mm3` where a `Volume` is wanted, and as `0` where nothing gives it a unit. A plain value
+  that goes to an `Option` shows without `Some(..)`, as the place wraps it after that
 
 Order and names
 

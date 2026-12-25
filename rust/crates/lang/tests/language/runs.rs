@@ -347,6 +347,29 @@ dbg(0)";
 }
 
 #[test]
+fn dbg_prints_a_value_before_the_place_wraps_it() {
+    let lines = "let _a: Option<Int> = dbg(3)
+let _b: Option<Int> = dbg(if width > 1mm { 3 } else { 4 })
+let c: Option<Int> = dbg(match width > 1mm { true => { 3 }, false => 4 })
+let _c = dbg(c)
+let _d: Option<Int> = dbg(if width > 1mm { 3 } else { None })
+let _e: Option<Int> = dbg({ None })
+let _f: Option<Int> = dbg(dbg(None))
+let _g: Option<Int> = dbg(for i in 0..3 with last = 0 { if i > 1 { None } else { last } })
+let _h: Option<Fit> = dbg(if width > 1mm { .Snug } else { .Loose })";
+    let shown: Vec<String> = printed(lines)
+        .iter()
+        .filter_map(|line| Some(line.rsplit_once(" = ")?.1.to_string()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "3", "3", "3", "Some(3)", "Some(3)", "None", "None", "None", "None", "Snug"
+        ]
+    );
+}
+
+#[test]
 fn faults_are_told_apart_by_a_closed_code() {
     let model = |case: &str| {
         format!(

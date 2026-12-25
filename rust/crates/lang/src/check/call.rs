@@ -1010,12 +1010,19 @@ impl Checker<'_> {
         span: Span,
     ) -> Checked {
         self.only_value(name, arguments)?;
+        let want = want.filter(|want| **want != Type::Nothing);
+        // where a value may be missing, the place wraps one that is there, outside of the `dbg`
+        let plain = want.map(|want| match want {
+            Type::Option(inner) => inner,
+            _ => want,
+        });
         let (value, place) = match (receiver, arguments) {
             (Some(receiver), []) => (receiver.value, receiver.expr.span),
-            (None, [Argument { value, .. }]) => (
-                self.expr(value, want.filter(|want| **want != Type::Nothing))?,
-                value.span,
-            ),
+            (None, [Argument { value, .. }]) => {
+                let is_plain = plain.is_some_and(|plain| !self.may_be_missing(value, plain));
+                let want = if is_plain { plain } else { want };
+                (self.expr(value, want)?, value.span)
+            }
             _ => {
                 self.check_loose(arguments);
                 return Err(self.tell(
@@ -1029,11 +1036,12 @@ impl Checker<'_> {
             }
         };
         // a bare zero prints as what it stands for, as it does where a branch gave it
-        let wanted = want.filter(|_| value.ty.is_open()).map(|want| match want {
-            Type::Option(inner) if !matches!(value.ty, Type::Option(_)) => inner,
-            _ => want,
-        });
+        let wanted = match value.ty {
+            Type::Option(_) => want,
+            _ => plain,
+        };
         let value = wanted
+            .filter(|_| value.ty.is_open())
             .and_then(|want| self.turned(&value, want, place))
             .unwrap_or(value);
         let written = self.slice(place).to_string();
@@ -1500,7 +1508,32 @@ impl Checker<'_> {
         }
     }
 
-    /// The same for a value that is one of these. One that gets its type from the parameter is enough, since the others then get it too
+    /// Whether a value where one of this type may be missing has to know that, as one of its ends is `None` or could become it
+    fn may_be_missing(&self, value: &Expr, ty: &Type) -> bool {
+        let ends_so = |block: &Block| {
+            let end = block.result.as_deref();
+            end.is_some_and(|end| self.may_be_missing(end, ty))
+        };
+        match &value.kind {
+            // the type of a state comes from its start alone, and a later round may have none
+            ExprKind::For(step) => step.state.is_some(),
+            ExprKind::Block(block) => ends_so(block),
+            ExprKind::If {
+                then, otherwise, ..
+            } => ends_so(then) || otherwise.as_ref().is_some_and(ends_so),
+            ExprKind::Match { arms, .. } => {
+                let mut arms = arms.iter();
+                arms.any(|arm| self.may_be_missing(&arm.value, ty))
+            }
+            ExprKind::Call { name, arguments } if &*name.text == "dbg" => {
+                let mut all = arguments.iter();
+                all.any(|own| self.may_be_missing(&own.value, ty))
+            }
+            _ => self.has_form(value, ty, Around::Inner) == Some(false),
+        }
+    }
+
+    /// [`Self::has_form`] of a value that is one of these. One that gets its type from the parameter is enough, since the others then get it too
     fn branches_have_form(&self, branches: &[(&Expr, Around)], ty: &Type) -> Option<bool> {
         let mut all = branches.iter();
         all.any(|(value, around)| self.has_form(value, ty, *around).is_some())
