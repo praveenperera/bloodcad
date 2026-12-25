@@ -53,6 +53,9 @@ pub(crate) const SPOTS: [[f64; 3]; 7] = [
 /// it is already behind, so each one cuts once
 const CUT: f64 = 2e-9;
 
+/// How many cutting rounds one room search may take before giving up
+const MOST_STEPS: usize = 512;
+
 /// How deep below a face the places are that both have to share before a ball is looked for there, as a part of its radius.
 /// Parts that touch are rounded into each other by less
 const SHALLOW: f64 = 0.1;
@@ -213,7 +216,7 @@ pub(crate) struct Search<B> {
 
 /// A room in both solids that is too small for the ball
 struct Pocket {
-    /// The faces around it
+    /// The faces around it, measured from `from`
     sides: Vec<Side>,
     /// The place in both from which it was found
     from: Point,
@@ -343,7 +346,11 @@ impl<B: Both> Search<B> {
     /// Whether a place is in a room that is known to be too small, so that the same faces would come up again
     fn is_closed(&self, p: Point) -> bool {
         self.pockets.iter().any(|room| {
-            let is_behind = room.sides.iter().all(|&(n, level)| n.dot(p) <= level + ON);
+            let way = p - room.from;
+            let is_behind = room
+                .sides
+                .iter()
+                .all(|&(n, level)| n.dot(way) <= level + ON);
             // the faces around one tooth of a comb say nothing about the next one
             is_behind && !self.is_cut_off(p, room.from)
         })
@@ -359,27 +366,27 @@ impl<B: Both> Search<B> {
     fn widest_near(&mut self, p: Point) -> Room {
         let both = self.both.around();
         let far = (both.high - both.low).len().max(self.radius);
+        // keep all planes in coordinates around `p` so large offsets cancel before cutting and solving
         let mut sides: Vec<Side> = (0..3)
             .flat_map(|k| {
                 let n = axis(k);
-                [(n, n.dot(both.high)), (n * -1.0, -n.dot(both.low))]
+                [
+                    (n, n.dot(both.high - p)),
+                    (n * -1.0, (n * -1.0).dot(both.low - p)),
+                ]
             })
             .collect();
         // a face that has the place on its other side belongs to a dent
         let side = |t: Triangle| {
             let n = t.unit_normal()?;
-            let level = n.dot(t.at[0]);
-            (n.dot(p) < level + ON).then_some((n, level))
+            let level = n.dot(t.at[0] - p);
+            (0.0 < level + ON).then_some((n, level))
         };
         // a ball around the place reaches no farther, so most often this shows already that there is none
         self.both
             .near(p, 2.0 * self.radius, |t| sides.extend(side(t)));
-        for step in 0.. {
-            let here: Vec<Side> = sides
-                .iter()
-                .map(|&(n, level)| (n, level - n.dot(p)))
-                .collect();
-            let Some((off, room)) = largest_ball(&here, far) else {
+        for step in 0..MOST_STEPS {
+            let Some((off, room)) = largest_ball(&sides, far) else {
                 return Room::Unknown;
             };
             let middle = p + off;
@@ -401,9 +408,9 @@ impl<B: Both> Search<B> {
                 // behind it
                 let side = side(t).or_else(|| {
                     let way = t.nearest(p) - p;
-                    (way.len() > 0.0).then(|| (way.unit(), way.unit().dot(p) + way.len()))
+                    (way.len() > 0.0).then(|| (way.unit(), way.len()))
                 });
-                side.filter(|(n, level)| n.dot(middle) + room > level + CUT)
+                side.filter(|&(n, level)| n.dot(off) + room > level + CUT)
             };
             let count = sides.len();
             if !is_in {
@@ -418,7 +425,7 @@ impl<B: Both> Search<B> {
                 break;
             }
         }
-        // no face was found that the ball is in, which only rounding can do
+        // no face was found that the ball is in, or too many steps were needed
         Room::Unknown
     }
 }
@@ -649,6 +656,93 @@ mod tests {
         let mut search = Search::new(Fog, 0.005, usize::MAX);
         assert!(!search.follow(Point::ORIGIN));
         assert_eq!(search.end(), Shared::Untold);
+    }
+
+    /// Feeds a slightly tighter plane on every step so the loop hits `MOST_STEPS`
+    struct Endless(Cell<usize>);
+
+    impl Both for Endless {
+        fn around(&self) -> Bounds {
+            Bounds::NOTHING
+                .with(Point::new(-1.0, -1.0, -1.0))
+                .with(Point::new(10.0, 10.0, 10.0))
+        }
+
+        fn has(&self, p: Point) -> bool {
+            p == Point::ORIGIN
+        }
+
+        fn is_clear(&self, _: Point, _: f64) -> bool {
+            false
+        }
+
+        fn near(&self, _: Point, _: f64, _: impl FnMut(Triangle)) {}
+
+        fn leaving(&self, _: Point, _: Point, mut tell: impl FnMut(Triangle)) {
+            let k = self.0.get();
+            self.0.set(k + 1);
+            // each plane shaves 1e-4 mm off the +x side, never closing the room within MOST_STEPS
+            let x = 9.99 - k as f64 * 1e-4;
+            tell(Triangle::new(
+                [
+                    Point::new(x, 0.0, 0.0),
+                    Point::new(x, 1.0, 0.0),
+                    Point::new(x, 0.0, 1.0),
+                ],
+                [0, 1, 2],
+            ));
+        }
+    }
+
+    #[test]
+    fn a_room_that_takes_too_many_steps_stops_and_is_not_known() {
+        let mut search = Search::new(Endless(Cell::new(0)), 0.005, usize::MAX);
+        assert!(!search.follow(Point::ORIGIN));
+        assert_eq!(search.end(), Shared::Untold);
+        assert_eq!(search.tried, MOST_STEPS as u64);
+    }
+
+    #[test]
+    fn widest_near_stays_accurate_and_terminates_at_large_coordinates() {
+        let far = Point::new(2.0e7, -2.0e7, 2.0e7);
+        let shift = |tree: &Tree| -> Tree {
+            let faces: Vec<[Point; 3]> = tree
+                .triangles
+                .iter()
+                .map(|t| t.at.map(|p| p + far))
+                .collect();
+            Tree::new(&mesh(&faces))
+        };
+        let (left, right, under) = (-3.0, 1.0, -10.0);
+        let arch = shift(&bar(&[
+            [right, 0.0],
+            [20.0, 0.0],
+            [20.0, 0.9],
+            [left, 0.9],
+            [left, under],
+            [right, under],
+        ]));
+        let end_pt = |degrees: f64| {
+            let (up, over) = (tan(degrees.to_radians()), 13.0);
+            [-0.5 + over, -4.0 + over * up]
+        };
+        let wedge = shift(&bar(&[[-0.5, -4.0], end_pt(39.0), end_pt(51.0)]));
+        let mut search = Search::new(Placed::new(&arch, Place::AS_IT_IS, &wedge), 0.5, 1);
+        assert!(!search.follow(Point::new(-0.5, 5.0, -4.0) + far));
+        assert!(search.tried >= 2, "{}", search.tried);
+        assert_eq!(search.end(), Shared::Nothing);
+
+        // two bricks at 2e7: touching, sub-threshold, and clearly overlapping
+        let low = Tree::new(&mesh(&brick([2.0e7, 2.0e7, 2.0e7], [2.0e7 + 10.0; 3])));
+        for (deep, want) in [(0.0, false), (0.005, false), (0.03, true)] {
+            let high = Tree::new(&mesh(&brick(
+                [2.0e7, 2.0e7, 2.0e7 + 10.0 - deep],
+                [2.0e7 + 10.0, 2.0e7 + 10.0, 2.0e7 + 20.0],
+            )));
+            let found = end(&low, &high, true);
+            assert_eq!(matches!(found, Shared::Ball(_)), want, "{deep}: {found:?}");
+            assert_ne!(found, Shared::Untold, "{deep}");
+        }
     }
 
     /// An outline in x and z with its corners against the clock, 10 mm long in y. All of it can be seen from its first corner

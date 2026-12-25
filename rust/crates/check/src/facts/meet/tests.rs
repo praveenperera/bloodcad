@@ -318,3 +318,83 @@ fn a_look_sees_balls_beside_dents_too() {
     });
     assert!(wrong.is_empty(), "{}: {wrong:?}", wrong.len());
 }
+
+#[test]
+fn a_submerged_body_is_found_even_behind_more_than_most_tries_touch_pockets() {
+    let count = MOST_TRIES + 50;
+    let base = Solid::new(
+        mesh(&crate::test_support::brick(
+            [0.0, 0.0, 0.0],
+            [2.0 * count as f64 + 10.0, 10.0, 10.0],
+        )),
+        Owner::Nobody,
+    );
+    // each tooth is a shallow 1:10 wedge dipping at most 0.009 mm (< BITE) into `base`: its back wall is 0.09 mm away
+    // from the crossing line (> 2 * radius), so `widest_near` needs a second step and consumes one try per tooth
+    let mut teeth = Vec::new();
+    // a separate leg outside `base` in y keeps the shared bounding box tall in z, as in a real assembly
+    teeth.extend(crate::test_support::brick(
+        [0.0, 12.0, 0.0],
+        [1.0, 13.0, 10.0],
+    ));
+    for k in 0..count {
+        let x0 = 2.0 * k as f64 + 0.5;
+        let x1 = x0 + 0.09;
+        let (y0, y1) = (1.0, 2.0);
+        let a0 = Point::new(x0 - 0.02, y0, 10.002);
+        let a1 = Point::new(x1, y0, 10.0 - 0.009);
+        let a2 = Point::new(x1, y0, 11.0);
+        let a3 = Point::new(x0 - 0.02, y0, 11.0);
+        let b0 = Point::new(x0 - 0.02, y1, 10.002);
+        let b1 = Point::new(x1, y1, 10.0 - 0.009);
+        let b2 = Point::new(x1, y1, 11.0);
+        let b3 = Point::new(x0 - 0.02, y1, 11.0);
+        teeth.extend([
+            // front (y = y0, normal -y)
+            [a0, a1, a2],
+            [a0, a2, a3],
+            // back (y = y1, normal +y)
+            [b0, b2, b1],
+            [b0, b3, b2],
+            // sloped bottom
+            [a0, b0, b1],
+            [a0, b1, a1],
+            // right wall (x = x1, normal +x)
+            [a1, b1, b2],
+            [a1, b2, a2],
+            // top (z = 11, normal +z)
+            [a2, b2, b3],
+            [a2, b3, a3],
+            // left wall (x = x0, normal -x)
+            [a3, b3, b0],
+            [a3, b0, a0],
+        ]);
+    }
+    let only_teeth = Solid::new(mesh(&teeth), Owner::Nobody);
+    let mut moved = Moved::new(&only_teeth.tree);
+    let unsure = moved.meets(
+        &base.tree,
+        &only_teeth.mesh.triangles()[..1],
+        &base.mesh.triangles()[..1],
+        1.0,
+    );
+    assert!(
+        matches!(unsure, Meeting::Unsure(_)),
+        "expected touch pockets to exhaust MOST_TRIES, got {unsure:?}"
+    );
+
+    // add a second body completely inside `base`: `firsts` must still find it
+    let submerged_start = teeth.len();
+    teeth.extend(crate::test_support::brick([4.0, 5.0, 2.0], [6.0, 7.0, 4.0]));
+    let with_submerged = Solid::new(mesh(&teeth), Owner::Nobody);
+    let ours = [
+        with_submerged.mesh.triangles()[0],
+        with_submerged.mesh.triangles()[submerged_start],
+    ];
+    let mut moved = Moved::new(&with_submerged.tree);
+    let found = moved.meets(&base.tree, &ours, &base.mesh.triangles()[..1], 1.0);
+    assert!(
+        matches!(found, Meeting::Overlap(_)),
+        "submerged body should be found, got {found:?}"
+    );
+}

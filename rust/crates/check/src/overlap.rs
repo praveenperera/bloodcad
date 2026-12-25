@@ -76,6 +76,9 @@ impl Solid {
     /// How far an edge runs beyond a face tells nothing about that. The edges of a slightly tilted peg run far through the
     /// sides of its hole, in a gap much thinner than their length
     pub(crate) fn clashes(&self, place: Place, other: &Self, least: f64) -> bool {
+        if !place.around(self.tree.bounds()).meets(other.tree.bounds()) {
+            return false;
+        }
         // long parts that lie turned on the bed are rounded there, so back in place their flush faces cross a little
         let shallow = 2.0 * BELOW;
         let moved = self.rounding + other.rounding;
@@ -412,6 +415,28 @@ mod tests {
             let copy = brick([x, y, 0.0], [x + 10.0, y + 10.0, 10.0]);
             assert_eq!(share(&cube, &copy), want, "{x}, {y}");
         }
+    }
+
+    #[test]
+    fn disjoint_solids_do_not_clash_with_or_without_a_place() {
+        let a = Solid::new(mesh(&brick([0.0; 3], [10.0; 3])), Owner::Part(1));
+        let b = Solid::new(
+            mesh(&brick([50.0, 0.0, 0.0], [60.0, 10.0, 10.0])),
+            Owner::Part(2),
+        );
+        let shift = |x| Place {
+            at: Point::new(x, 0.0, 0.0),
+            ..Place::AS_IT_IS
+        };
+        assert!(!a.clashes(Place::AS_IT_IS, &b, 0.0));
+        assert!(a.clashes(shift(49.0), &b, 0.0));
+        assert!(!a.clashes(shift(61.0), &b, 0.0));
+        let overlap = Solid::new(
+            mesh(&brick([5.0, 0.0, 0.0], [15.0, 10.0, 10.0])),
+            Owner::Part(2),
+        );
+        assert!(a.clashes(Place::AS_IT_IS, &overlap, 0.0));
+        assert!(!a.clashes(shift(20.0), &overlap, 0.0));
     }
 
     #[test]

@@ -338,10 +338,10 @@ impl<'a> Moved<'a> {
                 }
             }
         }
-        let _ = ours.iter().chain(&theirs).any(|t| search.below(t))
+        // check whole bodies before touching pockets so >MOST_TRIES touch pockets cannot starve a submerged body
+        let _ = firsts.iter().any(|t| search.within(t) || search.below(t))
             || search.along_lines()
-            // one body touches, and another one may still lie inside
-            || firsts.iter().any(|t| search.below(t) || search.within(t));
+            || ours.iter().chain(&theirs).any(|t| search.below(t));
         self.work += BALL_WORK * search.tried;
         search.end()
     }
