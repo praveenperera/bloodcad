@@ -1,0 +1,51 @@
+//! A plate with a name on it
+
+/// How the letters look
+enum Lettering { Raised, Engraved, Inlaid }
+
+/// On the plate
+input text: Text = "Workshop" in 1..=20
+/// Whether the letters stand out, go in, or fill a second color in
+input lettering: Lettering = .Raised
+/// Of the font. Capitals are about 0.7 of it
+input size: Length = 14mm in 8mm..=40mm
+/// How far the letters stand out or go in
+input relief: Length = 0.8mm in 0.4mm..=1.6mm
+/// For the letters
+input font: Font = "../fonts/inter/Inter-Bold-subset.ttf"
+
+/// Free space around the letters
+let margin = 5mm
+/// Thickness of the plate
+let thick = 2.4mm
+
+fn build() -> Result<Design> {
+    let words = font.draw(text, size, align: .Center)?.centered()?
+    let around = words.bounds()
+    let plate = rounded_rectangle(
+        width: around.width + 2 * margin,
+        height: around.height + 2 * margin,
+        radius: 3mm,
+    )?.extrude(thick)?
+
+    // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
+    let plate = match lettering {
+        .Raised => part("plate", plate.join(standing(words, from: thick - 1mm, to: thick + relief)?)?)?,
+        .Engraved => part("plate", engraved(plate, words)?)?,
+        // flush with the face, in a filament of their own
+        .Inlaid => part_of_bodies("plate", [
+            body("base", engraved(plate, words)?, filament(slot: 1, name: "white", color: rgb(240, 240, 240))?)?,
+            body("letters", standing(words, from: thick - relief, to: thick)?, filament(slot: 2, name: "blue", color: rgb(30, 80, 180))?)?,
+        ])?,
+    }
+    design(parts: [plate])
+}
+
+fn engraved(plate: Solid, words: Drawing) -> Result<Solid> {
+    plate.cut(standing(words, from: thick - relief, to: thick + 1mm)?)
+}
+
+/// The letters as a solid between two heights
+fn standing(words: Drawing, from: Length, to: Length) -> Result<Solid> {
+    words.extrude(to - from)?.moved((0mm, 0mm, from))
+}

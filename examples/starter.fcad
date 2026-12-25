@@ -1,0 +1,38 @@
+//! A box with a lid that drops in
+
+/// Outside, from left to right
+input width: Length = 60mm in 20mm..=250mm
+/// Outside, from front to back. Two parts of 125 mm fit behind each other on one plate
+input depth: Length = 40mm in 20mm..=125mm
+/// Outside, without the lid
+input height: Length = 25mm in 10mm..=200mm
+/// Thickness of the walls, the floor and the lid
+input wall: Length = 2mm in 0.8mm..=5mm
+/// How tight the lid sits in the box
+input fit: Fit = .Sliding
+
+/// How deep the lid reaches into the box
+let lip = 4mm
+
+fn build() -> Result<Design> {
+    let room = block(width: width - 2 * wall, depth: depth - 2 * wall, height, from: wall)?
+    let base = block(width, depth, height, from: 0mm)?.cut(room)?
+
+    // on every side, as the printer in use needs it
+    let inset = 2 * (wall + printer.gap(fit))
+    // the lip reaches a little into the plate, so that both become one body
+    let tongue = block(width: width - inset, depth: depth - inset, height: lip + wall / 2, from: height - lip)?
+    let lid = block(width, depth, height: wall, from: height)?.join(tongue)?
+
+    let base = part("base", base)?
+    // modeled where it goes, and printed upside down
+    let lid = part("lid", lid, print: turn(180deg, around: X))?
+    // the lid rests on the box, so the gap beside the lip shows after lifting it a little
+    let beside = fit_of(base, lid, fit, pulled: Z * (lip / 2))?
+    design(parts: [base, lid], fits: [beside])
+}
+
+/// A block around the z axis that starts at a height
+fn block(width: Length, depth: Length, height: Length, from: Length) -> Result<Solid> {
+    box(width, depth, height, center: (0mm, 0mm, from + height / 2))
+}
