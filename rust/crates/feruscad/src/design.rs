@@ -42,7 +42,7 @@ impl Design {
             return Err(Fault::new(FaultCode::BadCount, "design", "it has no parts"));
         }
         let mut names: HashSet<&Name> = HashSet::new();
-        let mut slots: BTreeMap<u32, Filament> = BTreeMap::new();
+        let mut slots: BTreeMap<u32, (&Name, Filament)> = BTreeMap::new();
         for part in &parts {
             if !names.insert(part.name()) {
                 let reason = "two parts of the design have this name";
@@ -53,19 +53,24 @@ impl Design {
                 ));
             }
             for filament in part.bodies().iter().flat_map(Body::filaments) {
-                let known = slots
+                let (owner, known) = slots
                     .entry(filament.slot())
-                    .or_insert_with(|| filament.clone());
+                    .or_insert_with(|| (part.name(), filament.clone()));
                 if known != filament {
+                    let place = if *owner == part.name() {
+                        "another body of it".into()
+                    } else {
+                        format!("part {owner}")
+                    };
                     let reason = format!(
-                        "slot {} has another name or color in an earlier body",
-                        filament.slot()
+                        "slot {} has another name or color in {place}: it is {} there, and {} here",
+                        filament.slot(),
+                        known.told(),
+                        filament.told()
                     );
-                    return Err(Fault::new(
-                        FaultCode::BadSlot,
-                        format!("part {}", part.name()),
-                        reason,
-                    ));
+                    let subject = format!("part {}", part.name());
+                    let fault = Fault::new(FaultCode::BadSlot, subject, reason);
+                    return Err(fault.hint("a slot stands for one filament in all of a design"));
                 }
             }
         }

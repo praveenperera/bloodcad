@@ -11,6 +11,7 @@ use feruscad_units::{Length, Volume};
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::filament::{Color, Filament};
+use crate::item::PartItem;
 use crate::name::Name;
 use crate::part::{Body, Brim, Part, PartOptions, Supports, check_bed};
 use crate::plates::Plates;
@@ -43,8 +44,8 @@ pub(crate) enum Colors {
 pub(crate) struct Piece {
     /// The name in files and reports
     pub(crate) name: Name,
-    /// The part of the design that it is, or that it is a piece or a loose pin of
-    pub(crate) part: Name,
+    /// Which object of which part of the design it is
+    pub(crate) item: PartItem,
     /// What it is made of, each body where it was modeled. `place` of the options takes it to the
     /// finished object
     pub(crate) modeled: Vec<Body>,
@@ -253,19 +254,17 @@ pub(crate) struct Unrelieved {
 }
 
 impl Piece {
-    /// Lays a part, or a piece of one, on the bed and puts it in its place in the finished object.
-    /// `part` is the part of the design that it belongs to
+    /// Lays a part, or a piece of one, on the bed and puts it in its place in the finished object
     ///
     /// A relief narrows its first layer, so that everything after this is about what prints
     pub(crate) fn new(
-        name: Name,
-        part: &Name,
+        item: PartItem,
         bodies: &[Body],
         options: &PartOptions,
         printer: &Printer,
     ) -> Result<Self> {
-        check_bed(&name, bodies, options)?;
-        let whole = Self::laid(name, part, bodies, options, None)?;
+        check_bed(&item.name(), bodies, options)?;
+        let whole = Self::laid(item, bodies, options, None)?;
         let Some(step) = options.relief.and_then(|relief| relief.step(printer)) else {
             return Ok(whole);
         };
@@ -284,7 +283,7 @@ impl Piece {
             })
         };
         let bodies: Vec<Body> = bodies.iter().map(narrow).collect::<Result<_>>()?;
-        let narrowed = Self::laid(whole.name, part, &bodies, options, Some(whole.drop))?;
+        let narrowed = Self::laid(whole.item, &bodies, options, Some(whole.drop))?;
         Ok(Self {
             before: Some(Unrelieved {
                 lying: whole.lying,
@@ -297,12 +296,12 @@ impl Piece {
 
     /// The same as it was modeled. Without a `drop`, its lowest point goes to the bed
     fn laid(
-        name: Name,
-        part: &Name,
+        item: PartItem,
         bodies: &[Body],
         options: &PartOptions,
         drop: Option<Affine>,
     ) -> Result<Self> {
+        let name = item.name();
         // joined before any turn, after which faces in one plane would only nearly be so
         let (model, colors) = joined(&name, bodies)?;
         let step = "print";
@@ -323,7 +322,7 @@ impl Piece {
             assemble: undone(to_bed).then(options.place.0),
             before: None,
             options: options.clone(),
-            part: part.clone(),
+            item,
             name,
         })
     }
@@ -441,7 +440,7 @@ impl PieceSet {
         let own: Vec<&Piece> = self
             .pieces
             .iter()
-            .filter(|p| p.part == *part.name())
+            .filter(|p| p.item.part() == part.name())
             .collect();
         let taken = |p: &&Piece| p.without_step().volume() - p.lying.volume();
         (!own.is_empty()).then(|| Volume::mm3(own.iter().map(taken).sum()))
@@ -486,8 +485,7 @@ impl Part {
         if let Some(whole) = self.cut() {
             whole.split_into(printer, &mut out)?;
         } else {
-            let name = self.name();
-            let piece = Piece::new(name.clone(), name, &self.bodies(), self.options(), printer)?;
+            let piece = Piece::new(self.into(), &self.bodies(), self.options(), printer)?;
             out.pieces.push(piece);
         }
         Ok(out)

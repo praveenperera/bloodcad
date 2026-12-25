@@ -687,10 +687,12 @@ body(name: Text, solid: Solid, filament: Option<Filament>) -> Result<Body>
 part(name: Text, solid: Solid, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
 part_of_bodies(name: Text, bodies: List<Body>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
 split(name: Text, whole: Solid, seams: List<Seam>, prints: Option<List<Move>>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
+piece(part: Part, number: Int) -> Result<PartItem>
+pin(part: Part, number: Int) -> Result<PartItem>
 body_at(part: Part, inside: Point3) -> Result<FitSide>
 clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>, along: Option<Direction>, around: Option<Direction>) -> Result<PartFit>
-fit_of(first: Part, second: Part, class: Fit, pulled: Point3) -> Result<PartFit>
-press(first: Part, second: Part, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit>
+fit_of(first: PartItem, second: PartItem, class: Fit, pulled: Point3) -> Result<PartFit>
+press(first: PartItem, second: PartItem, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit>
 rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit>
 volume_at_most(part: Part, limit: Volume) -> Result<Requirement>
 volume_at_least(part: Part, limit: Volume) -> Result<Requirement>

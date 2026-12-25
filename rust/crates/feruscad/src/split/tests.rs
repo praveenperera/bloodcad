@@ -63,7 +63,9 @@ fn assert_joined(a: &PieceSet) {
     assert_eq!(count(a, Subject::Fill), 1);
     let printer = Printer::unmeasured();
     for fit in &a.fits {
-        let [first, second] = fit.parts().map(|name| &piece(a, name.as_str()).placed);
+        let [first, second] = fit
+            .sides()
+            .map(|side| &piece(a, &side.item().to_string()).placed);
         let FitRule::Clearance {
             gap,
             pull,
@@ -222,7 +224,10 @@ fn pins_may_belong_to_a_piece_or_press_in_or_have_the_hole_allowance() {
         };
         assert_near(volume(&a, "beam-1"), behind, 20.0);
         assert_eq!(a.fits.len(), if joint.fixed { 1 } else { 4 });
-        let is_press = a.fits.iter().all(|f| f.rule == FitRule::Press);
+        let is_press = a
+            .fits
+            .iter()
+            .all(|f| matches!(f.rule, FitRule::Press { .. }));
         assert_eq!(is_press, gap == 0.0);
     }
 }

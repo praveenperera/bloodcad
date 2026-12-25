@@ -257,9 +257,13 @@ fn a_slot_stands_for_one_filament_in_all_of_a_design() {
 }
 
 #[test]
-#[ignore = "the refusal names neither the earlier part nor one of the two filaments"]
 fn a_slot_that_is_taken_is_refused_with_both_parts_and_their_filaments() {
-    let told = taken_slot().to_string();
+    let told = taken_slot();
+    assert_eq!(
+        told.reason,
+        "slot 2 has another name or color in part sign: it is \"PLA red\" in #C81414 there, and \"PETG blue\" in #0000FF here"
+    );
+    let told = told.to_string();
     for words in [
         "stand",
         "sign",

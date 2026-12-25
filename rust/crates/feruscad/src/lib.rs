@@ -47,6 +47,7 @@ mod implicit;
 mod import;
 mod inexact;
 mod input;
+mod item;
 mod joint;
 mod joints;
 mod json;
@@ -137,6 +138,7 @@ pub use import::{
     StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
 pub use input::{Input, InputFile, InputValue};
+pub use item::PartItem;
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use joints::{
     BallJointOptions, BallJointSizes, BayonetOptions, BayonetSizes, BearingOptions,

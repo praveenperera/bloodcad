@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use feruscad::{Design, Name, Part, PartFit, Requirement};
+use feruscad::{Design, FitSide, Name, Part, PartFit, Requirement};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};
@@ -89,7 +89,7 @@ impl Ask {
     fn words(&self) -> (String, &'static str) {
         match self {
             Self::Fit(own) => {
-                let [first, second] = own.parts();
+                let [first, second] = own.sides().map(FitSide::item);
                 (
                     format!("the fit between `{first}` and `{second}`"),
                     "fits: [..]",

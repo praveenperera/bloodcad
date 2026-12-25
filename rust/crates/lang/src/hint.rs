@@ -6,7 +6,7 @@ use feruscad::{Fault, FaultCode, FaultPlace, Length, Point2, Point3};
 const HALF: &str = "a turned part takes half of its section, with the distance from the axis as x and the height as y: `half.revolve(around: Z, on: FRONT)?`";
 
 /// What the SDK says to those who write Rust, and what works in a model or on the command line
-const HERE: [(&str, &str); 12] = [
+const HERE: [(&str, &str); 13] = [
     ("`Undercut::Allowed`", "`undercut: .Allowed`"),
     (
         "`ToothLean::Herringbone`",
@@ -23,6 +23,7 @@ const HERE: [(&str, &str); 12] = [
     ("`Brightness`", "`channel: .Brightness`"),
     ("`FrameBodies::Several`", "`bodies: .Several`"),
     ("`of_class`", "`fit_of`"),
+    ("`in_round_hole`", "`round_hole`"),
     ("`Off`", "`.Off`"),
     (
         "give the run more time,",

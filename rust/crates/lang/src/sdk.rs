@@ -29,9 +29,9 @@ use std::rc::Rc;
 use feruscad::{
     Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
     Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
-    Fit, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2, Point3,
-    Printer, Relief, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface,
-    TextAlign, TextOptions, TextRoom, Verified, Volume,
+    Fit, FitSide, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2,
+    Point3, Printer, Relief, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports,
+    Surface, TextAlign, TextOptions, TextRoom, Verified, Volume,
 };
 
 use crate::asks::{About, Asked, Sort};
@@ -45,7 +45,7 @@ pub use assemblies::{Member, MemberPair};
 pub use edges::{EdgeChoice, EdgeRound, FaceChoice};
 pub use editing::DrillHead;
 pub use features::FeatureFinder;
-pub use fits::Side;
+pub use fits::{Item, Side};
 pub use grids::{Graded, Implicit};
 pub use imports::File;
 pub use springs::SpringTip;
@@ -397,7 +397,7 @@ describe! {
     Filament: own => format!("Filament(slot: {}, name: {:?}, color: {})", own.slot(), own.name(), own.color());
     Body: own => format!("Body({}, {})", own.name(), own.solid().describe());
     Part: own => format!("Part({}, {} bodies, {} seams)", own.name(), own.bodies().len(), own.seams().len());
-    Asked<PartFit>: own => format!("PartFit({}, {})", own.ask.parts()[0], own.ask.parts()[1]);
+    Asked<PartFit>: own => { let [first, second] = own.ask.sides().map(FitSide::item); format!("PartFit({first}, {second})") };
     Asked<Requirement>: own => format!("{:?}", own.ask);
     Printer: own => format!("Printer({})", own.name().unwrap_or("not measured"));
     Design: own => format!("Design({} parts, {} fits, {} requirements)", own.parts().len(), own.fits().len(), own.requirements().len());

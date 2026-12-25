@@ -1,15 +1,35 @@
 //! How two parts of a design go together
 
 use feruscad::{
-    Direction, Fault, FaultCode, Fit, FitSide, Length, Part, PartFit, Point3, RestOptions, Result,
-    Sides,
+    Direction, Fault, FaultCode, Fit, FitSide, Length, Part, PartFit, PartItem, Point3,
+    RestOptions, Result, Sides,
 };
 
 use super::{Describe, Gap, clearance, corner};
 use crate::asks::{About, Sort};
 use crate::host::Registry;
 
-/// A part or one body of it, with the part, as a run follows each fit by the parts that it is about
+/// A part, or a piece or a loose pin of a split one, with the part
+#[derive(Clone)]
+pub struct Item {
+    part: Part,
+    item: PartItem,
+}
+
+impl From<Part> for Item {
+    fn from(part: Part) -> Self {
+        let item = PartItem::from(&part);
+        Self { part, item }
+    }
+}
+
+impl Describe for Item {
+    fn describe(&self) -> String {
+        format!("PartItem({})", self.item)
+    }
+}
+
+/// What a fit is about: an object that prints, or one body of a part, with the part, as a run follows each fit by the parts that it is about
 #[derive(Clone)]
 pub struct Side {
     part: Part,
@@ -32,9 +52,18 @@ impl From<Part> for Side {
     }
 }
 
+impl From<Item> for Side {
+    fn from(Item { part, item }: Item) -> Self {
+        Self {
+            part,
+            side: item.into(),
+        }
+    }
+}
+
 impl Describe for Side {
     fn describe(&self) -> String {
-        let name = self.side.part();
+        let name = self.side.item();
         match self.side.inside() {
             Some(inside) => format!("FitSide({name}, body at {})", corner(inside)),
             None => format!("FitSide({name})"),
@@ -44,6 +73,26 @@ impl Describe for Side {
 
 pub(super) fn register(all: &mut Registry) {
     all.widening(|part: Part| Side::from(part));
+    all.widening(|part: Part| Item::from(part));
+    all.widening(|item: Item| Side::from(item));
+    all.function(
+        "piece",
+        "one piece of a `split` part, for a fit. The first one has the number 1, and `name-1` as its name in the files",
+        ["part", "number"],
+        |part: Part, number: i64| {
+            let item = part.piece(numbered(number))?;
+            Ok(Item { part, item })
+        },
+    );
+    all.function(
+        "pin",
+        "one loose pin of a `split` part, for a fit. The first one has the number 1, and `name-pin-1` as its name in the files",
+        ["part", "number"],
+        |part: Part, number: i64| {
+            let item = part.pin(numbered(number))?;
+            Ok(Item { part, item })
+        },
+    );
     all.function(
         "body_at",
         "one body of a part that prints in place, such as a leaf of a hinge, for a fit. The point is 0.001mm or deeper `inside` of it, where the part goes in the finished object",
@@ -83,13 +132,13 @@ pub(super) fn register(all: &mut Registry) {
         "fit_of",
         "what a class of fit asks for, for a class that is an input: `press` for `.Press`, and a clearance with the second part `pulled` before the gap is measured for any other",
         ["first", "second", "class", "!pulled"],
-        |first: Part, second: Part, class: Fit, pulled: Point3| {
+        |first: Item, second: Item, class: Fit, pulled: Point3| {
             let sort = match class {
                 Fit::Press => Sort::Press,
                 _ => Sort::Clearance,
             };
-            let fit = PartFit::of_class(&first, &second, class, pulled);
-            fit.map(|fit| About::new(fit, sort, [&first, &second]))
+            let fit = PartFit::of_class(&first.item, &second.item, class, pulled);
+            fit.map(|fit| About::new(fit, sort, [&first.part, &second.part]))
         },
     )
     .in_order();
@@ -97,17 +146,17 @@ pub(super) fn register(all: &mut Registry) {
         "press",
         "parts that go together with force. They overlap by what the printer needs, or by an `overlap` above 0.02mm that no printer changes, as parts that only touch would pass below",
         ["first", "second", "overlap", "!within", "round_hole"],
-        |first: Part,
-         second: Part,
+        |first: Item,
+         second: Item,
          overlap: Option<Length>,
          within: Option<Length>,
          round_hole: Option<bool>| {
             let fit = match overlap {
-                Some(overlap) => PartFit::press_by(&first, &second, overlap)?,
-                None => PartFit::press(&first, &second)?,
+                Some(overlap) => PartFit::press_by(&first.item, &second.item, overlap)?,
+                None => PartFit::press(&first.item, &second.item)?,
             };
             let fit = measured(fit, within, round_hole)?;
-            Ok(About::new(fit, Sort::Press, [&first, &second]))
+            Ok(About::new(fit, Sort::Press, [&first.part, &second.part]))
         },
     )
     .in_order();
@@ -126,6 +175,11 @@ pub(super) fn register(all: &mut Registry) {
         },
     )
     .in_order();
+}
+
+/// The number of a piece or a pin. One below 1 becomes 0, which no part has and the SDK refuses
+fn numbered(number: i64) -> usize {
+    usize::try_from(number).unwrap_or(0)
 }
 
 /// The same with what a call says about how it is measured

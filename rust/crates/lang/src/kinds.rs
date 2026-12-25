@@ -374,6 +374,7 @@ kinds! { $
         Painted AllPainted painted all_painted: shared feruscad::Painted,
         Part Parts part all_part: shared feruscad::Part,
         PartFit PartFits part_fit all_part_fit: shared crate::asks::Asked<feruscad::PartFit>,
+        PartItem PartItems part_item all_part_item: shared crate::sdk::Item,
         FitSide FitSides fit_side all_fit_side: shared crate::sdk::Side,
         Requirement Requirements requirement all_requirement: shared crate::asks::Asked<feruscad::Requirement>,
         Printer Printers printer all_printer: shared feruscad::Printer,

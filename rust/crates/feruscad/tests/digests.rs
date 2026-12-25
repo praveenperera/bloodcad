@@ -2,9 +2,9 @@
 
 use feruscad::{
     Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, FaceName, Filament,
-    Fit, Input, InputFile, InputValue, Joint, Length, Mass, Move, Painted, Part, PartFit, Pins,
-    Plane, Point2, Point3, Printer, Relief, Requirement, RestOptions, Seam, Sides, Solid, Supports,
-    Volume, degrees, mm,
+    Fit, Input, InputFile, InputValue, Joint, Length, Mass, Move, Painted, Part, PartFit, PartItem,
+    Pins, Plane, Point2, Point3, Printer, Relief, Requirement, RestOptions, Seam, Sides, Solid,
+    Supports, Volume, degrees, mm,
 };
 
 /// An input as a text that somebody typed
@@ -60,6 +60,15 @@ fn with_joint(joint: Joint, at: f64) -> Design {
 fn with_ink(slot: u32, name: &str, blue: u8) -> Design {
     let ink = Filament::new(slot, name, Color::rgb(1, 2, blue)).unwrap();
     with_base(base().with_filament(&ink))
+}
+
+/// A base in two pieces, with a lid on something of it
+fn with_cut(item: impl Fn(&Part) -> PartItem) -> Design {
+    let cut = Plane::facing(up(0.0), Direction::X).unwrap();
+    let seams = vec![Seam::new(cut, Joint::Flat).unwrap()];
+    let base = Part::split("base", &block(30.0), seams).unwrap();
+    let fit = PartFit::rests_on(&lid(), item(&base)).unwrap();
+    Design::new(&Printer::unmeasured(), vec![base, lid()], vec![fit], vec![]).unwrap()
 }
 
 /// Designs that differ from each other in one thing each
@@ -214,10 +223,20 @@ fn different() -> Vec<Design> {
         with_fit(rest(Direction::Y, 0.05)),
         with_fit(rest(-Direction::Z, 0.1)),
         with_fit(on_body(0.0)),
+        with_cut(|base| base.into()),
+        with_cut(|base| base.piece(1).unwrap()),
+        with_cut(|base| base.piece(2).unwrap()),
+        with_cut(|base| base.pin(1).unwrap()),
         with_fit(PartFit::press_by(&base(), &lid(), mm(0.05)).unwrap()),
         with_fit(PartFit::press_by(&base(), &lid(), mm(0.06)).unwrap()),
         with_fit(
             PartFit::press_by(&base(), &lid(), mm(0.05))
+                .unwrap()
+                .in_round_hole()
+                .unwrap(),
+        ),
+        with_fit(
+            PartFit::press(&base(), &lid())
                 .unwrap()
                 .in_round_hole()
                 .unwrap(),

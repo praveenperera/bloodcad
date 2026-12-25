@@ -438,8 +438,8 @@ clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, wit
 clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>, along: Option<Direction>, around: Option<Direction>) -> Result<PartFit> :: 4 within
 clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>, along: Option<Direction>, around: Option<Direction>) -> Result<PartFit> :: 6 along
 clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>, along: Option<Direction>, around: Option<Direction>) -> Result<PartFit> :: 7 around
-fit_of(first: Part, second: Part, class: Fit, pulled: Point3) -> Result<PartFit> :: 3 pulled
-press(first: Part, second: Part, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit> :: 3 within
+fit_of(first: PartItem, second: PartItem, class: Fit, pulled: Point3) -> Result<PartFit> :: 3 pulled
+press(first: PartItem, second: PartItem, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit> :: 3 within
 rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit> :: 2 down
 rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit> :: 3 within
 InlayFit.Lip(width: Length, below: Length) :: 0 width

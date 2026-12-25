@@ -128,6 +128,66 @@ fn a_fit_takes_a_body_in_the_place_of_a_part() {
     assert_eq!(codes, ["type_mismatch"; 2]);
 }
 
+/// A beam in two halves with a clip on the second one
+const BEAM: &str = "fn build() -> Result<Design> {
+    let whole = box(width: 100mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let beam = split(\"beam\", whole, seams: whole.seams(along: X, pieces: 2, joint: .Pins())?)?
+    let clip = part(\"clip\", box(width: 10mm, depth: 10mm, height: 10mm, center: (25mm, 0mm, 15mm))?)?
+    design(parts: [beam, clip], fits: [FIT])
+}";
+
+#[test]
+fn a_fit_takes_a_piece_or_a_pin_of_a_split_part() {
+    for (number, is_good) in [(2, true), (1, false)] {
+        let fit = format!("clip.rests_on(beam.piece({number})?)?");
+        let found = told("rests-on", &answers(BEAM, &fit, ""));
+        let [(id, holds, _)] = &found[..] else {
+            panic!("{found:?}");
+        };
+        assert_eq!(
+            (id.as_str(), *holds),
+            (&*format!("rests-on:clip+beam-{number}"), is_good)
+        );
+    }
+    let count = |fit: &str| {
+        let all = told("clearance", &answers(BEAM, fit, ""));
+        let of_pin = all
+            .iter()
+            .filter(|(id, ..)| id == "clearance:beam-1+beam-pin-1");
+        of_pin.map(|(_, holds, _)| *holds).collect::<Vec<_>>()
+    };
+    // the seam asks for one of its own
+    let snug = "beam.piece(1)?.clearance(beam.pin(1)?, gap: .Snug)?";
+    assert_eq!(count(snug), [true, true]);
+    let loose = "fit_of(beam.piece(1)?, beam.pin(1)?, .Loose, pulled: (0mm, 0mm, 0mm))?";
+    assert_eq!(count(loose).iter().filter(|holds| !**holds).count(), 1);
+    // parts that only touch do not overlap
+    let press = told(
+        "clearance",
+        &answers(BEAM, "beam.piece(2)?.press(clip, overlap: 0.05mm)?", ""),
+    );
+    assert!(
+        press.contains(&("clearance:beam-2+clip".into(), false, Some(0.0))),
+        "{press:?}"
+    );
+
+    for (fit, reason) in [
+        ("clip.rests_on(beam.piece(0)?)?", "the first one is 1"),
+        ("clip.rests_on(beam.pin(-1)?)?", "the first one is 1"),
+        (
+            "beam.rests_on(clip.piece(1)?)?",
+            "it is one piece without a seam",
+        ),
+        (
+            "beam.rests_on(beam.piece(1)?)?",
+            "which `piece` and `pin` name",
+        ),
+    ] {
+        let text = refusal(BEAM, fit);
+        assert!(text.contains(reason), "{text}");
+    }
+}
+
 #[test]
 fn a_press_fit_may_say_how_far_it_overlaps() {
     const PEG: &str = "/// Where the second block is
@@ -147,6 +207,10 @@ fn a_press_fit_may_say_how_far_it_overlaps() {
     assert_eq!(judge(close, "x=9.96mm"), [(id(), false, Some(-0.04))]);
     let hole = "left.press(right, overlap: 0.15mm, round_hole: true)?";
     assert_eq!(judge(hole, "x=9.95mm"), [(id(), true, Some(-0.05))]);
+    // what the printer needs is no overlap here, and a hole that prints 0.1 mm smaller on each side
+    let hole = "left.press(right, round_hole: true)?";
+    assert_eq!(judge(hole, "x=10.1mm"), [(id(), true, Some(0.1))]);
+    assert_eq!(judge(hole, "x=10mm"), [(id(), false, Some(0.0))]);
     for (fit, reason) in [
         (
             "left.press(right, overlap: 0.02mm)?",

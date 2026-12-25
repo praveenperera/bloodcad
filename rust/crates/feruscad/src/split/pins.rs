@@ -11,8 +11,9 @@ use feruscad_units::Length;
 
 use crate::fault::{FaultCode, Result};
 use crate::joint::Pins;
-use crate::printer::{Gap, Printer};
+use crate::printer::{Fit, Gap, Printer};
 use crate::require::{GAP_WITHIN, GapLimits};
+use crate::text::tidy;
 
 use super::touch::{Circle, Touch};
 use super::{Between, Cutter, Fence, LAP, ON_PLANE};
@@ -23,6 +24,7 @@ const END: f64 = 0.5;
 /// Pins in numbers, for the gaps of a printer
 pub(super) struct PinTool {
     radius: f64,
+    /// Between a pin and its hole, with all allowances
     gap: f64,
     depth: f64,
     wall: f64,
@@ -31,6 +33,11 @@ pub(super) struct PinTool {
     /// What the gap was asked as
     pub(super) wanted: Gap,
     pub(super) upright_holes: bool,
+}
+
+/// Whether pins with this gap in the model go in with force, and may touch their holes
+fn presses(wanted: Gap, gap: f64) -> bool {
+    wanted == Gap::Fit(Fit::Press) && tidy(gap - GAP_WITHIN) <= 0.0
 }
 
 /// A hole through the cut, with its axis at this place
@@ -56,7 +63,7 @@ impl PinTool {
             );
             return Err(cutter.refused(FaultCode::BadOptions, reason));
         }
-        if gap > 0.0 {
+        if !presses(p.gap, gap) {
             GapLimits::new(gap, allowance, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
         }
         Ok(Self {
@@ -76,9 +83,17 @@ impl PinTool {
         self.fixed
     }
 
-    /// Between a pin and its hole, with all allowances
-    pub(super) fn gap(&self) -> f64 {
-        self.gap
+    /// Whether the fit is one with force. A press fit in a hole that prints much smaller is a gap in
+    /// the model, and is measured as one
+    pub(super) fn presses(&self) -> bool {
+        presses(self.wanted, self.gap)
+    }
+
+    /// Whether a fixed press pin needs to pull the cut faces apart so touching faces (`0 mm`)
+    /// cannot satisfy `[least, most]` vacuously. Deeper overlaps stay unpulled so short pins keep
+    /// their full cylindrical shaft in the hole
+    pub(super) fn pulls_press(&self) -> bool {
+        tidy(self.gap + GAP_WITHIN) >= 0.0
     }
 
     pub(super) fn depth(&self) -> f64 {

@@ -121,3 +121,43 @@ pub(super) fn too_deep(sunk: &Sunk, wanted: &Wanted, parts: [&Name; 2]) -> Optio
         ..Outcome::Failed.answer(Subject::Overlap, &parts, text.into())
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use feruscad_kernel::{BoxPosition, block, v3};
+
+    use super::*;
+    use crate::report::Verdict;
+
+    #[test]
+    fn a_pulled_press_fit_measures_the_pulled_gap_not_touching_faces() {
+        let names = ["back", "front"].map(|n| Name::new(n).unwrap());
+        let parts = names.each_ref();
+        // two blocks touching at x = 0, with a fixed pin on back sitting in a much wider hole in front
+        let back_body = block(
+            v3(20.0, 20.0, 20.0),
+            BoxPosition::Center(v3(-10.0, 0.0, 0.0)),
+        )
+        .unwrap();
+        let pin = block(v3(8.0, 4.0, 4.0), BoxPosition::Center(v3(4.0, 0.0, 0.0))).unwrap();
+        let back = back_body.union(&pin).unwrap();
+        let front_body = block(
+            v3(20.0, 20.0, 20.0),
+            BoxPosition::Center(v3(10.0, 0.0, 0.0)),
+        )
+        .unwrap();
+        let wide_hole = block(v3(10.0, 5.0, 5.0), BoxPosition::Center(v3(4.5, 0.0, 0.0))).unwrap();
+        let front = front_body.cut(&wide_hole).unwrap();
+        let wanted = Wanted {
+            pull: v3(4.0, 0.0, 0.0),
+            ..Wanted::overlap(GapLimits {
+                gap: 0.01,
+                allowance: 0.1,
+                within: 0.02,
+            })
+        };
+        let answer = wanted.measure(parts, &back, &front).unwrap();
+        assert_eq!(answer.verdict, Verdict::Fails);
+        assert_eq!(answer.measured, Some(mm(0.5)));
+    }
+}

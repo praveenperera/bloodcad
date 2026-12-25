@@ -13,7 +13,7 @@ use super::super::fits::{Wanted, judge_overlap};
 use super::super::relation::Relation;
 use super::*;
 use crate::require::FitRule;
-use crate::{Fit, FitSide, RestOptions, Sides};
+use crate::{Exceptions, Fit, FitSide, RestOptions, Sides};
 
 /// A block and a second one beside it. Below zero, they overlap
 fn pair(gap: f64) -> [Part; 2] {
@@ -324,7 +324,6 @@ fn a_round_hole_takes_its_gap_and_its_allowance_from_the_printer() {
 }
 
 #[test]
-#[ignore = "a press fit takes no allowance for a round hole, so one that is modeled for it fails"]
 fn a_pin_presses_into_a_round_hole_that_prints_too_small() {
     let shop = Printer::parse(SHOP).unwrap();
     let parts = pinned(&shop, Fit::Press);
@@ -334,7 +333,135 @@ fn a_pin_presses_into_a_round_hole_that_prints_too_small() {
     let told = &of(Subject::Clearance, all.clone())[0];
     // an overlap of 0.05 mm, and half of the 0.3 mm that a hole shrinks
     assert!((number(told).unwrap() - 0.1).abs() < 0.02, "{told}");
+    assert_eq!((least(told), most(told)), (Some(0.08), Some(0.12)));
+    assert_eq!(
+        told.text,
+        "wanted an overlap of 0.05 mm for a press fit, and 0.15 mm for a hole that prints too small, so a gap of 0.1 mm in the model"
+    );
     assert_eq!(found(all), []);
+}
+
+#[test]
+fn a_press_fit_in_a_round_hole_fails_when_the_model_has_the_overlap_of_the_print() {
+    let shop = Printer::parse(SHOP).unwrap();
+    let pin = part("pin", &round(4.0, 10.0));
+    let judge = |radius: f64| {
+        let hole = round(radius, 12.0);
+        let plate = part("plate", &without(&cube(20.0, 30.0, 10.0, ORIGIN), &hole));
+        let fit = PartFit::press(&plate, &pin).unwrap();
+        let fit = fit.in_round_hole().unwrap();
+        let open = found(answers_with(&shop, vec![plate, pin.clone()], vec![fit]));
+        open.iter()
+            .map(|a| (a.subject, a.verdict))
+            .collect::<Vec<_>>()
+    };
+    let fails = |subject| (subject, Verdict::Fails);
+    assert_eq!(judge(4.1), []);
+    // too loose, too tight, touching on every side, and as tight as a hole that prints true would need
+    assert_eq!(judge(4.2), [fails(Subject::Clearance)]);
+    assert_eq!(judge(4.05), [fails(Subject::Clearance)]);
+    assert_eq!(
+        judge(4.0),
+        [
+            (Subject::Overlap, Verdict::NotClear),
+            fails(Subject::Clearance),
+        ]
+    );
+    assert_eq!(
+        judge(3.95),
+        [fails(Subject::Overlap), fails(Subject::Clearance)]
+    );
+    let seat = PartFit::rests_on(&pin, &part("seat", &round(9.0, 1.0))).unwrap();
+    assert_says_fault(
+        &seat.in_round_hole().unwrap_err(),
+        "`in_round_hole` is only for a clearance or a press fit",
+    );
+}
+
+#[test]
+fn pressed_pins_of_a_seam_take_the_allowance_of_upright_holes() {
+    // the model has an overlap, a gap that a check cannot tell from none, and one that it can
+    for (press, gap) in [(-0.3, -0.2), (-0.09, 0.01), (0.0, 0.1)] {
+        let printer = Printer::unmeasured();
+        let printer = printer.with_gap(Fit::Press, mm(press)).unwrap();
+        for fixed in [false, true] {
+            let pins = crate::Joint::Pins(crate::Pins {
+                gap: Fit::Press.into(),
+                upright_holes: true,
+                fixed,
+                ..crate::Pins::default()
+            });
+            let whole = sdk(&span((-50.0, 50.0), (-30.0, 30.0), (0.0, 40.0)));
+            let cut = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
+            let seams = vec![crate::Seam::new(cut, pins).unwrap()];
+            let long = Part::split("long", &whole, seams);
+            let all = answers_with(&printer, vec![long.unwrap()], vec![]);
+            let fits = of(Subject::Clearance, all.clone());
+            assert!(!fits.is_empty());
+            for told in &fits {
+                assert_eq!(outcome(told), Some(Passed), "{told}");
+                // tight enough that 0.0 from touching cut faces cannot pass at 0.01 or 0.02 mm
+                assert!((number(told).unwrap() - gap).abs() < 0.002, "{told}");
+                if fixed && gap >= -0.02 {
+                    assert_says(told, ", with the second part moved by ");
+                }
+            }
+            assert_eq!(of(Subject::Overlap, found(all)), []);
+        }
+    }
+
+    // short overlapping fixed press pins must not pull into their tip chamfer
+    for (press, gap) in [(-0.15, -0.05), (-0.3, -0.2)] {
+        let printer = Printer::unmeasured()
+            .with_gap(Fit::Press, mm(press))
+            .unwrap();
+        let pins = crate::Joint::Pins(crate::Pins {
+            diameter: mm(6.0),
+            depth: mm(1.0),
+            gap: Fit::Press.into(),
+            upright_holes: true,
+            fixed: true,
+            ..crate::Pins::default()
+        });
+        let whole = sdk(&span((-50.0, 50.0), (-30.0, 30.0), (0.0, 40.0)));
+        let cut = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
+        let long = Part::split("long", &whole, vec![crate::Seam::new(cut, pins).unwrap()]).unwrap();
+        let all = answers_with(&printer, vec![long], vec![]);
+        let fits = of(Subject::Clearance, all.clone());
+        assert_eq!(fits.len(), 1);
+        assert_eq!(outcome(&fits[0]), Some(Passed), "{}", fits[0]);
+        assert!(
+            (number(&fits[0]).unwrap() - gap).abs() < 0.005,
+            "{}",
+            fits[0]
+        );
+        assert!(!fits[0].text.contains(", with the second part moved by "));
+        assert_eq!(of(Subject::Overlap, found(all)), []);
+    }
+}
+
+#[test]
+fn a_seam_whose_hole_allowance_leaves_no_gap_is_refused_unless_its_pins_press() {
+    // the holes print 0.2 mm wider across, which is more than a snug pin has for both sides
+    let printer = Printer::unmeasured();
+    let printer = printer.with_hole_allowance(mm(-0.2)).unwrap();
+    let cut = |class: Fit| {
+        let pins = crate::Joint::Pins(crate::Pins {
+            gap: class.into(),
+            upright_holes: true,
+            ..crate::Pins::default()
+        });
+        let whole = sdk(&span((-50.0, 50.0), (-30.0, 30.0), (0.0, 40.0)));
+        let middle = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
+        let seams = vec![crate::Seam::new(middle, pins).unwrap()];
+        let long = Part::split("long", &whole, seams).unwrap();
+        found(answers_with(&printer, vec![long], vec![]))
+    };
+    assert_eq!(printer.gap(Fit::Snug), mm(0.1));
+    let open = cut(Fit::Snug);
+    assert_eq!(open[0].subject, Subject::Pieces);
+    assert_says(&open[0], "leaves nothing of the gap");
+    assert_eq!(cut(Fit::Press), []);
 }
 
 #[test]
@@ -427,12 +554,16 @@ fn a_chosen_overlap_in_a_round_hole_is_the_one_after_printing() {
     // the facets count too
     assert_eq!(found(judge(5.1, 0.1, false)), []);
     // the hole prints 0.1 mm smaller on each side, so the model has less of the overlap, none, or a gap
-    for (radius, overlap) in [(5.1, 0.2), (5.0, 0.1), (4.95, 0.05)] {
+    for (radius, overlap, model) in [
+        (5.1, 0.2, "an overlap of 0.1 mm"),
+        (5.0, 0.1, "the two only touch"),
+        (4.95, 0.05, "a gap of 0.05 mm"),
+    ] {
         let all = judge(radius, overlap, true);
         assert_eq!(found(all.clone()), [], "{radius}");
         let told = of(Subject::Clearance, all).remove(0);
         let wanted = format!(
-            "wanted an overlap of {overlap} mm, and 0.1 mm for a hole that prints too small"
+            "wanted an overlap of {overlap} mm, and 0.1 mm for a hole that prints too small, so {model} in the model"
         );
         assert_eq!(told.text, wanted);
     }
@@ -469,8 +600,7 @@ fn an_overlap_that_parts_without_one_would_have_is_refused() {
     assert!(press(0.05).unwrap().pulled(spot(1.0, 0.0, 0.0)).is_err());
     // the overlap that the printer needs has no number of its own
     let class = PartFit::press(&a, &b).unwrap();
-    assert!(class.clone().within(exact(0.05)).is_err());
-    assert!(class.in_round_hole().is_err());
+    assert!(class.within(exact(0.05)).is_err());
     assert!(PartFit::press_by(&a, &a, mm(0.05)).is_err());
 }
 
@@ -509,7 +639,8 @@ fn each_class_of_a_lid_asks_for_what_the_printer_leaves() {
         let gap = printer.gap(class);
         let [a, b] = pair(0.0);
         let fit = PartFit::of_class(&a, &b, class, (gap, mm(0.0), mm(0.0))).unwrap();
-        assert_eq!(fit.rule == FitRule::Press, class == Fit::Press, "{class:?}");
+        let is_press = matches!(fit.rule, FitRule::Press { .. });
+        assert_eq!(is_press, class == Fit::Press, "{class:?}");
         let design = Design::new(&printer, vec![a, b], vec![fit], vec![]).unwrap();
         let answers = of(Subject::Clearance, answers_of(design));
         // that of a press fit is 0 on this printer
@@ -716,6 +847,211 @@ fn a_fit_with_a_part_that_is_cut_into_pieces_is_not_supported() {
     let told = rests(&[long.clone(), block.clone()], &block, &long);
     assert_eq!(told.verdict, Verdict::NotSupported);
     assert_says(&told, "long is no single part of the finished object");
+}
+
+#[test]
+fn a_fit_may_be_about_a_piece_or_a_pin_of_a_split_part() {
+    // the first piece ends at x = 0, where the second one begins
+    let long = cut_in_two();
+    let block = part("block", &cube(10.0, 10.0, 10.0, v3(25.0, 0.0, 15.0)));
+    let judge = |other: &Part, fit: PartFit| {
+        let parts = vec![long.clone(), other.clone()];
+        answers_with(&Printer::unmeasured(), parts, vec![fit])
+    };
+    for (number, came) in [(2, Passed), (1, Failed)] {
+        let fit = PartFit::rests_on(&block, long.piece(number).unwrap()).unwrap();
+        let told = of(Subject::RestsOn, judge(&block, fit)).remove(0);
+        assert_eq!(outcome(&told), Some(came), "{told}");
+        assert_eq!(told.id(), format!("rests-on:block+long-{number}"));
+    }
+
+    let wall = |gap: f64| {
+        part(
+            "wall",
+            &span((50.0 + gap, 60.0), (-10.0, 10.0), (0.0, 10.0)),
+        )
+    };
+    for (number, came, gap) in [(2, Passed, 0.2), (1, Failed, 50.2)] {
+        let piece = long.piece(number).unwrap();
+        let fit = PartFit::clearance(&piece, &wall(0.2), exact(0.2)).unwrap();
+        let all = of(Subject::Clearance, judge(&wall(0.2), fit));
+        let own = |a: &&Answer| a.id() == format!("clearance:long-{number}+wall");
+        let told = all.iter().find(own).unwrap();
+        assert_eq!(outcome(told), Some(came), "{told}");
+        // a cut and the way to the bed and back round the corners a little
+        assert!((told.measured.unwrap().value - gap).abs() < 1e-5, "{told}");
+    }
+
+    // only the piece that is pressed may overlap
+    for (number, wanted) in [
+        (2, vec![]),
+        (1, vec!["overlap:long-2+wall", "clearance:long-1+wall"]),
+    ] {
+        let piece = long.piece(number).unwrap();
+        let fit = PartFit::press_by(piece, &wall(-0.05), mm(0.05)).unwrap();
+        let open = found(judge(&wall(-0.05), fit));
+        let open: Vec<String> = open.iter().map(Answer::id).collect();
+        assert_eq!(open, wanted);
+    }
+
+    // the pin of the seam has the gap that the seam gave it, and a design may ask for another one
+    let (piece, pin) = (long.piece(1).unwrap(), long.pin(1).unwrap());
+    for (class, count) in [(Fit::Snug, 0), (Fit::Loose, 1)] {
+        let fit = PartFit::clearance(&piece, &pin, class).unwrap();
+        let open = found(judge(&block, fit));
+        assert_eq!(open.len(), count, "{open:?}");
+        assert!(open.iter().all(|a| a.id() == "clearance:long-1+long-pin-1"));
+    }
+}
+
+#[test]
+fn a_piece_or_a_pin_that_is_not_there_never_holds() {
+    let long = cut_in_two();
+    let block = part("block", &cube(10.0, 10.0, 10.0, v3(25.0, 0.0, 15.0)));
+    let told = |long: &Part, item: crate::PartItem| {
+        let fit = PartFit::rests_on(&block, item).unwrap();
+        let parts = vec![long.clone(), block.clone()];
+        let all = answers_with(&Printer::unmeasured(), parts, vec![fit]);
+        of(Subject::RestsOn, all).remove(0)
+    };
+    for (item, text, name) in [
+        (
+            long.piece(3),
+            "long is cut into 2 pieces, and there is no piece 3",
+            "long-3",
+        ),
+        (
+            long.pin(3),
+            "long has 2 loose pins, and there is no pin 3",
+            "long-pin-3",
+        ),
+        (
+            long.piece(usize::MAX),
+            "long is cut into 2 pieces, and there is no piece 18446744073709551615",
+            "long-18446744073709551615",
+        ),
+    ] {
+        let own = told(&long, item.unwrap());
+        assert_eq!((own.verdict, number(&own)), (Verdict::Fails, None));
+        assert_says(&own, text);
+        assert_eq!(own.id(), format!("rests-on:block+{name}"));
+    }
+    let whole = rests(&[long.clone(), block.clone()], &block, &long);
+    assert_says(
+        &whole,
+        "It is cut into 2 pieces, and no check looks at a fit with all of them",
+    );
+
+    // nobody can compare a piece of a part that cannot be cut
+    let middle = crate::Plane::facing(crate::Point3::ORIGIN, crate::Direction::X).unwrap();
+    let thick = crate::Joint::Pins(crate::Pins {
+        diameter: mm(30.0),
+        ..crate::Pins::default()
+    });
+    let whole = sdk(&cube(100.0, 20.0, 10.0, v3(0.0, 0.0, 5.0)));
+    let seam = crate::Seam::new(middle, thick).unwrap();
+    let uncut = Part::split("long", &whole, vec![seam]).unwrap();
+    let own = told(&uncut, uncut.piece(1).unwrap());
+    assert_eq!((own.verdict, number(&own)), (Verdict::NotSupported, None));
+    assert_says(&own, "It could not be made");
+
+    // a piece or pin whose numbered name would exceed the 60-byte limit is refused up front so
+    // it can never fall back to the bare part name
+    let name_55 = "a".repeat(55);
+    let seam = crate::Seam::new(middle, crate::Joint::Flat).unwrap();
+    let long_name = Part::split(&name_55, &whole, vec![seam]).unwrap();
+    let own = told(&long_name, long_name.piece(3).unwrap());
+    assert_eq!(own.id(), format!("rests-on:block+{name_55}-3"));
+    assert_eq!(
+        long_name.pin(1).unwrap_err().code,
+        crate::fault::FaultCode::BadName
+    );
+    assert_eq!(
+        long_name.piece(usize::MAX).unwrap_err().code,
+        crate::fault::FaultCode::BadName
+    );
+}
+
+#[test]
+fn an_exception_for_a_missing_piece_leaves_its_answer_a_failing_one() {
+    let long = cut_in_two();
+    let block = part("block", &cube(10.0, 10.0, 10.0, v3(25.0, 0.0, 15.0)));
+    let on =
+        |item: crate::Result<crate::PartItem>| PartFit::rests_on(&block, item.unwrap()).unwrap();
+    let fits = vec![on(long.piece(3)), on(long.pin(3))];
+    let parts = vec![long.clone(), block.clone()];
+    let design = crate::Design::new(&Printer::unmeasured(), parts, fits, vec![]).unwrap();
+    let verify = |ids: &[&str]| {
+        design
+            .clone()
+            .verify(&Exceptions::named(ids.iter().copied()))
+    };
+
+    let ids = ["rests-on:block+long-3", "rests-on:block+long-pin-3"];
+    let open = |ids: &[&str]| {
+        let refused = verify(ids).unwrap_err();
+        refused.report.open().map(Answer::id).collect::<Vec<_>>()
+    };
+    assert_eq!(open(&[]), ids);
+    assert_eq!(open(&ids[..1]), ids[1..]);
+    assert_eq!(open(&ids[1..]), ids[..1]);
+    // the whole part is something else, so this is about nothing
+    assert_eq!(
+        verify(&["rests-on:block+long"]).unwrap_err().unknown.len(),
+        1
+    );
+
+    let verified = verify(&ids).unwrap();
+    let report = verified.report();
+    assert_eq!(report.exceptions, ids);
+    for id in ids {
+        let own = report.answers.iter().find(|a| a.id() == id).unwrap();
+        assert_eq!((own.verdict, own.measured), (Verdict::Fails, None));
+        assert!(
+            report
+                .to_string()
+                .contains(&format!("fails (excepted) {own}"))
+        );
+    }
+}
+
+#[test]
+fn a_piece_or_a_pin_that_no_split_can_have_is_refused() {
+    let long = cut_in_two();
+    let block = part("block", &cube(10.0, 10.0, 10.0, v3(25.0, 0.0, 15.0)));
+    for (item, reason) in [
+        (
+            long.piece(0),
+            "each piece has a number, and the first one is 1",
+        ),
+        (long.pin(0), "each pin has a number, and the first one is 1"),
+        (
+            block.piece(1),
+            "it is one piece without a seam, so it has no piece 1",
+        ),
+        (
+            block.pin(2),
+            "it is one piece without a seam, so it has no pin 2",
+        ),
+    ] {
+        assert_eq!(item.unwrap_err().reason, reason);
+    }
+    let (first, second) = (long.piece(1).unwrap(), long.piece(2).unwrap());
+    let same = PartFit::press(&first, &first).unwrap_err();
+    assert_eq!(same.reason, "both sides are the same piece or pin");
+    let whole = PartFit::clearance(&long, &first, exact(0.3)).unwrap_err();
+    assert!(whole.reason.contains("`piece` and `pin` name"), "{whole}");
+    // the first pin is no first piece
+    assert!(PartFit::press(&first, long.pin(1).unwrap()).is_ok());
+
+    // the design has another part of that name, which nobody cuts
+    let fit = PartFit::clearance(&first, &second, exact(0.3)).unwrap();
+    let whole = part("long", &cube(100.0, 20.0, 10.0, v3(0.0, 0.0, 5.0)));
+    let made = Design::new(&Printer::unmeasured(), vec![whole], vec![fit], vec![]);
+    assert_eq!(
+        made.unwrap_err().reason,
+        "it is one piece without a seam, so it has no piece 1"
+    );
 }
 
 #[test]
