@@ -280,7 +280,7 @@ fn each_wrong_size_is_told_by_itself_and_all_of_them_in_one_run() {
     // both are right by themselves, and the model says why they do not go together
     let crowded = shelf(&["holes=7"]);
     let why = "error[refused]: each hole takes 10 mm of the width\n";
-    assert_has(&crowded, &[why, "refused: 1 error,"]);
+    assert_has(&crowded, &[why, "refused by the model itself,"]);
     let long = shelf(&["width=300mm", "legs=false"]);
     assert_has(
         &long,
@@ -346,7 +346,12 @@ fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
     assert!(!text.contains("--except bed:block"), "{text}");
     // it says itself what helps, and a hint with the same words only makes the answer longer
     assert!(!text.contains("hint: for bed:block"), "{text}");
-    assert_eq!(text.matches("over the edge").count(), 1, "{text}");
+    assert_eq!(
+        text.matches("22mm (should be at most 0mm) over the edge")
+            .count(),
+        1,
+        "{text}"
+    );
     let except = ["--except", "bed:block"];
     let wide = [&["check", "block.bcad", "width=300mm"][..], &except].concat();
     let (_, text) = folder.told(&wide);
@@ -373,7 +378,13 @@ fn an_exception_that_names_no_requirement_is_an_error() {
     );
     // one run tells about the wrong name and about the part
     let (_, text) = with("contact:blok", &["width=300mm"]);
-    assert_has(&text, &["so that bed:block holds", "unknown_exception"]);
+    assert_has(
+        &text,
+        &[
+            "fails bed:block: 22mm (should be at most 0mm) over the edge",
+            "unknown_exception",
+        ],
+    );
     let (exit, text) = with("nonsense", &[]);
     assert_eq!(exit, 1);
     assert_has(&text, &["The requirements are ", "bed:block, "]);

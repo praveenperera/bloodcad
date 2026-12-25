@@ -60,6 +60,7 @@ part stand: size (81.6mm, 18.6mm, 25mm), from (-40.8mm, -9.3mm, 0mm), volume 330
 ..
 note nobody has measured these values of the printer, so they are defaults: ..
 digest ..
+11 hold
 ok, ..
 ```
 
