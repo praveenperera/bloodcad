@@ -1,9 +1,11 @@
 //! Which round faces look along a direction, and which go around it and look nowhere
 
+use std::f64::consts::PI;
+
 use bloodcad_kernel::{
-    Affine, ChamferSize, Direction, FaceFinder, FinderOrder, Loop, Mesh, ORIGIN, Profile,
+    Affine, ChamferSize, Curve, Direction, FaceFinder, FinderOrder, Loop, Mesh, ORIGIN, Profile,
     RingOptions, RoundOptions, Solid, Surface, Tolerance, Topology, V3, cone, cylinder, revolve,
-    sphere, torus, v2, v3,
+    sphere, v2, v3,
 };
 
 use super::support::{assert_near, rod, shifted, stood};
@@ -76,13 +78,14 @@ fn the_shoulder_of_a_bottle_looks_nowhere() {
 
 #[test]
 fn a_cap_over_its_axis_looks_along_it() {
-    let foot = cylinder(20.0, 10.0, RoundOptions::default()).unwrap();
+    // tall enough that the lower half of the ball stays inside the foot
+    let foot = cylinder(20.0, 25.0, RoundOptions::default()).unwrap();
     let ball = sphere(20.0, RingOptions::default()).unwrap();
-    let domed = topped(&foot, &ball, 10.0);
+    let domed = topped(&foot, &ball, 25.0);
     let tip = topped(
         &foot,
         &cone(20.0, 0.0, 10.0, RoundOptions::default()).unwrap(),
-        10.0,
+        25.0,
     );
     // a hole beside the axis changes the mean, and does not make a ring of the dome
     let beside = rod(2.0, 100.0, v3(12.0, 0.0, 0.0), UP);
@@ -102,7 +105,7 @@ fn a_cap_over_its_axis_looks_along_it() {
         assert_eq!(cap.angle_to(UP) < 1e-6, is_straight, "{name}: {cap:?}");
     }
     // with a neck in the middle the dome goes around it
-    let neck = cylinder(5.0, 40.0, RoundOptions::default()).unwrap();
+    let neck = cylinder(5.0, 55.0, RoundOptions::default()).unwrap();
     let t_of = topped(&domed, &neck, 0.0);
     let t = t_of.topology().unwrap();
     let dome = t.find_face(&FaceFinder::new().sphere()).unwrap();
@@ -122,10 +125,34 @@ fn a_broken_rim_does_not_come_along_with_its_top() {
     let rim = t.pick_edges(rim).unwrap();
     let sharp = rod.chamfer(&rim, ChamferSize::Even(2.0), None).unwrap();
     let round = rod.fillet(&rim, 2.0, STANDARD).unwrap();
-    // a rim like that of a cup, which turns over from the inside to the outside
-    let tube = rod.cut(&cylinder(6.0, 20.0, RoundOptions::default()).unwrap());
-    let ring = torus(8.0, 2.0, RingOptions::default()).unwrap();
-    let cup = topped(&tube.unwrap(), &ring, 10.0);
+    // a rim like that of a cup, which turns over from the inside to the outside as a torus
+    let wall = Loop::from_curves(&[
+        Curve::Line {
+            from: v2(6.0, 0.0),
+            to: v2(10.0, 0.0),
+        },
+        Curve::Line {
+            from: v2(10.0, 0.0),
+            to: v2(10.0, 10.0),
+        },
+        Curve::Arc {
+            from: v2(10.0, 10.0),
+            to: v2(6.0, 10.0),
+            center: v2(8.0, 10.0),
+            u: v2(2.0, 0.0),
+            v: v2(0.0, 2.0),
+            start: 0.0,
+            sweep: PI,
+        },
+        Curve::Line {
+            from: v2(6.0, 10.0),
+            to: v2(6.0, 0.0),
+        },
+    ])
+    .unwrap();
+    let cup = revolve(&Profile::new(wall).unwrap(), 360.0, STANDARD).unwrap();
+    let cup_t = cup.topology().unwrap();
+    assert!(cup_t.find_face(&FaceFinder::new().torus()).is_ok());
     for (name, s, tops) in [("chamfer", sharp, 1), ("fillet", round, 1), ("cup", cup, 0)] {
         for (from, s) in [("built", &s), ("file", &as_from_a_file(&s))] {
             let t = s.topology().unwrap();
