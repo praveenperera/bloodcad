@@ -17,7 +17,7 @@ repository stay as the reference that results are compared with.
 | `view` | pictures of parts as PNG files, the self-contained offline HTML 3D viewer, and the program that builds both | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `feruscad` |
-| `cli` | the `feruscad` command | all |
+| `cli` | the `feruscad` command, with the presets of printers | all |
 | `models` | five of the models in `models/` as Rust programs, to compare both ways | `feruscad` |
 | `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
@@ -135,6 +135,9 @@ Inputs (declared sizes with ranges) + Printer
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and
   no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
   built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
+- The presets of `feruscad init` are in `cli/src/presets.rs`, and hold only what the maker of a printer says: its bed, and the first layer of
+  the usual nozzle. Whatever stands in a profile counts as measured, so fits, holes and the spread of the first layer stay out of them, and
+  the report goes on to name these as defaults
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

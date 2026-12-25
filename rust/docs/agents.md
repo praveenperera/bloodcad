@@ -16,7 +16,7 @@ writes the files for the slicer. If the command is missing, [install it](start.m
 
    Ask `guide` for a task, and `calls` for a word: alone it prints more than 1700 lines. The list at the top of
    [recipes.md](recipes.md) has the names of all short programs.
-3. **Go on in small steps.** `feruscad new clip` writes a box with a lid to begin with. Make the main body, `check` it, then add one feature after the other.
+3. **Go on in small steps.** `feruscad new clip` writes a box with a lid to begin with, and `feruscad init --list` shows the printers that `init --printer` writes a profile for. Make the main body, `check` it, then add one feature after the other.
 4. **Fix the model, never the check.** The hint of an error is mostly the line to write. `--except` goes on without an answer that you
    could not get. Use it only when the person agrees.
 

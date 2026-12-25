@@ -47,6 +47,15 @@ pub fn put(path: &Path, contents: &[u8]) -> io::Result<()> {
     beside.take_place_of(path)
 }
 
+/// Writes a file, unless something of this name is there. What stops halfway leaves nothing behind
+pub fn create(path: &Path, text: &str) -> io::Result<()> {
+    will_write(path, text.as_bytes());
+    let mut file = File::create_new(path)?;
+    file.write_all(text.as_bytes()).inspect_err(|_| {
+        let _ = fs::remove_file(path);
+    })
+}
+
 /// A file beside the one it is going to replace. It goes away unless it takes that place
 struct Beside {
     path: PathBuf,

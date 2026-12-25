@@ -191,7 +191,8 @@ for the rod in front of them.
 Each value is the number at the slot or hole, divided by 100. Slot 15 is 0.15 mm. Only `press` may be less than 0.03 mm, and no value may
 be smaller than the one above it. [Printers](printers.md#print-the-calibration-plate) says what the seven small feet are for.
 
-Write what you found into a file `printer.json` beside your models, with the size of your bed. The numbers here are only an example:
+Write what you found into a file `printer.json` beside your models, with the size of your bed. `feruscad init --list` shows printers whose
+bed is known already, and with `--printer` in place of `--list` it writes the file for one of them, without any of the values above. The numbers here are only an example:
 
 ```json printer.json
 {

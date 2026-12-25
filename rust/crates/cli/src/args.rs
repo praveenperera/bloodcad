@@ -54,6 +54,8 @@ pub enum Command {
     Measure(MeasureArgs),
     /// Look something up: a task in a few words, a call, an error, or a section of the guide. Without a topic, say what there is
     Guide(GuideArgs),
+    /// Set a folder up for a printer: its profile, and a first model if there is none yet
+    Init(InitArgs),
     /// Start a model from a box with a lid
     New(NewArgs),
     /// Write the files of a plate that measures a printer. What it shows goes into printer.json
@@ -84,6 +86,7 @@ impl Command {
             Self::Listing { file, .. } => vec![file.clone()],
             Self::Measure(own) => own.files.clone(),
             Self::New(_)
+            | Self::Init(_)
             | Self::Calibrate(_)
             | Self::Guide(_)
             | Self::Notices { .. }
@@ -102,6 +105,7 @@ impl Command {
             Self::Measure(own) => own.json,
             Self::Guide(own) => own.json,
             Self::New(own) => own.json,
+            Self::Init(own) => own.json,
             Self::Calibrate(own) => own.json,
             Self::Fmt { json, .. }
             | Self::Explain { json, .. }
@@ -151,6 +155,25 @@ pub struct GuideArgs {
 pub struct NewArgs {
     /// The name of the part, such as cable-clip. It makes cable-clip.fcad
     pub name: PathBuf,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct InitArgs {
+    /// The folder of your models. It is made if it is not there
+    #[arg(value_name = "FOLDER", default_value = ".")]
+    pub folder: PathBuf,
+    /// The printer, such as bambu-p1s. Without it, the profile has a name and nothing else, and all values are defaults
+    #[arg(long, value_name = "PRESET")]
+    pub printer: Option<String>,
+    /// Write no model
+    #[arg(long)]
+    pub printer_only: bool,
+    /// List the printers and write nothing
+    #[arg(long, conflicts_with_all = ["printer", "printer_only", "folder"])]
+    pub list: bool,
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,

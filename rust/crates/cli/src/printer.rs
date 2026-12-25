@@ -12,7 +12,7 @@ use crate::file::read;
 use crate::show::failure;
 
 /// The profile that is used without a word of the caller, if it lies beside the model
-const FILE: &str = "printer.json";
+pub const FILE: &str = "printer.json";
 
 /// The printer of a run
 pub struct Chosen {
@@ -119,7 +119,8 @@ impl Chosen {
     }
 }
 
-fn profile(path: &Path) -> Result<Printer, String> {
+/// Reads a profile, or says what is wrong with it
+pub fn profile(path: &Path) -> Result<Printer, String> {
     let name = path.display();
     let bytes = read(path).map_err(|error| format!("{name} cannot be read: {error}"))?;
     let text = String::from_utf8(bytes).map_err(|_| format!("{name} is no text in UTF-8"))?;

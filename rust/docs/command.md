@@ -3,6 +3,7 @@
 Every command and what it is for. `feruscad check --help` lists the options of one.
 
 ```sh
+feruscad init --printer bambu-p1s                                   # printer.json, and a first model if the folder has none
 feruscad list models/starter.fcad                                    # its sizes, with defaults, ranges and what they are for
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
 feruscad check models/starter.fcad --file sizes.json                # sizes from a file
@@ -21,6 +22,20 @@ feruscad guide round edges                                          # the sectio
 feruscad fmt models/starter.fcad                                    # format in place
 feruscad notices                                                    # whose work is in the program, with its licences
 ```
+
+## A folder for a printer
+
+`init [FOLDER]` writes `printer.json`, and `starter.fcad`, a box with a lid, if the folder has no `.fcad` file. `--printer-only` leaves the
+model out. Without a folder it is the one where you are, and one that is not there is made. `--printer` takes one of the printers that
+`init --list` shows, and [printers.md](printers.md#start-from-a-known-printer) says what a preset knows and what it does not.
+
+Nothing of yours is replaced. A `printer.json` that is there stays, unless `init` wrote it and nobody has changed it since: then
+`--printer` puts another preset in its place.
+
+The JSON has `ok`, `folder`, `printer`, `model`, `next` and `problems`. `state` of `printer` is `written`, `replaced` or `kept`, and that of
+`model` is `written`, `kept` or `left_out`. `preset` is `null` when another profile stays than the one that you named. `unmeasured` lists the
+values of the profile in use that are defaults, and `next` has the commands to go on with. `init --list --json` has `presets`, each with
+`preset`, `name`, `bed_mm`, `nozzle_mm`, `first_layer_mm` and `note`.
 
 ## The printer
 
