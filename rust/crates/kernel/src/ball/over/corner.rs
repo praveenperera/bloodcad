@@ -24,6 +24,12 @@ const CORNER_SLACK: f64 = 0.0075;
 /// angle, the root of 3 for three, and 2 for two walls at 60 degrees
 const SHARPEST: f64 = -0.501;
 
+/// F in the narrowest corner that is one, with room for rounding. It is the root of 5 for two walls
+/// at 60 degrees with a floor that is square to both, where a ball is 39.2 percent wider at most.
+/// Three walls that all lean toward each other leave more room, up to nearly twice the limit in
+/// front of the point of a spike, and a ball counts there
+const NARROWEST: f64 = 2.24;
+
 /// Walls that turn by less than 35 degrees from each other are on one side of a corner, like the
 /// facets of a round wall, as the cosine between their directions. No peg with equal sides turns by
 /// this much, so rounding does not decide about one
@@ -74,13 +80,16 @@ impl Search<'_> {
         let Some(around) = patch.around_ways().filter(|_| !walls.is_empty()) else {
             return Ok(None);
         };
+        // for a step of one from each wall
+        let far = way_beyond(&walls.iter().map(|w| (w.inward, 1.0)).collect::<Vec<_>>());
+        let Some(far) = far.map(V3::len).filter(|&far| far <= NARROWEST) else {
+            return Ok(None);
+        };
         let deep = self.pressed_by();
         let to_beyond = |middle: V3| {
             let missing = walls.iter().map(|w| (w.inward, deep - w.height(middle)));
             way_beyond(&missing.collect::<Vec<_>>())
         };
-        // the same for a step of one from each wall
-        let far = way_beyond(&walls.iter().map(|w| (w.inward, 1.0)).collect::<Vec<_>>()).len();
         let most = deep * far / (1.0 + far);
         let ends = [self.radius, most];
         let ways = around.iter().flat_map(|&w| ends.map(|radius| w * radius));
@@ -90,7 +99,10 @@ impl Search<'_> {
         // one place beyond the walls, and a box around it and all balls that lies along the patch
         let (way, middle) = (patch.way().0, patch.middle());
         let place = middle + way * most;
-        let place = place + to_beyond(place);
+        let Some(beyond) = to_beyond(place) else {
+            return Ok(None);
+        };
+        let place = place + beyond;
         let long = patch.longest();
         let long = long - way * long.dot(way);
         let (long, aside) = if long.len() > ROUNDING {
@@ -282,11 +294,12 @@ fn way_by(wanted: &[(V3, f64)]) -> Option<V3> {
 }
 
 /// The shortest way to a place that is farther than the limit from all walls. For each wall, there is
-/// the direction away from it and how much is missing to the limit
+/// the direction away from it and how much is missing to the limit. None when nobody found it, as for
+/// three walls that nearly share a line
 ///
 /// Two or three walls decide it. Leaving the others out only makes the way shorter, so the longest
-/// one of all choices is right
-fn way_beyond(missing: &[(V3, f64)]) -> V3 {
+/// one of all choices is right when it gets past all walls
+pub(super) fn way_beyond(missing: &[(V3, f64)]) -> Option<V3> {
     let mut longest = ORIGIN;
     let mut offer = |way: V3| {
         if way.len() > longest.len() {
@@ -320,7 +333,8 @@ fn way_beyond(missing: &[(V3, f64)]) -> V3 {
             }
         }
     }
-    longest
+    let is_past = |&(a, x): &(V3, f64)| longest.dot(a) >= x - ROUNDING / 2.0;
+    missing.iter().all(is_past).then_some(longest)
 }
 
 /// Whether a triangle has a place that is on the inner side of all planes, each with the direction to

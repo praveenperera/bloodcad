@@ -5,7 +5,7 @@ use std::f64::consts::TAU;
 use bloodcad_kernel::{
     Affine, BallOver, BoxPosition, InnerBall, ORIGIN, PressedCorners, RoundOptions, Solid, V3,
     block, cone, cylinder,
-    trig::{atan, atan2, cos, sin},
+    trig::{atan, atan2, cos, sin, tan},
     v3,
 };
 
@@ -318,6 +318,7 @@ fn compare(first: u64, count: u64) -> usize {
                         ..
                     } => {
                         assert!(real <= in_corner + 1e-7, "{at}: at most {in_corner}");
+                        assert!(in_corner < 0.7 * most, "{at}: {in_corner} over {most}");
                         for b in balls.iter().filter(|b| b.radius > elsewhere) {
                             let limit = corner_limit(b, &all, most * 1.0075);
                             let is_left_out = limit.is_some_and(|x| 2.0 * b.radius <= x + 1e-5);
@@ -500,4 +501,38 @@ fn ribs_that_cross_between_two_skins_are_found() {
         );
         assert!(has_none_over(&common, 0.15, corners));
     }
+}
+
+#[test]
+fn three_walls_leave_room_for_a_ball_that_is_40_percent_wider_at_most() {
+    // a peg with three sides that is pressed to the floor of its hole: two walls at 60 degrees, and
+    // the floor square to both
+    let around = slab(20.0, 20.0, 10.0, 0.0);
+    let hole = around.cut(&prism(3, 2.0, 10.0, 2.0)).unwrap();
+    let common = hole.intersect(&prism(3, 2.1, 9.0, 1.9)).unwrap();
+    let found = common.ball_over(0.05, PressedCorners::LeaveOut).unwrap();
+    let BallOver::OnlyInCorners { most, corner, .. } = found else {
+        panic!("{found:?}");
+    };
+    assert!(most > 1.38 * 0.05 && most < 1.4 * 0.05, "{most}");
+    assert!(corner.z < 2.1, "{corner:?}");
+
+    // a spike in a hole of the same shape. In front of its point, a ball is as wide as two skins
+    let spike = |z: f64| {
+        let high = 1.0 / tan(1f64.to_radians());
+        let foot = prism(3, 1.0, 1.0, z - 1.0);
+        let corners = foot.points().iter().filter(|p| p.z > z - 0.5).copied();
+        let all: Vec<V3> = corners.chain([v3(0.0, 0.0, z + high)]).collect();
+        Solid::hull_of_points(&all).unwrap()
+    };
+    let common = spike(0.0)
+        .cut(&spike(-0.1 / sin(1f64.to_radians())))
+        .unwrap();
+    // the skins are 0.1 mm thick, so 0.07 mm exceeds every two-wall edge and only the point holds a
+    // wider ball
+    let found = common.ball_over(0.07, PressedCorners::LeaveOut).unwrap();
+    assert!(
+        matches!(found, BallOver::Found(b) if b.radius > 0.07),
+        "{found:?}"
+    );
 }

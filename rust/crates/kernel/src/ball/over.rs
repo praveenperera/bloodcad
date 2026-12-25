@@ -14,12 +14,15 @@
 
 mod corner;
 mod patch;
+#[cfg(test)]
+mod tests;
 
 use self::corner::LeftOut;
 use self::patch::Patch;
 use crate::ball::{InnerBall, facet_gap2};
 use crate::bounds::Bounds;
 use crate::budget::{Limit, step};
+use crate::bulge::across_line;
 use crate::gap::triangle_gap2;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::nearest::closest_on_triangle;
@@ -65,8 +68,10 @@ pub enum PressedCorners {
     /// Two skins that are as thick as the limit and meet at a right angle leave room for a ball that
     /// is 17 percent wider, and three of them for one that is 27 percent wider. With what the search
     /// needs to end, 18 and 28 percent pass there. It is less at wider angles and more at sharper
-    /// ones, up to 34 percent between two walls at 60 degrees. All other balls count in full: next to
-    /// one wall, between opposite ones, and between those that meet at less than 60 degrees. A wall
+    /// ones, up to 34 percent between two walls at 60 degrees, and up to 40 percent where a floor
+    /// that is square to both meets them. All other balls count in full: next to one wall, between
+    /// opposite ones, between those that meet at less than 60 degrees, and in front of a point whose
+    /// walls leave more room than that, such as that of a spike with three sides. A wall
     /// that is not pressed by at most the limit beside the corner makes no corner, such as the end of
     /// a peg or the side of a tooth
     LeaveOut,
@@ -244,6 +249,7 @@ impl<'s> Search<'s> {
         open.extend(self.facets());
         open.retain(is_searched);
         let mut left = MOST_PATCHES + open.len();
+        let mut unknown = None;
         while let Some(patch) = open.pop() {
             step(1)?;
             if left == 0 {
@@ -255,12 +261,16 @@ impl<'s> Search<'s> {
                 Look::Done => {}
                 Look::Found(ball) => return Ok(BallOver::Found(ball)),
                 Look::Cut(halves) => open.extend(halves.into_iter().filter(is_searched)),
-                Look::TooSmall => return Ok(BallOver::Unclear(patch.middle())),
+                // another place may still tell that one fits
+                Look::TooSmall => unknown = Some(patch.middle()),
             }
         }
-        Ok(BallOver::Nowhere {
-            most: self.radius + 2.0 * LOOSE,
-        })
+        Ok(unknown.map_or(
+            BallOver::Nowhere {
+                most: self.radius + 2.0 * LOOSE,
+            },
+            BallOver::Unclear,
+        ))
     }
 
     fn facets(&self) -> impl Iterator<Item = Patch> + '_ {
@@ -268,19 +278,30 @@ impl<'s> Search<'s> {
         self.solid.triangles().map(facet)
     }
 
-    /// Whether the surface bends into the material at an edge, by more than what [`LOOSE`] takes
+    /// Whether the surface bends into the material at an edge, by more than rounding
     fn bends_inward(&self, h: Side) -> bool {
         let other = self.solid.pair()[h];
         let (own, next) = (self.inward[h.triangle()], self.inward[other.triangle()]);
         let along = self.solid.corner(h.after()) - self.solid.corner(h);
-        let is_flat = (own - next).len() * self.radius < LOOSE / 4.0;
+        let is_flat = (own - next).len() < ROUNDING;
         !is_flat && own.cross(next).dot(along) <= ROUNDING * along.len()
+    }
+
+    /// Whether an edge bends by so little that a ball which touches it hardly moves when it touches
+    /// one of the facets instead. That takes no more than a part of [`LOOSE`]
+    ///
+    /// The tips at its ends need more than that: two other edges of one may point in opposite
+    /// directions, and then a ball may turn far around it while each edge bends by nearly nothing
+    fn is_nearly_flat(&self, h: Side) -> bool {
+        let other = self.solid.pair()[h];
+        let (own, next) = (self.inward[h.triangle()], self.inward[other.triangle()]);
+        (own - next).len() * (self.radius + LOOSE) < LOOSE / 4.0
     }
 
     fn edges(&self) -> impl Iterator<Item = Patch> + '_ {
         let sides = self.solid.pair().numbered();
         sides
-            .filter(|&(h, &other)| h < other && self.bends_inward(h))
+            .filter(|&(h, &other)| h < other && self.bends_inward(h) && !self.is_nearly_flat(h))
             .flat_map(|(h, &other)| {
                 let ends = [self.solid.corner(h), self.solid.corner(h.after())];
                 let along = (ends[1] - ends[0]).unit();
@@ -316,10 +337,9 @@ impl<'s> Search<'s> {
         }
         let mut found = Vec::new();
         for (point, around) in around.numbered().filter(|(_, a)| !a.is_empty()) {
-            step(around.len() * around.len())?;
             let at = self.solid.points()[point];
             found.extend(
-                ways_from(around)
+                ways_from(around)?
                     .into_iter()
                     .map(|w| Patch::new(vec![at], w.to_vec())),
             );
@@ -363,8 +383,11 @@ impl<'s> Search<'s> {
             return Ok(Look::Found(self.grown(at, way, least)?));
         }
         if patch.longest().len().max(spread * least) < LOOSE / 8.0 {
-            // the ball in the middle is cut, and the others are nearly the same one
-            return Ok(if is_free { Look::TooSmall } else { Look::Done });
+            // the ball in the middle is cut by a hair, and one at the end may not be. Nobody asks for
+            // one that is smaller than what the answer promises
+            let promised = self.radius + 2.0 * LOOSE;
+            let is_done = !is_free && matches!(self.way_of(patch, promised)?, Way::Blocked);
+            return Ok(if is_done { Look::Done } else { Look::TooSmall });
         }
         if is_corner {
             return self.cut_at_end(patch);
@@ -538,32 +561,42 @@ enum Look {
 ///
 /// None when there are only the directions of an arc or a single one, which belong to an edge or a
 /// facet
-fn ways_from(around: &[V3]) -> Vec<[V3; 3]> {
+fn ways_from(around: &[V3]) -> Result<Vec<[V3; 3]>, Limit> {
     let mut corners: Vec<V3> = Vec::new();
     for (i, &a) in around.iter().enumerate() {
         for &b in &around[i + 1..] {
             let way = a.cross(b);
             if way.len() < 1e-9 {
+                step(1)?;
                 continue;
             }
             for way in [way.unit(), way.unit() * -1.0] {
-                if around.iter().all(|e| e.dot(way) <= ROUNDING)
-                    && corners.iter().all(|c| (*c - way).len() > ROUNDING)
-                {
+                let ahead = around.iter().position(|e| e.dot(way) > ROUNDING);
+                step(ahead.unwrap_or(around.len() + corners.len()))?;
+                if ahead.is_none() && corners.iter().all(|c| (*c - way).len() > ROUNDING) {
                     corners.push(way);
                 }
             }
         }
     }
     if corners.len() < 3 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let middle = corners.iter().fold(ORIGIN, |sum, &c| sum + c).unit();
-    let u = (corners[0] - middle * corners[0].dot(middle)).unit();
-    let v = middle.cross(u);
+    // at the tip of a thin blade, some corners are nearly opposite to each other, and their sum tells
+    // nothing about the middle. Straight away from the edges is another choice
+    let sums = [
+        corners.iter().fold(ORIGIN, |sum, &c| sum + c).unit(),
+        around.iter().fold(ORIGIN, |sum, &e| sum - e).unit(),
+    ];
+    let nearest = |way: V3| around.iter().map(|e| e.dot(way)).fold(-1.0, f64::max);
+    let middle = if nearest(sums[1]) < nearest(sums[0]) {
+        sums[1]
+    } else {
+        sums[0]
+    };
+    let (u, v) = across_line(middle);
     let turn = |c: &V3| crate::trig::atan2(c.dot(v), c.dot(u));
     corners.sort_by(|a, b| turn(a).total_cmp(&turn(b)));
-    (0..corners.len())
-        .map(|i| [middle, corners[i], corners[(i + 1) % corners.len()]])
-        .collect()
+    let pieces = (0..corners.len()).map(|i| [middle, corners[i], corners[(i + 1) % corners.len()]]);
+    Ok(pieces.collect())
 }
