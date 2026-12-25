@@ -40,13 +40,17 @@ impl Workshop<'_> {
         if why == Slide::InPlane && !(self.keeps_open(h, &fan)? && self.keeps_borders(h, &fan)) {
             return Ok(false);
         }
-        let around = fan.iter().flat_map(|&k| [k, k.after()]);
+        // the two triangles along `h` go away, so only what stays around its start moves
+        let around = fan
+            .iter()
+            .filter(|&&k| k.triangle() != h.triangle() && k.triangle() != g.triangle())
+            .flat_map(|&k| [k, k.after(), k.before()]);
         let Some(far) = self.moved_on(around, way) else {
             return Ok(false);
         };
         // all triangles that this moves have the goal as a corner
         let goal = self.corners[h.after()];
-        self.strayed[goal] = far;
+        self.strayed[goal] = self.strayed[goal].max(far);
         self.close_edge(h, &fan, why)?;
         Ok(true)
     }

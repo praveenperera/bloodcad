@@ -496,7 +496,7 @@ impl Workshop<'_> {
         let (height, normal) = height_and_normal(b, a, d);
         // two slivers side by side have no direction to keep, only a shorter edge to gain
         if height <= self.speck {
-            return (d - c).len() < 0.9 * (b - a).len() && self.swap_sliver(h);
+            return (d - c).len() < 0.9 * (b - a).len() && self.swap_sliver(h, None);
         }
         if self.bends(g.triangle(), c) {
             return false;
@@ -517,22 +517,28 @@ impl Workshop<'_> {
         if one.0 <= self.speck && two.0 <= self.speck && (b - a).len() < 0.9 * (d - c).len() {
             return false;
         }
-        self.swap_sliver(h)
+        self.swap_sliver(h, Some(normal))
     }
 
     /// Swaps the long side of a sliver. It covers next to nothing, so its place goes to the neighbor
-    fn swap_sliver(&mut self, h: Side) -> bool {
+    fn swap_sliver(&mut self, h: Side, neighbor_normal: Option<V3>) -> bool {
         let g = self.pair[h];
-        let base = self.edge(h);
-        let height = base.cross(self.edge(h.after())).len() / base.len();
-        let Some(far) = self.moved_on([h, h.after(), h.before(), g.before()], height) else {
+        let [a, b, c] = [h, h.after(), h.before()].map(|k| self.at(k));
+        let base = b - a;
+        let area2 = base.cross(c - a);
+        let way = match neighbor_normal {
+            // a sliver that is not folded back over its neighbor only moves out of that plane
+            Some(normal) if area2.dot(normal) > 0.0 => normal.dot(c - a).abs(),
+            _ => area2.len() / base.len(),
+        };
+        let Some(far) = self.moved_on([h, h.after(), h.before(), g.before()], way) else {
             return false;
         };
         let (tip, face) = (self.corners[h.before()], self.face[g.triangle()]);
         let is_done = self.swap_edge(h, [face, face]);
         if is_done {
             // both new triangles have this corner
-            self.strayed[tip] = far;
+            self.strayed[tip] = self.strayed[tip].max(far);
         }
         is_done
     }
