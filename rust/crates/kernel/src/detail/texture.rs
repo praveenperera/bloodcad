@@ -584,10 +584,8 @@ impl Solid {
     fn without_last_face(self, to: FaceNumber) -> Self {
         let mut faces = self.faces().clone();
         let last = faces.surfaces.len() - 1;
-        faces.surfaces.truncate(last);
-        for f in faces.of.iter_mut().filter(|f| f.index() == last) {
-            *f = to;
-        }
+        let of = faces.of.map(|&f| if f.index() == last { to } else { f });
+        faces = faces.with_numbers(of).without_numbers_from(last);
         self.with_faces(faces)
     }
 

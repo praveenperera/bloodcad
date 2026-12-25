@@ -331,19 +331,22 @@ impl Drag<'_, '_, '_> {
             }
         }
         let mut solid = Cow::Borrowed(s);
-        let mut surfaces = old.clone();
+        let mut changed: Vec<(FaceNumber, Surface)> = Vec::new();
         for (i, ways) in ways.numbered() {
             let Some((first, others)) = ways.split_first() else {
                 continue;
             };
-            surfaces[i] = first.surface;
+            changed.push((i, first.surface));
             for way in others {
                 let mut faces = solid.faces().clone();
-                // all of them have one number, so this adds one
-                faces.split(&way.triangles);
-                surfaces.push(way.surface);
+                let split = faces.split(&way.triangles);
+                changed.extend(split.iter().map(|f| (f.now, way.surface)));
                 solid = Cow::Owned(solid.into_owned().with_faces(faces));
             }
+        }
+        let mut surfaces = solid.faces().surfaces.clone();
+        for (f, surface) in changed {
+            surfaces[f] = surface;
         }
         Numbered { solid, surfaces }
     }

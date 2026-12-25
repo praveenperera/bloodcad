@@ -95,13 +95,12 @@ impl Solid {
         Self::from_sides(
             &points,
             Weaving { corners, pair },
-            Some(Faces {
-                of,
-                surfaces: surfaces.into(),
-                names,
-                sides,
-                blur,
-            }),
+            Some(
+                Faces::new(of, surfaces.into())
+                    .with_names(names)
+                    .with_sides(sides)
+                    .with_blur(blur),
+            ),
         )
     }
 }

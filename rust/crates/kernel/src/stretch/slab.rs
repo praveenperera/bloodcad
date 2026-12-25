@@ -112,13 +112,9 @@ impl Push {
         // the prisms count their faces like the solid
         let count = s.face_count();
         let of = out.face_numbers();
-        let faces = Faces {
-            of: of.map(|f| FaceNumber::new(f.row() % count)),
-            surfaces: s.faces().surfaces.clone(),
-            names: Vec::new(),
-            sides: None,
-            blur: s.faces().blur.clone(),
-        };
+        let numbers = of.map(|f| FaceNumber::new(f.row() % count));
+        let faces =
+            Faces::new(numbers, s.faces().surfaces.clone()).with_blur(s.faces().blur.clone());
         Ok(out.with_faces(faces))
     }
 
@@ -197,13 +193,7 @@ impl Push {
                 }
             }
         }
-        let faces = Faces {
-            of,
-            surfaces: s.faces().surfaces.clone(),
-            names: Vec::new(),
-            sides: None,
-            blur: s.faces().blur.clone(),
-        };
+        let faces = Faces::new(of, s.faces().surfaces.clone()).with_blur(s.faces().blur.clone());
         Solid::from_triangles(points, triangles, Some(faces))
     }
 
@@ -254,12 +244,11 @@ impl Push {
             .map(|(&f, &is_moved)| if is_moved { now[f] } else { f })
             .collect();
         let blur = own.blur.taken_over(&own.of, &of);
-        let faces = Faces {
-            surfaces,
-            names,
-            blur,
-            ..own.clone()
-        };
+        let faces = own
+            .clone()
+            .with_surfaces(surfaces)
+            .with_names(names)
+            .with_blur(blur);
         let faces = faces.with_triangles(of);
         s.with_faces(faces)
     }
@@ -310,10 +299,7 @@ impl Push {
             triangles.extend([[a, c, d], [a, d, b]]);
             of.extend([s.face_numbers()[beside]; 2]);
         }
-        let faces = Faces {
-            of,
-            ..s.faces().clone()
-        };
+        let faces = s.faces().clone().with_numbers(of);
         Solid::from_triangles(points, triangles, Some(faces))
     }
 }

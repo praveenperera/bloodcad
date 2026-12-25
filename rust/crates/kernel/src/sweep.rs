@@ -27,7 +27,6 @@ use crate::error::{
     ShapeError,
     ShapeErrorKind::{Folded, Mismatch, OutOfReach, Tangled, TooFine},
 };
-use crate::faces::blur::Blur;
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::{Id, PointId, Table};
 use crate::plane::Direction;
@@ -194,13 +193,7 @@ impl Soup {
         Solid::from_triangles(
             points,
             triangles,
-            Some(Faces {
-                of,
-                surfaces,
-                names: Vec::new(),
-                sides,
-                blur: Blur::default(),
-            }),
+            Some(Faces::new(of, surfaces).with_sides(sides)),
         )
     }
 }

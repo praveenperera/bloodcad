@@ -87,13 +87,15 @@ impl Layer<'_> {
         // border between both in place
         let count = s.face_count();
         let mut faces = s.faces().clone();
-        faces.of = faces
+        for f in s.faces().surfaces.iter() {
+            faces.add(*f);
+        }
+        let numbers = faces
             .of
             .numbered()
             .map(|(t, &f)| if self.kept[t] { f } else { f.later(count) })
             .collect();
-        let second: Vec<Surface> = faces.surfaces.iter().copied().collect();
-        faces.surfaces.extend(second);
+        faces = faces.with_numbers(numbers);
         faces.names.clear();
         // the facets of other faces are no more than samples of them
         let stiff = match stay {

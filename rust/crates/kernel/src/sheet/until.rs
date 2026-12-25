@@ -2,7 +2,7 @@
 
 use super::Sheet;
 use crate::affine::Affine;
-use crate::faces::{FaceNumber, Faces};
+use crate::faces::FaceNumber;
 use crate::ids::Table;
 use crate::plane::Plane;
 use crate::section::unless_empty;
@@ -169,10 +169,7 @@ impl PrismEnd {
         Solid::from_sides(
             &points,
             first.weaving(),
-            Some(Faces {
-                surfaces,
-                ..faces.clone()
-            }),
+            Some(faces.clone().with_surfaces(surfaces)),
         )
     }
 }

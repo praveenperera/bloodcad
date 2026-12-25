@@ -152,7 +152,7 @@ fn workshop<'a>(s: Solid, stiff: &'a Table<crate::faces::FaceNumber, bool>) -> W
     let Draft {
         points,
         weaving,
-        faces,
+        mut faces,
     } = Draft::from(s);
     let count = weaving.corners.len() / 3;
     Workshop {
@@ -160,7 +160,7 @@ fn workshop<'a>(s: Solid, stiff: &'a Table<crate::faces::FaceNumber, bool>) -> W
         points,
         corners: weaving.corners,
         pair: weaving.pair,
-        face: faces.of,
+        face: faces.take_numbers(),
         gone: Table::filled(count, false),
         awake: Table::filled(count, false),
         changed: Table::filled(count, false),

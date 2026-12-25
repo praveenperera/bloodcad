@@ -6,7 +6,7 @@ use crate::edge::cut::{AROUND, out_weld, swing};
 use crate::edge::error::Flaw;
 use crate::edge::work::Turn;
 use crate::error::{ShapeError, ShapeErrorKind::InsideOut};
-use crate::faces::{FaceNumber, Faces};
+use crate::faces::FaceNumber;
 use crate::ids::{Id, PointId, Table, Triangle, id};
 use crate::plane::Direction;
 use crate::solid::Solid;
@@ -102,10 +102,7 @@ impl Solid {
                     known => known,
                 })
                 .collect();
-            let faces = Faces {
-                surfaces,
-                ..old.clone()
-            };
+            let faces = old.clone().with_surfaces(surfaces);
             return self.with_faces(faces);
         }
         let surfaces = old.surfaces.iter().chain(rounds).copied().collect();
@@ -116,11 +113,7 @@ impl Solid {
                 Place::On(r) | Place::Behind(r) => Id::new(first + r.row()),
             })
             .collect();
-        let faces = Faces {
-            surfaces,
-            ..old.clone()
-        }
-        .with_triangles(numbers);
+        let faces = old.clone().with_surfaces(surfaces).with_triangles(numbers);
         self.with_faces(faces)
     }
 }

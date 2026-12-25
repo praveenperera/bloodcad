@@ -72,7 +72,9 @@ impl Solid {
         }
         let mut faces = self.faces().clone();
         let first = faces.surfaces.len();
-        faces.surfaces.extend(rounds.iter().copied());
+        for &surface in rounds {
+            faces.add(surface);
+        }
         let numbers = of
             .numbered()
             .map(|(t, round)| round.map_or(faces.of[t], |r| Id::new(first + r.row())))

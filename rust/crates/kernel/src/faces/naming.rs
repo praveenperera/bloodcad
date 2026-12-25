@@ -231,7 +231,7 @@ impl Faces {
         let mut out = Vec::new();
         for was in now.ids().filter(|&f| is_chosen[f]) {
             if left[was] > 0 {
-                now[was] = self.surfaces.push(self.surfaces[was]);
+                now[was] = self.add(self.surfaces[was]);
                 self.blur.copy(was, now[was]);
                 // the walls are no longer those that a sweep counted
                 self.sides = None;
@@ -239,7 +239,7 @@ impl Faces {
             out.push(SplitFace { now: now[was], was });
         }
         for &t in chosen {
-            self.of[t] = now[self.of[t]];
+            self.give(t, now[self.of[t]]);
         }
         let moved = |r: &NameRow| {
             let n = r.place.number()?;

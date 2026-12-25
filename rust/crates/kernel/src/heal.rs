@@ -5,7 +5,7 @@ mod error;
 mod wall;
 
 use crate::error::{ShapeError, ShapeErrorKind::Nothing};
-use crate::faces::{FaceNumber, Faces};
+use crate::faces::FaceNumber;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::level::Level;
 use crate::plane::Axis;
@@ -75,10 +75,7 @@ impl<'s> Patchwork<'s> {
         for (t, _) in gone.numbered().filter(|(_, is_gone)| **is_gone) {
             lost[s.face_numbers()[t]] = true;
         }
-        let named = Faces {
-            names: s.rows_without(&lost),
-            ..s.faces().clone()
-        };
+        let named = s.faces().clone().with_names(s.rows_without(&lost));
         let faces = named.with_triangles(self.of);
         // what does not close had other neighbors than it seemed
         let closed = Solid::from_triangles(tidy, triangles, Some(faces))

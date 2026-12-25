@@ -24,7 +24,6 @@ mod wedge;
 mod tests;
 
 use crate::chosen::ChosenFaces;
-use crate::faces::Faces;
 use crate::ids::{Table, Triangle};
 use crate::level::Level;
 use crate::offset::layer::{Layer, LayerSide, LayerSpec};
@@ -159,10 +158,7 @@ impl Solid {
         let kept = self.marked(faces)?;
         let made = self.layer(&kept, thickness, tolerance, what)?;
         // it is a part of its own, which has none of the faces
-        let faces = Faces {
-            names: self.faces().names_gone(),
-            ..made.faces().clone()
-        };
+        let faces = made.faces().clone().with_names(self.faces().names_gone());
         Ok(made.with_faces(faces))
     }
 

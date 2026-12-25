@@ -402,12 +402,13 @@ impl Solid {
         if m.flattens() || self.corners.numbered().any(has_lost_an_edge) {
             return Err(Singular.into());
         }
-        let faces = Faces {
-            surfaces: self.faces.surfaces.map(|f| f.moved(m)),
-            names: self.rows_now(),
-            blur: self.faces.blur.stretched(m.most_stretch()),
-            ..self.faces.clone()
-        };
+        let surfaces = self.faces.surfaces.map(|f| f.moved(m));
+        let faces = self
+            .faces
+            .clone()
+            .with_surfaces(surfaces)
+            .with_names(self.rows_now())
+            .with_blur(self.faces.blur.stretched(m.most_stretch()));
         let weaving = if m.mirrors() {
             self.mirrored()
         } else {

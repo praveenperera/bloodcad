@@ -234,7 +234,7 @@ impl Solid {
             return self;
         }
         let mut faces = self.faces().clone();
-        faces.surfaces.truncate(kept);
+        faces = faces.without_numbers_from(kept);
         // a union gives these numbers to the faces of the other solid, so nothing may say anything
         // about them any more. The name of such a face still has a row for the piece behind
         let is_kept = |f: FaceNumber| f.row() < kept;

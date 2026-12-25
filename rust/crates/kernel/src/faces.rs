@@ -3,6 +3,7 @@
 pub(crate) mod blur;
 pub(crate) mod names;
 mod naming;
+mod numbering;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -18,6 +19,8 @@ use crate::trig::{cos, sin_cos_degrees};
 use crate::vector::V3;
 use blur::Blur;
 use names::{FaceLink, NamePlace, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
+
+use numbering::Numbering;
 
 pub use naming::{FaceName, FaceNameError, FaceNameErrorKind};
 
@@ -75,8 +78,7 @@ impl FaceNumber {
 /// result out of the old value, so that nothing gets lost. `blur` tells which faces a grid made
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Faces {
-    pub(crate) of: Table<Triangle, FaceNumber>,
-    pub(crate) surfaces: Table<FaceNumber, Surface>,
+    numbering: Numbering,
     pub(crate) names: Vec<NameRow>,
     pub(crate) sides: Option<usize>,
     pub(crate) blur: Blur,
@@ -169,13 +171,7 @@ impl Faces {
                 };
             }
         }
-        Self {
-            of,
-            surfaces,
-            names: Vec::new(),
-            sides: None,
-            blur: Blur::default(),
-        }
+        Self::new(of, surfaces)
     }
 
     /// The faces of two solids as one list, for a surface made of both, where `of` holds the new
@@ -194,11 +190,9 @@ impl Faces {
             .chain(next.names_behind(self.surfaces.len()))
             .collect();
         Self {
-            of,
-            surfaces,
             names,
-            sides: None,
             blur: self.blur.followed_by(self.surfaces.len(), &next.blur),
+            ..Self::new(of, surfaces)
         }
     }
 
@@ -215,11 +209,9 @@ impl Faces {
             rows_in_use(&self.names, &numbers_in_use(&of, self.surfaces.len()))
         };
         Self {
-            of,
-            surfaces: self.surfaces.clone(),
             names,
-            sides: None,
             blur: self.blur.clone(),
+            ..Self::new(of, self.surfaces.clone())
         }
     }
 
@@ -247,11 +239,9 @@ impl Faces {
         });
         let of = of.collect();
         Self {
-            of,
-            surfaces,
             names: self.names_gone(),
-            sides: None,
             blur: self.blur.renamed(|f| fresh.get(&f).copied()),
+            ..Self::new(of, surfaces)
         }
     }
 
@@ -265,11 +255,8 @@ impl Faces {
         let of = self.of.map(|&f| fresh[f]);
         let surfaces = order.iter().map(|&f| self.surfaces[f]).collect();
         Self {
-            of,
-            surfaces,
-            names: Vec::new(),
             sides: Some(order.len() - 2),
-            blur: Blur::default(),
+            ..Self::new(of, surfaces)
         }
     }
 }
@@ -427,11 +414,9 @@ impl Solid {
             )
         };
         self.clone().with_faces(Faces {
-            of,
-            surfaces: faces.surfaces.clone(),
             names,
-            sides: None,
             blur: faces.blur.renamed(|f| Some(root[f])),
+            ..Faces::new(of, faces.surfaces.clone())
         })
     }
 

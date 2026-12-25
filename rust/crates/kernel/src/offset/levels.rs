@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use crate::error::ShapeErrorKind::InsideOut;
+use crate::faces::FaceNumber;
 use crate::faces::names::{FaceLink, face_areas, rows_joined};
-use crate::faces::{FaceNumber, Faces};
 use crate::heal::flat_loop;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::level::Level;
@@ -96,13 +96,13 @@ impl Solid {
         for v in triangles.iter_mut().flatten() {
             *v = *number[*v].get_or_insert_with(|| tidy.push(points[*v]));
         }
-        let faces = Faces {
-            of,
-            surfaces,
-            names,
-            sides: None,
-            ..self.faces().clone()
-        };
+        let faces = self
+            .faces()
+            .clone()
+            .with_surfaces(surfaces)
+            .with_numbers(of)
+            .with_names(names)
+            .with_sides(None);
         let made =
             Self::from_triangles(tidy, triangles, Some(faces)).map_err(|e| match e.kind {
                 InsideOut => OffsetError::TooLarge,

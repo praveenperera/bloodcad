@@ -68,13 +68,7 @@ impl Solid {
                 }
             }
         }
-        let faces = Faces {
-            of,
-            surfaces: own.surfaces.clone(),
-            names: Vec::new(),
-            sides: None,
-            blur: own.blur.clone(),
-        };
+        let faces = Faces::new(of, own.surfaces.clone()).with_blur(own.blur.clone());
         Self::from_triangles(points, triangles, Some(faces))
     }
 }
