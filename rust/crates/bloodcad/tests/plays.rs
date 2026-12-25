@@ -1,9 +1,9 @@
 //! How far the parts of a design should go, and what holds them
 
 use bloodcad::{
-    Answer, Axis, Design, Direction, Exceptions, FaultCode, Follow, Length, Limits, Motion, Part,
-    PartFit, PartPlay, Point3, Pressure, Printer, Pushed, Reach, Requirement, SnapLatchOptions,
-    SnapLatchSizes, Solid, SpringMaterial, Subject, Verdict, degrees, mm,
+    Answer, Axis, Design, Direction, Exceptions, FaultCode, Follow, Length, Limits, Motion, Move,
+    Part, PartFit, PartPlay, Point3, Pressure, Printer, Pushed, Reach, Requirement,
+    SnapLatchOptions, SnapLatchSizes, Solid, SpringMaterial, Subject, Verdict, degrees, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -437,7 +437,7 @@ fn a_part_may_bend_for_one_motion_and_nothing_else_may_change() {
     let away = span((100.0, 130.0), (0.0, 30.0), (0.0, 5.0));
     assert!(refused(&away).reason.contains("shares only 0"));
 
-    // the design still compares the shape that it was bent from
+    // the design still compares the shape that it was bent from, and its placement too
     let other = Part::new("post", &shape(11.0)).unwrap();
     let m = slides().with_bent(&part, &shape(20.0), &[]).unwrap();
     let rules = vec![m.keeps_clear(mm(1.0)).unwrap()];
@@ -445,9 +445,90 @@ fn a_part_may_bend_for_one_motion_and_nothing_else_may_change() {
         &Printer::unmeasured(),
         vec![other, slider.clone()],
         vec![],
+        rules.clone(),
+    );
+    assert_eq!(fault.unwrap_err().code, FaultCode::WrongSolid);
+
+    // moving the part after `with_bent` is refused, because the motion holds the old place
+    let shifted = part.with_place(Move::shift(at(0.0, 20.0, 0.0))).unwrap();
+    let fault = Design::new(
+        &Printer::unmeasured(),
+        vec![shifted.clone(), slider.clone()],
+        vec![],
         rules,
     );
     assert_eq!(fault.unwrap_err().code, FaultCode::WrongSolid);
+
+    // placing the part before `with_bent` matches and verifies
+    let m_shifted = slides().with_bent(&shifted, &shape(20.0), &[]).unwrap();
+    let rules_shifted = vec![m_shifted.keeps_clear(mm(1.0)).unwrap()];
+    let placed_bent = answers(&[shifted, slider], vec![], rules_shifted, Subject::Motion).remove(0);
+    assert_eq!(placed_bent.verdict, Verdict::Holds, "{placed_bent}");
+}
+
+#[test]
+fn stays_down_refuses_when_joins_or_press_fits_hold_every_part() {
+    let parts = pressed(0.05);
+    let [block, pin] = &parts;
+    let ways = [("standing", Direction::Z)];
+    let along = &[Pushed::along(Direction::X)];
+
+    // explicit with_joined holding the only other part
+    let joined = Motion::new(mm(0.0), mm(20.0))
+        .and_then(|m| m.with_part(block, along))
+        .and_then(|m| m.with_part(pin, along))
+        .and_then(|m| m.with_joined("block", "pin"))
+        .unwrap();
+    assert_eq!(
+        joined
+            .stays_down(&["block"], &ways, mm(0.1))
+            .unwrap_err()
+            .code,
+        FaultCode::BadCount
+    );
+
+    // transitive with_joined chain: block -- pin -- cap
+    let cap = Part::new("cap", &span((-5.0, 5.0), (-5.0, 5.0), (22.0, 24.0))).unwrap();
+    let chain = joined
+        .with_part(&cap, along)
+        .and_then(|m| m.with_joined("pin", "cap"))
+        .unwrap();
+    assert_eq!(
+        chain
+            .stays_down(&["block"], &ways, mm(0.1))
+            .unwrap_err()
+            .code,
+        FaultCode::BadCount
+    );
+
+    // PartFit::press joining the only other part to held is refused cleanly instead of panicking
+    let unjoined = Motion::new(mm(0.0), mm(20.0))
+        .and_then(|m| m.with_part(block, along))
+        .and_then(|m| m.with_part(pin, along))
+        .unwrap();
+    let rule = unjoined.stays_down(&["block"], &ways, mm(0.1)).unwrap();
+    let press = vec![PartFit::press(block, pin).unwrap()];
+    let fault = Design::new(
+        &Printer::unmeasured(),
+        parts.to_vec(),
+        press.clone(),
+        vec![rule],
+    )
+    .unwrap_err();
+    assert_eq!(fault.code, FaultCode::BadCount);
+
+    // with a third loose part resting on the pressed pair, the design still verifies
+    let loose = Part::new("loose", &span((5.0, 9.0), (-8.0, 8.0), (10.2, 12.0))).unwrap();
+    let with_loose = unjoined.with_part(&loose, along).unwrap();
+    let rule = with_loose.stays_down(&["block"], &ways, mm(0.1)).unwrap();
+    let found = answers(
+        &[block.clone(), pin.clone(), loose],
+        press,
+        vec![rule],
+        Subject::Rest,
+    );
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].verdict, Verdict::Holds, "{}", found[0]);
 }
 
 #[test]

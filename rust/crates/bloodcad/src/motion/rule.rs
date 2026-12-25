@@ -35,8 +35,8 @@ pub enum AnyMotion {
 #[derive(Clone, Debug)]
 pub(super) struct Bent {
     name: String,
-    /// The shape that it has in the design
-    modeled: Arc<kernel::Solid>,
+    /// The shape that it has in the design, at its placement
+    placed: Arc<kernel::Solid>,
 }
 
 /// How much the volume of what bends may change, as a share. A model of a bent beam is not exact
@@ -125,7 +125,7 @@ impl<D: Drive> Motion<D> {
                 climb,
             ));
         }
-        if names.iter().all(|n| held.contains(n)) {
+        if all_held(&self.made, held) {
             let reason = "something holds every part, so none can sink or climb";
             return Err(Fault::new(FaultCode::BadCount, "motion", reason));
         }
@@ -294,7 +294,10 @@ impl<D: Drive> Motion<D> {
         let rests = self.made.at_rest(&held, up, climb.in_mm());
         let rests = rests.map_err(|e| (e, climb))?;
         let highest = rests.iter().max_by(|a, b| a.climbs.total_cmp(&b.climbs));
-        let top = highest.expect("a part of the motion is loose");
+        let Some(top) = highest else {
+            let reason = "something holds every part, so none can sink or climb";
+            return Ok(Answer::new(Subject::Rest, Verdict::Fails, reason.into()));
+        };
         let verdict = if top.climbs <= climb.in_mm() {
             Verdict::Holds
         } else {
@@ -405,38 +408,49 @@ impl AnyMotion {
 }
 
 impl MotionRule {
-    /// Refuses a design that has none of its parts, or that has another shape under the same name
-    pub(crate) fn check_parts(&self, parts: &[Part]) -> Result<()> {
+    /// Refuses a design that has none of its parts, that has another shape or place under the same
+    /// name, or whose press fits hold every part of a rest check
+    pub(crate) fn check_parts(&self, parts: &[Part], fits: &[PartFit]) -> Result<()> {
         let mut is_ours = false;
         for own in self.motion.made().parts() {
             let Some(part) = parts.iter().find(|p| p.name().as_str() == own.name) else {
                 continue;
             };
             is_ours = true;
-            let modeled = part.whole()?;
+            let placed = part.placed_whole()?;
             let bent = self.motion.bent().iter().find(|b| b.name == own.name);
-            let own = bent.map_or(&**own.solid, |b| &*b.modeled);
-            let is_same = is_equal(own, &modeled) || {
-                let placed = part.placed_whole()?;
-                is_equal(own, &placed)
-            };
-            if !is_same {
+            let own = bent.map_or(&**own.solid, |b| &*b.placed);
+            if !is_equal(own, &placed) {
                 let reason = "a motion moves another solid than this part of the design, so its proof would be about another shape";
                 return Err(Fault::new(
                     FaultCode::WrongSolid,
                     format!("part {}", part.name()),
                     reason,
                 )
-                .hint("make the motion with the same solid, before the part gets it"));
+                .hint("add the part to the motion after it has its shape and place"));
             }
         }
-        if is_ours {
-            return Ok(());
+        if !is_ours {
+            let names: Vec<&str> = self.motion.made().parts().map(|p| p.name).collect();
+            let reason = "none of the parts of a motion is in the design";
+            return Err(Fault::new(FaultCode::UnknownPart, names.join(", "), reason)
+                .hint("give the parts the same names in both"));
         }
-        let names: Vec<&str> = self.motion.made().parts().map(|p| p.name).collect();
-        let reason = "none of the parts of a motion is in the design";
-        Err(Fault::new(FaultCode::UnknownPart, names.join(", "), reason)
-            .hint("give the parts the same names in both"))
+        if let Asked::StaysDown { held, .. } = &self.asked {
+            let cast = Cast::new(self.motion.made(), parts);
+            let pressed = match &self.motion {
+                AnyMotion::Turns(m) => m.pressed(&cast, fits).map(|m| m.made),
+                AnyMotion::Slides(m) => m.pressed(&cast, fits).map(|m| m.made),
+            };
+            let held: Vec<&str> = held.iter().map(String::as_str).collect();
+            if let Ok(made) = pressed
+                && all_held(&made, &held)
+            {
+                let reason = "something holds every part, so none can sink or climb";
+                return Err(Fault::new(FaultCode::BadCount, "motion", reason));
+            }
+        }
+        Ok(())
     }
 
     /// Proves it for the parts of a design, which passed [`MotionRule::check_parts`]
@@ -500,8 +514,8 @@ impl Digested for WayUp {
 
 impl Digested for Bent {
     fn digest_into(&self, d: &mut Digester) {
-        let Self { name, modeled } = self;
-        d.all(&[name, &**modeled]);
+        let Self { name, placed } = self;
+        d.all(&[name, &**placed]);
     }
 }
 
@@ -626,6 +640,35 @@ fn check_bent(part: &Part, modeled: &kernel::Solid, shape: &kernel::Solid) -> Re
     Ok(())
 }
 
+/// Whether every part of `made` is held, either directly or through joined parts
+fn all_held(made: &kernel::Motion, held: &[&str]) -> bool {
+    let names: Vec<&str> = made.parts().map(|p| p.name).collect();
+    let mut bodies: Vec<usize> = (0..names.len()).collect();
+    for ([first, second], may) in made.touching() {
+        if may != MayTouch::Joined {
+            continue;
+        }
+        let Some(a) = names.iter().position(|&n| n == first) else {
+            continue;
+        };
+        let Some(b) = names.iter().position(|&n| n == second) else {
+            continue;
+        };
+        let (one, two) = (bodies[a], bodies[b]);
+        for body in &mut bodies {
+            if *body == one {
+                *body = two;
+            }
+        }
+    }
+    let fixed: Vec<usize> = held
+        .iter()
+        .filter_map(|h| names.iter().position(|n| n == h))
+        .map(|i| bodies[i])
+        .collect();
+    bodies.iter().all(|b| fixed.contains(b))
+}
+
 /// Whether two solids have the same triangles to the last digit
 fn is_equal(a: &kernel::Solid, b: &kernel::Solid) -> bool {
     let bits = |p: &kernel::V3| [p.x, p.y, p.z].map(f64::to_bits);
@@ -695,13 +738,14 @@ impl<D: Drive> Motion<D> {
     pub fn with_bent(self, part: &Part, shape: &Solid, moves: &[D::Follow]) -> Result<Self> {
         let modeled = part.whole()?;
         check_bent(part, &modeled, shape.kernel())?;
+        let placed_modeled = part.placed_whole()?;
         let placed = shape.kernel().moved(part.options().place.0);
         let placed = placed.map_err(|e| Fault::of_shape("place", e))?;
         let name = part.name().as_str();
         let mut all = self.with_moving(name, &Solid(Arc::new(placed)), moves)?;
         all.bent.push(Bent {
             name: name.to_owned(),
-            modeled,
+            placed: placed_modeled,
         });
         Ok(all)
     }

@@ -147,13 +147,31 @@ fn a_proof_is_never_about_another_solid_than_the_part() {
         (fault.code, &*fault.subject),
         (FaultCode::UnknownPart, "flap, wall")
     );
-    // the solid alone is enough, when it is the same one
+    // the solid alone is enough, when it is the same one at the same place
     let by_name = Motion::new(degrees(0.0), degrees(90.0))
         .and_then(|m| m.with_moving("flap", flap().bodies()[0].solid(), &[hinge()]))
         .and_then(|m| m.with_part(&wall(), &[]))
         .and_then(|m| m.keeps_clear(mm(0.2)))
         .unwrap();
     assert!(design(vec![flap(), wall()], vec![by_name]).is_ok());
+
+    // an unplaced solid, or a part moved with `with_place` after `with_part`, is refused
+    let placed_flap = flap().with_place(Move::shift(at(0.0, 0.0, 5.0))).unwrap();
+    let fault = design(vec![placed_flap.clone(), wall()], vec![rule]).unwrap_err();
+    assert_eq!(
+        (fault.code, &*fault.subject),
+        (FaultCode::WrongSolid, "part flap")
+    );
+    let unplaced = Motion::new(degrees(0.0), degrees(90.0))
+        .and_then(|m| m.with_moving("flap", placed_flap.bodies()[0].solid(), &[hinge()]))
+        .and_then(|m| m.with_part(&wall(), &[]))
+        .and_then(|m| m.keeps_clear(mm(0.2)))
+        .unwrap();
+    let fault = design(vec![placed_flap, wall()], vec![unplaced]).unwrap_err();
+    assert_eq!(
+        (fault.code, &*fault.subject),
+        (FaultCode::WrongSolid, "part flap")
+    );
 }
 
 #[test]

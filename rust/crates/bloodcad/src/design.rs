@@ -86,7 +86,7 @@ impl Design {
             fit.limits(printer)?;
         }
         for motion in requirements.iter().filter_map(Requirement::motion) {
-            motion.check_parts(&parts)?;
+            motion.check_parts(&parts, &fits)?;
         }
         Ok(Self {
             name: Name::new("design")?,
