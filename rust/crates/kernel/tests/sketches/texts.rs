@@ -59,3 +59,39 @@ fn a_whole_turn_takes_two_arcs() {
     assert_near(l.area(), 9.0 * std::f64::consts::PI, 1e-9);
     assert_eq!(l.svg_path(), "M 3 0 A 3 3 0 0 0 -3 0 A 3 3 0 0 0 3 0 Z");
 }
+
+#[test]
+fn a_tiny_sweep_on_a_huge_radius_stays_in_svg() {
+    // R = 100_000 mm, chord = 0.0002 mm -> sweep = 2e-9 rad < 1e-9 * PI
+    let r = 100_000.0;
+    let sweep = 2e-9_f64;
+    let center = v2(0.0, r);
+    let u = v2(0.0, -r);
+    let v = v2(r, 0.0);
+    let from = v2(0.0, 0.0);
+    // R * (1 - cos(2e-9)) = 2e-13 mm, far below MEET
+    let to = v2(0.0002, 0.0);
+    let tip = v2(0.0001, 1.0);
+    let curves = [
+        Curve::Arc {
+            from,
+            to,
+            center,
+            u,
+            v,
+            start: 0.0,
+            sweep,
+        },
+        Curve::Line { from: to, to: tip },
+        Curve::Line {
+            from: tip,
+            to: from,
+        },
+    ];
+    let l = Loop::from_curves(&curves).unwrap();
+    let svg = l.svg_path();
+    assert_eq!(
+        svg,
+        "M 0 0 A 100000 100000 0 0 0 0.0002 0 L 0.0001 -1 L 0 0 Z"
+    );
+}

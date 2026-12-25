@@ -113,3 +113,134 @@ fn numbers_that_are_none_are_refused() {
     });
     assert_eq!(s.solve().unwrap_err(), SketchError::OutOfReach);
 }
+
+#[test]
+fn rules_and_solutions_beyond_reach_are_refused() {
+    let mut s = Sketch::new();
+    let a = s.pin(v2(0.0, 0.0));
+    s.require(SketchRule::At {
+        pin: a,
+        place: v2(2e6, 0.0),
+    });
+    assert_eq!(s.solve().unwrap_err(), SketchError::OutOfReach);
+
+    let mut s = Sketch::new();
+    let a = s.pin(v2(0.0, 0.0));
+    let b = s.pin(v2(10.0, 0.0));
+    s.require(SketchRule::Distance { a, b, length: 2e6 });
+    assert_eq!(s.solve().unwrap_err(), SketchError::OutOfReach);
+
+    let mut s = Sketch::new();
+    let a = s.pin(v2(0.0, 0.0));
+    let b = s.pin(v2(10.0, 0.0));
+    let c = s.pin(v2(0.0, 10.0));
+    s.require(SketchRule::Angle {
+        a,
+        b,
+        c: a,
+        d: c,
+        degrees: 2e6,
+    });
+    assert_eq!(s.solve().unwrap_err(), SketchError::OutOfReach);
+
+    // guesses and rule values in reach, but the exact solved point lands at (1_200_000, 0)
+    let mut s = Sketch::new();
+    let a = s.pin(v2(600_000.0, 0.0));
+    let b = s.pin(v2(900_000.0, 0.0));
+    s.require(SketchRule::At {
+        pin: a,
+        place: v2(600_000.0, 0.0),
+    });
+    s.require(SketchRule::Horizontal { a, b });
+    s.require(SketchRule::Distance {
+        a,
+        b,
+        length: 600_000.0,
+    });
+    assert_eq!(s.solve().unwrap_err(), SketchError::OutOfReach);
+
+    // two lines whose pins and guess lie in reach, but meet at (1_200_000, 0)
+    let mut s = Sketch::new();
+    let p0 = v2(0.0, 0.0);
+    let p1 = v2(500_000.0, 0.0);
+    let q0 = v2(0.0, 600_000.0);
+    let q1 = v2(500_000.0, 350_000.0);
+    let a = s.pin(p0);
+    let b = s.pin(p1);
+    let c = s.pin(q0);
+    let d = s.pin(q1);
+    let meet = s.pin(v2(900_000.0, 0.0));
+    for (pin, place) in [(a, p0), (b, p1), (c, q0), (d, q1)] {
+        s.require(SketchRule::At { pin, place });
+    }
+    s.require(SketchRule::OnLine { pin: meet, a, b });
+    s.require(SketchRule::OnLine {
+        pin: meet,
+        a: c,
+        b: d,
+    });
+    assert_eq!(s.solve().unwrap_err(), SketchError::OutOfReach);
+}
+
+#[test]
+fn an_angle_on_a_collapsed_segment_is_refused() {
+    let mut s = Sketch::new();
+    let a = s.pin(v2(0.0, 0.0));
+    let b = s.pin(v2(10.0, 0.0));
+    let c = s.pin(v2(0.0, 0.0));
+    let angle = SketchRule::Angle {
+        a,
+        b,
+        c: a,
+        d: c,
+        degrees: 90.0,
+    };
+    s.require(SketchRule::Horizontal { a, b: c });
+    s.require(SketchRule::Distance {
+        a: b,
+        b: c,
+        length: 10.0,
+    });
+    s.require(angle);
+    assert_eq!(
+        s.solve().unwrap_err(),
+        SketchError::Conflict {
+            rule: angle,
+            off: 180.0,
+        }
+    );
+
+    // even with a and b pinned and 0 degrees asked, a zero-length leg has no direction
+    let mut s = Sketch::new();
+    let a = s.pin(v2(0.0, 0.0));
+    let b = s.pin(v2(10.0, 0.0));
+    let c = s.pin(v2(0.0, 0.0));
+    let angle = SketchRule::Angle {
+        a,
+        b,
+        c: a,
+        d: c,
+        degrees: 0.0,
+    };
+    s.require(SketchRule::At {
+        pin: a,
+        place: v2(0.0, 0.0),
+    });
+    s.require(SketchRule::At {
+        pin: b,
+        place: v2(10.0, 0.0),
+    });
+    s.require(SketchRule::Distance {
+        a,
+        b: c,
+        length: 0.0,
+    });
+    s.require(angle);
+    assert_eq!(
+        s.solve().unwrap_err(),
+        SketchError::Conflict {
+            rule: angle,
+            off: 180.0,
+        }
+    );
+}

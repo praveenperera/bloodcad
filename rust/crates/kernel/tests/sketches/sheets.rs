@@ -165,3 +165,48 @@ fn a_ridge_stands_on_a_face_of_any_direction_inset_from_its_edges() {
     assert_near(ridge.volume(), wanted, 0.01);
     assert_eq!(ridge.self_crossing(), Ok(None));
 }
+
+#[test]
+fn opposite_facing_coplanar_faces_are_not_one_sheet() {
+    // lower shelf has a +Z top on z = 0 (area 40), upper shelf has a -Z underside on z = 0 (area 16)
+    let low = block(v3(10.0, 4.0, 2.0), BoxPosition::Center(v3(-5.0, 2.0, -1.0))).unwrap();
+    let high = block(v3(4.0, 4.0, 2.0), BoxPosition::Center(v3(6.0, 2.0, 1.0))).unwrap();
+    let back = block(v3(18.0, 2.0, 4.0), BoxPosition::Center(v3(-1.0, 5.0, 0.0))).unwrap();
+    let step = Solid::join_all(&[&low, &high, &back]).unwrap();
+
+    let on_zero = |t| step.triangle(t).iter().all(|p| p.z.abs() < 1e-6);
+    let both: Vec<Triangle> = step.triangles().filter(|&t| on_zero(t)).collect();
+    let up: Vec<Triangle> = both
+        .iter()
+        .copied()
+        .filter(|&t| step.normal(t).z > 0.0)
+        .collect();
+    let down: Vec<Triangle> = both
+        .iter()
+        .copied()
+        .filter(|&t| step.normal(t).z < 0.0)
+        .collect();
+    assert!(!up.is_empty() && !down.is_empty());
+
+    assert_near(
+        step.sheet(&step.choose_faces(&up).unwrap())
+            .unwrap()
+            .drawing()
+            .area(),
+        40.0,
+        1e-9,
+    );
+    assert_near(
+        step.sheet(&step.choose_faces(&down).unwrap())
+            .unwrap()
+            .drawing()
+            .area(),
+        16.0,
+        1e-9,
+    );
+    let mixed = step.choose_faces(&both).unwrap();
+    assert_eq!(
+        step.sheet(&mixed).unwrap_err().kind,
+        ShapeErrorKind::NotFlat
+    );
+}

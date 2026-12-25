@@ -63,7 +63,7 @@ impl fmt::Display for Chained<'_> {
                     let way = u8::from(u.cross(v) * sweep <= 0.0);
                     // an arc back to its own start would vanish, and half a turn needs no choice of
                     // side
-                    let count = (sweep.abs() / PI - 1e-9).ceil() as u32;
+                    let count = (sweep.abs() / PI - 1e-9).ceil().max(1.0) as u32;
                     for i in 1..=count {
                         let to = Spot(c.at(f64::from(i) / f64::from(count)));
                         let (rx, ry, tilt) = (Number(rx), Number(ry), Number(-tilt));

@@ -2,11 +2,14 @@
 
 mod solve;
 
+use std::f64::consts::PI;
 use std::fmt;
 
 use crate::budget::Limit;
 use crate::chosen::Mark;
 use crate::error::ShapeError;
+use crate::field::is_in_reach;
+use crate::tolerance::SPECK;
 use crate::trig::{atan2, sin_cos_degrees};
 use crate::vector::{V2, v2};
 use solve::{Conditions, moved_until_met, rank};
@@ -181,7 +184,10 @@ impl Sketch {
             return Err(SketchError::OutOfReach);
         }
         let places = moved_until_met(&conditions, guesses)?;
-        let off = |rule: &Condition| rule.errors(&places).map(f64::abs).fold(0.0, larger);
+        if !places.iter().all(|p| p.is_in_reach()) {
+            return Err(SketchError::OutOfReach);
+        }
+        let off = |rule: &Condition| rule.off(&places);
         let farthest = self
             .rules
             .iter()
@@ -239,11 +245,19 @@ enum Condition {
 impl SketchRule {
     fn checked(self, pins: &Pins) -> Result<Condition, SketchError> {
         let row = |pin| pins.row_of(pin);
+        let value = |x: f64| is_in_reach(x).then_some(x).ok_or(SketchError::OutOfReach);
         Ok(match self {
-            Self::At { pin, place } => Condition::At(row(pin)?, place),
+            Self::At { pin, place } => {
+                if !place.is_in_reach() {
+                    return Err(SketchError::OutOfReach);
+                }
+                Condition::At(row(pin)?, place)
+            }
             Self::Horizontal { a, b } => Condition::Horizontal([row(a)?, row(b)?]),
             Self::Vertical { a, b } => Condition::Vertical([row(a)?, row(b)?]),
-            Self::Distance { a, b, length } => Condition::Distance([row(a)?, row(b)?], length),
+            Self::Distance { a, b, length } => {
+                Condition::Distance([row(a)?, row(b)?], value(length)?)
+            }
             Self::OnLine { pin, a, b } => Condition::OnLine(row(pin)?, [row(a)?, row(b)?]),
             Self::EqualLength { a, b, c, d } => {
                 Condition::EqualLength([row(a)?, row(b)?, row(c)?, row(d)?])
@@ -254,7 +268,7 @@ impl SketchRule {
                 c,
                 d,
                 degrees,
-            } => Condition::Angle([row(a)?, row(b)?, row(c)?, row(d)?], degrees),
+            } => Condition::Angle([row(a)?, row(b)?, row(c)?, row(d)?], value(degrees)?),
         })
     }
 }
@@ -293,11 +307,28 @@ impl Condition {
             Self::EqualLength([a, b, c, d]) => (way(a, b).len() - way(c, d).len(), None),
             Self::Angle([a, b, c, d], degrees) => {
                 let (u, v) = (way(a, b), way(c, d));
-                let (sin, cos) = sin_cos_degrees(degrees);
-                let turned = v2(u.x * cos - u.y * sin, u.x * sin + u.y * cos);
-                (atan2(turned.cross(v), turned.dot(v)), None)
+                // a collapsed leg has no direction; keeping this below SPECK avoids a step jump
+                // inside the finite-difference window of any accepted solution
+                let err = if u.len() <= 2.0 * solve::NUDGE || v.len() <= 2.0 * solve::NUDGE {
+                    PI
+                } else {
+                    let (sin, cos) = sin_cos_degrees(degrees);
+                    let turned = v2(u.x * cos - u.y * sin, u.x * sin + u.y * cos);
+                    atan2(turned.cross(v), turned.dot(v))
+                };
+                (err, None)
             }
         };
         std::iter::once(first).chain(second)
+    }
+
+    /// How far the places are from meeting this rule, refusing collapsed angle legs
+    fn off(&self, at: &[V2]) -> f64 {
+        if let Self::Angle([a, b, c, d], _) = *self
+            && ((at[b] - at[a]).len() < SPECK || (at[d] - at[c]).len() < SPECK)
+        {
+            return PI;
+        }
+        self.errors(at).map(f64::abs).fold(0.0, larger)
     }
 }

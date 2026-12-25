@@ -5,7 +5,7 @@ use crate::budget::{Limit, step};
 use crate::vector::{V2, v2};
 
 /// How far a point moves to see how the errors change, in mm
-const NUDGE: f64 = 1e-6;
+pub(super) const NUDGE: f64 = 1e-6;
 
 /// All rules of a sketch
 pub(super) struct Conditions<'a>(pub(super) &'a [Condition]);

@@ -160,6 +160,10 @@ impl Solid {
         if let Some(off) = corners().find(|&p| (p - first).dot(n).abs() > LEVEL) {
             return Err(NotFlat.at(off));
         }
+        // opposite-facing coplanar faces belong to different sides of the solid
+        if let Some(&flipped) = triangles.iter().find(|&&t| self.normal(t).dot(n) <= 0.0) {
+            return Err(NotFlat.at(self.triangle(flipped)[0]));
+        }
         let middle = Bounds::of(&corners().collect::<Vec<_>>()).center();
         let facing = Plane::facing(middle, normal)?;
         let plane = Plane::new(middle + n * (first - middle).dot(n), facing.x(), normal)?;
