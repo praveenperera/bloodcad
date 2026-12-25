@@ -1,0 +1,56 @@
+//! A large push button with a cone-shaped spring that is printed too
+
+/// How high the post stands that stops the button
+input stop: Length = 14mm in 12mm..=16mm
+
+fn build() -> Result<Design> {
+    let places = for i in 0..4 { (22.75mm * cos(45deg + 90deg * i), 22.75mm * sin(45deg + 90deg * i)) }
+
+    let ring = circle(radius: 17.5mm)?.cut(circle(radius: 15.6mm)?)?.extrude(6mm)?
+    let plate = cylinder(radius: 27mm, height: 4mm, at: (0mm, 0mm, 0mm))?.join(cylinder(radius: 5mm, height: stop, at: (0mm, 0mm, 0mm))?)?.join(ring)?
+    let base = for p in places with base = plate {
+        base.drill(at: (p.x, p.y, 0mm), way: Z, radius: 1.7mm, depth: 5mm, head: .Countersink(radius: 3.4mm, angle: 90deg))?
+    }
+
+    let block = cylinder(radius: 27mm, height: 27.6mm, at: (0mm, 0mm, 4mm))?
+    let block = block.cut(cylinder(radius: 18.5mm, height: 25.6mm, at: (0mm, 0mm, 3mm))?)?
+    let block = block.cut(cylinder(radius: 13.3mm, height: 6mm, at: (0mm, 0mm, 27mm))?)?
+    let holes = for p in places { cylinder(radius: 1.45mm, height: 11mm, at: (p.x, p.y, 3mm))? }
+    let housing = block.cut_all(holes)?
+
+    let stem = cylinder(radius: 13mm, height: 16.2mm, at: (0mm, 0mm, 25.4mm))?
+    let stem = stem.fillet(edges().at((13mm, 0mm, 41.6mm)), radius: 3mm)?
+    let button = stem.join(cylinder(radius: 18mm, height: 3mm, at: (0mm, 0mm, 25.4mm))?)?
+    let button = button.join(cylinder(radius: 6.5mm, height: 4.4mm, at: (0mm, 0mm, 22mm))?)?
+
+    let base = part("base", base)?
+    let spring = part("spring", spring()?, supports: .Everywhere, most_overhang: 1000mm2)?
+    let button = part("button", button, supports: .Everywhere)?
+    let housing = part("housing", housing, print: turn(180deg, around: X))?
+    design(
+        parts: [base, spring, button, housing],
+        fits: [
+            clearance(base, spring, gap: 0.1mm)?,
+            clearance(spring, button, gap: 0.1mm)?,
+            clearance(button, housing, gap: 0.2mm)?,
+            clearance(base, button, gap: 22mm - stop)?,
+        ],
+    )
+}
+
+/// Four turns of a square wire around a cone, almost flat at both ends and steepest in the middle
+fn spring() -> Result<Solid> {
+    let steps = 288
+    let way = for i in 0..=steps {
+        let turns = 4 * i / steps
+        let away = 14mm - 1.5mm * turns
+        (away * cos(360deg * turns), away * sin(360deg * turns), 4.7mm + climb(turns))
+    }
+    let wire = rectangle(width: 2mm, height: 2mm)?.sweep(wire_through(way)?, frame: .Upright(Z))?
+    wire.common(cylinder(radius: 20mm, height: 21.2mm, at: (0mm, 0mm, 4.1mm))?)
+}
+
+/// The slope grows for one and a half turns, stays at 8 mm per turn for one, and shrinks again
+fn climb(turns: Number) -> Length {
+    if turns < 1.5 { 8mm / 3 * turns.squared() } else if turns < 2.5 { 8mm * turns - 6mm } else { 20mm - 8mm / 3 * (4 - turns).squared() }
+}

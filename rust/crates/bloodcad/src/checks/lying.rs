@@ -146,7 +146,7 @@ impl Filed<'_> {
     fn check_overhang(&self, printer: &Printer, answers: &mut Vec<Answer>) {
         let options = &self.piece.options;
         // the solid as it was made, since rounded points could tilt a face over the limit
-        let whole = &*self.piece.lying;
+        let whole = self.piece.without_step();
         let angle = overhang_angle();
         let layer = Some(printer.thin_layer());
         let hanging = settled(whole.overhang(angle));
@@ -238,7 +238,11 @@ impl Filed<'_> {
         let asks = match supports {
             Some(Supports::FromBed) => {
                 // supports from the bed end where the part itself is in the way
-                let missed = settled(self.piece.lying.overhang_above_itself(overhang_angle()));
+                let missed = settled(
+                    self.piece
+                        .without_step()
+                        .overhang_above_itself(overhang_angle()),
+                );
                 if missed <= SMALL_OVERHANG {
                     return free("");
                 }
@@ -290,7 +294,7 @@ impl Filed<'_> {
         let options = &self.piece.options;
         let mut starts = self
             .piece
-            .lying
+            .without_step()
             .air_starts(overhang_angle(), printer.thin_layer());
         // the others count as an overhang already
         starts.retain(AirStart::is_steep);

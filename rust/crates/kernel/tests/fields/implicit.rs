@@ -72,7 +72,11 @@ fn shapes_combine_blend_and_move() {
     near(&a.smooth_union(&b, 2.0).unwrap(), middle, -1.5);
     near(&a.smooth_intersect(&b, 2.0).unwrap(), middle, -0.5);
     // the ball lies 4 mm in front of the tool here, which is out of reach for the blend
-    near(&a.smooth_cut(&b, 2.0).unwrap(), v3(0.0, 0.0, 5.5), 0.5);
+    let less = a.smooth_cut(&b, 2.0).unwrap();
+    near(&less, v3(0.0, 0.0, 5.5), 0.5);
+    // 2 mm inside the ball and on the tool, and 4 mm inside the ball and away from the tool
+    near(&less, v3(3.0, 0.0, 0.0), 0.0);
+    near(&less, v3(-1.0, 0.0, 0.0), -3.5);
     let wider = Graded::along(UP, ramp(0.0, 10.0, 2.0, 4.0)).unwrap();
     near(&a.smooth_union_by(&b, &wider).unwrap(), middle, -1.5);
     near(&a.offset(2.0).unwrap(), ORIGIN, -7.0);

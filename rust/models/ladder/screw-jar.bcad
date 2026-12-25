@@ -1,0 +1,32 @@
+//! A jar for spices with a lid that screws on
+
+/// How far the jar and the lid turn into each other
+input turns: Number = 2.5 in 1.5..=2.5
+
+let pitch = 4mm
+/// Where the jar steps in to its neck
+let shoulder = 36mm
+
+fn build() -> Result<Design> {
+    let body = cylinder(radius: 30mm, height: shoulder, at: (0mm, 0mm, 0mm))?
+    let neck = cylinder(radius: 26mm, height: 50mm, at: (0mm, 0mm, 0mm))?
+    let inside = cylinder(radius: 23.5mm, height: 50mm, at: (0mm, 0mm, 3mm))?
+    let outer = ridge(26mm, inward: false)?.moved((0mm, 0mm, 38.5mm))?
+    let jar = body.join(neck)?.join(outer)?.cut(inside)?
+
+    // 0.4 mm of air lies between the rim and the lid
+    let cap = cylinder(radius: 32mm, height: 16mm, at: (0mm, 0mm, shoulder + 1.4mm))?
+    let room = cylinder(radius: 28mm, height: 14mm, at: (0mm, 0mm, shoulder + 0.4mm))?
+    // half a rise above the ridge of the jar at every angle, so that the gap is the same on both sides
+    let inner = ridge(28mm, inward: true)?.moved(turn(-144deg, around: Z))?.moved((0mm, 0mm, 38.9mm))?
+    let lid = cap.cut(room)?.join(inner)?
+
+    let jar = part("jar", jar)?
+    let lid = part("lid", lid, print: turn(180deg, around: X))?
+    design(parts: [jar, lid], fits: [clearance(jar, lid, gap: 0.4mm)?])
+}
+
+/// 1.5 mm tall, 2.6 mm wide at the wall and 0.8 mm at its crest
+fn ridge(wall: Length, inward: Bool) -> Result<Solid> {
+    thread_ridge(radius: wall, pitch: pitch, height: pitch * turns, depth: 1.5mm, half_width: 1.3mm, crest: 0.4mm, inward: inward)
+}

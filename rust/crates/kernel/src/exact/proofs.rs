@@ -1,5 +1,7 @@
 //! Proofs that Kani checks about signs, sums without rounding and the order of corners along x
 
+mod settled;
+
 use super::{Nudged, Sign, is_before, two_sum};
 use crate::vector::v3;
 

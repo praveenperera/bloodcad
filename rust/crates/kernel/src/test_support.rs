@@ -3,7 +3,8 @@
 use crate::affine::Affine;
 use crate::ids::{PointId, Table};
 use crate::mesh::Mesh;
-use crate::primitive::{BoxPosition, block};
+use crate::plane::{Axis, Direction};
+use crate::primitive::{BoxPosition, RingOptions, RoundOptions, block, cylinder, torus};
 use crate::solid::Solid;
 use crate::vector::{ORIGIN, V3, v3};
 
@@ -15,6 +16,27 @@ pub(crate) fn cube(size: f64, x: f64, y: f64, z: f64) -> Solid {
 /// A box with its lowest corner in a place
 pub(crate) fn stood(x: f64, y: f64, z: f64, at: V3) -> Solid {
     block(v3(x, y, z), BoxPosition::Corner(at)).unwrap()
+}
+
+/// A thin plate with a hole and a ring on it, slanted, and with long triangles as well as many small
+/// ones. Its lowest point is 1 mm over the bed
+pub(crate) fn ringed_plate() -> Solid {
+    let plate = block(v3(40.0, 40.0, 1.0), BoxPosition::Center(ORIGIN)).unwrap();
+    let hole = RoundOptions {
+        centered: true,
+        ..RoundOptions::default()
+    };
+    let lean = Axis {
+        through: ORIGIN,
+        direction: Direction::new(v3(3.0, 1.0, 2.0)).unwrap(),
+    };
+    let ringed = plate
+        .cut(&cylinder(6.0, 4.0, hole).unwrap())
+        .and_then(|s| s.union(&torus(12.0, 3.0, RingOptions::default()).unwrap()))
+        .and_then(|s| s.moved(Affine::turn(28.0, lean)))
+        .unwrap();
+    let up = v3(0.0, 0.0, 1.0 - ringed.bounds().low.z);
+    ringed.moved(Affine::shift(up)).unwrap()
 }
 
 /// How the second of two solids goes into one with the first
