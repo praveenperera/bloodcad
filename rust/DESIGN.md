@@ -129,6 +129,11 @@ Inputs (declared sizes with ranges) + Printer
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and
   no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
   built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
+- The presets of `feruscad init` live in `cli` and not in the SDK, as they are words for a file and no knowledge about a printer. A value that
+  stands in a profile counts as measured. So a preset has only what the maker of a printer names, the bed, and the height of the
+  first layer, which is a setting. Fits, hole allowance and relief stay out, and a test keeps it so
+- `feruscad demo` is an export of `models/clamp.fcad`, which is in the program, through the same `Session` as any other. So it shows
+  what an export does, and cannot pass where one would not
 - `Design::look` draws one picture without `verify`, as somebody who mends a design that is refused wants to see it. It gives no
   file of a design and no verdict, and the picture never goes into the folder of an export. `Side::views` in `view` settles
   which side of a cut goes away, by the same rule as in `viewer.html`: what is nearer to the viewer

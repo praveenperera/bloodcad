@@ -79,6 +79,8 @@ To call the programs by their names, add the folder to the search path of your a
 
 ## Try it
 
+`feruscad demo` builds a pipe clamp, checks it, writes its files and opens it in your browser.
+
 A box with a lid is a good first model. This gets it, checks it, and writes files for a slicer:
 
 ```sh

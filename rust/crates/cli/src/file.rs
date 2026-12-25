@@ -40,6 +40,15 @@ fn replace_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     beside.take_place_of(&target)
 }
 
+/// Writes a file that is not there yet. What stops halfway leaves nothing behind
+pub fn create(path: &Path, text: &str) -> io::Result<()> {
+    let mut file = File::create_new(path)?;
+    will_write(path, text.as_bytes());
+    file.write_all(text.as_bytes()).inspect_err(|_| {
+        let _ = fs::remove_file(path);
+    })
+}
+
 /// Writes a file, in the place of one that is there or as a new one
 pub fn put(path: &Path, text: &str) -> io::Result<()> {
     put_bytes(path, text.as_bytes())

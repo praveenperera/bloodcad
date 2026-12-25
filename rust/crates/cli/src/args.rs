@@ -56,6 +56,10 @@ pub enum Command {
     Measure(MeasureArgs),
     /// Look something up: a task in a few words, a call, an error, or a section of the guide. Without a topic, say what there is
     Guide(GuideArgs),
+    /// Make a folder ready for parts: the profile of a printer from a preset, and a model to begin with. Files that are there stay
+    Init(InitArgs),
+    /// Make a finished part to look at: a pipe clamp with its checks, its files and the 3D viewer, which opens in the browser
+    Demo(DemoArgs),
     /// Start a model from a box with a lid
     New(NewArgs),
     /// Write the files of a plate that measures a printer. What it shows goes into printer.json
@@ -85,7 +89,9 @@ impl Command {
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
             Self::Measure(own) => own.files.clone(),
-            Self::New(_)
+            Self::Init(_)
+            | Self::Demo(_)
+            | Self::New(_)
             | Self::Calibrate(_)
             | Self::Guide(_)
             | Self::Notices { .. }
@@ -103,6 +109,8 @@ impl Command {
             Self::List(own) => own.json,
             Self::Measure(own) => own.json,
             Self::Guide(own) => own.json,
+            Self::Init(own) => own.json,
+            Self::Demo(own) => own.json,
             Self::New(own) => own.json,
             Self::Calibrate(own) => own.json,
             Self::Fmt { json, .. }
@@ -150,6 +158,38 @@ pub struct GuideArgs {
 }
 
 #[derive(ClapArgs)]
+pub struct InitArgs {
+    /// The folder, which is made if it is not there. Without it, this one
+    #[arg(value_name = "FOLDER")]
+    pub folder: Option<PathBuf>,
+    /// The preset of a printer, such as bambu-p1s, for the size of its bed. `--list` has all of them
+    #[arg(long, value_name = "PRESET")]
+    pub printer: Option<String>,
+    /// List the presets, and write nothing
+    #[arg(long, conflicts_with_all = ["folder", "printer", "printer_only"])]
+    pub list: bool,
+    /// Write no model
+    #[arg(long)]
+    pub printer_only: bool,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
+pub struct DemoArgs {
+    /// The folder for its files. Without it, a new one among the temporary files of the system
+    #[arg(long, value_name = "FOLDER")]
+    pub to: Option<PathBuf>,
+    /// Do not open the browser. Without a terminal or a screen, and with --json, it stays closed too
+    #[arg(long)]
+    pub no_open: bool,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(ClapArgs)]
 pub struct NewArgs {
     /// The name of the part, such as cable-clip. It makes cable-clip.fcad
     pub name: PathBuf,
@@ -183,7 +223,7 @@ pub struct CalibrateArgs {
 /// The most seconds that a caller can give a build. A hint of the SDK names them too
 pub const MOST_SECONDS: u64 = 3600;
 
-fn usual_seconds() -> u64 {
+pub fn usual_seconds() -> u64 {
     Limits::default().time.as_secs()
 }
 

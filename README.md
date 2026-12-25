@@ -68,7 +68,7 @@ target/release/feruscad export ../examples/starter.fcad --out out/starter
 
 ## Examples and editor support
 
-- [examples/](examples/README.md) has 15 runnable `.fcad` models, including a parametric box, hex bolt, crank-slider assembly, and lithophane vase
+- [examples/](examples/README.md) has 16 runnable `.fcad` models, including a parametric box, pipe clamp, hex bolt, crank-slider assembly, and lithophane vase
 - [rust/models/ladder/](rust/models/ladder/) has 47 more `.fcad` models, including brackets and gearboxes
 - [editors/](editors/README.md) has `.fcad` syntax highlighting for Zed (Tree-sitter), TextMate/Shiki editors, and GitHub
 

@@ -3,6 +3,8 @@
 Every command and what it is for. `feruscad check --help` lists the options of one.
 
 ```sh
+feruscad demo                                                       # a finished pipe clamp with its files, in the 3D viewer
+feruscad init --printer bambu-p1s                                   # printer.json from a preset, and a model to start from
 feruscad list models/starter.fcad                                    # its sizes, with defaults, ranges and what they are for
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
 feruscad check models/starter.fcad --file sizes.json                # sizes from a file
@@ -21,6 +23,21 @@ feruscad guide round edges                                          # the sectio
 feruscad fmt models/starter.fcad                                    # format in place
 feruscad notices                                                    # whose work is in the program, with its licences
 ```
+
+## The first commands
+
+`demo` writes a [pipe clamp](../models/clamp.fcad) of two parts, checks it, and exports it as 3MF, STL and STEP with its pictures and
+`viewer.html`. Its files go into a new folder among the temporary files of the system, or into `--to FOLDER`. The viewer opens in the browser
+when somebody sits at a terminal with a screen. `--no-open`, `--json`, a variable `CI` and a connection by SSH keep it closed. A
+`clamp.fcad` that somebody changed is never replaced. In the JSON `file` is the model, `folder` has the `files`, and beside them stand
+`step`, `viewer`, `opened`, `parts`, `counts`, `total_ms`, `notes` and `problems`. When something does not hold, such as on a bed that is
+too small, the answer is that of `export`.
+
+`init [FOLDER]` makes a folder ready for parts, or this one. It writes a [`printer.json`](printers.md#presets) for `--printer PRESET`, and
+`starter.fcad` when the folder has no model. `--printer-only` leaves the model out, and `--list` names the presets and writes nothing. Files
+that are there stay as they are, and the answer says so. In the JSON each of `files` has `file` and `state`, which is `written` or `kept`.
+`printer` has what the profile says now, with the names of the values that nobody has measured in `unmeasured`, and `model` is the one to
+check first. `init --list --json` has `presets`, each with `preset`, `printer`, `bed_mm`, `nozzle_mm`, `first_layer_height_mm` and `note`.
 
 ## The printer
 

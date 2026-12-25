@@ -1,0 +1,69 @@
+//! A clamp that holds a pipe or a rod on a wall, in two parts with four screws
+
+/// Across the pipe
+input pipe: Length = 25mm in 8mm..=60mm
+/// Along the pipe
+input depth: Length = 24mm in 16mm..=60mm
+/// Below the pipe and above it
+input wall: Length = 5mm in 3mm..=12mm
+/// What stays open between both parts, so that the screws pull them onto the pipe
+input squeeze: Length = 1mm in 0.5mm..=2mm
+
+/// Thickness of the foot
+let foot = 5mm
+/// Radius of the inside corner on the foot
+let corner = 4mm
+/// From the pipe to the outside, with room for a screw
+let side = 14mm
+/// From there to the end of the foot
+let wing = 18mm
+
+fn build() -> Result<Design> {
+    let radius = pipe / 2
+    let half = radius + side
+    let middle = foot + wall + radius
+    let (low, high) = (middle - squeeze / 2, middle + squeeze / 2)
+    let room = cylinder_along(from: (0mm, -depth, middle), to: (0mm, depth, middle), radius)?
+
+    // the side view as one outline, cut to a foot with round corners
+    let outline = rounded_rectangle(width: 2 * (half + wing), height: depth, radius: 6mm)?
+    let base = side_view(half, low)?.extrude(depth, on: plane(at: (0mm, depth / 2, 0mm), facing: -Y)?)?
+    let base = base.common(outline.extrude(low)?)?.cut(room)?
+    let base = for x in [-half - 10mm, half + 10mm] with base = base {
+        base.drill(at: (x, 0mm, foot), way: -Z, radius: 2.25mm, head: .Countersink(radius: 4.5mm, angle: 90deg))?
+    }
+
+    let height = radius + wall - squeeze / 2
+    let cap = box(width: 2 * half, depth, height, center: (0mm, 0mm, high + height / 2))?.cut(room)?
+    let cap = cap.chamfer(edges().beside(faces().facing(Z)), size: 1.5mm)?
+
+    // M4 screws with flat heads go through the cap and cut their thread into the base
+    let screws = [-radius - side / 2, radius + side / 2]
+    let base = for x in screws with base = base {
+        base.drill(at: (x, 0mm, low), way: -Z, radius: printer.hole(3.4mm) / 2, depth: low - 2mm)?
+    }
+    let cap = for x in screws with cap = cap {
+        cap.drill(at: (x, 0mm, high + height), way: -Z, radius: 2.25mm, head: .Countersink(radius: 4.5mm, angle: 90deg))?
+    }
+
+    let base = part("base", base)?
+    // modeled where it goes, and printed upside down so that nothing hangs over
+    let cap = part("cap", cap, print: turn(180deg, around: X))?
+    design(parts: [base, cap], fits: [clearance(base, cap, squeeze, within: 0.05mm)?])
+}
+
+/// The base from the front, with a round inside corner on both sides
+fn side_view(half: Length, height: Length) -> Result<Loop> {
+    let end = half + wing
+    path(from: (-end, 0mm))?
+        .line(to: (end, 0mm))?
+        .line(to: (end, foot))?
+        .line(to: (half + corner, foot))?
+        .tangent_arc(to: (half, foot + corner))?
+        .line(to: (half, height))?
+        .line(to: (-half, height))?
+        .line(to: (-half, foot + corner))?
+        .tangent_arc(to: (-half - corner, foot))?
+        .line(to: (-end, foot))?
+        .close()
+}

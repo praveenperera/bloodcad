@@ -891,12 +891,21 @@ pub fn export(args: &ExportArgs) -> Answer {
 
 /// Builds and checks what a session has, and writes its files
 pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer> {
+    let (results, end) = results_of(session, args)?;
+    Ok(session.answer(results, Command::Export, args.model.json, end))
+}
+
+/// The same, for a command with an answer of its own
+pub fn results_of<'a>(
+    session: &'a Session,
+    args: &ExportArgs,
+) -> Result<(Results<'a>, End), Answer> {
     let json = args.model.json;
     if args.step.is_some() {
         session.only_one("--step", json)?;
     }
     if let Some(results) = session.no_sizes() {
-        return Ok(session.answer(results, Command::Export, json, End::Refused));
+        return Ok((results, End::Refused));
     }
     let runs: Vec<(&Run, Build)> = session
         .runs
@@ -940,7 +949,7 @@ pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer>
     } else {
         End::Refused
     };
-    Ok(session.answer(session.results(all), Command::Export, json, end))
+    Ok((session.results(all), end))
 }
 
 /// The files of each build, or none while one of them does not hold. A folder that refuses its files is told with the place of its

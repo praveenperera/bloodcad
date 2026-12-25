@@ -20,6 +20,12 @@ cargo install --locked --path crates/cli
 This took more than six minutes on a machine with four cores. It needs up to 6 GB of memory. With less, add `-j 2` to the last line,
 and close other programs. Then `feruscad --version` works in every folder.
 
+To see what comes out of it, `feruscad demo` builds a pipe clamp and opens it in your browser. This writes it into a folder of its own:
+
+```sh
+feruscad demo --to clamp
+```
+
 ## Make a part
 
 Make a folder for your own parts, and save this in it as `bitstand.fcad`:
@@ -164,6 +170,13 @@ these values, and says so at every run:
 | `hole_allowance_mm` | Added across a round hole by `printer.hole` | 0.2 mm |
 | `bed_mm` | The space to print in | 256 x 256 x 256 mm |
 
+For many printers `init` writes the size of the bed into a `printer.json`, with a model beside it to start from. `feruscad init --list` names
+them. The other values stay defaults, as nobody can know them without a print:
+
+```sh
+feruscad init workshop --printer bambu-p1s
+```
+
 The first four are gaps on **one** side: a square peg of 10 mm slides in a hole of 10.4 mm.
 
 The calibration plate shows the values of yours. **Nobody has printed it yet**, so trust the parts that you try with your own hands more
@@ -190,7 +203,7 @@ for the rod in front of them.
 Each value is the number at the slot or hole, divided by 100. Slot 15 is 0.15 mm. Only `press` may be less than 0.03 mm, and no value may
 be smaller than the one above it. [Printers](printers.md#print-the-calibration-plate) says what the seven small feet are for.
 
-Write what you found into a file `printer.json` beside your models, with the size of your bed. The numbers here are only an example:
+Write what you found into the file `printer.json` beside your models, with the size of your bed. The numbers here are only an example:
 
 ```json printer.json
 {

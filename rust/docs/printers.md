@@ -46,6 +46,19 @@ The gap is on **one side**, between two walls that face each other. Below zero i
 | `first_layer.height_mm` | How high the first layer is | 0.2 mm |
 | `bed_mm` | The space to print in | 256 x 256 x 256 mm |
 
+## Presets
+
+`feruscad init --printer bambu-p1s` writes a `printer.json` with the bed of that printer, a first layer of 0.2 mm, and a name that says
+0.4 mm nozzle. These are there, and `feruscad init --list` shows their beds:
+
+`bambu-a1`, `bambu-a1-mini`, `bambu-p1s`, `bambu-x1c`, `bambu-h2d`, `prusa-mk4`, `prusa-core-one`, `prusa-mini`, `voron-2.4`, `ender-3`
+
+- **A preset has no measured clearance.** Two printers of one make differ, so fits, `hole_allowance_mm` and `relief_mm` are left out. They
+  stay the defaults above, and every report names them until you put in your own
+- The beds are what the makers name. `voron-2.4` is the smallest of its three sizes, and `bambu-h2d` is what both of its nozzles reach
+- For another nozzle or another layer change the file. For a printer that is not in the list, `feruscad init` writes one without any size, and
+  `bed_mm` goes into it as in the example above
+
 ## Print the calibration plate
 
 It is a plate of 88 x 66 mm, a key and seven small feet. Every number on it is in hundredths of a millimeter. Measure a drill bit or a

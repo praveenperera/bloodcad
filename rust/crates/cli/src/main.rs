@@ -4,9 +4,11 @@ mod args;
 mod blame;
 mod calibrate;
 mod crash;
+mod demo;
 mod ends;
 mod file;
 mod guide;
+mod init;
 mod list;
 mod look;
 mod measure;
@@ -106,6 +108,8 @@ fn answer(command: Command) -> Answer {
         Command::Ready(job) => ready::ready(&job),
         Command::Measure(job) => measure::measure(&job),
         Command::Guide(job) => guide::guide(&job),
+        Command::Init(job) => init::init(&job),
+        Command::Demo(job) => demo::demo(&job),
         Command::New(job) => new::new(&job),
         Command::Calibrate(job) => calibrate::calibrate(&job),
         Command::Notices { json } => notices::notices(json),

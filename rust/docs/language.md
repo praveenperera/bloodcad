@@ -20,6 +20,7 @@ The models [starter](../models/starter.fcad), [nameplate](../models/nameplate.fc
 | --- | --- |
 | [bracket](../models/bracket.fcad) | an outline with an arc, holes with a countersink, and a bevel along one edge |
 | [calibration](../models/calibration.fcad) | a table of texts that says what to cut, and a size that comes from the printer |
+| [clamp](../models/clamp.fcad) | two parts with screws through both, and a gap between them that a check keeps open |
 | [crank](../models/crank.fcad) | parts that turn and slide on each other, and the gaps between them |
 | [duct](../models/duct.fcad) | a sweep from a round outline to a flat one, and a fault in words of its own |
 | [handle](../models/handle.fcad) | a grip through ovals with a round end |

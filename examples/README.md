@@ -13,6 +13,7 @@ If `feruscad` is not installed yet, see [rust/docs/install.md](../rust/docs/inst
 | --- | --- |
 | [starter.fcad](starter.fcad) | Parametric box with a drop-in lid and clearance set from the printer |
 | [bracket.fcad](bracket.fcad) | Wall bracket with a rounded inside corner, chamfer, and countersunk screw holes |
+| [clamp.fcad](clamp.fcad) | Two-part pipe clamp with fillets, screw holes, and a checked gap. `feruscad demo` builds it |
 | [screw.fcad](screw.fcad) | Printable hex-head bolt and matching nut |
 | [knob.fcad](knob.fcad) | Knurled grip knob with raised text around its foot and a D-shaft hole |
 | [label.fcad](label.fcad) | Raised and engraved signs sized to stay legible for a 0.4 mm nozzle |
