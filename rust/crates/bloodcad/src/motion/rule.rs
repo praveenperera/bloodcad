@@ -379,7 +379,7 @@ impl<D: Drive> Motion<D> {
         assumptions.push(match asked {
             Asked::SkipsRest { .. } => return,
             Asked::KeepsClear { .. } => {
-                "gaps are those of the facets that print, which lie up to 0.01 mm inside of round shapes".into()
+                "gaps are those of the facets that print, which lie up to 0.01 mm inside of round shapes, and up to 0.02 mm inside of balls and rings".into()
             }
             Asked::StaysDown { .. } => {
                 "loose parts go straight down, and do not tilt, roll or shift".into()

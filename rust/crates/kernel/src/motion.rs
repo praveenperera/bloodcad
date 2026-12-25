@@ -387,8 +387,8 @@ impl Motion {
     ///
     /// Only 0.000001 mm for rounding are left out of the clearance. One of 0.0001 mm or less asks
     /// that no parts touch, as in [`Motion::check`]. The facets of round parts lie up
-    /// to 0.01 mm inside of them, so gaps around those are that much off. A gap that is too small
-    /// is told to within `accuracy` mm
+    /// to 0.01 mm inside of them, and those of balls and rings up to 0.02 mm, so gaps around those are
+    /// that much off. A gap that is too small is told to within `accuracy` mm
     pub fn check_clearance(&self, clearance: f64, accuracy: f64) -> Result<(), MotionError> {
         let is_size = (0.0..=REACH).contains(&clearance);
         if !is_size {

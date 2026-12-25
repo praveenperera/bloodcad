@@ -183,7 +183,8 @@ fn main() -> bloodcad::Result<()> {
 - `play_along` and `play_around` tell how far a solid can go before another one stops it. It may slide along those that it touches
 - `check_rest` lets loose parts sink onto each other and proves for the whole way that none climbs by more than you allow, and that
   something is always under each of them, however narrow a hole or a rib is. Parts go straight down. They do not tilt or roll, as the
-  planets of a gearbox on its edge do
+  planets of a gearbox on its edge do. The climb is that of the facets. Each round part puts it off by up to 0.01 mm, and a ball or a
+  ring by up to 0.02 mm
 - Parts are rigid. Nothing here tells about forces or wear
 - `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion` over the range that you tell, for your own parts beside them. What is
   proven holds for that range and no farther: a rack or a part on a wheel may meet something a turn later. `turn_for` tells the turn that
@@ -254,7 +255,7 @@ What the proof counts as in the way:
 - Parts that may not touch: everything that comes nearer than 0.0001 mm, and a part that lies wholly inside another one. That near counts
   as touching from the first moment on, so it does not matter whether a place was written as 0.3 or summed from 0.1 and 0.2. Only a gap
   between 0.00009 and 0.0001 mm may count as either. The gap that you ask for is a hard limit between the facets, which lie up to 0.01 mm
-  inside of round parts
+  inside of round parts and up to 0.02 mm inside of balls and rings
 - Parts that move alike: what reaches 0.02 mm deep into both
 - Parts that may touch, and a part on its way in `play_along` and `play_around`: what reaches 0.02 mm deep into both. Anything thinner than
   that is contact, since facets of round parts reach into each other by about half as much. Something up to a tenth thinner can count

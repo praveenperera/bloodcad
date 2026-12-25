@@ -311,10 +311,11 @@ impl<D: Drive> Motion<D> {
     /// Proves that all parts that move against each other keep this gap over the whole range, and
     /// that no others share material
     ///
-    /// The gap is that of the facets, which lie up to 0.01 mm inside of round parts, and it is
-    /// compared exactly: only 0.000001 mm are left for rounding. With a gap of zero the parts only
-    /// must not touch. A part that lies wholly inside another one is in its way too. Parts that move
-    /// alike may touch, and share no more than a ball of 0.02 mm
+    /// The gap is that of the facets, which lie up to 0.01 mm inside of round parts and up to
+    /// 0.02 mm inside of balls and rings. It is compared exactly: only 0.000001 mm are left for
+    /// rounding. With a gap of zero the parts only must not touch. A part that lies wholly inside
+    /// another one is in its way too. Parts that move alike may touch, and share no more than a ball
+    /// of 0.02 mm
     ///
     /// A proof is much faster where there is some more room than what is asked for
     pub fn check(&self, gap: Length) -> Result<()> {
@@ -354,7 +355,8 @@ impl<D: Drive> Motion<D> {
     /// allows them. Where the climb is too near to the limit to tell, the fault is
     /// [`FaultCode::Undecided`]
     ///
-    /// Facets of round parts take 0.01 mm of the climb, which can be up to 10 mm. Parts go straight
+    /// The climb is that of the facets, and can be up to 10 mm. Each round part under or over another
+    /// one puts it off by up to 0.01 mm, and a ball or a ring by up to 0.02 mm. Parts go straight
     /// down. They do not tilt or roll
     pub fn check_rest(&self, held: &[&str], up: Direction, climb: Length) -> Result<Vec<Rest<D>>> {
         let rests = self.made.at_rest(held, up.0, climb.in_mm());
