@@ -386,13 +386,21 @@ fn the_overhang_of_a_grip_is_that_of_its_steepest_triangle() {
 fn an_end_of_a_grip_that_lies_beyond_the_part_does_not_count() {
     let part = upright(18.0, 30.0);
     let on = standing(&part, v3(0.0, -18.0, 15.0));
-    // the grooves run out below the part, so only their lean of 30 degrees stays
+    // the grooves pass beyond both ends of the part, so only their lean of 30 degrees stays
+    let o = GripOptions {
+        depth: 1.0,
+        ..ending(grip(Diagonal(30.0), 40.0), Open, Open)
+    };
+    let overhang = cut(&part, &on, o).overhang;
+    assert!(overhang > 20.0 && overhang < 30.0, "{overhang}");
+    // a RunOut end that stays on the lower side faces upwards and adds no overhang either
+    let upper = standing(&part, v3(0.0, -18.0, 20.0));
     let o = GripOptions {
         depth: 1.0,
         high: Open,
-        ..grip(Diagonal(30.0), 40.0)
+        ..grip(Diagonal(30.0), 26.0)
     };
-    let overhang = cut(&part, &on, o).overhang;
+    let overhang = cut(&part, &upper, o).overhang;
     assert!(overhang > 20.0 && overhang < 30.0, "{overhang}");
     // a pattern of 500 million rows is refused at once
     let endless = GripOptions {
@@ -640,15 +648,21 @@ fn an_open_end_lets_no_groove_through_a_wall_or_over_a_hole() {
         ("stepped", &stepped, 5.0, Kind::Blocked),
     ];
     for (name, part, z, wanted) in parts {
-        let on = standing(part, v3(0.0, -10.0, z));
         let shift = 2.0 * (10.0 - z);
         for (pattern, low, high) in ALL_OPEN {
+            // keep a RunOut end inside the part so only the open end leaves the top
+            let (at_z, length) = if low == Open {
+                (z, 22.0 + shift)
+            } else {
+                (12.0, 20.0)
+            };
+            let on = standing(part, v3(0.0, -10.0, at_z));
             let o = GripOptions {
-                length: 22.0 + shift,
+                length,
                 ..deep(pattern, low, high)
             };
             let e = refusal(part, &on, o);
-            assert_eq!(e.kind, wanted, "{name} {pattern:?}");
+            assert_eq!(e.kind, wanted, "{name} {pattern:?} {low:?} {high:?}");
             let at = e.spot().unwrap();
             assert!((9.0..10.1).contains(&radius_of(at)), "{name}: {at:?}");
         }
@@ -696,7 +710,7 @@ fn an_open_end_goes_out_through_a_lid_a_bevel_a_shoulder_and_a_slanted_end() {
             let (z, length) = if low == Open {
                 (8.0, 26.0)
             } else {
-                (11.0, 20.0)
+                (11.5, 20.0)
             };
             let on = standing(part, v3(0.0, -10.0, z));
             let o = GripOptions {

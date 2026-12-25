@@ -113,8 +113,9 @@ fn drawings_that_fall_past_overhangs_holes_and_other_floors() {
 
 #[test]
 fn grips_that_go_out_over_the_end_of_a_part() {
-    // where the grooves of these run out, rounding once decided whether they end in long triangles
-    assert_eq!(solids(SkinRun::OpenGrip, 1..41), 17);
+    // where the grooves of these run out, rounding once decided whether they end in long triangles;
+    // seed 22's closed RunOut end enters a bore and is refused
+    assert_eq!(solids(SkinRun::OpenGrip, 1..41), 16);
     assert_eq!(solids(SkinRun::OpenGrip, [298]), 1);
 }
 
