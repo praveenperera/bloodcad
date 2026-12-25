@@ -236,7 +236,39 @@ impl SweepPlan {
     /// Whether the outline can turn nearly at once, where the path almost runs the way that has to
     /// stay up, or its bend goes over to the other side
     pub(super) fn can_spin(&self) -> bool {
-        self.options.frame != SweepFrame::Steady
+        let samples = 200u32;
+        let mut shares = (0..=samples).map(|i| f64::from(i) / f64::from(samples));
+        match &self.options.frame {
+            SweepFrame::Steady => false,
+            SweepFrame::Upright(up) => shares.any(|s| {
+                self.path
+                    .tangent(s)
+                    .is_ok_and(|t| t.vector().dot(up.vector()).abs() > 0.9)
+            }),
+            SweepFrame::Toward(target) => shares.any(|s| {
+                let (Ok(at), Ok(way), Ok(to)) =
+                    (self.path.at(s), self.path.tangent(s), target.at(s))
+                else {
+                    return true;
+                };
+                let arm = to - at;
+                let far = arm.len();
+                far < 0.5 || arm.dot(way.vector()).abs() > 0.9 * far
+            }),
+            SweepFrame::Bending => {
+                let tangents: Vec<_> = shares
+                    .filter_map(|s| self.path.tangent(s).ok().map(|t| t.vector()))
+                    .collect();
+                let bends: Vec<_> = tangents.windows(2).map(|w| w[1] - w[0]).collect();
+                if bends.iter().all(|b| b.len() < 1e-4) {
+                    return false;
+                }
+                bends.iter().any(|b| b.len() < 1e-4)
+                    || bends
+                        .windows(2)
+                        .any(|w| w[0].dot(w[1]) < 0.5 * w[0].len() * w[1].len())
+            }
+        }
     }
 
     /// Whether a refusal is one that this path or this frame explains

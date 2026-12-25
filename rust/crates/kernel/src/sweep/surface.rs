@@ -347,6 +347,9 @@ impl Skin<'_> {
             cause: Cause::Test,
         }));
         let kept = keep_wishes(wishes, SAME_PLACE.min(0.5 * SPECK / length));
+        if kept.len() > MOST_SPOTS / self.flat.net.along {
+            return Err(FreeformError::from(FreeformErrorKind::TooFine).into());
+        }
         let mut marks = kept
             .into_iter()
             .map(|w| self.mark(w))
@@ -362,6 +365,7 @@ impl Skin<'_> {
 
     /// Finds a place on the path
     fn mark(&self, wish: Wish) -> Result<Mark, SweepError> {
+        step(1)?;
         let Wish { share, cause } = wish;
         let (curves, ends) = (self.path.curves(), &self.ends);
         let left = share * ends[ends.len() - 1];
@@ -485,13 +489,33 @@ impl Skin<'_> {
                 if self.path.is_closed() {
                     ends.columns = LineEnds::Ring;
                 }
+                // columns start anew at each inner joint, so a rate jump there makes a real crease
+                let same_place = SAME_PLACE.min(0.5 * SPECK / length);
+                let has_creased_joint = rows[1..rows.len() - 1].iter().any(|&i| {
+                    marks[i].cause == Cause::Joint
+                        && self.has_law_corner_near(marks[i].stop.share, same_place)
+                });
                 return Ok(FreeSurface {
                     net: made,
                     ends,
-                    may_crease: self.flat.may_crease,
+                    may_crease: self.flat.may_crease || has_creased_joint,
                 });
             }
         }
+    }
+
+    /// Whether any size or twist law changes its rate sharply near `share`
+    fn has_law_corner_near(&self, share: f64, same_place: f64) -> bool {
+        self.motion
+            .sizes
+            .all()
+            .into_iter()
+            .chain(std::iter::once(&self.motion.turn))
+            .any(|law| {
+                law.knots()
+                    .iter()
+                    .any(|k| k.is_corner() && (k.at - share).abs() <= same_place)
+            })
     }
 
     /// Smooth columns through the rows, each a curve of its own from joint to joint

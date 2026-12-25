@@ -435,3 +435,46 @@ fn a_closed_sweep_of_an_off_center_outline_catches_seam_mismatch() {
         );
     }
 }
+
+#[test]
+fn a_crease_at_a_path_joint_is_refused_by_with_thickness() {
+    let split = Wire::lines(&[ORIGIN, v3(0.0, 0.0, 20.0), v3(0.0, 0.0, 40.0)]).unwrap();
+    let stops = [
+        SizeStop {
+            at: 0.0,
+            x: 1.0,
+            y: 1.0,
+        },
+        SizeStop {
+            at: 0.5,
+            x: 1.0,
+            y: 1.0,
+        },
+        SizeStop {
+            at: 1.0,
+            x: 3.0,
+            y: 3.0,
+        },
+    ];
+    let options = SurfaceSweepOptions {
+        size: SweepSize::EvenStops(stops.to_vec()),
+        ..plain()
+    };
+    let flared = skin(&circle(10.0), &split, &options);
+    assert_eq!(
+        flared
+            .with_thickness(2.0, WallSide::Front, Tolerance::STANDARD)
+            .unwrap_err()
+            .kind,
+        FreeformErrorKind::Creased
+    );
+
+    // a smooth sweep across a path joint still builds a wall
+    let bent = Wire::bent(&[ORIGIN, v3(30.0, 0.0, 0.0), v3(30.0, 30.0, 0.0)], 12.0).unwrap();
+    let smooth = skin(&circle(4.0), &bent, &plain());
+    assert!(
+        smooth
+            .with_thickness(1.0, WallSide::Front, Tolerance::STANDARD)
+            .is_ok()
+    );
+}

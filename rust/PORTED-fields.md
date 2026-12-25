@@ -105,6 +105,8 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
 - **Skin sweeps keep both path ends, check every curve joint, and measure seam mismatch across the whole outline.** Blood merges stops
   within `1e-7` of the path length (which can drop `1.0`, clip a tiny end curve on a long wire, or skip a corner) and checks closed-seam
   mismatch only at the first pole
+- **A wall along a skin sweep checks for creases at inner path joints.** Blood sets `may_crease` only from the outline, so a size or
+  twist rate change at a curve joint on a smooth outline can silently thin a wall instead of returning `Creased`
 - More refusals carry a place, such as a guide that misses an outline
 
 ## Trimmed bodies
