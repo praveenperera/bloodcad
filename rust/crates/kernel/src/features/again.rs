@@ -14,7 +14,7 @@ use crate::order::by_size;
 use crate::plane::{Axis, Plane};
 use crate::primitive::{RingOptions, RoundOptions, cone, cylinder, sphere};
 use crate::solid::Solid;
-use crate::tolerance::SPECK;
+use crate::tolerance::{SPECK, Tolerance};
 use crate::topology::{FaceId, Topology};
 use crate::trig::{cos, sin, tan};
 use crate::vector::{V3, v3};
@@ -425,6 +425,64 @@ impl Topology<'_> {
             mouth: self.numbers_of(&ends.mouth),
             end: self.numbers_of(&ends.end),
         };
-        closed.drilled_like(again, &ends)
+        let done = closed.drilled_like(again, &ends)?;
+        self.check_drilled_widths(&done, &ends)?;
+        Ok(done)
+    }
+
+    /// Twice the area of a face over its border length, or infinity for a closed surface
+    fn mean_width(&self, f: FaceId) -> f64 {
+        let s = self.solid();
+        let face_of = self.face_of();
+        let face = &self.faces()[f];
+        let mut around = 0.0;
+        for &t in face.triangles() {
+            for h in t.sides() {
+                if face_of[s.pair()[h].triangle()] != f {
+                    let [p, q] = [h, h.after()].map(|h| s.corner(h));
+                    around += (q - p).len();
+                }
+            }
+        }
+        if around > 0.0 {
+            2.0 * face.area() / around
+        } else {
+            f64::INFINITY
+        }
+    }
+
+    /// Refuses a redrilled hole that leaves one of its end faces narrower than 0.01 mm
+    fn check_drilled_widths(
+        &self,
+        done: &Solid,
+        ends: &HoleEnds<FaceNumber>,
+    ) -> Result<(), EditError> {
+        let least = Tolerance::STANDARD.chord;
+        let after = done.topology()?;
+        for (f, face) in after.faces().numbered() {
+            let mut marked: Vec<FaceNumber> = face
+                .triangles()
+                .iter()
+                .map(|&t| done.face_numbers()[t])
+                .filter(|&n| ends.has(n))
+                .collect();
+            if marked.is_empty() || after.mean_width(f) > least {
+                continue;
+            }
+            marked.sort_unstable();
+            marked.dedup();
+            let had_wide = self.faces().numbered().any(|(old_f, old_face)| {
+                let shares = old_face.triangles().iter().any(|&t| {
+                    marked
+                        .binary_search(&self.solid().face_numbers()[t])
+                        .is_ok()
+                });
+                shares && self.mean_width(old_f) > least
+            });
+            if had_wide {
+                return Err(EditError::TooLarge(face.center()));
+            }
+        }
+        Ok(())
     }
 }

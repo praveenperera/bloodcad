@@ -121,10 +121,11 @@ impl Rims<'_, '_> {
                 .map_err(EditError::of_strips)?
                 .sides,
         };
-        let points = drag.points()?;
+        let leads = drag.leads()?;
+        let points = drag.points(&leads)?;
         let levels = drag.levels(&points)?;
         drag.check_widths(&points)?;
-        let Numbered { solid, surfaces } = drag.numbered(&points);
+        let Numbered { solid, surfaces } = drag.numbered(&points, &leads);
         solid
             .refaced(points, &levels, surfaces)
             .map_err(|e| EditError::of_planes(e, drag.first_to_go()))
@@ -173,12 +174,12 @@ impl Drag<'_, '_, '_> {
     }
 
     /// Where each point goes
-    fn points(&self) -> Result<Table<PointId, V3>, EditError> {
+    fn points(&self, leads: &Table<PointId, Leads>) -> Result<Table<PointId, V3>, EditError> {
         let s = self.solid();
         let slack = 1e-6 * (1.0 + s.bounds().size().len());
         let mut out = s.points().clone();
         let mut went = false;
-        for (v, leads) in self.leads()?.numbered() {
+        for (v, leads) in leads.numbered() {
             let from = s.points()[v];
             let way = |f: FaceId| self.motions[f].lead();
             if leads.all.iter().all(|&f| way(f) == FaceMove::NONE) {
@@ -259,7 +260,9 @@ impl Drag<'_, '_, '_> {
         Ok(())
     }
 
-    /// How wide a long or ring-shaped face is with its points at these places
+    /// Mean width (`2 * area / border`) of a face with its points at these places
+    ///
+    /// Exact for a strip or an even ring, and half the side for a square
     fn width(&self, f: FaceId, points: &Table<PointId, V3>) -> f64 {
         let s = self.solid();
         let face_of = self.rims.t.face_of();
@@ -309,7 +312,7 @@ impl Drag<'_, '_, '_> {
     /// Faces with one number can go different ways, as where one drill went through two walls and
     /// one of the holes gets wider. The first way keeps the number, and each other one gets a number
     /// of its own with the same names. Without that nobody would know the shape of any of them
-    fn numbered(&self, points: &Table<PointId, V3>) -> Numbered<'_> {
+    fn numbered(&self, points: &Table<PointId, V3>, leads: &Table<PointId, Leads>) -> Numbered<'_> {
         let s = self.solid();
         let old = &s.faces().surfaces;
         let mut ways: Table<FaceNumber, Vec<OneWay>> = old.map(|_| Vec::new());
@@ -326,7 +329,7 @@ impl Drag<'_, '_, '_> {
                 }
                 let new = match self.motions[f] {
                     Motion::Goes(way) => surface.dragged(way),
-                    Motion::Follows => self.strip(f, &triangles, surface, points),
+                    Motion::Follows => self.strip(f, &triangles, surface, points, leads),
                 };
                 let is_same = |w: &&mut OneWay| {
                     w.surface.is_flush_with(new) || w.surface.is_free() && new.is_free()
@@ -371,6 +374,7 @@ impl Drag<'_, '_, '_> {
         triangles: &[Triangle],
         surface: Surface,
         points: &Table<PointId, V3>,
+        leads: &Table<PointId, Leads>,
     ) -> Surface {
         let s = self.solid();
         // prefer a corner that lies on the true surface over a split point in the middle of a chord
@@ -388,16 +392,32 @@ impl Drag<'_, '_, '_> {
             })
             .expect("a strip has a triangle");
         let (from, to) = (s.points()[v], points[v]);
+        let base = |v: PointId| 1e-9 * (1.0 + points[v].len());
         // one that only went along keeps its shape
         let same = surface.dragged(FaceMove::by(to - from));
-        if self.still_fits(triangles, points, surface, same, 1e-9 * (1.0 + to.len())) {
+        if self.still_fits(triangles, points, surface, same, base) {
             return same;
         }
-        let leads = self.sides[f].faces().iter();
-        let wider = leads.fold(0.0, |sum, &a| sum + self.motions[a].lead().wider);
-        // a split corner on the rim of a cylinder moves by `wider * cos(step / 2)`, so its sag
-        // grows by `(1 - cos(4°)) * |wider| ≈ 0.00244 * |wider|` at standard tolerance
-        let slack = 1e-9 * (1.0 + to.len()) + 5e-3 * wider.abs();
+        let sides = self.sides[f].faces();
+        let wider = sides
+            .iter()
+            .fold(0.0, |sum, &a| sum + self.motions[a].lead().wider);
+        // a split corner on a cylinder chord moves by `wider * (out / radius)` instead of `wider`,
+        // so its own sag changes by `|wider * (1 - out / radius)|`; unsplit corners stay tight
+        let slack = |v: PointId| {
+            let p = s.points()[v];
+            let lag = sides.iter().fold(0.0, |sum, &a| {
+                let Surface::Cylinder { axis, radius, .. } = self.rims.surface(a) else {
+                    return sum;
+                };
+                if !leads[v].own.contains(&a) {
+                    return sum;
+                }
+                let dw = self.motions[a].lead().wider;
+                sum + (dw * (1.0 - axis.view(p).out / radius)).abs()
+            });
+            base(v) + lag
+        };
         match surface.ringed(to, from, wider) {
             Some(ring) if self.still_fits(triangles, points, surface, ring, slack) => ring,
             _ => Surface::Free,
@@ -405,18 +425,18 @@ impl Drag<'_, '_, '_> {
     }
 
     /// Whether the corners of some triangles are as far from a surface at their new places as they
-    /// were from the old one
+    /// were from the old one, within each corner's allowed slack
     fn still_fits(
         &self,
         triangles: &[Triangle],
         points: &Table<PointId, V3>,
         old: Surface,
         new: Surface,
-        slack: f64,
+        slack: impl Fn(PointId) -> f64,
     ) -> bool {
         let s = self.solid();
         let fits = |v: PointId| match (new.round_gap(points[v]), old.round_gap(s.points()[v])) {
-            (Some(now), Some(before)) => (now.off - before.off).abs() <= slack,
+            (Some(now), Some(before)) => (now.off - before.off).abs() <= slack(v),
             _ => false,
         };
         let mut sides = triangles.iter().flat_map(|t| t.sides());

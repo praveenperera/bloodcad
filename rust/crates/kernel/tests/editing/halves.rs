@@ -4,11 +4,12 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::{
     ChamferSize, Direction, DrillHead, EditError, FaceReach, Feature, FeatureKind, ORIGIN, Plane,
-    Solid, Surface, v3,
+    RoundOptions, Solid, Surface, Tolerance, cylinder, v3,
 };
 
 use super::parts::{
-    any, assert_same_part, cube, drilled, nearest, pin, rod, rounded, with, without,
+    any, assert_same_part, assert_same_size, cube, drilled, nearest, pin, rod, rounded, with,
+    without,
 };
 use crate::support::assert_near;
 
@@ -205,4 +206,98 @@ fn a_chamfer_cut_across_a_facet_keeps_its_width() {
     assert_near(wa, wb, 1e-9);
     assert_near(la, lb, 1e-9);
     assert_near((a.at() - b.at()).len(), 0.0, 1e-9);
+}
+
+#[test]
+fn resizing_a_hole_in_a_boss_refuses_a_rim_narrower_than_tolerance() {
+    let disc = pin(12.0, 4.0, [0.0, 0.0, 0.0]);
+    for r_boss in [0.5, 1.0, 2.0, 5.0] {
+        let boss = pin(r_boss, 10.0, [0.0, 0.0, 0.0]);
+        let part = without(
+            &with(&disc, &boss),
+            &pin(0.5 * r_boss, 20.0, [0.0, 0.0, -5.0]),
+        );
+        let hole = &holes(&part)[0];
+        // a rim wider than 0.01 mm still fits
+        let ok_dia = 2.0 * (r_boss - 0.05);
+        assert!(
+            part.resize_feature(hole, ok_dia).is_ok(),
+            "boss {r_boss}: 0.05 mm rim"
+        );
+        for rim in [0.009, 0.006, 0.004] {
+            let dia = 2.0 * (r_boss - rim);
+            let err = part.resize_feature(hole, dia).unwrap_err();
+            if r_boss <= 2.0 {
+                assert!(
+                    matches!(err, EditError::TooLarge(_)),
+                    "boss {r_boss}, rim {rim}: {err}"
+                );
+            } else {
+                assert!(
+                    matches!(err, EditError::TooLarge(_) | EditError::MeetsOther(_)),
+                    "boss {r_boss}, rim {rim}: {err}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_coarse_slanted_cut_round_keeps_its_torus() {
+    for (angle, cut_normal) in [(20.0, v3(-3.0, 13.0, 0.0)), (15.0, v3(-3.0, 9.0, 0.0))] {
+        let tol = Tolerance::new(1.0, angle).unwrap();
+        let drill = cylinder(
+            3.0,
+            30.0,
+            RoundOptions {
+                at: v3(20.0, 20.0, -10.0),
+                tolerance: tol,
+                ..RoundOptions::default()
+            },
+        )
+        .unwrap();
+        let plate = without(&cube([40.0, 40.0, 10.0], [0.0; 3]), &drill);
+        let rim = plate.edges_at(&[v3(23.0, 20.0, 10.0)]).unwrap();
+        let whole = plate.fillet(&rim, 0.55, tol).unwrap();
+        let slant = Direction::new(cut_normal).unwrap();
+        let cut = whole
+            .halved(Plane::facing(v3(20.0, 20.0, 0.0), slant).unwrap())
+            .unwrap();
+        let joined = with(&cut.front.unwrap(), &cut.back.unwrap());
+        let wide_joined = joined.resize_feature(&holes(&joined)[0], 7.4).unwrap();
+        let wide_whole = whole.resize_feature(&holes(&whole)[0], 7.4).unwrap();
+        let t = wide_joined.topology().unwrap();
+        assert!(
+            t.faces()
+                .iter()
+                .any(|f| matches!(f.surface(), Surface::Torus { .. })),
+            "angle {angle}: mouth round lost its torus"
+        );
+        assert!(
+            !t.faces()
+                .iter()
+                .any(|f| matches!(f.surface(), Surface::Free)),
+            "angle {angle}: unexpected Free face"
+        );
+        let hole = t
+            .features()
+            .one(&any().holes())
+            .expect("one hole")
+            .to_string();
+        assert_eq!(
+            hole,
+            "hole, 7.4 mm, through, 10 mm long, at (20, 20, 10) along -z"
+        );
+        let FeatureKind::Round { radius, .. } =
+            t.features().one(&any().rounds()).expect("one round").kind()
+        else {
+            unreachable!();
+        };
+        assert_near(radius, 0.55, 1e-6);
+        assert_same_size(
+            &format!("coarse {angle}"),
+            Ok::<_, EditError>(wide_joined),
+            &wide_whole,
+        );
+    }
 }

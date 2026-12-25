@@ -43,8 +43,9 @@ impl Solid {
     /// All other faces stay, where [`Solid::stretched_at`] takes along what lies in front of the
     /// cut. Of a choice by places only the faces right there move, and a place on the edge between
     /// two fails. So does a corner whose faces go different ways, with [`EditError::Parted`], a face
-    /// that would vanish or get narrower than 0.01 mm, with [`EditError::TooLarge`], and one that would
-    /// run into another one, with [`EditError::RunsInto`]
+    /// that would vanish or whose mean width (`2 * area / border`) would fall to 0.01 mm or less,
+    /// with [`EditError::TooLarge`], and one that would run into another one, with
+    /// [`EditError::RunsInto`]
     pub fn push_faces(&self, faces: &ChosenFaces, distance: f64) -> Result<Self, EditError> {
         if distance == 0.0 || distance.is_nan() || distance.abs() > REACH {
             return Err(EditError::BadSize);
