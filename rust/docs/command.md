@@ -10,6 +10,7 @@ feruscad check models/starter.fcad --ends                           # also with 
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
+feruscad look models/starter.fcad --view front --cut y=0            # a picture, for a look between two checks
 feruscad calls Solid                                                # what makes a Solid and what works on one
 feruscad explain open_path                                          # what a code in an error means, with an example
 feruscad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
@@ -102,6 +103,27 @@ each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
 A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
 yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.
 
+## A picture without a browser
+
+`look` builds a model and draws it as one PNG. It checks nothing, so it also shows a design that `check` refuses, which helps to see why.
+Sizes, `--file`, `--variant`, `--printer` and `--seconds` are those of `check`.
+
+| Option | What it does |
+| --- | --- |
+| `--view NAME` | `front`, `back`, `left`, `right`, `top`, `bottom`, `iso` or `sheet`. A `sheet` is the default and has six views |
+| `--cut AXIS=MM` | Cuts all parts open, as in `z=12`, `z=12mm` or `x=-3.5`. The half before the viewer goes away, and the cut faces are hatched |
+| `--explode RATIO` | Moves the parts apart: 0 leaves them in place, and 1 is as far as they go |
+| `--hide PART` | Leaves a part out. Write it again for each part. The others keep their places and colors |
+| `--out FILE.png` | Without it, the picture is `out/NAME-look.png`. It replaces a file that is there |
+
+A cut goes through the parts as the picture shows them, so with `--explode` it is a place among the moved parts. A view that looks along the
+cut, such as `--view front --cut z=5`, shows how high the rest is and not the cut face, and `notes` says so.
+
+The JSON has `ok`, `file`, `printer`, `picture` with the path, `width`, `height`, `view`, `cut` with `axis` and `at_mm` or `null`,
+`explode`, `parts`, `hidden`, `notes`, `problems` and `log`. Each part has `name`, `low_mm` and `high_mm` where the picture shows it. `notes` has what
+the heading of the picture says is wrong. A part that is not there and a cut that misses end with 2, and a model that gives no design ends
+with 1 and the answer of `check`.
+
 ## Exit codes and JSON
 
 All commands take `--json` and then print one object on one line, also when an argument is wrong. That one has `ok` and `problems`. The
@@ -121,7 +143,7 @@ that was killed.
 
 ## The time of a build
 
-A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export` and `ready` changes that, up to 3600. The limits of
+A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export`, `ready` and `look` changes that, up to 3600. The limits of
 memory and steps stay.
 
 ## The files of an export

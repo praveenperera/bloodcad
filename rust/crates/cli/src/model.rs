@@ -9,8 +9,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use feruscad::{
-    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Leftovers, Name, ReadyExport,
-    Refused, Report, Verified, WrittenStep,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Leftovers, Look, Looked, Name,
+    ReadyExport, Refused, Report, Verified, WrittenStep,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::nearest::nearest;
@@ -303,7 +303,7 @@ impl ReadyFiles {
         }
         // before the others, so that a refusal of it leaves none of them behind
         if let Some(step) = &step {
-            put(&step.path, step.contents.text()).map_err(|error| {
+            put(&step.path, step.contents.text().as_bytes()).map_err(|error| {
                 let what = format!("STEP file {}", step.path.display());
                 Fault::new(FaultCode::File, what, error.to_string())
                     .hint("name a file in a folder that is there")
@@ -547,26 +547,36 @@ impl Session {
             .then_some(checked)
     }
 
-    fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
-        let limits = self.limits;
-        let read = |name: FileName<'_>| self.read(name);
-        let mut outcome = run(&Job {
+    /// Runs the model with these sizes, and checks nothing of what comes of it
+    fn outcome(&self, sizes: &[(String, String)], limits: Limits) -> Outcome {
+        run(&Job {
             source: &self.source,
             sizes,
             printer: self.printer.printer.clone(),
             limits,
-            read: &read,
-        });
+            read: &|name: FileName<'_>| self.read(name),
+        })
+    }
+
+    /// What the checks of a design may take, or a picture of it
+    fn budget(&self) -> Budget {
+        let Limits {
+            time, triangles, ..
+        } = self.limits;
+        Budget::new().time(time).triangles(triangles)
+    }
+
+    fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
+        let mut outcome = self.outcome(sizes, self.limits);
         let start = Instant::now();
         // the design moves on, so nothing can look at it beside its report
         let judged = match outcome.design.take() {
-            None => match refusal(&outcome.checked.problems) {
-                Some(why) => Judged::ModelRefuses(Box::new(why.clone())),
-                None => Judged::NoDesign,
-            },
+            None => undesigned(&outcome),
             Some(design) => {
-                let budget = Budget::new().time(limits.time).triangles(limits.triangles);
-                match budget.run(|| Ok(design.with_name(&self.name)?.verify(exceptions))) {
+                match self
+                    .budget()
+                    .run(|| Ok(design.with_name(&self.name)?.verify(exceptions)))
+                {
                     Err(fault) => Judged::Stopped(fault),
                     Ok(Err(refused)) => Judged::Refused(refused),
                     Ok(Ok(verified)) => Judged::Verified(Box::new(verified)),
@@ -583,17 +593,11 @@ impl Session {
 
     /// Whether sizes give a design in this time, whatever its checks say
     fn try_sizes(&self, sizes: &Sizes, time: Duration) -> Tried {
-        let read = |name: FileName<'_>| self.read(name);
-        let outcome = run(&Job {
-            source: &self.source,
-            sizes,
-            printer: self.printer.printer.clone(),
-            limits: Limits {
-                time: time.min(self.limits.time),
-                ..self.limits
-            },
-            read: &read,
-        });
+        let limits = Limits {
+            time: time.min(self.limits.time),
+            ..self.limits
+        };
+        let outcome = self.outcome(sizes, limits);
         match outcome.design {
             Some(_) => Tried::Built,
             None if outcome.checked.problems.iter().any(is_of_a_limit) => Tried::Unknown,
@@ -644,6 +648,45 @@ impl Session {
         }
     }
 
+    /// Draws the design of the only build, whatever its checks would say. If there is none, the answer is that of `check`
+    pub fn look(&self, look: &Look, json: bool) -> Result<Drawn<'_>, Answer> {
+        self.only_one("a picture", json)?;
+        if let Some(results) = self.no_sizes() {
+            return Err(self.answer(results, Command::Check, json, End::Refused));
+        }
+        let run = &self.runs()[0];
+        let mut outcome = self.outcome(&run.sizes, self.limits);
+        let Some(design) = outcome.design.take() else {
+            let mut build = Build {
+                judged: undesigned(&outcome),
+                outcome,
+                verify_time: Duration::ZERO,
+                blame: None,
+            };
+            build.blame = self.blame(run, &build);
+            let done = Done {
+                run,
+                build,
+                ends: EndsTried::NotAsked,
+                written: None,
+                there: None,
+                ready: None,
+                is_good: false,
+            };
+            let results = Results::One(done.into());
+            return Err(self.answer(results, Command::Check, json, End::Refused));
+        };
+        let looked = self
+            .budget()
+            .run(|| design.with_name(&self.name)?.look(look));
+        Ok(Drawn {
+            source: &self.source,
+            printer: &self.printer,
+            outcome,
+            looked,
+        })
+    }
+
     /// Builds with the sizes at the ends of their ranges, if the sizes as given hold
     pub fn ends(&self, run: &Run, first: &Build, most: usize) -> EndsTried {
         let Judged::Verified(verified) = &first.judged else {
@@ -671,6 +714,24 @@ impl Session {
             &mut build,
         ))
     }
+}
+
+/// Why there is no design to judge
+fn undesigned(outcome: &Outcome) -> Judged {
+    match refusal(&outcome.checked.problems) {
+        Some(why) => Judged::ModelRefuses(Box::new(why.clone())),
+        None => Judged::NoDesign,
+    }
+}
+
+/// A picture of a build that nobody has checked
+pub struct Drawn<'a> {
+    pub source: &'a Source,
+    pub printer: &'a Chosen,
+    /// What the language says, without the design
+    pub outcome: Outcome,
+    /// The picture, or why there is none
+    pub looked: Result<Looked, Fault>,
 }
 
 /// What the model says by an `ensure` or a fault of its own, if that is all that is wrong

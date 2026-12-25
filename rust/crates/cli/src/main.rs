@@ -13,6 +13,7 @@ mod measure;
 mod model;
 mod new;
 mod notices;
+mod picture;
 mod printer;
 mod ready;
 mod show;
@@ -100,6 +101,7 @@ fn answer(command: Command) -> Answer {
     match command {
         Command::Check(job) => model::check(&job),
         Command::Export(job) => model::export(&job),
+        Command::Look(job) => picture::look(&job),
         Command::List(job) => list::list(&job),
         Command::Ready(job) => ready::ready(&job),
         Command::Measure(job) => measure::measure(&job),

@@ -4,8 +4,8 @@ use std::fs;
 use std::time::Duration;
 
 use feruscad::{
-    Body, Budget, Color, Design, Direction, Exceptions, FaultCode, Filament, Move, Part, Pictures,
-    Printer, Solid, Verified, degrees, mm,
+    Body, Budget, Color, Design, Direction, Exceptions, FaultCode, Filament, Look, LookFrom,
+    Looked, Move, Part, Pictures, Plane, Printer, Solid, Verified, degrees, mm,
 };
 use png::{ColorType, Decoder};
 use tempfile::TempDir;
@@ -55,9 +55,11 @@ impl Seen {
     fn of(all: &Pictures, name: &str) -> Self {
         let path = format!("pictures/{name}.png");
         let file = all.files.iter().find(|f| f.path() == path);
-        let mut reader = Decoder::new(std::io::Cursor::new(file.unwrap().bytes()))
-            .read_info()
-            .unwrap();
+        Self::of_bytes(file.unwrap().bytes())
+    }
+
+    fn of_bytes(png: &[u8]) -> Self {
+        let mut reader = Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
         let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut bytes).unwrap();
         assert_eq!(info.color_type, ColorType::Rgb);
@@ -287,4 +289,109 @@ fn no_picture_stands_in_the_way_of_the_files_for_the_printer() {
             f.path()
         );
     }
+}
+
+/// A green block of 20 mm with a blue one inside it, which only a cut or a step apart shows
+fn nested() -> Design {
+    let paint = |slot, green, blue| Filament::new(slot, "PLA", Color::rgb(0, green, blue)).unwrap();
+    let inner = block([10.0; 3], [5.0; 3]);
+    let outer = block([20.0; 3], [0.0; 3]).cut(&inner).unwrap();
+    let outer = Part::new("shell", &outer).unwrap();
+    let inner = Part::new("core", &inner).unwrap();
+    let parts = vec![
+        outer.with_filament(&paint(1, 200, 0)),
+        inner.with_filament(&paint(2, 0, 200)),
+    ];
+    Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap()
+}
+
+fn looked(look: &Look) -> (Looked, Seen) {
+    let out = nested().look(look).unwrap();
+    let seen = Seen::of_bytes(&out.png);
+    assert_eq!((out.width, out.height), (seen.width, seen.height));
+    (out, seen)
+}
+
+#[test]
+fn a_look_shows_a_design_that_a_check_refuses() {
+    // the core touches the shell all around, which no check lets through
+    assert!(nested().verify(&Exceptions::none()).is_err());
+    let front = Look {
+        from: LookFrom::Front,
+        ..Look::default()
+    };
+    let (out, seen) = looked(&front);
+    assert!(seen.green() > 10_000 && seen.blue() < FEW);
+    let names: Vec<&str> = out.parts.iter().map(|own| own.name.as_str()).collect();
+    assert_eq!(names, ["shell", "core"]);
+    assert_eq!(out, nested().look(&front).unwrap());
+
+    // the name beside a view has the color of its part, so what is hidden leaves both
+    let hide = vec!["shell".to_owned()];
+    let (out, seen) = looked(&Look { hide, ..front });
+    assert!(seen.green() == 0 && seen.blue() > 10_000);
+    assert_eq!((out.parts.len(), out.hidden[0].as_str()), (1, "shell"));
+}
+
+#[test]
+fn a_look_cuts_from_every_side_and_moves_parts_apart() {
+    let at = |z: f64| Some(Plane::facing((mm(0.0), mm(0.0), mm(z)), Direction::Z).unwrap());
+    for from in [
+        LookFrom::Top,
+        LookFrom::Bottom,
+        LookFrom::Corner,
+        LookFrom::Everywhere,
+    ] {
+        let (_, seen) = looked(&Look {
+            from,
+            cut: at(10.0),
+            ..Look::default()
+        });
+        assert!(seen.blue() > 5000, "{from:?}: {}", seen.blue());
+    }
+    let explode = |explode| Look {
+        from: LookFrom::Front,
+        explode,
+        ..Look::default()
+    };
+    let (whole, half) = (looked(&explode(1.0)).0, looked(&explode(0.5)).0);
+    assert!(Seen::of_bytes(&whole.png).blue() > 5000);
+    let way = |out: &Looked| {
+        let [shell, core] = [0, 1].map(|at| out.parts[at].bounds.center());
+        shell.distance_to(core)
+    };
+    assert!(way(&whole) > way(&half) && way(&half) > mm(5.0));
+}
+
+#[test]
+fn a_look_says_what_it_cannot_do() {
+    let refused = |look: Look| nested().look(&look).unwrap_err();
+    let hide = |names: &[&str]| Look {
+        hide: names.iter().map(|&own| own.into()).collect(),
+        ..Look::default()
+    };
+    let fault = refused(hide(&["lid"]));
+    assert_eq!(fault.code, FaultCode::UnknownPart);
+    assert_eq!(fault.hints, ["the parts are shell, core"]);
+    assert_eq!(
+        refused(hide(&["shell", "core"])).code,
+        FaultCode::NothingLeft
+    );
+    for explode in [-0.1, 1.1, f64::NAN] {
+        let fault = refused(Look {
+            explode,
+            ..Look::default()
+        });
+        assert_eq!(fault.code, FaultCode::OutOfRange);
+    }
+    let cut = Plane::facing((mm(0.0), mm(0.0), mm(50.0)), Direction::Z).unwrap();
+    let fault = refused(Look {
+        cut: Some(cut),
+        ..Look::default()
+    });
+    assert_eq!(fault.code, FaultCode::BadOptions);
+    assert_eq!(
+        fault.hints,
+        ["the parts go from (0mm, 0mm, 0mm) to (20mm, 20mm, 20mm)"]
+    );
 }

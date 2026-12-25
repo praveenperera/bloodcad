@@ -183,6 +183,56 @@ impl Cut {
     }
 }
 
+/// A direction to look from that does not depend on a cut
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// From -y
+    Front,
+    /// From +y
+    Back,
+    /// From -x
+    Left,
+    /// From +x
+    Right,
+    /// From +z
+    Top,
+    /// From -z
+    Bottom,
+    /// From above, over the corner between the front and the right side
+    Corner,
+}
+
+impl Side {
+    /// The view of whole parts from here
+    pub fn view(self) -> View {
+        match self {
+            Self::Front => View::Front,
+            Self::Back => View::Back,
+            Self::Left => View::Left,
+            Self::Right => View::Right,
+            Self::Top => View::Top,
+            Self::Bottom => View::Bottom,
+            Self::Corner => View::Corner,
+        }
+    }
+
+    /// Whether the plane of a cut is a line from here, so that its face does not show
+    pub fn is_edge_on(self, cut: Cut) -> bool {
+        self.view().camera().toward.dot(cut.away).abs() < 1e-9
+    }
+
+    /// The same view of parts that are cut open. What stands between the viewer and the plane goes away, and
+    /// where the plane is seen edge on, what lies past it on its axis
+    pub fn section(self, cut: Cut) -> View {
+        let is_right = if self.is_edge_on(cut) {
+            cut.away.x + cut.away.y + cut.away.z > 0.0
+        } else {
+            self.view().camera().toward.dot(cut.away) > 0.0
+        };
+        View::Section(self, if is_right { cut } else { cut.flipped() })
+    }
+}
+
 /// One picture on a sheet
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum View {
@@ -206,6 +256,9 @@ pub enum View {
     Cut(Cut),
     /// At a cut from a corner
     Opened(Cut),
+    /// Parts that are cut open, from a side that need not face the cut. [`Side::section`] makes it with the
+    /// half gone that is in the way
+    Section(Side, Cut),
 }
 
 /// How far the views over a corner look down, and how far they turn to the side, in degrees
@@ -233,6 +286,7 @@ impl View {
             Self::Corner => over_corner(1.0, -1.0, 1.0),
             Self::Under => over_corner(-1.0, 1.0, -1.0),
             Self::Cut(c) => c.away,
+            Self::Section(side, _) => return side.view().camera(),
             Self::Opened(c) => {
                 // the usual corner if it looks at the cut, or else the one that does so best
                 let mut best = over_corner(1.0, -1.0, 1.0);
@@ -255,7 +309,7 @@ impl View {
 
     pub(crate) fn cut(self) -> Option<Cut> {
         match self {
-            Self::Cut(c) | Self::Opened(c) => Some(c),
+            Self::Cut(c) | Self::Opened(c) | Self::Section(_, c) => Some(c),
             _ => None,
         }
     }
@@ -273,7 +327,49 @@ impl View {
             Self::Under => ("UNDER", "from below, back left"),
             Self::Cut(c) => return ("CUT", format!("at {}", c.name())),
             Self::Opened(c) => return ("CUT OPEN", format!("at {}", c.name())),
+            Self::Section(side, c) => {
+                let (name, from) = side.view().title();
+                return (name, format!("cut at {}, {from}", c.name()));
+            }
         };
         (name, from.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [Side; 7] = [
+        Side::Front,
+        Side::Back,
+        Side::Left,
+        Side::Right,
+        Side::Top,
+        Side::Bottom,
+        Side::Corner,
+    ];
+
+    #[test]
+    fn a_section_takes_away_what_stands_before_the_viewer() {
+        for side in ALL {
+            for cut in [Cut::x(3.0), Cut::y(3.0), Cut::z(3.0)] {
+                let view = side.section(cut);
+                let left = view.cut().unwrap().away;
+                assert!(view.camera().toward.dot(left) > -1e-9, "{view:?}");
+                // which side a caller names makes no difference
+                assert_eq!(view, side.section(cut.flipped()), "{view:?}");
+            }
+        }
+        // edge on it is what lies past the plane
+        let away = |view: View| view.cut().unwrap().away;
+        assert_eq!(away(Side::Front.section(Cut::z(5.0))), Z);
+        assert_eq!(away(Side::Top.section(Cut::y(5.0))), Y);
+    }
+
+    #[test]
+    fn a_section_says_where_it_is_cut_and_from_where_it_is_seen() {
+        let (name, from) = Side::Front.section(Cut::z(5.0)).title();
+        assert_eq!((name, from.as_str()), ("FRONT", "cut at z = 5, from -y"));
     }
 }

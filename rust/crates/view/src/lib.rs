@@ -38,11 +38,12 @@ mod sheet;
 mod viewer;
 mod words;
 
-pub use camera::{Cut, View};
+pub use camera::{Cut, Side, View};
 pub use error::{MeshError, SheetError};
 pub use explode::apart;
 pub use mesh::{MOST_TRIANGLES, Mesh};
 pub use overlap::{LEAST_OVERLAP, Overlap};
+pub use paint::part_color;
 pub use pane::Pane;
 pub use part::{Look, Part, usual_cut};
 pub use picture::{MOST_PIXELS, Picture, stacked};

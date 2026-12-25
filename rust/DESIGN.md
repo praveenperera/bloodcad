@@ -126,7 +126,10 @@ Inputs (declared sizes with ranges) + Printer
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
-- How far parts move apart is computed in `view/src/explode.rs` alone. The viewer gets the ways as data
+- `Design::look` draws a design that no check has judged, for `feruscad look`. It takes the finished places of the pieces, so a picture never
+  waits for a verdict and never gives one
+- How far parts move apart is computed in `view/src/explode.rs` alone. The viewer gets the ways as data, so a picture and `viewer.html` show the same
+  parts in the same places. A cut takes away the half before the viewer in both, and names of views are the same in both
 - `viewer.html` reads its state from the hash of its address and never writes it. The parser is a pure function between two marks in
   `viewer/template.html`, so a test runs it in Node alone. Unknown keys and values are left out, as an older viewer has to open a newer link
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and

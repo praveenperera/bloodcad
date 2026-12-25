@@ -11,7 +11,7 @@ use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
 use feruscad_lang::source::Source;
 use feruscad_lang::{
-    InputInfo, Limits as RunLimits, hint_of, place_text, said_here, without_noise,
+    InputInfo, Limits as RunLimits, Outcome, hint_of, place_text, said_here, without_noise,
 };
 
 use crate::blame::Blame;
@@ -295,13 +295,7 @@ impl Shown<'_> {
     }
 
     fn build_text(&self, out: &mut String, build: &Build) {
-        for (span, text) in &build.outcome.log {
-            let line = self.source.place(span.start).line;
-            let _ = writeln!(out, "dbg {}:{line}: {text}", self.source.name());
-        }
-        for problem in &build.outcome.checked.problems {
-            let _ = writeln!(out, "{}", problem.render(self.source));
-        }
+        outcome_text(out, self.source, &build.outcome);
         if let Some(blame) = &build.blame {
             let _ = writeln!(out, "  {}", blame.text());
         }
@@ -428,21 +422,36 @@ fn files_text(out: &mut String, written: &Written, files: &Files) {
     }
 }
 
-/// One build with everything that came of it
-pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
-    let outcome = &build.outcome;
-    let mut problems: Vec<Json> = outcome
-        .checked
-        .problems
-        .iter()
-        .map(|problem| problem.to_json(source))
-        .collect();
+/// What a run of a model says while it builds, and what is wrong with it
+pub fn outcome_text(out: &mut String, source: &Source, outcome: &Outcome) {
+    for (span, text) in &outcome.log {
+        let line = source.place(span.start).line;
+        let _ = writeln!(out, "dbg {}:{line}: {text}", source.name());
+    }
+    for problem in &outcome.checked.problems {
+        let _ = writeln!(out, "{}", problem.render(source));
+    }
+}
+
+pub fn log_json(source: &Source, outcome: &Outcome) -> Json {
     let log = outcome.log.iter().map(|(span, text)| {
         Json::Object(vec![
             ("line", source.place(span.start).line.into()),
             ("text", text.as_str().into()),
         ])
     });
+    Json::List(log.collect())
+}
+
+pub fn problems_json(source: &Source, outcome: &Outcome) -> Vec<Json> {
+    let all = outcome.checked.problems.iter();
+    all.map(|problem| problem.to_json(source)).collect()
+}
+
+/// One build with everything that came of it
+pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
+    let outcome = &build.outcome;
+    let mut problems = problems_json(source, outcome);
     let none = || Json::List(Vec::new());
     let (parts, pieces, report) = match &build.judged {
         Judged::NoDesign | Judged::ModelRefuses(_) => (none(), none(), Json::Null),
@@ -474,7 +483,7 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
     };
     vec![
         ("problems", Json::List(problems)),
-        ("log", Json::List(log.collect())),
+        ("log", log_json(source, outcome)),
         ("parts", parts),
         ("pieces", pieces),
         ("report", report),
@@ -811,7 +820,7 @@ fn pieces_text(out: &mut String, design: &feruscad::Design, pieces: &[PrintedPie
 }
 
 /// A place with as many digits as a reader needs. The JSON has all of them
-fn corner(at: feruscad::Point3) -> String {
+pub fn corner(at: feruscad::Point3) -> String {
     format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
@@ -946,7 +955,7 @@ pub fn input_json(input: &InputInfo) -> Json {
 }
 
 /// A fault that no line of the model is to blame for
-fn fault_text(out: &mut String, fault: &Fault) {
+pub fn fault_text(out: &mut String, fault: &Fault) {
     let _ = writeln!(
         out,
         "error[{}]: {}: {}",
@@ -967,7 +976,7 @@ fn fault_text(out: &mut String, fault: &Fault) {
     }
 }
 
-fn fault_json(fault: &Fault) -> Json {
+pub fn fault_json(fault: &Fault) -> Json {
     Json::Object(vec![
         ("code", fault.code.as_str().into()),
         ("severity", "error".into()),

@@ -66,6 +66,18 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
 `dbg(value)` prints a value and gives it back. `volume()`, `bounds()` and `find_features(..)` measure a part from inside of the model, and
 `ensure(what, "why not")?` keeps what the request says true at every size.
 
+## Look while you work
+
+Numbers do not show a hole on the wrong side. This draws one PNG without a browser or an export, also while `check` still refuses the
+design:
+
+```sh
+feruscad look ledge.fcad --view iso --cut x=0
+```
+
+`--view` takes `front`, `back`, `left`, `right`, `top`, `bottom`, `iso` or `sheet`, which has six views and is the default. `--explode 0.5`
+moves parts apart and `--hide NAME` leaves one out. `--json` has the path in `picture`. It checks nothing, so the numbers are still those of `check`.
+
 ## Before you hand it over
 
 - `feruscad check ledge.fcad --ends` passes: the part works with each size at both ends of its range
@@ -75,7 +87,7 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
   names the printer: a `printer.json` beside the model is used by itself
 - `feruscad ready ledge.fcad` runs all checks in one step, and slices the file with OrcaSlicer if Docker is there. Only then it says `READY`
 - You looked at `pictures/overview.png` in `out/ledge`. Each feature of the request is there, on the right side, and open where it should be
-- Every export also writes a self-contained, offline `viewer.html` alongside `pictures/`. Show `viewer.html` inline when your interface supports HTML preview, or point the person to open `out/ledge/viewer.html` in any desktop or mobile browser so they can orbit, explode, and cross-section the 3D design interactively
+- Every export also writes a self-contained, offline `viewer.html` alongside `pictures/`. Show `viewer.html` inline when your interface supports HTML preview, or point the person to open `out/ledge/viewer.html` in any desktop or mobile browser so they can orbit, explode, and cross-section the 3D design interactively. [A link](pictures.md#links-into-the-viewer) such as `viewer.html#view=front&cut=z:12` opens it at the place that you talk about
 - Tell the person which sizes you chose yourself, which side lies on the bed, and which file to open. Say what
   [no check can know](limits.md#what-no-check-tells-you), and that fits are guesses until
   [their printer is measured](start.md#measure-your-printer). `feruscad calibrate` writes the plate for that

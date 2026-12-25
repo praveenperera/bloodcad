@@ -71,7 +71,8 @@ was checked and is fine. Read a line that starts with `warns`: the files are wri
 `ok, with 1 warning`.
 
 To begin with another part, `feruscad new clip` writes a box with a lid into `clip.fcad`, for you to change. For a task,
-`feruscad guide round edges` shows what these pages say about it.
+`feruscad guide round edges` shows what these pages say about it. To see the part before you check it, `feruscad look bitstand.fcad` draws
+it from six sides.
 
 `check` writes no part. It is for while you work, and takes less than a second for a part like this one.
 

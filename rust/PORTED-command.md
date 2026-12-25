@@ -18,7 +18,8 @@ does the work of both, since a model needs no compiler and no project around it.
 | `measure FILE [OTHER]`, `--features`, `--faces` | the same, `cli/src/measure.rs` | same questions, also for GLB and STEP. The numbers come from the exact kernel. What it cannot tell is `unknown`, also whether two parts overlap |
 | `new NAME` | the same, `cli/src/new.rs` | changed: one file beside you, since a model needs no folder, no tests and no build around it |
 | `calibrate [rod=MM]` | the same, `cli/src/calibrate.rs` with `models/calibration.fcad` | same files, checks and place, and like there no `printer.json` is read. Changed: `rod` needs its unit, and `--printer` can name a profile for the bed and the first layer |
-| no limit of its own | `--seconds N` of `check`, `export` and `ready`, `cli/src/args.rs` | new: from 1 to 3600, for a build and again for its checks, and the hint about time names it |
+| none | `look`, `cli/src/picture.rs` | new: one picture of a model that nobody has checked, cut open or with its parts apart |
+| no limit of its own | `--seconds N` of `check`, `export`, `ready` and `look`, `cli/src/args.rs` | new: from 1 to 3600, for a build and again for its checks, and the hint about time names it |
 | a trace of the program | exit code 3, `cli/src/crash.rs` | new: told as a mistake of feruscad, with its place and the files that were written |
 | `guide WORDS` | the same, `cli/src/guide.rs` | same rules for topics, lengths and near names. Changed: the pages are in the program, each file of `rust/docs` by itself, words that nothing has are named, and an answer with something left out fails |
 | `ready` of a project | `feruscad ready`, `cli/src/ready.rs` | same steps, without the lint and the tests of a project. Changed: nothing is written before all passes, and sizes that differ from the defaults are no trial, as the files name their design. The starter as it came still is one |

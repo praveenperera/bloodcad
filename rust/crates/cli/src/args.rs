@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args as ClapArgs, Parser, Subcommand, value_parser};
+use clap::{Args as ClapArgs, Parser, Subcommand, ValueEnum, value_parser};
 use feruscad_lang::Limits;
 
 /// Checked models for a 3D printer, from text files that end in .fcad
@@ -21,6 +21,8 @@ pub enum Command {
     Export(ExportArgs),
     /// Do everything before a print: all checks, the ends of the ranges, and OrcaSlicer without a network. Only then write the files
     Ready(ReadyArgs),
+    /// Draw a picture of a model, from any side, cut open or with its parts apart. It looks at nothing that `check` does
+    Look(LookArgs),
     /// Say what a model takes: each size with its default, its range and what it is for
     List(ListArgs),
     /// Format models in place
@@ -76,6 +78,7 @@ impl Command {
             Self::Check(own) => vec![own.model.file.clone()],
             Self::Export(own) => vec![own.model.file.clone()],
             Self::Ready(own) => vec![own.model.file.clone()],
+            Self::Look(own) => vec![own.file.clone()],
             Self::List(own) => vec![own.file.clone()],
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
@@ -94,6 +97,7 @@ impl Command {
             Self::Check(own) => own.model.json,
             Self::Export(own) => own.model.json,
             Self::Ready(own) => own.model.json,
+            Self::Look(own) => own.json,
             Self::List(own) => own.json,
             Self::Measure(own) => own.json,
             Self::Guide(own) => own.json,
@@ -150,6 +154,23 @@ pub struct NewArgs {
     /// Print one JSON object
     #[arg(long)]
     pub json: bool,
+}
+
+impl ModelArgs {
+    /// A model with its own sizes and nothing else chosen
+    pub fn of(file: PathBuf, json: bool) -> Self {
+        Self {
+            file,
+            sizes: Vec::new(),
+            values: None,
+            variant: None,
+            printer: None,
+            except: Vec::new(),
+            out: None,
+            seconds: usual_seconds(),
+            json,
+        }
+    }
 }
 
 #[derive(ClapArgs)]
@@ -259,6 +280,118 @@ pub struct ReadyArgs {
     /// The most builds of sizes that stand at an end together. Without it, 40
     #[arg(long, value_name = "N", conflicts_with = "no_ends")]
     pub builds: Option<usize>,
+}
+
+#[derive(ClapArgs)]
+pub struct LookArgs {
+    /// The model, a file that ends in .fcad
+    pub file: PathBuf,
+    /// Sizes that differ from the model, such as width=80mm
+    #[arg(value_name = "NAME=VALUE", value_parser = size)]
+    pub sizes: Vec<(String, String)>,
+    /// Where to look from. A sheet has six views
+    #[arg(long, value_enum, default_value_t = Seen::Sheet)]
+    pub view: Seen,
+    /// Cut all parts open at a place on an axis, such as z=12 or z=12mm. The half before the viewer goes away
+    #[arg(long, value_name = "AXIS=MM", value_parser = cut)]
+    pub cut: Option<CutAt>,
+    /// Move the parts away from each other: 0 leaves them in place, and 1 is as far as they go
+    #[arg(long, value_name = "RATIO", default_value_t = 0.0, value_parser = ratio)]
+    pub explode: f64,
+    /// Leave out the part of this name. Write it again for each part
+    #[arg(long, value_name = "PART")]
+    pub hide: Vec<String>,
+    /// The picture, a file that ends in .png. Without it, out/ and the name of the model with -look.png. It replaces a file that is
+    /// there
+    #[arg(long, value_name = "FILE", value_parser = png_file)]
+    pub out: Option<PathBuf>,
+    /// A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
+    #[arg(long = "file", value_name = "VALUES.json")]
+    pub values: Option<PathBuf>,
+    /// The one of the variants in VALUES.json to draw
+    #[arg(long, value_name = "NAME", requires = "values")]
+    pub variant: Option<String>,
+    /// The profile of a measured printer. Without it, printer.json beside the model is used if there is one
+    #[arg(long, value_name = "FILE")]
+    pub printer: Option<PathBuf>,
+    /// The seconds that the build may take, and after it the picture, from 1 to 3600
+    #[arg(long, value_name = "N", default_value_t = usual_seconds(), value_parser = value_parser!(u64).range(1..=MOST_SECONDS))]
+    pub seconds: u64,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Where a picture looks from
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Seen {
+    /// From -y
+    Front,
+    /// From +y
+    Back,
+    /// From -x
+    Left,
+    /// From +x
+    Right,
+    /// From +z
+    Top,
+    /// From -z
+    Bottom,
+    /// From above, over the corner between the front and the right side
+    Iso,
+    /// Six views on one picture
+    Sheet,
+}
+
+/// Where a picture cuts the parts open
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CutAt {
+    pub axis: Axis,
+    pub mm: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+fn cut(text: &str) -> Result<CutAt, String> {
+    let wrong = || "a cut is written AXIS=MM, such as x=0, y=-3.5 or z=12mm".to_string();
+    let (axis, place) = text.split_once('=').ok_or_else(wrong)?;
+    let axis = match axis {
+        "x" => Axis::X,
+        "y" => Axis::Y,
+        "z" => Axis::Z,
+        _ => return Err(wrong()),
+    };
+    let place = place.strip_suffix("mm").unwrap_or(place);
+    // nothing is farther out than a kilometer
+    let mm = place.parse().ok().filter(|own: &f64| own.abs() <= 1e6);
+    Ok(CutAt {
+        axis,
+        mm: mm.ok_or_else(wrong)?,
+    })
+}
+
+fn ratio(text: &str) -> Result<f64, String> {
+    let ratio = text.parse().ok();
+    let ratio = ratio.filter(|own| (0.0..=1.0).contains(own));
+    ratio.ok_or_else(|| "it is a number from 0 to 1, such as 0.5".into())
+}
+
+/// A file for a picture. Any other ending may be a slip, and the file of that name would be lost
+fn png_file(text: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(text);
+    if path
+        .extension()
+        .is_some_and(|own| own.eq_ignore_ascii_case("png"))
+    {
+        Ok(path)
+    } else {
+        Err("a picture ends in .png".into())
+    }
 }
 
 /// A file for a STEP export. Any other ending may be a slip, and the file of that name would be lost

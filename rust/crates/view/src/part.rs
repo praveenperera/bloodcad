@@ -143,6 +143,11 @@ impl Part {
         }
     }
 
+    /// Its own color, if somebody chose one
+    pub fn color(&self) -> Option<Color> {
+        self.color
+    }
+
     /// The same part in a color of its own. Without one, the place in the picture decides
     #[must_use]
     pub fn with_color(self, color: Color) -> Self {
