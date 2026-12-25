@@ -114,6 +114,7 @@ pub use assembly::{
     Assembly, AssemblyError, ClearanceError, PartFit, PlacedPart, PrintPart, Visited,
 };
 pub use ball::InnerBall;
+pub use ball::over::{BallOver, PressedCorners};
 pub use boolean::{BooleanDoubt, Look, Operation};
 pub use bounds::{Bounds, Bounds2};
 pub use budget::{Budget, Limit, check_budget, limit_now, outside_budget};
@@ -200,8 +201,9 @@ pub use primitive::{
     BoxPosition, RingOptions, RoundOptions, block, cone, cylinder, ellipsoid, sphere, torus,
 };
 pub use printing::{
-    AirStart, BedFit, Growth, HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold,
-    OverhangPlace, PrintRoom, SMALL_OVERHANG,
+    AirStart, BedFit, BetterDirection, DirectionGain, DirectionRules, DirectionStep, DirectionTest,
+    Growth, HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold, OverhangPlace,
+    PrintDirection, PrintDirections, PrintGoal, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
 pub use repair::{

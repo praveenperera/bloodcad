@@ -374,6 +374,7 @@ kinds! { $
         Painted AllPainted painted all_painted: shared bloodcad::Painted,
         Part Parts part all_part: shared bloodcad::Part,
         PartFit PartFits part_fit all_part_fit: shared crate::asks::Asked<bloodcad::PartFit>,
+        FitSide FitSides fit_side all_fit_side: shared crate::sdk::Side,
         Requirement Requirements requirement all_requirement: shared crate::asks::Asked<bloodcad::Requirement>,
         Printer Printers printer all_printer: shared bloodcad::Printer,
         Design Designs design all_design: shared bloodcad::Design,

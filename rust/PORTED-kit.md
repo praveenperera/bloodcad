@@ -7,6 +7,7 @@ options of a part and what a report says of them. "Same" means the same meaning,
 | --- | --- | --- |
 | `design` (`body_gap`), `body_gap` | `part.rs` (`Part::with_body_gap`), `checks/gaps.rs` | same. A length that bodies which touch would pass is refused when it is asked for, and not only when the design is judged |
 | `design` (`relief`), `relief` | `relief.rs`, `piece.rs` (`Piece::new`) | changed, see below |
+| `advice` | `tips.rs` | changed. The tip is a note of the report, written for the language as `turn(180deg, around: X)`. Its support is an estimate, so that no check waits for it. A part with more than 100,000 triangles is told that nobody looked, and a search that fails is told too. Contact counts after the relief of each way, as in Blood. Where the first layer has no upright walls, the narrowed solid is measured, and not its footprint. [docs/directions.md](docs/directions.md) shows it |
 | `printer` (`first_layer_relief`) | `printer.rs` (`Printer::first_layer_spread`) | same |
 | `make` (`PartFact`), `report` (`PartEntry`) | `piece.rs` (`PrintedPiece`), `export/report.rs` (`parts`) | same for slots, relief, supports, brim, the thinnest wall and a sharp edge. `decides_supports` and `better_print` are not there |
 | `make` (`thinnest`), `report` (`wall_text`) | `walls.rs` (`Walls`) | changed, see below |

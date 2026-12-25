@@ -3,7 +3,7 @@
 use bloodcad_kernel::{Affine, ORIGIN, v2, v3};
 
 use super::super::Outcome::{Failed, Passed, Warned};
-use super::super::check_layout;
+use super::super::{TOUCH, check_layout};
 use super::*;
 use crate::part::{Brim, Supports};
 use crate::plates::{Laid, Spot, Turn};
@@ -11,6 +11,12 @@ use crate::plates::{Laid, Spot, Turn};
 /// The answers about two parts whose origins are so far from each other
 fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {
     on_one_plate(vec![first, second], &[0.0, x])
+}
+
+/// The answers about parts on one plate, each with the place of its origin along x
+fn on_plate(all: Vec<(Part, f64)>) -> Vec<Answer> {
+    let (parts, along): (Vec<Part>, Vec<f64>) = all.into_iter().unzip();
+    on_one_plate(parts, &along)
 }
 
 /// The answers about parts on one plate, each this far along x
@@ -199,7 +205,6 @@ fn a_spot_that_leaves_a_part_over_the_edge_fails_and_stays() {
 }
 
 #[test]
-#[ignore = "two parts with wide brims that stand too close hide others that overlap"]
 fn parts_that_overlap_are_told_beside_others_that_only_stand_too_close() {
     let brim = |name: &str| {
         let part = cube_named(name).with_brim(Brim::Width(mm(5.0)));
@@ -214,4 +219,56 @@ fn parts_that_overlap_are_told_beside_others_that_only_stand_too_close() {
         .map(Answer::id)
         .collect();
     assert_eq!(failed, ["plate-gap:c+d"]);
+}
+
+#[test]
+fn parts_that_meet_are_told_also_beside_two_that_have_too_little_room() {
+    // the brims of the first two need 10 mm and get 4, so they lack more room than two parts that go
+    // 3 mm into each other
+    let wide = |name| cube_named(name).with_brim(Brim::Width(mm(5.0))).unwrap();
+    for (x, measured) in [(57.0, 300.0), (60.0, 0.0)] {
+        let brims = [(wide("a"), 0.0), (wide("b"), 14.0)];
+        let met = [(cube_named("c"), 50.0), (cube_named("d"), x)];
+        let turned = met.iter().chain(&brims).cloned().collect();
+        for all in [brims.iter().chain(&met).cloned().collect(), turned] {
+            let told = of(Subject::PlateGap, on_plate(all));
+            assert_eq!(told.len(), 1, "{told:#?}");
+            assert_is(&told[0], Subject::PlateGap, Failed, measured);
+            assert_eq!(told[0].id(), "plate-gap:c+d");
+        }
+    }
+    // parts whose boxes are in each other may still have room, and are no reason to forget others
+    let hook = joined(
+        &span((0.0, 30.0), (0.0, 5.0), (0.0, 10.0)),
+        &span((0.0, 5.0), (0.0, 30.0), (0.0, 10.0)),
+    );
+    let inner = part("inner", &span((10.0, 20.0), (10.0, 20.0), (0.0, 10.0)));
+    let told = of(
+        Subject::PlateGap,
+        on_plate(vec![
+            (wide("a"), -60.0),
+            (wide("b"), -46.0),
+            (part("hook", &hook), 0.0),
+            (inner, 0.0),
+        ]),
+    );
+    assert_eq!(told.len(), 1);
+    assert_is(&told[0], Subject::PlateGap, Warned, 4.0);
+    assert_eq!(told[0].id(), "plate-gap:a+b");
+}
+
+#[test]
+fn parts_that_meet_are_told_in_every_order() {
+    // the last two go into each other by a hair less than what counts as contact, which is too much
+    // to be sure of it
+    let deep = TOUCH - 5e-7;
+    let touch = [(cube_named("a"), 0.0), (cube_named("b"), 10.0)];
+    let met = [(cube_named("c"), 50.0), (cube_named("d"), 60.0 - deep)];
+    let told = |all: Vec<(Part, f64)>| {
+        let told = of(Subject::PlateGap, on_plate(all));
+        told.iter().map(Answer::id).collect::<Vec<_>>()
+    };
+    let first = told(touch.iter().chain(&met).cloned().collect());
+    assert_eq!(first, ["plate-gap:c+d"]);
+    assert_eq!(told(met.iter().chain(&touch).cloned().collect()), first);
 }

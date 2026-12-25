@@ -78,6 +78,7 @@ impl Design {
             }
         }
         for fit in &fits {
+            fit.is_about(&parts)?;
             fit.limits(printer)?;
         }
         check_questions(&fits, &requirements)?;

@@ -192,14 +192,15 @@ bounds(solid: Solid) -> Bounds3
 volume(solid: Solid) -> Volume
 ```
 
-Parts, fits and what has to hold. A gap is `.Press`, `.Snug`, `.Sliding`, `.Loose`, or a length such as `0.3mm`:
+Parts, fits and what has to hold. A gap is `.Press`, `.Snug`, `.Sliding`, `.Loose`, or a length such as `0.3mm`, and a `Part` works wherever a
+`FitSide` does:
 
 ```calls
 hole(printer: Printer, diameter: Length) -> Length
 gap(printer: Printer, fit: Fit) -> Length
 part(name: Text, solid: Solid, print: Option<Move>, ..
-clearance(first: Part, second: Part, gap: Gap, pulled: Option<Point3>, ..
-rests_on(upper: Part, lower: Part) -> Result<PartFit>
+clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, ..
+rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit>
 mass_at_most(part: Part, limit: Mass, density: Density) -> Result<Requirement>
 design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List<Requirement>>) -> Result<Design>
 ```
