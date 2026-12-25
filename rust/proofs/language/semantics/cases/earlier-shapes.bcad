@@ -1,0 +1,286 @@
+//# case left-behind-with-the-shape-that-was-tried-first
+//# told lost_requirement
+//! A model
+
+/// Width of the lid
+input width: Length = 4mm in 2mm..=9mm
+
+fn lid(size: Length) -> Result<Part> { part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let old = lid(20mm)?
+    let all = [volume_at_most(old, 9cm3)?]
+    if width > 5mm { return design(parts: [old], requirements: all) }
+    design(parts: [lid(30mm)?])
+}
+
+//# case another-kind-does-not-stand-for-it
+//# told lost_requirement
+//! A model
+
+struct Side { part: Part, limits: List<Requirement> }
+
+fn lid(size: Length) -> Result<Part> { part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let old = lid(20mm)?
+    let side = Side(part: old, limits: [volume_at_most(old, 9cm3)?])
+    let new = lid(30mm)?
+    dbg(side.limits)
+    design(parts: [new], requirements: [volume_at_least(new, 1cm3)?])
+}
+
+//# case one-about-another-part-does-not-stand-for-it
+//# told lost_requirement
+//! A model
+
+struct Side { part: Part, limits: List<Requirement> }
+
+fn lid(name: Text, at: Length) -> Result<Part> { part(name, box(width: 20mm, depth: 20mm, height: 10mm, center: (at, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let old = lid("a", at: 0mm)?
+    let side = Side(part: old, limits: [volume_at_most(old, 9cm3)?])
+    dbg(side.limits)
+    let b = lid("b", at: 40mm)?
+    design(parts: [lid("a", at: 1mm)?, b], requirements: [volume_at_most(b, 9cm3)?])
+}
+
+//# case a-loose-one-for-the-same-shape-does-not-stand-for-a-strict-one
+//# told lost_requirement
+//! One of the same call stands for an earlier shape only, and this one is about the shape that the design has
+
+struct Side { part: Part, limits: List<Requirement> }
+
+fn build() -> Result<Design> {
+    let own = part("a", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let side = Side(part: own, limits: [volume_at_most(own, 1cm3)?])
+    dbg(side.limits)
+    design(parts: [side.part], requirements: [volume_at_most(own, 9cm3)?])
+}
+
+//# case a-strict-one-is-lost-though-an-earlier-shape-had-the-loose-one
+//# told lost_requirement
+//! A model
+
+struct Side { part: Part, limits: List<Requirement> }
+
+fn side(size: Length, limit: Volume) -> Result<Side> {
+    let own = part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    Side(part: own, limits: [volume_at_most(own, limit)?])
+}
+
+fn build() -> Result<Design> {
+    let old = side(20mm, limit: 9cm3)?
+    let new = side(30mm, limit: 1cm3)?
+    dbg(new.limits)
+    design(parts: [new.part], requirements: old.limits)
+}
+
+//# case a-fit-of-which-one-part-changed
+//# told lost_requirement
+//! A model
+
+struct Pair { first: Part, second: Part, fits: List<PartFit> }
+
+fn block(name: Text, size: Length, at: Length) -> Result<Part> { part(name, box(width: size, depth: 20mm, height: 10mm, center: (at, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let a = block("a", size: 20mm, at: 0mm)?
+    let b = block("b", size: 20mm, at: 30mm)?
+    let pair = Pair(first: a, second: b, fits: [clearance(a, b, .Sliding, pulled: X * -9.8mm)?])
+    dbg(pair.fits)
+    design(parts: [pair.first, block("b", size: 18mm, at: 30mm)?])
+}
+
+//# case a-press-does-not-stand-for-a-clearance
+//# told lost_requirement
+//! A model
+
+struct Pair { first: Part, second: Part, fits: List<PartFit> }
+
+fn block(name: Text, size: Length, at: Length) -> Result<Part> { part(name, box(width: size, depth: 20mm, height: 10mm, center: (at, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let a = block("a", size: 20mm, at: 0mm)?
+    let b = block("b", size: 20mm, at: 30mm)?
+    let pair = Pair(first: a, second: b, fits: [clearance(a, b, .Sliding, pulled: X * -9.8mm)?])
+    dbg(pair.fits)
+    let other = block("b", size: 18mm, at: 30mm)?
+    design(parts: [pair.first, other], fits: [press(a, other)?])
+}
+
+//# case a-part-that-lies-on-the-other-one-the-other-way-round
+//# told lost_requirement
+//! A model
+
+struct Pair { low: Part, high: Part, fits: List<PartFit> }
+
+fn block(name: Text, size: Length, at: Length) -> Result<Part> { part(name, box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, at))?) }
+
+fn build() -> Result<Design> {
+    let a = block("a", size: 20mm, at: 5mm)?
+    let b = block("b", size: 20mm, at: 15mm)?
+    let pair = Pair(low: a, high: b, fits: [rests_on(b, a)?])
+    dbg(pair.fits)
+    let other = block("b", size: 18mm, at: -5mm)?
+    design(parts: [pair.low, other], fits: [rests_on(pair.low, other)?])
+}
+
+//# case a-class-that-is-an-input-and-asks-for-a-press
+//# told lost_requirement
+//! `fit_of` makes a press or a clearance, and only the first one is the call that the design has
+
+struct Pair { first: Part, second: Part, fits: List<PartFit> }
+
+fn block(name: Text, size: Length) -> Result<Part> { part(name, box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let a = block("a", size: 20mm)?
+    let b = block("b", size: 20mm)?
+    let pair = Pair(first: a, second: b, fits: [fit_of(a, b, .Sliding, pulled: Z * 1mm)?])
+    dbg(pair.fits)
+    let other = block("b", size: 18mm)?
+    design(parts: [pair.first, other], fits: [fit_of(pair.first, other, .Press, pulled: Z * 1mm)?])
+}
+
+//# case given-up-for-the-new-shape-and-lost-for-the-old-one
+//# told lost_requirement
+//! A model
+
+struct Side { part: Part, limits: List<Requirement> }
+
+fn side(size: Length) -> Result<Side> {
+    let own = part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    Side(part: own, limits: [volume_at_most(own, 9cm3)?])
+}
+
+fn build() -> Result<Design> {
+    let old = side(20mm)?
+    let new = side(30mm)?
+    let _limits = new.limits
+    if 1 > 2 { dbg(old.limits) }
+    design(parts: [new.part])
+}
+
+//# case one-among-thousands-of-tries
+//# told lost_requirement
+//! The design has the limit that all tries ask for, and one of the first tries asks for something else too
+
+struct Side { part: Part, limits: List<Requirement> }
+
+fn side(i: Int) -> Result<Side> {
+    let own = part("a", box(width: i * 0.01mm + 5mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let more = if i == 7 { [volume_at_least(own, 1cm3)?] } else { [] }
+    Side(part: own, limits: [volume_at_most(own, 9cm3)?].concat(more))
+}
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=2000 { side(i)? }
+    let best = all[1999]
+    design(parts: [best.part], requirements: best.limits)
+}
+
+//# case the-same-limit-about-the-new-shape
+//# expect design
+//! A model
+
+struct Side { part: Part, limit: Requirement }
+
+fn side(size: Length, limit: Volume) -> Result<Side> {
+    let own = part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    Side(part: own, limit: volume_at_most(own, limit)?)
+}
+
+fn build() -> Result<Design> {
+    let all = [side(20mm, limit: 5cm3)?, side(30mm, limit: 9cm3)?]
+    design(parts: [all[1].part], requirements: [all[1].limit])
+}
+
+//# case the-limit-of-the-old-shape-handed-on
+//# expect design
+//! A model
+
+fn lid(size: Length) -> Result<Part> { part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> { design(parts: [lid(30mm)?], requirements: [volume_at_most(lid(20mm)?, 9cm3)?]) }
+
+//# case a-part-that-is-not-in-the-design
+//# expect design
+//! A model
+
+struct Side { part: Part, limit: Requirement }
+
+fn side(name: Text) -> Result<Side> {
+    let own = part(name, box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    Side(part: own, limit: volume_at_most(own, 9cm3)?)
+}
+
+fn build() -> Result<Design> {
+    let all = [side("a")?, side("b")?]
+    design(parts: [all[1].part], requirements: [all[1].limit])
+}
+
+//# case a-fit-with-a-part-that-is-not-in-the-design
+//# expect design
+//! The first part is there in another shape, and the second one is not there at all
+
+struct Pair { first: Part, second: Part, fits: List<PartFit> }
+
+fn block(name: Text, size: Length, at: Length) -> Result<Part> { part(name, box(width: size, depth: 20mm, height: 10mm, center: (at, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let a = block("a", size: 20mm, at: 0mm)?
+    let b = block("b", size: 20mm, at: 30mm)?
+    let pair = Pair(first: a, second: b, fits: [clearance(a, b, .Sliding, pulled: X * -9.8mm)?])
+    if 1 > 2 { dbg(pair.fits) }
+    design(parts: [block("a", size: 18mm, at: 0mm)?])
+}
+
+//# case a-fit-for-each-size-of-a-search
+//# expect design
+//! A model
+
+struct Pair { first: Part, second: Part, fit: PartFit, gap: Length }
+
+fn block(name: Text, size: Length, at: Length) -> Result<Part> { part(name, box(width: size, depth: 20mm, height: 10mm, center: (at, 0mm, 5mm))?) }
+
+fn pair(size: Length) -> Result<Pair> {
+    let a = block("a", size: 20mm, at: 0mm)?
+    let b = block("b", size: size, at: 30mm)?
+    Pair(first: a, second: b, fit: clearance(a, b, 0.1mm)?, gap: 20mm - size / 2)
+}
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=5 { pair(i * 3mm)? }
+    let best = for one in all with best = all[0] { if one.gap < best.gap { one } else { best } }
+    design(parts: [best.first, best.second], fits: [best.fit])
+}
+
+//# case an-earlier-shape-that-a-failed-try-had
+//# expect design
+//! The kind of the limit is not the one that the design has, and the call that asked for it failed
+
+fn attempt(size: Length) -> Result<Part> {
+    let own = part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limits = [volume_at_least(own, 1cm3)?]
+    if 1 > 2 { dbg(limits) }
+    ensure(size > 15mm, "too small")?
+    part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)
+}
+
+fn build() -> Result<Design> {
+    let own = match attempt(10mm) { Ok(own) => own, Err(_) => part("a", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)? }
+    design(parts: [own])
+}
+
+//# case an-earlier-shape-whose-limit-has-a-name-that-gives-it-up
+//# expect design
+//! A model
+
+fn lid(size: Length) -> Result<Part> { part("a", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?) }
+
+fn build() -> Result<Design> {
+    let _limit = volume_at_most(lid(20mm)?, 9cm3)?
+    design(parts: [lid(30mm)?])
+}

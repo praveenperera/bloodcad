@@ -1,0 +1,179 @@
+//# case count-of-a-loop
+//# expect error must_be_used 7:9
+//! A model
+
+fn hole(at: Length) -> Result<Solid> { cylinder(radius: at, height: 5mm, at: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let all = for i in 0..3 { hole(i * 1mm) }
+    dbg(all.len())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case first
+//# expect error must_be_used 5:12
+//! A model
+
+fn build() -> Result<Design> {
+    let all = for i in 0..3 { sphere(radius: i * 1mm, center: (0mm, 0mm, 0mm)) }
+    ensure(all.first().is_some(), "none")?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case is-empty
+//# expect error must_be_used 5:13
+//! A model
+
+fn build() -> Result<Design> {
+    let all = [sphere(radius: 0mm, center: (0mm, 0mm, 0mm))]
+    ensure(!all.is_empty(), "none")?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case reversed
+//# expect error must_be_used 9:9
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = if 1 == 1 { bad() } else { bad() }
+    let l = [r]
+    let m = l.reversed()
+    dbg(m.len())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case counted-parameter
+//# expect error must_be_used 5:39
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn f(a: List<Result<Solid>>) -> Int { a.len() }
+
+fn build() -> Result<Design> {
+    dbg(f([bad()]))
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case some-of-a-result
+//# expect error must_be_used 5:56
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn f(a: Option<Result<Solid>>) -> Int { match a { Some(_) => 1, None => 0 } }
+
+fn build() -> Result<Design> {
+    dbg(f(bad()))
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case list-of-lists
+//# expect error must_be_used 7:13
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let all = [bad()].concat([bad()])
+    let n = [all].len()
+    dbg(n)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case match-ok-or-any
+//# expect error must_be_used 5:47
+//! A model
+
+fn build() -> Result<Design> {
+    let tried = sphere(radius: 0mm, center: (0mm, 0mm, 0mm))
+    let own = match tried { Ok(good) => good, _ => box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))? }
+    design(parts: [part("lid", own)?])
+}
+
+//# case match-any
+//# expect error must_be_used 5:19
+//! A model
+
+fn build() -> Result<Design> {
+    let tried = sphere(radius: 0mm, center: (0mm, 0mm, 0mm))
+    match tried { _ => dbg(1) }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case count-without-a-name
+//# expect error must_be_used 6:9
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    dbg([bad()].len())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case count-of-a-call
+//# expect error must_be_used 8:9
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn all() -> List<Result<Solid>> { [bad(), bad()] }
+
+fn build() -> Result<Design> {
+    dbg(all().len())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case is-none
+//# expect error must_be_used 7:15
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let all = [bad()]
+    let one = all.first().is_none()
+    dbg(one)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case state-that-nothing-reads
+//# expect error must_be_used 6:35
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = for i in 0..=9 with last = ball(1mm) { ball(i * 1mm) }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(own?)?)?])
+}
+
+//# case shadowed
+//# expect error must_be_used 6:9
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = ball(0mm)
+    let own = ball(9mm)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(own?)?)?])
+}
+
+//# case shadowed-in-a-block
+//# expect error must_be_used 6:9
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = ball(0mm)
+    let kept = if 1 == 1 {
+        let own = ball(9mm)
+        own?
+    } else { ball(8mm)? }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(kept)?)?])
+}

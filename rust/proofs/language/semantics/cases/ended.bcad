@@ -1,0 +1,9 @@
+//# case two-pieces
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let one = sphere(radius: 5mm, center: (0mm, 0mm, 5mm))?
+    let two = sphere(radius: 5mm, center: (20mm, 0mm, 5mm))?
+    design(parts: [part("balls", one.join(two)?, pieces: 2)?])
+}

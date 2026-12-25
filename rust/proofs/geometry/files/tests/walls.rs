@@ -2,11 +2,13 @@
 //!
 //! `cargo test --test walls -- --ignored` shows which of them still go wrong
 
-use bloodcad::{Direction, Solid, Subject, Verdict, degrees, mm};
-use bloodcad::{Move, Point3};
+use bloodcad::{
+    Body, Design, Direction, Exceptions, Move, Part, Point3, Printer, Relief, Solid, Subject,
+    Verdict, degrees, mm,
+};
 use bloodcad_kernel as kernel;
 use bloodcad_proofs_files::narrow::Walls;
-use bloodcad_proofs_files::{about, block, judged, part, rod, stair, stl_of};
+use bloodcad_proofs_files::{about, block, body, judged, part, rod, stair, stl_of};
 
 /// A block 40 x 20 x 20 with two level bores along y, `web` apart, with their middle at `z`
 fn two_bores(z: f64, web: f64) -> Solid {
@@ -75,6 +77,53 @@ fn notched() -> Solid {
     ])
 }
 
+/// A plate with an inlaid bar of width `wide` from the bed to its top
+fn inlaid(wide: f64, tall: f64) -> Vec<Body> {
+    let bar = block([20.0, wide, tall], [5.0, 5.0, 0.0]);
+    let plate = block([30.0, 20.0, tall], [0.0; 3]).cut(&bar).unwrap();
+    vec![body("plate", &plate, 1), body("bar", &bar, 2)]
+}
+
+/// A one-layer trim strip flush against one side of a plate
+fn flush_trim(wide: f64) -> Vec<Body> {
+    let plate = block([20.0, 20.0, 5.0], [0.0; 3]);
+    let trim = block([wide, 20.0, 0.2], [20.0, 0.0, 0.0]);
+    vec![body("plate", &plate, 1), body("trim", &trim, 2)]
+}
+
+/// An upright wall beside a block that has a 2:1 bottom bevel, so part of the bevel stays inside
+/// the narrowed first layer
+fn wall_beside_shallow_bevel(wide: f64) -> Solid {
+    let base = prism(&[
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (10.0, 1.0),
+        (10.0, 10.0),
+        (0.0, 10.0),
+    ])
+    .moved(Move::shift((mm(29.5), mm(20.0), mm(0.0))))
+    .unwrap();
+    block([30.0, wide, 10.0], [0.0; 3]).join(&base).unwrap()
+}
+
+/// Body-width verdicts on a printer with a given first-layer height and 0.15 mm relief
+fn widths_on_layer(part: Part, height_mm: f64) -> Vec<Verdict> {
+    let text = format!(
+        "{{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {{\"relief_mm\": 0.15, \"height_mm\": {height_mm}}}}}"
+    );
+    let printer = Printer::parse(&text).unwrap();
+    let design = Design::new(&printer, vec![part], vec![], vec![]).unwrap();
+    let answers = match design.verify(&Exceptions::none()) {
+        Ok(v) => v.report().answers.clone(),
+        Err(r) => r.report.answers.clone(),
+    };
+    answers
+        .into_iter()
+        .filter(|a| a.subject == Subject::BodyWidth)
+        .map(|a| a.verdict)
+        .collect()
+}
+
 /// How thin the thinnest place really is
 fn truth(s: &Solid) -> f64 {
     let faces = s
@@ -121,6 +170,19 @@ fn what_each_check_does_find() {
     assert_eq!(width(&corner_to_corner(0.3)), Verdict::Fails);
     assert_eq!(width(&stair(200)), Verdict::Fails);
     assert!(!judge_passes(&two_bores(5.0, 0.2)));
+    // without relief the inlaid bar fails as it should
+    let bare = Part::of_bodies("thing", inlaid(0.45, 4.0))
+        .unwrap()
+        .with_least_width(mm(0.7))
+        .unwrap();
+    assert_eq!(widths_on_layer(bare, 0.2), [Verdict::Holds, Verdict::Fails]);
+    // at a 0.2 mm first layer the relieved wall beside the bevel holds as it should
+    let low = part(&wall_beside_shallow_bevel(0.9))
+        .with_least_width(mm(0.8))
+        .unwrap()
+        .with_relief(Relief::ByPrinter)
+        .unwrap();
+    assert_eq!(widths_on_layer(low, 0.2), [Verdict::Holds]);
 }
 
 #[test]
@@ -159,4 +221,44 @@ fn a_wall_beside_a_dovetail_stands_on_a_thin_foot() {
     assert_eq!(width(&dovetailed(0.25)), Verdict::Fails);
     // without a request it has to warn
     assert!(about(part(&dovetailed(0.25)), Subject::BodyWidth)[0].is_warning);
+}
+
+#[test]
+fn an_inlaid_body_in_a_relieved_part_still_keeps_its_wall_limit() {
+    let narrow = Part::of_bodies("thing", inlaid(0.45, 4.0))
+        .unwrap()
+        .with_least_width(mm(0.7))
+        .unwrap()
+        .with_relief(Relief::ByPrinter)
+        .unwrap();
+    assert_eq!(
+        widths_on_layer(narrow, 0.2),
+        [Verdict::Holds, Verdict::Fails]
+    );
+
+    let hair = Part::of_bodies("thing", inlaid(0.1, 10.0))
+        .unwrap()
+        .with_least_width(mm(0.8))
+        .unwrap()
+        .with_relief(Relief::By(mm(0.5)))
+        .unwrap();
+    assert_eq!(widths_on_layer(hair, 0.2), [Verdict::Holds, Verdict::Fails]);
+
+    let trim = Part::of_bodies("thing", flush_trim(0.66))
+        .unwrap()
+        .with_least_width(mm(0.8))
+        .unwrap()
+        .with_relief(Relief::ByPrinter)
+        .unwrap();
+    assert_eq!(widths_on_layer(trim, 0.2), [Verdict::Holds, Verdict::Fails]);
+}
+
+#[test]
+fn a_wall_in_a_relieved_first_layer_above_0_2_mm_holds_beside_a_bevel() {
+    let relieved = part(&wall_beside_shallow_bevel(0.9))
+        .with_least_width(mm(0.8))
+        .unwrap()
+        .with_relief(Relief::ByPrinter)
+        .unwrap();
+    assert_eq!(widths_on_layer(relieved, 0.3), [Verdict::Holds]);
 }
