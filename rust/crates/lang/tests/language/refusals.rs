@@ -1477,6 +1477,9 @@ let post = cylinder(radius: 2mm, height: 20mm, at: (0mm, 0mm, -1mm))?";
     for lines in [
         "for plate in [1mm, 2mm] { let plate = plate * 2 }",
         "for x in [1mm, 2mm] { let half = x / 2 }",
+        // what stands before the rounds runs once
+        "for x in { let plate = 2mm\n[0mm, 1mm] } { dbg(x) }",
+        "let _sum = for x in [0mm, 1mm] with sum = { let plate = 2mm\n0mm } { sum + x }",
     ] {
         assert_eq!(
             warned(lines),
