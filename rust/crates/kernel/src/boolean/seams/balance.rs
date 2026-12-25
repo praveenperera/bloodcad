@@ -12,9 +12,10 @@ pub(in super::super) struct Covered {
     /// do not share have to be those of the outline, each once
     pub(in super::super) covers: bool,
     /// Whether there are two pieces fewer than sides for each loop, and two more for one that is a
-    /// hole. Which loops are holes is left open
+    /// hole. Which loops are holes is not asked
     pub(in super::super) count_fits: bool,
-    pub(in super::super) loops: usize,
+    /// How many of its loops are holes, as far as the number of pieces tells
+    pub(in super::super) holes: usize,
 }
 
 /// Counts one side of a triangle or an outline, and takes the same side the other way back
@@ -59,7 +60,7 @@ impl Edges {
             Covered {
                 covers: way.values().all(|&n| n == 0),
                 count_fits: more % 4 == 0 && (0..=4 * (loops as i64 - 1)).contains(&more),
-                loops,
+                holes: usize::try_from(more / 4).unwrap_or_default(),
             }
         });
         judged.collect()
