@@ -263,16 +263,12 @@ impl<'a, 'b> Look<'a, 'b> {
                 };
                 if thick <= NOTHING {
                     // two faces that meet slowly are a wall down to where they do, and others are a tip.
-                    // keep probing strictly inside the piece, capped so thickness stays well below NEAR on thick wedges
+                    // clip to the band where thickness stays well below NEAR and probe its centroid so narrow
+                    // slots stay centered between their side walls and coplanar faces keep probing their middle
                     if long(slope.down) < SLOW {
-                        let probe = if depth > 0.1 * NEAR {
-                            let middle = piece.middle();
-                            let delta = slope.at(middle) - thick;
-                            let step = ((0.1 * NEAR - thick) / delta).min(ASIDE);
-                            plate.place(mixed(exact, middle, step))
-                        } else {
-                            from
-                        };
+                        let probe = piece
+                            .within(slope.within_depth(0.5 * NEAR), Rim::Side)
+                            .map_or(from, |band| plate.place(band.middle()));
                         if self.search.is_nothing_between(probe, plate.out) {
                             self.keep(Thin {
                                 thick,
@@ -546,10 +542,10 @@ impl<'a, 'b> Look<'a, 'b> {
             }
             if thick <= NOTHING {
                 if least.fall < SLOW {
-                    let probe = if way.thick > 0.1 * NEAR {
+                    let probe = if way.thick > 0.5 * NEAR {
                         let middle = (part.low + part.high) * 0.5;
                         let delta = line.at(middle).thick - thick;
-                        let step = ((0.1 * NEAR - thick) / delta).min(ASIDE);
+                        let step = ((0.5 * NEAR - thick) / delta).min(ASIDE);
                         line.at(least.exact_share + (middle - least.exact_share) * step)
                             .from
                     } else {

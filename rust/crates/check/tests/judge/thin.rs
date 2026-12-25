@@ -1189,3 +1189,133 @@ fn blunt_oblique_tapered_wall_is_found_within_curved_band() {
     );
     assert_eq!(thinnest(&shape, 0.998), None);
 }
+
+#[test]
+fn flush_boss_beside_sharp_wedge_tip_is_no_thin_wall() {
+    // a flush-sided boss on x in [0..4], y in [0..6], z in [0..8] next to a 26.6 deg (1:2) sharp wedge on
+    // x in [0..6], y in [-10..0], z = 3.0 - 0.5*x: the dent ends at (4, 0, 1) and the continuing wedge face
+    // lies solely on the `y <= 0` (`plane.side <= 0`) side of the flush edge
+    let points = [
+        [0.0, -10.0, 0.0],
+        [6.0, -10.0, 0.0],
+        [6.0, 0.0, 0.0],
+        [4.0, 0.0, 0.0],
+        [4.0, 6.0, 0.0],
+        [0.0, 6.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.0, -10.0, 3.0],
+        [4.0, -10.0, 1.0],
+        [4.0, 0.0, 1.0],
+        [0.0, 0.0, 3.0],
+        [0.0, 0.0, 8.0],
+        [4.0, 0.0, 8.0],
+        [4.0, 6.0, 8.0],
+        [0.0, 6.0, 8.0],
+    ];
+    let corners = [
+        // bottom (-z)
+        [0, 6, 3],
+        [0, 3, 2],
+        [0, 2, 1],
+        [6, 5, 4],
+        [6, 4, 3],
+        // wedge top (26.6 deg slope down to sharp tip at x = 6)
+        [7, 8, 9],
+        [7, 9, 10],
+        [8, 1, 2],
+        [8, 2, 9],
+        // boss top (+z)
+        [11, 12, 13],
+        [11, 13, 14],
+        // boss inner wall y = 0 (-y) meeting wedge top along dent 10 -> 9
+        [10, 9, 12],
+        [10, 12, 11],
+        // flush outer side of wedge tip y = 0 (+y)
+        [3, 9, 2],
+        // boss right wall x = 4 (+x)
+        [3, 4, 13],
+        [3, 13, 12],
+        [3, 12, 9],
+        // boss back wall y = 6 (+y)
+        [4, 5, 14],
+        [4, 14, 13],
+        // left outer wall x = 0 (-x)
+        [6, 10, 5],
+        [10, 11, 5],
+        [11, 14, 5],
+        [0, 7, 10],
+        [0, 10, 6],
+        // wedge front wall y = -10 (-y)
+        [0, 1, 8],
+        [0, 8, 7],
+    ];
+    let shape = faces(&points, &corners);
+    // check both orientations (y <= 0 and mirrored y >= 0) across all TURNS
+    let mirrored = inside_out(&moved(&shape, |[x, y, z]| [x, -y, z]));
+    for s in [&shape, &mirrored] {
+        expect_thick(s, 1.5);
+    }
+}
+
+#[test]
+fn narrow_slowly_sloping_slot_is_still_found() {
+    // a 200 x 1.0 mm (and 200 x 0.2 mm) flat-bottomed slot sloping 1:20 from z = 0.00005 to 10.0 mm
+    // must stay centered between the vertical slot walls when probing `is_nothing_between`
+    for width in [1.0, 0.2] {
+        let y0 = 10.0;
+        let y1 = y0 + width;
+        let outer = 20.0 + width;
+        let points = [
+            // x = 0
+            [0.0, 0.0, 0.0],
+            [0.0, outer, 0.0],
+            [0.0, outer, 12.0],
+            [0.0, y1, 12.0],
+            [0.0, y1, 0.00005],
+            [0.0, y0, 0.00005],
+            [0.0, y0, 12.0],
+            [0.0, 0.0, 12.0],
+            // x = 200
+            [200.0, 0.0, 0.0],
+            [200.0, outer, 0.0],
+            [200.0, outer, 12.0],
+            [200.0, y1, 12.0],
+            [200.0, y1, 10.0],
+            [200.0, y0, 10.0],
+            [200.0, y0, 12.0],
+            [200.0, 0.0, 12.0],
+        ];
+        let mut corners = vec![
+            // x = 0 cap (-x)
+            [0, 4, 1],
+            [0, 5, 4],
+            [1, 3, 2],
+            [1, 4, 3],
+            [0, 6, 5],
+            [0, 7, 6],
+            // x = 200 cap (+x)
+            [8, 9, 12],
+            [8, 12, 13],
+            [9, 10, 11],
+            [9, 11, 12],
+            [8, 13, 14],
+            [8, 14, 15],
+        ];
+        for k in 0..8 {
+            let next = (k + 1) % 8;
+            corners.push([k, next, next + 8]);
+            corners.push([k, next + 8, k + 8]);
+        }
+        let slot = faces(&points, &corners);
+        for limit in [0.5, 1.0, 3.9] {
+            for turn in TURNS {
+                let shape = turned(&slot, turn);
+                let found = thinnest(&shape, limit);
+                assert!(
+                    found.is_some_and(|t| t <= 0.001),
+                    "slot width {width} limit {limit} turn {turn:?}: {found:?}"
+                );
+            }
+        }
+    }
+}

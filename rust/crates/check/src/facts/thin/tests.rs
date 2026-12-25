@@ -409,11 +409,12 @@ fn along_dents_continues_across_a_wide_triangle_without_shifting_the_plane() {
     let steps = AtomicU64::new(0);
     let work = Work::new(&steps, 1 << 20);
     let mut out = Vec::new();
-    let (face, at) = surface
+    let (face, at, side) = surface
         .along_dents(&plane, first, &mut out, &work)
         .expect("must continue across the wide triangle into the flat top");
     assert_eq!(at, d1, "slicing plane must stay on end without shifting");
-    surface.along_faces(&plane, face, at, &mut out, &work);
+    let walk = InPlane { side, ..plane };
+    surface.along_faces(&walk, face, at, &mut out, &work);
     let far = out.last().copied().unwrap()[0];
     assert!(far >= 11.9, "outline should reach x = 12, got {out:?}");
 }

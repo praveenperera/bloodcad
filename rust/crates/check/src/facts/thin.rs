@@ -469,17 +469,18 @@ impl Search<'_> {
     fn outline(&self, plane: &InPlane, from: Follow, work: &Work) -> Vec<Spot> {
         let s = &self.surface;
         let mut out = Vec::new();
-        let (face, at) = match from {
+        let (face, at, side) = match from {
             Follow::Face { number, at } => {
                 out.push(plane.spot(at));
-                (number, at)
+                (number, at, plane.side)
             }
             Follow::Edge(side) => match s.along_dents(plane, side, &mut out, work) {
                 Some(on) => on,
                 None => return out,
             },
         };
-        s.along_faces(plane, face, at, &mut out, work);
+        let walk = InPlane { side, ..*plane };
+        s.along_faces(&walk, face, at, &mut out, work);
         out
     }
 }

@@ -251,4 +251,9 @@ impl Slope {
     pub(super) fn above(&self) -> Half {
         Half([self.down[0], self.down[1], self.base])
     }
+
+    /// The part of a plate where the face lies at most `depth` below it
+    pub(super) fn within_depth(&self, depth: f64) -> Half {
+        Half([-self.down[0], -self.down[1], depth - self.base])
+    }
 }
