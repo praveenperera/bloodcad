@@ -5,7 +5,12 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it")).join("../..");
+    let here = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it"));
+    // the proofs about the language build the command too, and lie at another depth
+    let root = here
+        .ancestors()
+        .find(|own| own.join("docs/language.md").is_file())
+        .expect("a folder above has the pages in docs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo names it"));
 
     let docs = root.join("docs");
