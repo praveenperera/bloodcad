@@ -57,6 +57,7 @@ fn main() -> bloodcad::Result<()> {
   with a wider pin, and shorter when the end of the pin is pushed in. `change_edge` gives it the size that you want
 - `move_feature` closes the old place and opens the new one. Along its own axis, a boss gets longer and a blind hole deeper. Holes in a boss
   stay where they are, and so does a pin that stands in a hole
+- A blind hole gets no deeper than its part. To let it go through, take it away with `without_faces` and drill it through
 - `resize_feature` keeps the place, the depth, the floor and the head of a hole, or the height of a boss
 - `change_edge` takes `Sharp`, `Round` or `Chamfer`, for a round or a chamfer or the countersink of a hole
 - `without_faces(&feature.faces())` takes a feature away

@@ -31,12 +31,64 @@ fn values_of(lines: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_zero_has_no_sign() {
+    // `atan2` gives -180deg for a zero with one, and everything else shows both alike
+    let zeros = [
+        "-0.0mm",
+        "-(0mm)",
+        "-1e-400mm",
+        "0mm * -1",
+        "0mm / -2",
+        "-0.0mm - 0mm",
+        "-6mm % 3mm",
+        "-0.0mm + -0.0mm",
+        "(-0.0mm).abs()",
+        "max(-0.0mm, -0.0mm)",
+        "-(1e-200mm * 1e-200)",
+        "(-(0mm, 0mm)).x",
+        "((0mm, 1mm) * -1).x",
+        "(X * -0.0mm).y",
+        "(for _ in 0..0 { 1mm }).sum()",
+        "whole * -1mm",
+        "low",
+    ];
+    let values: Vec<(String, &str)> = zeros
+        .iter()
+        .map(|zero| (format!("atan2({zero}, -1mm)"), "180deg"))
+        .collect();
+    let values: Vec<(&str, &str)> = values.iter().map(|(a, b)| (a.as_str(), *b)).collect();
+    let lines = "let whole = 0\nlet low = if whole == 0 { -0.0mm } else { 1mm }";
+    assert_values(lines, &values);
+}
+
+#[test]
+fn a_rest_is_at_least_zero_and_below_its_size() {
+    assert_values(
+        "let tiny = -1e-20mm",
+        &[
+            ("tiny % 3mm", "0mm"),
+            ("tiny % 3mm == 0mm", "true"),
+            ("tiny % -3mm", "0mm"),
+            ("-1e-320mm % 1e-320mm", "0mm"),
+            ("-1.7e308mm % 0.1mm < 0.1mm", "true"),
+            ("-7.5mm % 2mm", "0.5mm"),
+            ("-7.5mm % -2mm", "0.5mm"),
+            ("7.5mm % -2mm", "1.5mm"),
+            ("370deg % 360deg", "10deg"),
+            ("-10deg % 360deg", "350deg"),
+        ],
+    );
+}
+
+#[test]
 fn quantities_keep_track_of_their_units() {
     assert_values(
         "",
         &[
             ("2cm + 5mm", "25mm"),
             ("1in - 0.4mm", "25mm"),
+            ("1.005m == 1005mm && 3in == 76.2mm", "true"),
+            ("12in == 1ft && 3ft == 0.9144m", "true"),
             ("2mm * 3mm", "6mm2"),
             ("(2mm * 8mm).sqrt()", "4mm"),
             ("6mm / 3mm", "2"),
@@ -52,6 +104,7 @@ fn quantities_keep_track_of_their_units() {
             ("hypot(3mm, 4mm)", "5mm"),
             ("max(1mm, 0)", "1mm"),
             ("clamp(9mm, 1mm, 5mm)", "5mm"),
+            ("clamp(9mm, 5mm, 5mm)", "5mm"),
             ("(width / 1mm).floor()", "20"),
             ("(2.4mm / 1mm).round()", "2"),
             ("1kg / 1cm3", "1000g/cm3"),
@@ -383,12 +436,12 @@ fn every_function_of_the_language_takes_its_values_by_name() {
         "let (x, y) = (3mm, 0mm)\nlet (low, high) = (1mm, 5mm)\nlet by = 2",
         &[
             ("clamp(9mm, high: 5mm, low: 1mm)", "5mm"),
-            ("clamp(9mm, high, low)", "5mm"),
+            ("clamp(x, high, low)", "3mm"),
             ("9mm.clamp(high: 5mm, low: 1mm)", "5mm"),
             ("clamp(high: 5mm, low: 1mm, x: 0.5mm)", "1mm"),
             ("atan2(x, y)", "0deg"),
             ("atan2(x: 0mm, y: 1mm)", "90deg"),
-            ("div(by, 7)", "3"),
+            ("div(7, by: by)", "3"),
             ("round(x: 2.6)", "3"),
             ("round(2.6)", "3"),
             ("pow(exponent: 3, x: 2)", "8"),

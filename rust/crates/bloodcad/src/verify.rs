@@ -193,7 +193,7 @@ impl Design {
             answers.extend(r.moving_answers(&self.parts, &self.fits));
             answers.extend(r.rule().and_then(|rule| {
                 let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
-                Some(meets(part, rule))
+                Some(meets(part, rule, set.taken_by_relief(part)))
             }));
         }
         let missing = self.printer.defaults();
@@ -224,9 +224,12 @@ fn not_judged(set: &PieceSet, limit: Limit) -> Answer {
     }
 }
 
-fn meets(part: &Part, r: &PartRule) -> Answer {
+/// Whether a part meets a requirement. `taken` is what the relief of its first layer takes away, if
+/// somebody knows
+fn meets(part: &Part, r: &PartRule, taken: Option<Volume>) -> Answer {
     let bodies = part.bodies();
-    let volume = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
+    let modeled = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
+    let volume = modeled - taken.unwrap_or(Volume::ZERO);
     let error = volume_error(&bodies);
     // facets can hold less than a round shape or, around a hole, more, so the answer is about what
     // prints and not about the shape behind it
@@ -280,6 +283,21 @@ fn meets(part: &Part, r: &PartRule) -> Answer {
                 parts: vec![part.name().clone()],
                 ..Answer::new(Subject::Size, Verdict::NotClear, fault.to_string())
             });
+        }
+    };
+    let verdict = match taken {
+        Some(taken) => {
+            if taken > Volume::ZERO {
+                assumptions.push(format!(
+                    "the relief of its first layer took {taken} of what was modeled"
+                ));
+            }
+            verdict
+        }
+        None => {
+            let unknown = "its first layer could not be narrowed, so this counts it as modeled";
+            assumptions.push(unknown.into());
+            Verdict::NotClear
         }
     };
     if error > Volume::ZERO {

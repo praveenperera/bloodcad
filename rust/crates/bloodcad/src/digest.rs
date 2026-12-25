@@ -45,6 +45,18 @@ impl Digester {
         self.0.update(x.to_bits().to_le_bytes());
     }
 
+    /// Takes in a value that a design did not have from the start, and nothing where it is not set. So
+    /// the digests of all earlier designs stay as they are
+    ///
+    /// Its name starts with a word and a space, which no name of a part and no count does, so what
+    /// follows is never taken for it
+    pub(crate) fn added(&mut self, name: &str, value: Option<&impl Digested>) {
+        if let Some(value) = value {
+            self.text(&format!("with {name}"));
+            value.digest_into(self);
+        }
+    }
+
     /// Takes in one value after the other. Their order is part of the digest
     pub(crate) fn all(&mut self, values: &[&dyn Digested]) {
         values.iter().for_each(|value| value.digest_into(self));

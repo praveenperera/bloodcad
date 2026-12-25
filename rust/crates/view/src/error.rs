@@ -56,7 +56,7 @@ pub enum SheetError {
     /// A width that is too small to read or too large
     #[error("a picture is from {NARROWEST} to {WIDEST} pixels wide")]
     BadWidth,
-    /// A plane without a direction
+    /// A plane without a direction, or with one too long to measure
     #[error("a cut needs a direction")]
     NoDirection,
     /// A cut that goes through no body, such as one between two parts
@@ -65,8 +65,11 @@ pub enum SheetError {
     /// A marked point farther than a kilometer away, or not a number
     #[error("a marked point is farther than a kilometer away, or no number")]
     BadPoint,
-    /// A zoom that is wider than a kilometer, or narrower than a thousandth of the parts
-    #[error("a zoom is at least a thousandth of the parts wide and at most a kilometer")]
+    /// A zoom that is wider than a kilometer, narrower than a thousandth of the box around its place
+    /// and the parts, or narrower than a millionth of a millimeter
+    #[error(
+        "a zoom is at least a thousandth of the parts and the way to them wide, and at most a kilometer"
+    )]
     BadZoom {
         /// The narrowest that these parts take, in mm
         least: f64,

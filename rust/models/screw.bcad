@@ -1,0 +1,33 @@
+//! A screw with a hexagon head, and its nut
+
+/// Across the thread, such as 12 mm for M12
+input diameter: Length = 12mm in 8mm..=20mm
+/// How far a turn goes up. Printed threads need 1.5 mm or more
+input pitch: Length = 1.75mm in 1.5mm..=3mm
+/// Below the head
+input length: Length = 30mm in 25mm..=100mm
+/// Between the crest of one thread and the groove of the other. The flanks have half of it
+input clearance: Length = 0.4mm in 0.3mm..=0.8mm
+
+fn build() -> Result<Design> {
+    let across = 1.6 * diameter
+    let head = regular(sides: 6, across)?.extrude(0.65 * diameter)?
+    let top = 0.65 * diameter
+
+    // the rod starts one turn inside of the head, so that both become one body
+    let start = top - pitch
+    let rod = threaded_rod(diameter, pitch, length: length + pitch, clearance)?
+    let screw = head.join(rod.moved((0mm, 0mm, start))?)?
+
+    let height = 0.8 * diameter
+    let hole = thread_cutter(diameter, pitch, length: height, clearance)?
+    let nut = regular(sides: 6, across)?.extrude(height)?.cut(hole)?
+    // whole turns up the rod, so that the threads go into each other
+    let nut = nut.moved((0mm, 0mm, start + 3 * pitch))?
+
+    let screw = part("screw", screw)?
+    let nut = part("nut", nut)?
+    // the flanks are closest, and the facets of the threads take a little of their gap
+    let turns = clearance(screw, nut, gap: clearance / 2, within: 0.05mm)?
+    design(parts: [screw, nut], fits: [turns])
+}

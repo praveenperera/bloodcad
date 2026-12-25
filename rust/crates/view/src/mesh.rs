@@ -87,6 +87,7 @@ impl Mesh {
                 sides.push([a, b, c]);
             }
         }
+        keep_used(&mut kept, &mut sides);
         let has_area = |t: &[u32; 3]| twice_area(t.map(|c| kept[c as usize])).len() > 0.0;
         if !sides.iter().any(has_area) {
             return Err(MeshError::Flat);
@@ -346,6 +347,29 @@ impl Mesh {
         }
         chosen
     }
+}
+
+/// Drops the points that no triangle has, since they would count as a place of the part
+fn keep_used(points: &mut Vec<V3>, corners: &mut [[u32; 3]]) {
+    let mut is_used = vec![false; points.len()];
+    for &c in corners.iter().flatten() {
+        is_used[c as usize] = true;
+    }
+    if is_used.iter().all(|used| *used) {
+        return;
+    }
+    let mut count = 0;
+    let numbers = is_used.iter().map(|used| {
+        let number = count;
+        count += u32::from(*used);
+        number
+    });
+    let numbers: Vec<u32> = numbers.collect();
+    for c in corners.iter_mut().flatten() {
+        *c = numbers[*c as usize];
+    }
+    let mut used = is_used.into_iter();
+    points.retain(|_| used.next().is_some_and(|used| used));
 }
 
 /// The bits of a place, where -0 is the same as 0

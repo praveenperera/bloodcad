@@ -1,12 +1,12 @@
 //! Drawings on faces, unrolled faces, and where a solid balances
 
 use bloodcad::{
-    Axis, Balance, Density, Dimension, Direction, Drawing, Length, MainBox, Plane, Point2, Point3,
-    Projected, Projection, Quantity, Skin, Solid, Unrolled,
+    Axis, Balance, Density, Dimension, Direction, Drawing, Length, Loop, MainBox, Path, Plane,
+    Point2, Point3, Projected, Projection, Quantity, Skin, Solid, Unrolled,
 };
 
 use super::Describe;
-use crate::host::{Given, List, Opaque, Registry};
+use crate::host::{Given, List, Registry};
 use crate::machine::{Flow, Machine, Real};
 use crate::source::Span;
 use crate::types::Type;
@@ -33,10 +33,6 @@ impl Describe for Balance {
     }
 }
 
-impl Opaque for Skin {}
-impl Opaque for Unrolled {}
-impl Opaque for Balance {}
-
 /// A mass times an area, which has no type of its own in the SDK
 struct Inertia(Quantity);
 
@@ -61,6 +57,7 @@ pub(super) fn projection(from: Plane, stretch: Option<f64>) -> bloodcad::Result<
 
 pub(super) fn register(all: &mut Registry) {
     drawings_on_faces(all);
+    lines_on_faces(all);
     unrolled(all);
     weight(all);
 }
@@ -123,6 +120,27 @@ fn drawings_on_faces(all: &mut Registry) {
         "how long a drawing around the whole part may be. A flat face and a ball have none",
         ["skin"],
         |skin: Skin| skin.turn_length(),
+    );
+}
+
+fn lines_on_faces(all: &mut Registry) {
+    all.function(
+        "on_skin",
+        "lays it on a face, where it bends as a drawing does, as in `circle(radius: 1mm)?.sweep(path((0mm, 0mm))?.line((130mm, 8mm))?.on_skin(skin)?)?`. A slanted line on a cylinder becomes a screw line, and may go around several times",
+        ["path", "skin"],
+        |path: Path, skin: Skin| path.on_skin(&skin),
+    );
+    all.function(
+        "on_skin",
+        "lays it on a face as a closed wire, where it bends as a drawing does",
+        ["outline", "skin"],
+        |outline: Loop, skin: Skin| outline.on_skin(&skin),
+    );
+    all.function(
+        "bend",
+        "the `bend` for `font.draw` that keeps a line of text level around a cone, where a straight line climbs away from the edge of the part. Other faces have none, and neither has a cone on which the text does not stand upright",
+        ["skin"],
+        |skin: Skin| skin.bend(),
     );
 }
 

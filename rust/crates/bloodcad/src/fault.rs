@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Deref;
 
 use bloodcad_files::FilePlace;
-use bloodcad_kernel::{AtLeast, AtMost, Limit, Place, ShapeError, ShapeErrorKind};
+use bloodcad_kernel::{AtLeast, AtMost, Limit, Place, ShapeError, ShapeErrorKind, V3};
 use bloodcad_units::{NotPositive, Quantity};
 
 use crate::point::{Point2, Point3};
@@ -201,7 +201,7 @@ codes! {
     BadBand = "bad_band",
     /// Nothing can tell the answer to this question
     Undecided = "undecided",
-    /// A wall, bar or gap is too thin for the cells of a grid
+    /// A wall, bar or gap is too thin for the cells of a grid, or a first layer for its relief
     TooThin = "too_thin",
     /// The cells of a grid are too coarse for the size, below 0.01 mm, or there are none
     BadCells = "bad_cells",
@@ -399,6 +399,14 @@ impl Fault {
     pub fn measured(mut self, found: impl Into<Quantity>, required: impl Into<Quantity>) -> Self {
         self.0.measured = Some(found.into());
         self.0.required = Some(required.into()).filter(|q| q.value.is_finite());
+        self
+    }
+
+    /// The same with its place moved, as from the bed back to where the part was modeled
+    pub(crate) fn moved(mut self, by: impl Fn(V3) -> V3) -> Self {
+        if let Some(FaultPlace::Space(at)) = self.0.place {
+            self.0.place = Some(FaultPlace::Space(by(at.into()).into()));
+        }
         self
     }
 

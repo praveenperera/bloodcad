@@ -1,19 +1,24 @@
-//! The three models come out right: their sizes, their checks and their files
+//! The models come out right: their sizes, their checks and their files
 
 use std::f64::consts::PI;
 use std::fs;
 use std::path::Path;
 
-use bloodcad::{Exceptions, Font, Printer, Subject, Verified, mm};
+use bloodcad::{Bed, Exceptions, Fit, Font, Printer, Subject, Verified, mm};
 use bloodcad_check::{Limits, Verdict, check_parts, read_file};
-use bloodcad_models::{Channel, Inputs, Model, Nameplate, Starter};
+use bloodcad_models::{Calibration, Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use rayon::ThreadPoolBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
 
 /// Builds a model and holds it against every check, without any exception
 fn made<M: Model>(sizes: &[&str]) -> Verified {
-    let design = M::design(Inputs::parse(sizes).unwrap(), &Printer::unmeasured()).unwrap();
+    made_on::<M>(sizes, &Printer::unmeasured())
+}
+
+/// The same for a printer
+fn made_on<M: Model>(sizes: &[&str], printer: &Printer) -> Verified {
+    let design = M::design(Inputs::parse(sizes).unwrap(), printer).unwrap();
     match design.verify(&Exceptions::none()) {
         Ok(verified) => verified,
         Err(refused) => {
@@ -132,6 +137,30 @@ fn a_box_and_its_lid_have_exact_volumes_and_fit() {
 }
 
 #[test]
+fn boxes_of_other_sizes_have_exact_volumes_on_a_measured_printer() {
+    // files have single precision, which holds all of these sizes exactly
+    let printer = Printer::unmeasured();
+    let printer = printer.with_gap(Fit::Loose, mm(0.25)).unwrap();
+    for (sizes, volumes) in [
+        (&["width=80"][..], [17072.0, 17121.0]),
+        (&["width=40", "depth=30"], [8472.0, 6021.0]),
+        (&["width=120", "depth=80", "wall=2.5"], [45937.5, 58121.0]),
+    ] {
+        let inputs = Inputs::parse(sizes.iter().chain(&["fit=loose"])).unwrap();
+        let design = Starter::design(inputs, &printer).unwrap();
+        let parts = exported(&design.verify(&Exceptions::none()).unwrap());
+        let found: Vec<f64> = parts
+            .iter()
+            .map(|p| p["volume_mm3"].as_f64().unwrap())
+            .collect();
+        assert_eq!(found.len(), 2);
+        for (found, wanted) in found.iter().zip(volumes) {
+            assert!((found - wanted).abs() < 1e-6, "{sizes:?}: {found}");
+        }
+    }
+}
+
+#[test]
 fn a_wall_that_leaves_no_room_is_refused() {
     let inputs = Inputs::parse(["wall=9"]).unwrap();
     let fault = Starter::design(inputs, &Printer::unmeasured()).unwrap_err();
@@ -223,4 +252,89 @@ fn a_lid_can_press_into_its_box() {
     let lid = volumes(&made)[1];
     assert!((lid - (4.0 * 56.0 * 36.0 + 2.0 * 60.0 * 40.0)).abs() < 1e-3);
     assert_eq!(exported(&made).len(), 2);
+}
+
+#[test]
+fn every_slot_hole_and_foot_has_the_size_that_its_number_says() {
+    // the smallest and the largest rod, on a bed that the gauge nearly fills
+    let bed = Bed {
+        width: mm(120.0),
+        depth: mm(120.0),
+        height: mm(100.0),
+    };
+    let printer = Printer::unmeasured().with_bed(bed).unwrap();
+    // a hole through 5 mm that opens by 0.6 mm on each side below, for the area of a wide one
+    let opened = |area: &dyn Fn(f64) -> f64, wide: f64| {
+        area(wide) * 4.4 + 0.2 * (area(wide) + 4.0 * area(wide + 0.6) + area(wide + 1.2)) / 2.0
+    };
+    let square = |x: f64| x * x;
+    let round = |x: f64| PI / 4.0 * x * x;
+    for rod in [3.0, 5.0, 8.0] {
+        let made = made_on::<Calibration>(&[&format!("rod={rod}")], &printer);
+        let answers = &made.report().answers;
+        assert!(
+            answers
+                .iter()
+                .all(|a| a.verdict == bloodcad::Verdict::Holds)
+        );
+        let volumes = volumes(&made);
+        assert_eq!(volumes.len(), 9);
+        let slots = (0..14).map(|i| opened(&square, 7.8 + 0.1 * f64::from(i)));
+        let holes = (0..14).map(|i| opened(&round, rod + 0.05 * f64::from(i)));
+        // -10 -5 0 5 ... 55 and 0 5 ... 65 have 123 and 131 strokes of 1.2 x 0.6 x 0.6 mm
+        let strokes = 254.0 * 0.432;
+        let gauge = 88.0 * 66.0 * 5.0 - slots.sum::<f64>() - holes.sum::<f64>() - strokes;
+        // facets leave a little more material around the round holes
+        let more = volumes[0] - gauge;
+        assert!(more > 0.0 && more < 16.0, "{rod}: {more}");
+        assert!((volumes[1] - (14.0 * 14.0 * 5.0 + 8.0 * 8.0 * 13.0)).abs() < 1e-6);
+        // a step of 0.2 mm, and the strokes of 0 5 10 15 20 25 30
+        for (i, strokes) in [6.0, 5.0, 8.0, 7.0, 11.0, 10.0, 11.0]
+            .into_iter()
+            .enumerate()
+        {
+            let side = 8.0 - 0.1 * i as f64;
+            let foot = 640.0 - 0.2 * (64.0 - side * side) - strokes * 0.432;
+            assert!((volumes[i + 2] - foot).abs() < 1e-6, "{i}: {volumes:?}");
+        }
+    }
+}
+
+#[test]
+fn a_funnel_is_open_from_its_mouth_to_its_spout() {
+    let made = made::<Funnel>(&["width=80", "spout=14", "neck=25", "wall=1.6"]);
+    let funnel = made.design().parts()[0].bodies()[0].solid().clone();
+    let size = funnel.bounds().size();
+    assert_eq!([size.x, size.y], [mm(80.0); 2]);
+    assert!((size.z - mm(0.75 * 66.0 + 25.0)).abs() < mm(1e-9));
+    // the spout alone is a ring, whose facets take less than a hundredth of it
+    let ring = PI * (49.0 - 5.4 * 5.4) * 25.0;
+    let mouth = 80.0 * 80.0 - 76.8 * 76.8;
+    let volume = volumes(&made)[0];
+    assert!(
+        volume > ring * 0.99 && volume < ring + mouth * 49.5,
+        "{volume}"
+    );
+    // a rod goes all the way through, and touches nothing
+    let rod = bloodcad::Solid::cylinder(mm(5.0), mm(90.0), (mm(0.0), mm(0.0), mm(-5.0))).unwrap();
+    let fault = funnel.common(&rod).unwrap_err();
+    assert_eq!(fault.code, bloodcad::FaultCode::NothingLeft);
+    assert_eq!(exported(&made).len(), 1);
+}
+
+#[test]
+fn a_nut_turns_on_its_screw_at_every_end_of_the_range() {
+    let all = ["diameter=8", "diameter=20"].iter().flat_map(|diameter| {
+        ["pitch=1.5", "pitch=3"].iter().flat_map(move |pitch| {
+            ["clearance=0.3", "clearance=0.8"].map(|gap| [*diameter, *pitch, gap])
+        })
+    });
+    for sizes in all {
+        let [diameter, pitch, clearance] = sizes;
+        // the check of the gap is part of what holds
+        let made = made::<Screw>(&[diameter, pitch, clearance, "length=25"]);
+        assert_eq!(made.design().parts().len(), 2);
+        assert_eq!(made.design().fits().len(), 1);
+    }
+    assert_eq!(exported(&made::<Screw>(&[])).len(), 2);
 }
