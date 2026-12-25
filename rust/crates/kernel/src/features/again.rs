@@ -14,6 +14,7 @@ use crate::order::by_size;
 use crate::plane::{Axis, Plane};
 use crate::primitive::{RingOptions, RoundOptions, cone, cylinder, sphere};
 use crate::solid::Solid;
+use crate::surface::Surface;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::topology::{FaceId, Topology};
 use crate::trig::{cos, sin, tan};
@@ -194,6 +195,16 @@ impl FoundHole {
             Floor::Pointed { degrees } => self.radius / tan(degrees * PI / 360.0),
             Floor::Ball => self.radius,
         }
+    }
+
+    /// Whether a flat face of the tool at `through` is a real floor or counterbore step rather than
+    /// a facet-mismatch sliver where two round tool primitives meet
+    fn owns_flat(&self, through: V3) -> bool {
+        let along = (through - self.axis.through).dot(self.axis.direction.vector());
+        let near = |at: f64| (along - at).abs() <= Tolerance::STANDARD.chord;
+        let is_floor = self.floor == Floor::Flat && near(self.depth);
+        let is_step = matches!(self.head, DrillHead::Counterbore { depth, .. } if near(depth));
+        is_floor || is_step
     }
 
     /// The tool around the z axis, with the mouth in the origin and the hole on the way up
@@ -426,7 +437,7 @@ impl Topology<'_> {
             end: self.numbers_of(&ends.end),
         };
         let done = closed.drilled_like(again, &ends)?;
-        self.check_drilled_widths(&done, &ends)?;
+        self.check_drilled_widths(&done, again, &ends, closed.face_count())?;
         Ok(done)
     }
 
@@ -451,22 +462,65 @@ impl Topology<'_> {
         }
     }
 
-    /// Refuses a redrilled hole that leaves one of its end faces narrower than 0.01 mm
+    /// Refuses a redrilled hole that leaves any real new tool face or bordering end face narrower
+    /// than 0.01 mm
     fn check_drilled_widths(
         &self,
         done: &Solid,
+        again: &FoundHole,
         ends: &HoleEnds<FaceNumber>,
+        tool_start: usize,
     ) -> Result<(), EditError> {
         let least = Tolerance::STANDARD.chord;
         let after = done.topology()?;
+        let is_tool = |t| done.face_numbers()[t].index() >= tool_start;
+        let mut wide_tool = Table::filled(done.face_count(), false);
         for (f, face) in after.faces().numbered() {
+            if after.mean_width(f) > least {
+                for &t in face.triangles() {
+                    let n = done.face_numbers()[t];
+                    if n.index() >= tool_start {
+                        wide_tool[n] = true;
+                    }
+                }
+            }
+        }
+        for (f, face) in after.faces().numbered() {
+            if after.mean_width(f) > least {
+                continue;
+            }
+            // real faces introduced by the new drill tool must stay wider than 0.01 mm
+            if face.triangles().iter().any(|&t| is_tool(t)) {
+                if let Surface::Flat { through, .. } = face.surface()
+                    && !again.owns_flat(through)
+                {
+                    continue;
+                }
+                let has_wide_piece = face
+                    .triangles()
+                    .iter()
+                    .any(|&t| is_tool(t) && wide_tool[done.face_numbers()[t]]);
+                if !has_wide_piece {
+                    return Err(EditError::TooLarge(face.center()));
+                }
+                continue;
+            }
+            // only end faces bordering the new drill could have been narrowed by it
+            let borders_tool = face.triangles().iter().any(|&t| {
+                t.sides()
+                    .into_iter()
+                    .any(|h| is_tool(done.pair()[h].triangle()))
+            });
+            if !borders_tool {
+                continue;
+            }
             let mut marked: Vec<FaceNumber> = face
                 .triangles()
                 .iter()
                 .map(|&t| done.face_numbers()[t])
                 .filter(|&n| ends.has(n))
                 .collect();
-            if marked.is_empty() || after.mean_width(f) > least {
+            if marked.is_empty() {
                 continue;
             }
             marked.sort_unstable();

@@ -301,3 +301,37 @@ fn a_coarse_slanted_cut_round_keeps_its_torus() {
         );
     }
 }
+
+#[test]
+fn resizing_a_blind_hole_to_a_sliver_floor_is_refused() {
+    let block = cube([40.0, 40.0, 10.0], [0.0; 3]);
+    let part = drilled(
+        &block,
+        v3(20.0, 20.0, 10.0),
+        2.0,
+        Some(5.0),
+        DrillHead::Plain,
+    );
+    let hole = &holes(&part)[0];
+    // radius 0.005 mm gives a circular floor of mean width 0.005 mm <= 0.01 mm
+    let err = part.resize_feature(hole, 0.01).unwrap_err();
+    assert!(matches!(err, EditError::TooLarge(_)), "{err}");
+    // radius 0.02 mm stays above 0.01 mm
+    assert!(part.resize_feature(hole, 0.04).is_ok());
+}
+
+#[test]
+fn an_untouched_narrow_piece_sharing_a_face_number_does_not_block_redrilling() {
+    // a cylinder whose outer wall is split into a wide body and a 0.006 mm top band with the same
+    // face number, plus a cross-hole through the wide body that must redrill on resize
+    let shaft = pin(10.0, 40.0, [0.0, 0.0, 0.0]);
+    let groove = without(
+        &pin(12.0, 1.994, [0.0, 0.0, 38.0]),
+        &pin(8.0, 4.0, [0.0, 0.0, 37.0]),
+    );
+    let split = without(&shaft, &groove);
+    let part = without(&split, &rod(2.0, 30.0, [-15.0, 0.0, 15.0], Direction::X));
+    let hole = nearest(&part, &any().holes(), v3(10.0, 0.0, 15.0));
+    let resized = part.resize_feature(&hole, 5.0);
+    assert!(resized.is_ok(), "unexpected failure: {resized:?}");
+}
