@@ -252,8 +252,18 @@ fn branches_in_branches_are_looked_at_once() {
     let found = told(&format!(
         "fn made(thin: Bool) -> Result<Solid> {{ box(1mm, {before}.Snug{after}, 2mm) }}"
     ));
-    assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].0, ErrorCode::UnnamedArgument);
+    let codes: Vec<ErrorCode> = found.iter().map(|(code, ..)| *code).collect();
+    assert_eq!(
+        codes,
+        [ErrorCode::UnnamedArgument, ErrorCode::TypeMismatch],
+        "{found:#?}"
+    );
+    assert_eq!(
+        told(&format!(
+            "fn made(own: Printer, thin: Bool) -> Length {{ gap({before}.Snug{after}, printer: own) }}"
+        )),
+        []
+    );
     // twice at each level would take longer than anybody waits
     assert!(start.elapsed() < Duration::from_secs(10));
 }
