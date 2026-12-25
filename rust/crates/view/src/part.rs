@@ -9,6 +9,7 @@ use crate::camera::{Cut, radians, rounding};
 use crate::error::{MeshError, SheetError};
 use crate::mesh::shells::{Cavity, Shell, Shells};
 use crate::mesh::{Mesh, bounds_of};
+use crate::paint::part_color;
 use crate::words::place;
 
 /// How far a corner may be off the lowest point of a part and still count as lying on the bed
@@ -148,6 +149,16 @@ impl Part {
     pub fn with_color(self, color: Color) -> Self {
         Self {
             color: Some(color),
+            ..self
+        }
+    }
+
+    /// The same part with the color of this place in a picture, counted from 0, unless it has one of
+    /// its own. So it looks the same when the parts before it are left out
+    #[must_use]
+    pub fn with_color_of_place(self, number: usize) -> Self {
+        Self {
+            color: self.color.or_else(|| Some(part_color(number))),
             ..self
         }
     }

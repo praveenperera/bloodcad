@@ -26,24 +26,33 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 
 /// Puts a text in the place of a file, so that at every moment the old one or the new one is there whole
 pub fn replace(path: &Path, text: &str) -> io::Result<()> {
+    replace_bytes(path, text.as_bytes())
+}
+
+fn replace_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // a link stays a link, and what it leads to is replaced
     let target = fs::canonicalize(path)?;
     // a rename asks only for the folder, so a file that is closed to writing has to be asked itself
     OpenOptions::new().write(true).open(&target)?;
     let beside = Beside::new(&target)?;
-    beside.fill(text, &target)?;
-    will_write(path, text.as_bytes());
+    beside.fill(bytes, &target)?;
+    will_write(path, bytes);
     beside.take_place_of(&target)
 }
 
 /// Writes a file, in the place of one that is there or as a new one
 pub fn put(path: &Path, text: &str) -> io::Result<()> {
+    put_bytes(path, text.as_bytes())
+}
+
+/// The same for a file that is no text
+pub fn put_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if path.try_exists()? {
-        return replace(path, text);
+        return replace_bytes(path, bytes);
     }
     let beside = Beside::new(path)?;
-    beside.write(text)?;
-    will_write(path, text.as_bytes());
+    beside.write(bytes)?;
+    will_write(path, bytes);
     beside.take_place_of(path)
 }
 
@@ -62,14 +71,14 @@ impl Beside {
         Ok(Self { path, file })
     }
 
-    fn fill(&self, text: &str, target: &Path) -> io::Result<()> {
+    fn fill(&self, bytes: &[u8], target: &Path) -> io::Result<()> {
         self.file
             .set_permissions(fs::metadata(target)?.permissions())?;
-        self.write(text)
+        self.write(bytes)
     }
 
-    fn write(&self, text: &str) -> io::Result<()> {
-        (&self.file).write_all(text.as_bytes())?;
+    fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        (&self.file).write_all(bytes)?;
         self.file.sync_all()
     }
 

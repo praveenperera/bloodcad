@@ -45,6 +45,16 @@ pub enum Judged {
     Verified(Box<Verified>),
 }
 
+impl Judged {
+    /// Why a model gave none
+    fn without_design(outcome: &Outcome) -> Self {
+        match refusal(&outcome.checked.problems) {
+            Some(why) => Self::ModelRefuses(Box::new(why.clone())),
+            None => Self::NoDesign,
+        }
+    }
+}
+
 /// A judged design with the exceptions that are about nothing
 pub struct Misnamed {
     pub design: Design,
@@ -421,6 +431,22 @@ impl Session {
         self.runs.all()
     }
 
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
+    pub fn printer(&self) -> &Chosen {
+        &self.printer
+    }
+
+    /// What the work on one design may take
+    pub fn budget(&self) -> Budget {
+        let Limits {
+            time, triangles, ..
+        } = self.limits;
+        Budget::new().time(time).triangles(triangles)
+    }
+
     /// The text of the model
     pub fn text(&self) -> &str {
         self.source.text()
@@ -494,7 +520,7 @@ impl Session {
     }
 
     /// Refuses what is for one build where the caller asks for several
-    fn only_one(&self, option: &str, json: bool) -> Result<(), Answer> {
+    pub fn only_one(&self, option: &str, json: bool) -> Result<(), Answer> {
         let Runs::Each(runs) = &self.runs else {
             return Ok(());
         };
@@ -547,26 +573,47 @@ impl Session {
             .then_some(checked)
     }
 
-    fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
-        let limits = self.limits;
-        let read = |name: FileName<'_>| self.read(name);
-        let mut outcome = run(&Job {
+    /// Runs the model, within these limits
+    fn run(&self, sizes: &[(String, String)], limits: Limits) -> Outcome {
+        run(&Job {
             source: &self.source,
             sizes,
             printer: self.printer.printer.clone(),
             limits,
-            read: &read,
-        });
+            read: &|name| self.read(name),
+        })
+    }
+
+    /// The design of a run, which nobody has checked, or what to show if there is none
+    pub fn design_alone<'a>(&'a self, run: &'a Run) -> Result<(Design, Outcome), Box<Results<'a>>> {
+        let mut outcome = self.run(&run.sizes, self.limits);
+        let named = |own: Design| own.with_name(&self.name);
+        let judged = match outcome.design.take().map(named) {
+            Some(Ok(design)) => return Ok((design, outcome)),
+            Some(Err(fault)) => Judged::Stopped(fault),
+            None => Judged::without_design(&outcome),
+        };
+        let mut build = Build {
+            outcome,
+            judged,
+            verify_time: Duration::ZERO,
+            blame: None,
+        };
+        build.blame = self.blame(run, &build);
+        Err(Box::new(self.results(vec![Done::unwritten(run, build)])))
+    }
+
+    fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
+        let mut outcome = self.run(sizes, self.limits);
         let start = Instant::now();
         // the design moves on, so nothing can look at it beside its report
         let judged = match outcome.design.take() {
-            None => match refusal(&outcome.checked.problems) {
-                Some(why) => Judged::ModelRefuses(Box::new(why.clone())),
-                None => Judged::NoDesign,
-            },
+            None => Judged::without_design(&outcome),
             Some(design) => {
-                let budget = Budget::new().time(limits.time).triangles(limits.triangles);
-                match budget.run(|| Ok(design.with_name(&self.name)?.verify(exceptions))) {
+                match self
+                    .budget()
+                    .run(|| Ok(design.with_name(&self.name)?.verify(exceptions)))
+                {
                     Err(fault) => Judged::Stopped(fault),
                     Ok(Err(refused)) => Judged::Refused(refused),
                     Ok(Ok(verified)) => Judged::Verified(Box::new(verified)),
@@ -583,17 +630,11 @@ impl Session {
 
     /// Whether sizes give a design in this time, whatever its checks say
     fn try_sizes(&self, sizes: &Sizes, time: Duration) -> Tried {
-        let read = |name: FileName<'_>| self.read(name);
-        let outcome = run(&Job {
-            source: &self.source,
-            sizes,
-            printer: self.printer.printer.clone(),
-            limits: Limits {
-                time: time.min(self.limits.time),
-                ..self.limits
-            },
-            read: &read,
-        });
+        let limits = Limits {
+            time: time.min(self.limits.time),
+            ..self.limits
+        };
+        let outcome = self.run(sizes, limits);
         match outcome.design {
             Some(_) => Tried::Built,
             None if outcome.checked.problems.iter().any(is_of_a_limit) => Tried::Unknown,
@@ -722,7 +763,20 @@ pub struct Done<'a> {
     pub is_good: bool,
 }
 
-impl Done<'_> {
+impl<'a> Done<'a> {
+    /// A build that is not good, of which nobody asked for more
+    fn unwritten(run: &'a Run, build: Build) -> Self {
+        Self {
+            run,
+            build,
+            ends: EndsTried::NotAsked,
+            written: None,
+            there: None,
+            ready: None,
+            is_good: false,
+        }
+    }
+
     /// Whether nothing is wrong but that the files were not written
     pub fn passes(&self) -> bool {
         self.build.is_good() && self.ends.is_good() && self.pass().is_some()
@@ -762,15 +816,9 @@ impl Session {
                     verify_time: Duration::ZERO,
                     blame: None,
                 };
-                Results::One(Box::new(Done {
-                    run,
-                    there: Some(build.files_in(&run.out)),
-                    build,
-                    ends: EndsTried::NotAsked,
-                    written: None,
-                    ready: None,
-                    is_good: false,
-                }))
+                let there = Some(build.files_in(&run.out));
+                let done = Done::unwritten(run, build);
+                Results::One(Box::new(Done { there, ..done }))
             }
         })
     }

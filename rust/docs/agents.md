@@ -66,6 +66,15 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
 `dbg(value)` prints a value and gives it back. `volume()`, `bounds()` and `find_features(..)` measure a part from inside of the model, and
 `ensure(what, "why not")?` keeps what the request says true at every size.
 
+To see the part without an export, `look` draws one PNG file that you can open. It runs no checks:
+
+```sh
+feruscad look ledge.fcad --view right --cut x=0 --out ledge.png
+```
+
+`--view` is a side, `iso` or `sheet`, and `--explode 0.4` and `--hide NAME` help with several parts. Take numbers from `check --json`
+and not from a picture.
+
 ## Before you hand it over
 
 - `feruscad check ledge.fcad --ends` passes: the part works with each size at both ends of its range

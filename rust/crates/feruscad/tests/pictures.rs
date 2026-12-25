@@ -4,8 +4,8 @@ use std::fs;
 use std::time::Duration;
 
 use feruscad::{
-    Body, Budget, Color, Design, Direction, Exceptions, FaultCode, Filament, Move, Part, Pictures,
-    Printer, Solid, Verified, degrees, mm,
+    Body, Budget, Color, Design, Direction, Exceptions, FaultCode, Filament, LookOptions, Looked,
+    Move, Name, Part, Pictures, Plane, Printer, Side, Solid, Verified, degrees, mm,
 };
 use png::{ColorType, Decoder};
 use tempfile::TempDir;
@@ -55,7 +55,11 @@ impl Seen {
     fn of(all: &Pictures, name: &str) -> Self {
         let path = format!("pictures/{name}.png");
         let file = all.files.iter().find(|f| f.path() == path);
-        let mut reader = Decoder::new(std::io::Cursor::new(file.unwrap().bytes()))
+        Self::of_png(file.unwrap().bytes())
+    }
+
+    fn of_png(file: &[u8]) -> Self {
+        let mut reader = Decoder::new(std::io::Cursor::new(file))
             .read_info()
             .unwrap();
         let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
@@ -286,5 +290,103 @@ fn no_picture_stands_in_the_way_of_the_files_for_the_printer() {
             "{}",
             f.path()
         );
+    }
+}
+
+fn looked(design: &Design, options: LookOptions) -> Looked {
+    design.look(&options).unwrap()
+}
+
+fn seen(looked: &Looked) -> Seen {
+    let seen = Seen::of_png(&looked.png);
+    assert_eq!((seen.width, seen.height), (looked.width, looked.height));
+    seen
+}
+
+/// The yellow of a cut face, as it has no shade
+fn is_cut_face([red, green, blue]: [f64; 3]) -> bool {
+    red > 200.0 && green > 170.0 && blue < 130.0
+}
+
+#[test]
+fn a_look_needs_no_check_and_shows_one_side() {
+    // two parts in the same place, which every check refuses
+    let parts = vec![cube("low", 10.0, 0.0), cube("high", 10.0, 5.0)];
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap();
+    assert!(design.clone().verify(&Exceptions::none()).is_err());
+
+    let sheet = looked(&design, LookOptions::default());
+    assert_eq!(sheet.views.len(), 6);
+    assert_eq!(sheet.views[0], "top, from +z");
+    assert!(sheet.notes[0].starts_with("collision 1: low and high share"));
+    let front = LookOptions {
+        side: Some(Side::Front),
+        ..LookOptions::default()
+    };
+    let one = looked(&design, front.clone());
+    assert_eq!(one.views, ["front, from -y"]);
+    assert_eq!(one, looked(&design, front.clone()));
+    assert_eq!(seen(&one).count(is_cut_face), 0);
+
+    // apart, they are no longer in the same place
+    let apart = LookOptions {
+        explode: 0.5,
+        ..front
+    };
+    let apart = looked(&design, apart);
+    assert!(apart.notes.is_empty());
+    assert_ne!(apart.png, one.png);
+}
+
+#[test]
+fn a_look_opens_parts_at_a_cut_and_leaves_others_out() {
+    let design = Design::new(&Printer::unmeasured(), row(3), vec![], vec![]).unwrap();
+    let level = |z: f64| Some(Plane::level(mm(z)).unwrap());
+    let top = LookOptions {
+        side: Some(Side::Top),
+        cut: level(4.0),
+        ..LookOptions::default()
+    };
+    let all = looked(&design, top.clone());
+    assert_eq!(all.views, ["cut, at z = 4"]);
+    let two = LookOptions {
+        hide: vec!["block-1".into()],
+        ..top.clone()
+    };
+    let two = looked(&design, two);
+    assert_eq!(
+        two.parts,
+        ["block-0", "block-2"].map(|n| Name::new(n).unwrap())
+    );
+    assert_eq!(two.hidden, [Name::new("block-1").unwrap()]);
+    // both pictures have the same scale, as the outer blocks are where they were
+    let [all, two] = [all, two].map(|own| seen(&own).count(is_cut_face) as f64);
+    assert!((two / all - 2.0 / 3.0).abs() < 0.05, "{two} of {all}");
+
+    let refused = |options: LookOptions| {
+        let fault = design.look(&options).unwrap_err();
+        (fault.code, fault.hints.join(" "))
+    };
+    let (code, hint) = refused(LookOptions {
+        cut: level(40.0),
+        ..top.clone()
+    });
+    assert_eq!(code, FaultCode::OutOfRange);
+    assert!(hint.contains("block-0 from z = 0 to 10"), "{hint}");
+    let hide = |names: &[&str]| LookOptions {
+        hide: names.iter().map(ToString::to_string).collect(),
+        ..LookOptions::default()
+    };
+    let (code, hint) = refused(hide(&["block"]));
+    assert_eq!(code, FaultCode::UnknownPart);
+    assert!(hint.contains("block-0, block-1, block-2"), "{hint}");
+    let (code, _) = refused(hide(&["block-0", "block-1", "block-2"]));
+    assert_eq!(code, FaultCode::BadOptions);
+    for explode in [-0.1, 1.1, f64::NAN] {
+        let (code, _) = refused(LookOptions {
+            explode,
+            ..LookOptions::default()
+        });
+        assert_eq!(code, FaultCode::OutOfRange);
     }
 }

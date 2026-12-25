@@ -38,7 +38,7 @@ mod sheet;
 mod viewer;
 mod words;
 
-pub use camera::{Cut, View};
+pub use camera::{Cut, Side, View};
 pub use error::{MeshError, SheetError};
 pub use explode::explode_steps;
 pub use mesh::{MOST_TRIANGLES, Mesh};

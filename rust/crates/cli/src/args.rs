@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use clap::{Args as ClapArgs, Parser, Subcommand, value_parser};
+use clap::{Args as ClapArgs, Parser, Subcommand, ValueEnum, value_parser};
+use feruscad::Side;
 use feruscad_lang::Limits;
 
 /// Checked models for a 3D printer, from text files that end in .fcad
@@ -19,6 +20,9 @@ pub enum Command {
     Check(CheckArgs),
     /// The same, and write files for a slicer if all of it holds
     Export(ExportArgs),
+    /// Draw the finished object as one PNG file, from a side, cut open or pulled apart. It runs no checks, so it also shows a design that
+    /// they refuse
+    Look(LookArgs),
     /// Do everything before a print: all checks, the ends of the ranges, and OrcaSlicer without a network. Only then write the files
     Ready(ReadyArgs),
     /// Say what a model takes: each size with its default, its range and what it is for
@@ -75,6 +79,7 @@ impl Command {
         match self {
             Self::Check(own) => vec![own.model.file.clone()],
             Self::Export(own) => vec![own.model.file.clone()],
+            Self::Look(own) => vec![own.file.clone()],
             Self::Ready(own) => vec![own.model.file.clone()],
             Self::List(own) => vec![own.file.clone()],
             Self::Fmt { files, .. } => files.clone(),
@@ -93,6 +98,7 @@ impl Command {
         match self {
             Self::Check(own) => own.model.json,
             Self::Export(own) => own.model.json,
+            Self::Look(own) => own.json,
             Self::Ready(own) => own.model.json,
             Self::List(own) => own.json,
             Self::Measure(own) => own.json,
@@ -241,6 +247,114 @@ pub struct ExportArgs {
 }
 
 #[derive(ClapArgs)]
+pub struct LookArgs {
+    /// The model, a file that ends in .fcad
+    pub file: PathBuf,
+    /// Sizes that differ from the model, such as width=80mm
+    #[arg(value_name = "NAME=VALUE", value_parser = size)]
+    pub sizes: Vec<(String, String)>,
+    /// The side to look from, or a sheet with six views
+    #[arg(long, value_name = "SIDE", value_enum, default_value_t = ViewArg::Sheet)]
+    pub view: ViewArg,
+    /// Cut the object open at a place in mm, such as z=12. What is nearer to the viewer goes away
+    #[arg(long, value_name = "AXIS=MM", value_parser = cut)]
+    pub cut: Option<CutArg>,
+    /// Pull the parts away from each other, from 0 to 1
+    #[arg(long, value_name = "SHARE", default_value_t = 0.0, value_parser = share, allow_negative_numbers = true)]
+    pub explode: f64,
+    /// Leave this part out. Give it again for each other one
+    #[arg(long, value_name = "PART")]
+    pub hide: Vec<String>,
+    /// The PNG file. Without it, out/NAME-look.png. It replaces a file that is there
+    #[arg(long, value_name = "FILE", value_parser = png_file)]
+    pub out: Option<PathBuf>,
+    /// A JSON file with sizes, as for `check`
+    #[arg(long = "file", value_name = "VALUES.json")]
+    pub values: Option<PathBuf>,
+    /// One of the variants in VALUES.json
+    #[arg(long, value_name = "NAME", requires = "values")]
+    pub variant: Option<String>,
+    /// The profile of a measured printer. Without it, printer.json beside the model is used if there is one
+    #[arg(long, value_name = "FILE")]
+    pub printer: Option<PathBuf>,
+    /// The seconds that the build may take, and after it the picture, from 1 to 3600
+    #[arg(long, value_name = "N", default_value_t = usual_seconds(), value_parser = value_parser!(u64).range(1..=MOST_SECONDS))]
+    pub seconds: u64,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Where a picture looks from
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ViewArg {
+    Front,
+    Back,
+    Left,
+    Right,
+    Top,
+    Bottom,
+    /// From above, over the corner between the front and the right side
+    Iso,
+    /// Six views on one picture
+    Sheet,
+}
+
+impl ViewArg {
+    pub fn side(self) -> Option<Side> {
+        Some(match self {
+            Self::Front => Side::Front,
+            Self::Back => Side::Back,
+            Self::Left => Side::Left,
+            Self::Right => Side::Right,
+            Self::Top => Side::Top,
+            Self::Bottom => Side::Bottom,
+            Self::Iso => Side::Corner,
+            Self::Sheet => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Front => "front",
+            Self::Back => "back",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Iso => "iso",
+            Self::Sheet => "sheet",
+        }
+    }
+}
+
+/// A cut across an axis, at a place in mm
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CutArg {
+    pub axis: AxisArg,
+    pub at: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AxisArg {
+    X,
+    Y,
+    Z,
+}
+
+impl AxisArg {
+    pub const ALL: [Self; 3] = [Self::X, Self::Y, Self::Z];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::X => "x",
+            Self::Y => "y",
+            Self::Z => "z",
+        }
+    }
+}
+
+#[derive(ClapArgs)]
 pub struct ReadyArgs {
     #[command(flatten)]
     pub model: ModelArgs,
@@ -270,6 +384,37 @@ fn step_file(text: &str) -> Result<PathBuf, String> {
     } else {
         Err("a STEP file ends in .step or .stp".into())
     }
+}
+
+/// A file for a picture. Any other ending may be a slip, such as the model itself
+fn png_file(text: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(text);
+    if path
+        .extension()
+        .is_some_and(|own| own.eq_ignore_ascii_case("png"))
+    {
+        Ok(path)
+    } else {
+        Err("a picture ends in .png".into())
+    }
+}
+
+fn cut(text: &str) -> Result<CutArg, String> {
+    let read = || {
+        let (axis, at) = text.split_once('=')?;
+        let axis = AxisArg::ALL.into_iter().find(|own| own.name() == axis)?;
+        let at = at.strip_suffix("mm").unwrap_or(at).trim_end().parse();
+        let at = at.ok().filter(|own: &f64| own.is_finite())?;
+        Some(CutArg { axis, at })
+    };
+    read().ok_or_else(|| "a cut is written AXIS=MM, such as z=12 or y=-3.5mm".into())
+}
+
+/// How far parts are pulled apart
+fn share(text: &str) -> Result<f64, String> {
+    let share: Option<f64> = text.parse().ok();
+    let share = share.filter(|own| (0.0..=1.0).contains(own));
+    share.ok_or_else(|| "it is a number from 0 to 1, such as 0.4".into())
 }
 
 fn size(text: &str) -> Result<(String, String), String> {

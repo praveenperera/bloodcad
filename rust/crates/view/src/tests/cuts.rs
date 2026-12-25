@@ -10,7 +10,7 @@ use crate::sheet::layout::Table;
 use crate::test_support::{
     Heap, at, ball, block, corners_of, drawn, hollow, is_near, is_paper, is_yellow,
 };
-use crate::{Cut, Mesh, Part, Sheet, SheetError, View, usual_cut};
+use crate::{Cut, Mesh, Part, Sheet, SheetError, Side, View, usual_cut};
 
 /// Area of the cut face in mm², counted in samples
 fn cut_area(parts: &[Part], cut: Cut) -> f64 {
@@ -206,4 +206,42 @@ fn the_usual_cut_stays_in_the_middle_without_a_wall_there() {
     }
     let round = usual_cut(&[ball(5.0, 16).part("ball")]).unwrap();
     assert!(round.through().y.abs() < 1e-9);
+}
+
+#[test]
+fn a_cut_seen_from_a_side_opens_what_is_nearer() {
+    let (low, high) = (Cut::z(5.0), Cut::z(5.0).flipped());
+    // straight on, from either side
+    assert_eq!(Side::Top.views(Some(low)), [View::Cut(low)]);
+    assert_eq!(Side::Bottom.views(Some(low)), [View::Cut(high)]);
+    assert_eq!(Side::Top.views(None), [View::Top]);
+    // the back corner of a box stays, whichever side the cut was meant to take
+    let open = View::Beyond(Side::Corner, low);
+    assert_eq!(Side::Corner.views(Some(low)), [open]);
+    assert_eq!(Side::Corner.views(Some(high)), [open]);
+    // from the front a level cut is a line, so the cut itself comes along
+    let edge_on = View::Beyond(Side::Front, low);
+    assert_eq!(Side::Front.views(Some(low)), [edge_on, View::Cut(low)]);
+    let said = [edge_on, View::Cut(low), View::Front].map(View::title);
+    let said = said.map(|(name, at)| format!("{name} {at}"));
+    assert_eq!(
+        said,
+        ["FRONT cut at z = 5", "CUT at z = 5", "FRONT from -y"]
+    );
+}
+
+#[test]
+fn a_side_view_beyond_a_cut_has_nothing_of_the_part_that_is_gone() {
+    let box_part = hollow();
+    let views = Side::Front.views(Some(Cut::z(0.0)));
+    let d = drawn(&box_part, &views);
+    // the upper half is gone and the lower one is not
+    assert!(is_paper(d.color_at(0, at(0.0, -20.0, 10.0))));
+    assert!(!is_paper(d.color_at(0, at(0.0, -20.0, -10.0))));
+    // the second view looks at the walls, and into the cavity between them
+    assert!(is_yellow(d.color_at(1, at(-24.0, 0.0, 0.0))));
+    assert!(!is_yellow(d.color_at(1, at(0.0, 0.0, 0.0))));
+    // over the corner, the cut is in front of what is left
+    let d = drawn(&box_part, &Side::Corner.views(Some(Cut::x(0.0))));
+    assert!(is_yellow(d.color_at(0, at(0.0, -19.0, 0.0))));
 }

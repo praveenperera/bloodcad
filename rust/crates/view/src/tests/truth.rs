@@ -188,6 +188,9 @@ fn axes(view: View) -> [V3; 3] {
         // both cuts of these tests take away what is in front
         View::Cut(_) => axes(View::Front),
         View::Opened(_) => axes(View::Corner),
+        View::Beyond(..) => {
+            unreachable!("these tests look from no side at a cut that faces another")
+        }
     }
 }
 

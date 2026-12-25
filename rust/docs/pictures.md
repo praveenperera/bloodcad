@@ -38,6 +38,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+## One picture between two changes
+
+`feruscad look` draws one PNG file without the checks and the files of an export:
+
+```sh
+feruscad look box.fcad                                         # a sheet with six views, in out/box-look.png
+feruscad look box.fcad --view front --cut y=0 --out cut.png    # cut open and seen from the front
+feruscad look box.fcad --view iso --explode 0.4 --hide lid     # pulled apart, without the lid
+```
+
+[A quick look](command.md#a-quick-look) has all options. A program calls `Design::look`:
+
+```rust
+use feruscad::{Design, LookOptions, Part, Plane, Point3, Printer, Side, Solid, mm};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let post = Solid::cylinder(mm(20.0), mm(12.0), Point3::ORIGIN)?;
+    let cap = Solid::cylinder(mm(24.0), mm(4.0), (mm(0.0), mm(0.0), mm(12.0)))?;
+    let parts = vec![Part::new("post", &post)?, Part::new("cap", &cap)?];
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![])?;
+
+    let looked = design.look(&LookOptions {
+        side: Some(Side::Top),
+        cut: Some(Plane::level(mm(5.0))?),
+        hide: vec!["cap".into()],
+        ..LookOptions::default()
+    })?;
+    assert_eq!(looked.views, ["cut, at z = 5"]);
+    assert_eq!(looked.width, 1500);
+    assert!(looked.notes.is_empty());
+    Ok(())
+}
+```
+
 ## Links into viewer.html
 
 The part of a link after `#` says what `viewer.html` shows, so somebody who opens it sees the place that you mean. No server is needed:

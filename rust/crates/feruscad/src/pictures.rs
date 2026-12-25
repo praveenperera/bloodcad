@@ -73,11 +73,7 @@ impl Verified {
         let bed = self.design().printer().bed();
         let bed =
             Bed::new(bed.width.in_mm(), bed.depth.in_mm()).map_err(refused_viewer("the bed"))?;
-        let album = Album {
-            title: self.design().name().as_str(),
-            set: &self.set,
-            first: self.set.first_color(),
-        };
+        let album = Album::of(self.design().name().as_str(), &self.set);
         let mut spots: Vec<Option<(usize, Affine)>> = vec![None; self.set.pieces.len()];
         for (i, laid) in plates.iter().enumerate() {
             for one in laid {
@@ -106,11 +102,7 @@ impl Verified {
     pub(crate) fn pictures_on(&self, plates: &Plates) -> Result<Pictures> {
         let bed = self.design().printer().bed();
         let bed = Bed::new(bed.width.in_mm(), bed.depth.in_mm()).map_err(refused("the bed"));
-        let album = Album {
-            title: self.design().name().as_str(),
-            set: &self.set,
-            first: self.set.first_color(),
-        };
+        let album = Album::of(self.design().name().as_str(), &self.set);
         let assembled = album.assembled();
         let single = in_parallel(&self.set.pieces, |p| album.single(p));
 
@@ -215,14 +207,22 @@ fn drawn<'a, T: Sync, R: Send>(
 }
 
 /// What every picture of a design needs
-struct Album<'a> {
+pub(crate) struct Album<'a> {
     title: &'a str,
     set: &'a PieceSet,
     /// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
     first: Option<Color>,
 }
 
-impl Album<'_> {
+impl<'a> Album<'a> {
+    pub(crate) fn of(title: &'a str, set: &'a PieceSet) -> Self {
+        Self {
+            title,
+            set,
+            first: set.first_color(),
+        }
+    }
+
     fn assembled(&self) -> Result<Sheet> {
         let parts = in_parallel(&self.set.pieces, |p| {
             self.part(p, &p.placed, Affine::IDENTITY)
@@ -258,7 +258,7 @@ impl Album<'_> {
         part.map_err(refused(format!("part {}", p.name)))
     }
 
-    fn part(&self, p: &Piece, solid: &kernel::Solid, by: Affine) -> Result<Part> {
+    pub(crate) fn part(&self, p: &Piece, solid: &kernel::Solid, by: Affine) -> Result<Part> {
         let mesh = Mesh::of_solid_at(solid, by).and_then(|m| Part::new(p.name.as_str(), m));
         let part = mesh.map_err(undrawn(p))?;
         Ok(self.in_colors(part, &p.colors))
@@ -289,7 +289,7 @@ impl Album<'_> {
 }
 
 /// Why there is no picture of something
-fn refused(subject: impl Into<String>) -> impl FnOnce(SheetError) -> Fault {
+pub(crate) fn refused(subject: impl Into<String>) -> impl FnOnce(SheetError) -> Fault {
     let subject = subject.into();
     move |e| {
         if let SheetError::OverBudget(limit) = e {

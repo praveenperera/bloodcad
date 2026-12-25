@@ -8,6 +8,7 @@ feruscad check models/starter.fcad width=80mm                       # check, bui
 feruscad check models/starter.fcad --file sizes.json                # sizes from a file
 feruscad check models/starter.fcad --ends                           # also with the sizes at the ends of their ranges
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
+feruscad look models/starter.fcad --view front --cut z=5             # a picture of it as one PNG file, without the checks
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
 feruscad calls Solid                                                # what makes a Solid and what works on one
@@ -121,7 +122,7 @@ that was killed.
 
 ## The time of a build
 
-A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export` and `ready` changes that, up to 3600. The limits of
+A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `look`, `export` and `ready` changes that, up to 3600. The limits of
 memory and steps stay.
 
 ## The files of an export
@@ -134,6 +135,27 @@ know them by it. `--anew` lays them out as for the first time and removes the fi
 never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
 has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
 `--anew` such a file no longer fits the new ones, so do not open it together with them.
+
+## A quick look
+
+`look` builds a model and draws the finished object as one PNG file, for a look between two changes. It runs no checks, so it also shows a
+design that they refuse. An export draws [all pictures](pictures.md) and `viewer.html`.
+
+| Option | What it does |
+| --- | --- |
+| `--view` | `front`, `back`, `left`, `right`, `top`, `bottom`, `iso` from a corner, or `sheet` with six views, which is the default |
+| `--cut z=12` | cuts it open at a place in mm along `x`, `y` or `z`. What is nearer to the viewer goes away |
+| `--explode 0.4` | pulls the parts away from each other, from 0 to 1. A cut goes through them where they are then |
+| `--hide lid` | leaves a part out. Give it again for each other one |
+| `--out FILE` | the PNG file, which is replaced if it is there. Without it, `out/` and the name of the model with `-look.png` |
+
+It takes sizes, `--file`, `--variant`, `--printer` and `--seconds` as `check` does. A cut that runs along the line of sight is only a line
+from there, as `--view front --cut z=12`, so the picture then has the view straight at the cut too.
+
+In the JSON `picture` is the path, with `width` and `height` in pixels. `view`, `cut` with `axis` and `at_mm`, and `explode` are what you
+asked for. `views` names each view in the picture, `parts` and `hidden` the parts, and `notes` says what looks wrong, such as two parts in
+the same place. When the model itself is wrong, the answer is that of `check`, with 1. A part that is not there and a cut that misses all
+parts end with 2.
 
 ## Before a print
 

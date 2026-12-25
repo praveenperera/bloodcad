@@ -53,6 +53,7 @@ mod joint;
 mod joints;
 mod json;
 mod lap;
+mod look;
 mod machining;
 mod measure;
 mod motion;
@@ -121,6 +122,7 @@ pub use feruscad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
     Time, Torque, Typed, Volume,
 };
+pub use feruscad_view::Side;
 pub use field::{Blend, Sampling};
 pub use filament::{Color, Filament};
 pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
@@ -153,6 +155,7 @@ pub use joints::{
     SpringMaterial,
 };
 pub use lap::{Lap, LapGaps, Lapped};
+pub use look::{LookOptions, Looked};
 pub use machining::{Drill, EdgeFinish};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use motion::play::{PartPlay, Reach};

@@ -14,7 +14,7 @@ repository stay as the reference that results are compared with.
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
 | `feruscad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
-| `view` | pictures of parts as PNG files, the self-contained offline HTML 3D viewer, and the program that builds both | `kernel`, `files` |
+| `view` | pictures of parts as PNG files from any side, cut open or pulled apart, the self-contained offline HTML 3D viewer, and the program that builds both | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `feruscad` |
 | `cli` | the `feruscad` command | all |
@@ -129,6 +129,9 @@ Inputs (declared sizes with ranges) + Printer
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and
   no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
   built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
+- `Design::look` draws one picture without `verify`, as somebody who mends a design that is refused wants to see it. It gives no
+  file of a design and no verdict, and the picture never goes into the folder of an export. `Side::views` in `view` settles
+  which side of a cut goes away, by the same rule as in `viewer.html`: what is nearer to the viewer
 - The part of a link after `#` chooses what `viewer.html` shows. It stands for a whole state and not for a change of one, so the same
   link always shows the same. The page leaves out what it cannot read, as a link may be older or newer than the page. How far
   parts move apart is worked out once, in `view::explode_steps`, and not again in the script

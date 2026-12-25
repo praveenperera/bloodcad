@@ -206,6 +206,61 @@ pub enum View {
     Cut(Cut),
     /// At a cut from a corner
     Opened(Cut),
+    /// From a side, with everything beyond a cut gone. Unlike the two above it need not face the cut
+    Beyond(Side, Cut),
+}
+
+/// A side to look at parts from
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// From -y
+    Front,
+    /// From +y
+    Back,
+    /// From -x
+    Left,
+    /// From +x
+    Right,
+    /// From +z
+    Top,
+    /// From -z
+    Bottom,
+    /// From above, over the corner between the front and the right side
+    Corner,
+}
+
+/// How far a cut turns toward the viewer at least, as a cosine, to be seen well
+const SEEN_WELL: f64 = 0.1;
+
+impl Side {
+    /// What shows the parts from this side, opened by a cut if there is one
+    ///
+    /// The cut takes away what is nearer to the viewer, whichever way it was meant. One that runs
+    /// along the line of sight is only a line from here, so a view straight at it comes along
+    pub fn views(self, cut: Option<Cut>) -> Vec<View> {
+        let Some(cut) = cut else {
+            return vec![self.view()];
+        };
+        let facing = cut.away.dot(self.view().camera().toward);
+        let cut = if facing < -1e-9 { cut.flipped() } else { cut };
+        match facing.abs() {
+            straight if straight > 1.0 - 1e-9 => vec![View::Cut(cut)],
+            slanted if slanted > SEEN_WELL => vec![View::Beyond(self, cut)],
+            _ => vec![View::Beyond(self, cut), View::Cut(cut)],
+        }
+    }
+
+    fn view(self) -> View {
+        match self {
+            Self::Front => View::Front,
+            Self::Back => View::Back,
+            Self::Left => View::Left,
+            Self::Right => View::Right,
+            Self::Top => View::Top,
+            Self::Bottom => View::Bottom,
+            Self::Corner => View::Corner,
+        }
+    }
 }
 
 /// How far the views over a corner look down, and how far they turn to the side, in degrees
@@ -224,6 +279,7 @@ fn over_corner(x: f64, y: f64, z: f64) -> V3 {
 impl View {
     pub(crate) fn camera(self) -> Camera {
         Camera::from(match self {
+            Self::Beyond(side, _) => return side.view().camera(),
             Self::Front => -Y,
             Self::Back => Y,
             Self::Left => -X,
@@ -255,13 +311,13 @@ impl View {
 
     pub(crate) fn cut(self) -> Option<Cut> {
         match self {
-            Self::Cut(c) | Self::Opened(c) => Some(c),
+            Self::Cut(c) | Self::Opened(c) | Self::Beyond(_, c) => Some(c),
             _ => None,
         }
     }
 
-    /// The name of the view, and where it looks from
-    pub(crate) fn title(self) -> (&'static str, String) {
+    /// The name of the view, and where it looks from or where it is cut
+    pub fn title(self) -> (&'static str, String) {
         let (name, from) = match self {
             Self::Front => ("FRONT", "from -y"),
             Self::Back => ("BACK", "from +y"),
@@ -273,6 +329,10 @@ impl View {
             Self::Under => ("UNDER", "from below, back left"),
             Self::Cut(c) => return ("CUT", format!("at {}", c.name())),
             Self::Opened(c) => return ("CUT OPEN", format!("at {}", c.name())),
+            Self::Beyond(side, c) => {
+                let (name, _) = side.view().title();
+                return (name, format!("cut at {}", c.name()));
+            }
         };
         (name, from.to_owned())
     }

@@ -9,7 +9,7 @@ use feruscad::{
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
-use feruscad_lang::source::Source;
+use feruscad_lang::source::{Source, Span};
 use feruscad_lang::{
     InputInfo, Limits as RunLimits, hint_of, place_text, said_here, without_noise,
 };
@@ -295,10 +295,7 @@ impl Shown<'_> {
     }
 
     fn build_text(&self, out: &mut String, build: &Build) {
-        for (span, text) in &build.outcome.log {
-            let line = self.source.place(span.start).line;
-            let _ = writeln!(out, "dbg {}:{line}: {text}", self.source.name());
-        }
+        log_text(out, self.source, &build.outcome.log);
         for problem in &build.outcome.checked.problems {
             let _ = writeln!(out, "{}", problem.render(self.source));
         }
@@ -437,12 +434,6 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
         .iter()
         .map(|problem| problem.to_json(source))
         .collect();
-    let log = outcome.log.iter().map(|(span, text)| {
-        Json::Object(vec![
-            ("line", source.place(span.start).line.into()),
-            ("text", text.as_str().into()),
-        ])
-    });
     let none = || Json::List(Vec::new());
     let (parts, pieces, report) = match &build.judged {
         Judged::NoDesign | Judged::ModelRefuses(_) => (none(), none(), Json::Null),
@@ -474,7 +465,7 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
     };
     vec![
         ("problems", Json::List(problems)),
-        ("log", Json::List(log.collect())),
+        ("log", log_json(source, &outcome.log)),
         ("parts", parts),
         ("pieces", pieces),
         ("report", report),
@@ -482,6 +473,24 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
         ("build_ms", in_ms(outcome.run_time)),
         ("verify_ms", in_ms(build.verify_time)),
     ]
+}
+
+/// What the model prints with `dbg`
+pub fn log_text(out: &mut String, source: &Source, log: &[(Span, String)]) {
+    for (span, text) in log {
+        let line = source.place(span.start).line;
+        let _ = writeln!(out, "dbg {}:{line}: {text}", source.name());
+    }
+}
+
+pub fn log_json(source: &Source, log: &[(Span, String)]) -> Json {
+    let lines = log.iter().map(|(span, text)| {
+        Json::Object(vec![
+            ("line", source.place(span.start).line.into()),
+            ("text", text.as_str().into()),
+        ])
+    });
+    Json::List(lines.collect())
 }
 
 /// Says what is wrong with the files of an earlier export, and nothing if they are of this design
@@ -592,7 +601,7 @@ pub fn counted(count: usize, one: &'static str, more: &'static str) -> &'static 
     if count == 1 { one } else { more }
 }
 
-fn ms(time: Duration) -> String {
+pub fn ms(time: Duration) -> String {
     let ms = time.as_secs_f64() * 1e3;
     if ms < 10.0 {
         format!("{ms:.1} ms")
@@ -601,7 +610,7 @@ fn ms(time: Duration) -> String {
     }
 }
 
-fn in_ms(time: Duration) -> Json {
+pub fn in_ms(time: Duration) -> Json {
     Json::Number((time.as_secs_f64() * 1e6).round() / 1e3)
 }
 
@@ -946,7 +955,7 @@ pub fn input_json(input: &InputInfo) -> Json {
 }
 
 /// A fault that no line of the model is to blame for
-fn fault_text(out: &mut String, fault: &Fault) {
+pub fn fault_text(out: &mut String, fault: &Fault) {
     let _ = writeln!(
         out,
         "error[{}]: {}: {}",
@@ -967,7 +976,7 @@ fn fault_text(out: &mut String, fault: &Fault) {
     }
 }
 
-fn fault_json(fault: &Fault) -> Json {
+pub fn fault_json(fault: &Fault) -> Json {
     Json::Object(vec![
         ("code", fault.code.as_str().into()),
         ("severity", "error".into()),
