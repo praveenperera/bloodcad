@@ -129,7 +129,9 @@ fn write_held(ty: &Type, held: &Record, line: &mut Line) -> Flow<()> {
                 write_fields([(None, &**inner)], &value.fields, line)?;
             } else {
                 line.push("Err(");
-                line.write(&value.only::<Raised>()?.cause);
+                let raised: Raised = value.only()?;
+                raised.mark_printed();
+                line.write(raised.cause());
                 line.push(")");
             }
         }
@@ -309,6 +311,13 @@ impl Checker<'_> {
             }))
         })
     }
+}
+
+/// A value of a kind that never gets long, such as a number
+pub(super) fn written<K: Kind>(ty: &Type, value: &K) -> Flow<String> {
+    let mut line = Line::up_to(MOST_LETTERS);
+    write(ty, value, &mut line)?;
+    Ok(line.done())
 }
 
 /// The line that `dbg` prints for a value

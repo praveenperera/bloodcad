@@ -1,6 +1,7 @@
 //! Hollows, plates and offsets
 
 use bloodcad_lang::source::Source;
+use bloodcad_trig::sin_cos_degrees;
 
 use crate::model::{around, errors, printed, run_with};
 use crate::shapes::told_with;
@@ -87,7 +88,7 @@ fn a_wall_without_room_says_what_to_change() {
 fn jagged_pipe() -> String {
     let mut text = String::from("v 0 0 0\nv 0 0 40\n");
     for i in 0..12 {
-        let (y, x) = (30.0 * f64::from(i)).to_radians().sin_cos();
+        let (y, x) = sin_cos_degrees(30.0 * f64::from(i));
         let (low, high) = ([12.0 * x, 12.0 * y], [7.0 * x, 22.0 * y]);
         text += &format!("v {} {} 0\nv {} {} 40\n", low[0], low[1], high[0], high[1]);
     }

@@ -759,23 +759,32 @@ fn flat_walls_whose_corners_lie_on_a_circle_are_no_cylinder() {
     }
 }
 
-/// A block of 10 by 8 by 6 whose corner at (10, 8) has a radius of 3
-fn rounded_block() -> Solid {
+/// A block of 10 by 8 by 6 whose corner at (10, 8) has a radius of 3, once from a drawing and once
+/// rounded in the solid
+fn rounded_blocks() -> [Solid; 2] {
     let outline = Loop::rectangle(10.0, 8.0, RectanglePosition::Corner(v2(0.0, 0.0))).unwrap();
     let round = Drawing::from(Profile::new(outline).unwrap())
         .cut_corners(CornerCut::Round(3.0), |c| c.at == v2(10.0, 8.0))
         .unwrap();
-    extrude(&round.profiles()[0], 6.0, Tolerance::default()).unwrap()
+    let drawn = extrude(&round.profiles()[0], 6.0, Tolerance::default()).unwrap();
+    let block = stood(10.0, 8.0, 6.0, ORIGIN);
+    let edge = block.edges_at(&[v3(10.0, 8.0, 3.0)]).unwrap();
+    [
+        drawn,
+        block.fillet(&edge, 3.0, Tolerance::default()).unwrap(),
+    ]
 }
 
 #[test]
 fn a_rounded_corner_has_an_axis_but_not_together_with_the_walls_beside_it() {
-    let smooth = rounded_block();
-    let bend = walls(&smooth, |n| n.x.abs() > 1e-9 && n.y.abs() > 1e-9);
-    assert_eq!(of_faces(&smooth, &bend), "axis");
-    let more = walls(&smooth, |n| n.x >= 0.0 && n.y >= 0.0);
-    assert!(more.triangles_on(&smooth).unwrap().len() > bend.triangles_on(&smooth).unwrap().len());
-    assert_eq!(of_faces(&smooth, &more), "neither");
+    for smooth in rounded_blocks() {
+        let count = |c: &ChosenFaces| c.triangles_on(&smooth).unwrap().len();
+        let bend = walls(&smooth, |n| n.x.abs() > 1e-9 && n.y.abs() > 1e-9);
+        assert_eq!(of_faces(&smooth, &bend), "axis");
+        let more = walls(&smooth, |n| n.x >= 0.0 && n.y >= 0.0);
+        assert!(count(&more) > count(&bend));
+        assert_eq!(of_faces(&smooth, &more), "neither");
+    }
 }
 
 #[test]

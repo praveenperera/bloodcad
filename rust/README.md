@@ -36,7 +36,12 @@ bloodcad-stress -- skins all 1 1000`.
 
 | To | Read |
 | --- | --- |
-| write a model in the language | [docs/language.md](docs/language.md), and the models in `models/` |
+| install BloodCAD and make a first part | [docs/start.md](docs/start.md) |
+| make most parts after one page | [docs/quick.md](docs/quick.md) |
+| copy a short program for a lid, a hinge, a sign or a gear | [docs/recipes.md](docs/recipes.md) |
+| know what a printer can do, and what no check tells you | [docs/limits.md](docs/limits.md) |
+| make parts as a coding assistant | [docs/agents.md](docs/agents.md) |
+| look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |
 | write a model in Rust | `cargo doc --open -p bloodcad`, the pages in `docs/`, and the models in `crates/models` |
 | judge a finished file | [crates/check/README.md](crates/check/README.md) |
 | compare the files of two engines | [crates/compare/README.md](crates/compare/README.md) |

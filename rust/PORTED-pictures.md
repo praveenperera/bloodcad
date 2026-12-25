@@ -17,8 +17,10 @@ means the same color in every pixel and the same words in the heading and on the
 | `sheet` | `sheet.rs`, `sheet/{layout,heading}.rs`, `error.rs` | same |
 | `main`, `folder` | the program `bloodcad-view`: `main.rs`, `args.rs`, `program.rs`, `folder.rs` | same pictures, own words for errors |
 | `kit/pictures.blood` | `crates/bloodcad/src/pictures.rs`: `Verified::pictures`. `export` writes them too | same names, sizes and views |
+| `models/calibration`, `docs/start.md`, `docs/printers.md` | `crates/models/src/calibration.rs`, `docs/printers.md` | same sizes |
 
-`docs/pictures.md` shows the pictures of a design, the program and the library.
+`docs/pictures.md` shows the pictures of a design, the program and the library, and `docs/printers.md` how a part gets its fits and how to
+print the calibration plate.
 
 ## Compared
 
@@ -29,7 +31,15 @@ means the same color in every pixel and the same words in the heading and on the
 | Pictures of a design: the box with a lid, and the nameplate raised, engraved and in two colors | every pixel | 0 |
 | Pictures of a curved channel in pieces | all but 26,000 to 73,000 pixels in each | those, most of them by 1 of 255 |
 
+These counts are from before the changes of rulers, captions, names of marks and the scale (below). With them 110,380 of the 81,662,618
+pixels differ, in those places.
+
 The channel differs since its solid does, in the last digits of its points. The same STL files give the same pictures in both.
+
+The files of the calibration part agree with those of Blood for rods of 3, 5 and 8 mm. For each rod
+380 things were judged, such as the size, place, volume and area of each body.
+Blood takes the step around the first layer of each foot as an option of the part (`relief`), and leaves it out of the pictures. The Rust SDK
+has no such option, so the model builds the step itself and the pictures show it, with up to 9 mm² of overhang below it.
 
 `bloodcad-compare pictures FIRST SECOND` counts the pixels of two files or folders. `stress digest pictures` gives a line for each random
 picture, and `stress pictures` holds them against rays through all triangles, away from edges: 0 wrong.
@@ -60,6 +70,24 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 - **No picture stops an export.** One that cannot be drawn or written is a note, and one that somebody changed stays. Blood refuses the
   whole export for either
 - Names in the heading are broken between letters and not between bytes
+- **Pictures side by side end where the last one ends.** Blood adds one empty row of pixels
+- **The upright ruler names the top of the parts.** In Blood that number fell out of the field in each view that a part fills
+- **A word longer than a line goes on in the next one.** Blood breaks at spaces only, so a long name ran off the picture
+- **The volume of an overlap comes from the direction that sees its largest side**, and not from the one that finds the most. For a layer of
+  0.1 mm between two boxes that was off by a third, and now by less than 2 of 100
+- **Names of marks at the same place stand above each other**, as far as five of them have room near their mark. In Blood the last one covers
+  the others
+- **A caption is whole or shorter.** A narrow view cut it off within a word or a number. The number of the scale no longer runs into the
+  ends of its bar, and stays inside of the view
+- **The number of the scale is as long as its bar.** Blood stops at six decimals, so a very close zoom has a bar of `0 mm`
+- **A mark outside of what a zoom shows is not drawn.** In Blood it can cover the ruler, the caption or the scale
+- **Overhangs are named for each limit.** Blood adds the areas of parts with different limits, and names the last limit
+- **Points that no triangle needs do not count for the size.** In Blood the corners of a triangle without area still make its part larger
+- **A zoom counts the way from its place to the parts**, and is at least a millionth of a millimeter wide. Blood counts only the parts, so a
+  narrow zoom far away overflowed, or left no room beside its rulers
+- **The level ruler has room for its number at the left in each view.** Blood takes the low ends of the parts for it, so from the back and in a
+  zoom a long number covered the axes
+- **An old picture that cannot be taken away stops no export.** It is named with those that could not be written
 - The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
 ## Left out
@@ -69,5 +97,5 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 
 ## Not proven
 
-- The volume of an overlap is an estimate, as in Blood. For common space that is only as thick as the distance between two rays it can be
-  off by a third. The place and the marks are right
+- The volume of an overlap is an estimate from 256 rays along its longer side. For common space that is about as thin as the distance
+  between two rays in two directions, such as a needle, it stays rough. The place and the marks are right
