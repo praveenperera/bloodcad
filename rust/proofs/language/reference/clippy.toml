@@ -1,0 +1,2 @@
+# the interpreter of the product takes its functions from the standard library too, and the last bits have to be the same
+disallowed-methods = []

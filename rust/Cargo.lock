@@ -408,11 +408,16 @@ version = "0.1.0"
 dependencies = [
  "feruscad",
  "feruscad-check",
+ "feruscad-language-reference",
  "feruscad-trig",
  "feruscad-units",
  "memory-stats",
  "tempfile",
 ]
+
+[[package]]
+name = "feruscad-language-reference"
+version = "0.1.0"
 
 [[package]]
 name = "feruscad-models"

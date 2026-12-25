@@ -1,0 +1,432 @@
+arc(path: Path, through: Point2, to: Point2) -> Result<Path> :: 1 through
+arc(path: Path, through: Point2, to: Point2) -> Result<Path> :: 2 to
+curve(path: Path, leave: Point2, arrive: Point2, to: Point2) -> Result<Path> :: 1 leave
+curve(path: Path, leave: Point2, arrive: Point2, to: Point2) -> Result<Path> :: 2 arrive
+curve(path: Path, leave: Point2, arrive: Point2, to: Point2) -> Result<Path> :: 3 to
+regular(sides: Int, across: Length, at: Option<Point2>) -> Result<Loop> :: 0 sides
+regular(sides: Int, across: Length, at: Option<Point2>) -> Result<Loop> :: 1 across
+rectangle(width: Length, height: Length, at: Option<Point2>) -> Result<Loop> :: 0 width
+rectangle(width: Length, height: Length, at: Option<Point2>) -> Result<Loop> :: 1 height
+rounded_rectangle(width: Length, height: Length, radius: Length, at: Option<Point2>) -> Result<Loop> :: 0 width
+rounded_rectangle(width: Length, height: Length, radius: Length, at: Option<Point2>) -> Result<Loop> :: 1 height
+rounded_rectangle(width: Length, height: Length, radius: Length, at: Option<Point2>) -> Result<Loop> :: 2 radius
+circle(radius: Length, at: Option<Point2>) -> Result<Loop> :: 0 radius
+ellipse(radius_x: Length, radius_y: Length, at: Option<Point2>) -> Result<Loop> :: 0 radius_x
+ellipse(radius_x: Length, radius_y: Length, at: Option<Point2>) -> Result<Loop> :: 1 radius_y
+draw(font: Font, text: Text, size: Length, align: Option<TextAlign>, line_spacing: Option<Number>, letter_spacing: Option<Length>, round_letters: Option<RoundLetters>, bend: Option<Length>) -> Result<Drawing> :: 5 letter_spacing
+draw(font: Font, text: Text, size: Length, align: Option<TextAlign>, line_spacing: Option<Number>, letter_spacing: Option<Length>, round_letters: Option<RoundLetters>, bend: Option<Length>) -> Result<Drawing> :: 7 bend
+measure(font: Font, text: Text, size: Length, line_spacing: Option<Number>, letter_spacing: Option<Length>) -> Result<TextRoom> :: 4 letter_spacing
+box(width: Length, depth: Length, height: Length, center: Point3) -> Result<Solid> :: 0 width
+box(width: Length, depth: Length, height: Length, center: Point3) -> Result<Solid> :: 1 depth
+box(width: Length, depth: Length, height: Length, center: Point3) -> Result<Solid> :: 2 height
+box(width: Length, depth: Length, height: Length, center: Point3) -> Result<Solid> :: 3 center
+cylinder(radius: Length, height: Length, at: Point3) -> Result<Solid> :: 0 radius
+cylinder(radius: Length, height: Length, at: Point3) -> Result<Solid> :: 1 height
+cylinder(radius: Length, height: Length, at: Point3) -> Result<Solid> :: 2 at
+cylinder_along(radius: Length, from: Point3, to: Point3) -> Result<Solid> :: 0 radius
+cylinder_along(radius: Length, from: Point3, to: Point3) -> Result<Solid> :: 1 from
+cylinder_along(radius: Length, from: Point3, to: Point3) -> Result<Solid> :: 2 to
+cone(bottom: Length, top: Length, height: Length, at: Point3) -> Result<Solid> :: 0 bottom
+cone(bottom: Length, top: Length, height: Length, at: Point3) -> Result<Solid> :: 1 top
+cone(bottom: Length, top: Length, height: Length, at: Point3) -> Result<Solid> :: 2 height
+cone(bottom: Length, top: Length, height: Length, at: Point3) -> Result<Solid> :: 3 at
+sphere(radius: Length, center: Point3) -> Result<Solid> :: 0 radius
+sphere(radius: Length, center: Point3) -> Result<Solid> :: 1 center
+torus(ring: Length, tube: Length, center: Point3) -> Result<Solid> :: 0 ring
+torus(ring: Length, tube: Length, center: Point3) -> Result<Solid> :: 1 tube
+torus(ring: Length, tube: Length, center: Point3) -> Result<Solid> :: 2 center
+axis(through: Point3, along: Direction) -> Axis :: 0 through
+axis(through: Point3, along: Direction) -> Axis :: 1 along
+plane(at: Point3, facing: Direction) -> Result<Plane> :: 0 at
+plane(at: Point3, facing: Direction) -> Result<Plane> :: 1 facing
+turn(angle: Angle, around: Axis) -> Move :: 1 around
+stretch(x: Number, y: Number, z: Number, center: Point3) -> Move :: 0 x
+stretch(x: Number, y: Number, z: Number, center: Point3) -> Move :: 1 y
+stretch(x: Number, y: Number, z: Number, center: Point3) -> Move :: 2 z
+stretch(x: Number, y: Number, z: Number, center: Point3) -> Move :: 3 center
+chamfer_from(solid: Solid, edges: EdgeChoice, faces: FaceChoice, on: Length, across: Across) -> Result<Solid> :: 2 faces
+chamfer_from(solid: Solid, edges: EdgeChoice, faces: FaceChoice, on: Length, across: Across) -> Result<Solid> :: 3 on
+chamfer_from(solid: Solid, edges: EdgeChoice, faces: FaceChoice, on: Length, across: Across) -> Result<Solid> :: 4 across
+skin_at(solid: Solid, at: Point3, up: Direction) -> Result<Skin> :: 1 at
+skin_at(solid: Solid, at: Point3, up: Direction) -> Result<Skin> :: 2 up
+unrolled_at(solid: Solid, at: Point3, up: Direction) -> Result<Unrolled> :: 1 at
+unrolled_at(solid: Solid, at: Point3, up: Direction) -> Result<Unrolled> :: 2 up
+blend(solid: Solid, other: Solid, radius: Length, beside: Option<Faces>, cell: Option<Length>) -> Result<Solid> :: 2 radius
+blend(solid: Solid, other: Solid, radius: Length, beside: Option<Faces>, cell: Option<Length>) -> Result<Solid> :: 4 cell
+infilled(solid: Solid, lattice: Implicit, wall: Length, cell: Option<Length>) -> Result<Solid> :: 2 wall
+infilled(solid: Solid, lattice: Implicit, wall: Length, cell: Option<Length>) -> Result<Solid> :: 3 cell
+latticed(solid: Solid, lattice: Implicit, cell: Option<Length>) -> Result<Solid> :: 2 cell
+voxel_offset(solid: Solid, distance: Length, cell: Option<Length>) -> Result<Solid> :: 1 distance
+voxel_offset(solid: Solid, distance: Length, cell: Option<Length>) -> Result<Solid> :: 2 cell
+voxel_shell(solid: Solid, wall: Length, cell: Option<Length>) -> Result<Solid> :: 1 wall
+voxel_shell(solid: Solid, wall: Length, cell: Option<Length>) -> Result<Solid> :: 2 cell
+voxel_join(solid: Solid, other: Solid, cell: Option<Length>) -> Result<Solid> :: 2 cell
+voxel_cut(solid: Solid, other: Solid, cell: Option<Length>) -> Result<Solid> :: 2 cell
+voxel_common(solid: Solid, other: Solid, cell: Option<Length>) -> Result<Solid> :: 2 cell
+implicit_sphere(radius: Length) -> Result<Implicit> :: 0 radius
+implicit_box(width: Length, depth: Length, height: Length, radius: Option<Length>) -> Result<Implicit> :: 0 width
+implicit_box(width: Length, depth: Length, height: Length, radius: Option<Length>) -> Result<Implicit> :: 1 depth
+implicit_box(width: Length, depth: Length, height: Length, radius: Option<Length>) -> Result<Implicit> :: 2 height
+implicit_box(width: Length, depth: Length, height: Length, radius: Option<Length>) -> Result<Implicit> :: 3 radius
+implicit_cylinder(radius: Length, height: Length) -> Result<Implicit> :: 0 radius
+implicit_cylinder(radius: Length, height: Length) -> Result<Implicit> :: 1 height
+implicit_cone(radius: Length, height: Length) -> Result<Implicit> :: 0 radius
+implicit_cone(radius: Length, height: Length) -> Result<Implicit> :: 1 height
+implicit_torus(ring: Length, tube: Length) -> Result<Implicit> :: 0 ring
+implicit_torus(ring: Length, tube: Length) -> Result<Implicit> :: 1 tube
+capsule(from: Point3, to: Point3, radius: Length) -> Result<Implicit> :: 0 from
+capsule(from: Point3, to: Point3, radius: Length) -> Result<Implicit> :: 1 to
+lattice(surface: LatticeSurface, period: Graded, wall: Graded) -> Result<Implicit> :: 1 period
+lattice(surface: LatticeSurface, period: Graded, wall: Graded) -> Result<Implicit> :: 2 wall
+struts(period: Length, radius: Graded) -> Result<Implicit> :: 0 period
+struts(period: Length, radius: Graded) -> Result<Implicit> :: 1 radius
+smooth_join(shape: Implicit, other: Implicit, width: Graded) -> Result<Implicit> :: 2 width
+smooth_cut(shape: Implicit, other: Implicit, width: Length) -> Result<Implicit> :: 2 width
+smooth_common(shape: Implicit, other: Implicit, width: Length) -> Result<Implicit> :: 2 width
+offset(shape: Implicit, distance: Graded) -> Result<Implicit> :: 1 distance
+wall(shape: Implicit, half: Graded) -> Result<Implicit> :: 1 half
+to_solid(shape: Implicit, cell: Option<Length>) -> Result<Solid> :: 1 cell
+graded_along(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 1 from
+graded_along(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 2 to
+graded_along(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 3 first
+graded_along(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 4 last
+graded_around(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 1 from
+graded_around(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 2 to
+graded_around(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 3 first
+graded_around(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded :: 4 last
+graded_away_from(shape: Implicit, from: Length, to: Length, first: Length, last: Length) -> Graded :: 1 from
+graded_away_from(shape: Implicit, from: Length, to: Length, first: Length, last: Length) -> Graded :: 2 to
+graded_away_from(shape: Implicit, from: Length, to: Length, first: Length, last: Length) -> Graded :: 3 first
+graded_away_from(shape: Implicit, from: Length, to: Length, first: Length, last: Length) -> Graded :: 4 last
+gripped(solid: Solid, on: Skin, length: Length, pattern: Option<GripPattern>, pitch: Option<Length>, depth: Option<Length>, low: Option<GripEnd>, high: Option<GripEnd>) -> Result<Gripped> :: 2 length
+gripped(solid: Solid, on: Skin, length: Length, pattern: Option<GripPattern>, pitch: Option<Length>, depth: Option<Length>, low: Option<GripEnd>, high: Option<GripEnd>) -> Result<Gripped> :: 3 pattern
+gripped(solid: Solid, on: Skin, length: Length, pattern: Option<GripPattern>, pitch: Option<Length>, depth: Option<Length>, low: Option<GripEnd>, high: Option<GripEnd>) -> Result<Gripped> :: 4 pitch
+gripped(solid: Solid, on: Skin, length: Length, pattern: Option<GripPattern>, pitch: Option<Length>, depth: Option<Length>, low: Option<GripEnd>, high: Option<GripEnd>) -> Result<Gripped> :: 5 depth
+gripped(solid: Solid, on: Skin, length: Length, pattern: Option<GripPattern>, pitch: Option<Length>, depth: Option<Length>, low: Option<GripEnd>, high: Option<GripEnd>) -> Result<Gripped> :: 6 low
+gripped(solid: Solid, on: Skin, length: Length, pattern: Option<GripPattern>, pitch: Option<Length>, depth: Option<Length>, low: Option<GripEnd>, high: Option<GripEnd>) -> Result<Gripped> :: 7 high
+whole_skin_at(solid: Solid, at: Point3, up: Direction) -> Result<WholeSkin> :: 1 at
+whole_skin_at(solid: Solid, at: Point3, up: Direction) -> Result<WholeSkin> :: 2 up
+raised_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 3 span
+raised_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 4 height
+raised_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 5 relief
+raised_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 6 cell
+raised_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 7 fade
+raised_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 8 most_triangles
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 3 span
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 4 height
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 5 relief
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 6 cell
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 7 fade
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 8 most_triangles
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 9 open
+skin_at(surface: FreeSurface, along: Number, up: Number, height: Length) -> Result<FreeSkin> :: 3 height
+whole_skin(surface: FreeSurface, height: Length) -> Result<FreeSkin> :: 1 height
+raised_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 3 span
+raised_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 4 height
+raised_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 5 relief
+raised_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 6 cell
+raised_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 7 fade
+raised_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured> :: 8 most_triangles
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 3 span
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 4 height
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 5 relief
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 6 cell
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 7 fade
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 8 most_triangles
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured> :: 9 open
+wire_tangent_arc(from: Point3, leave: Direction, to: Point3) -> Result<Wire> :: 1 leave
+wire_bent(corners: List<Point3>, radius: Length) -> Result<Wire> :: 1 radius
+wire_helix(radius: Length, pitch: Length, height: Length, around: Axis, hand: Option<Hand>) -> Result<Wire> :: 0 radius
+wire_helix(radius: Length, pitch: Length, height: Length, around: Axis, hand: Option<Hand>) -> Result<Wire> :: 1 pitch
+wire_helix(radius: Length, pitch: Length, height: Length, around: Axis, hand: Option<Hand>) -> Result<Wire> :: 2 height
+wire_helix(radius: Length, pitch: Length, height: Length, around: Axis, hand: Option<Hand>) -> Result<Wire> :: 3 around
+wire_helix(radius: Length, pitch: Length, height: Length, around: Axis, hand: Option<Hand>) -> Result<Wire> :: 4 hand
+wire_circle(radius: Length, around: Axis) -> Result<Wire> :: 0 radius
+wire_circle(radius: Length, around: Axis) -> Result<Wire> :: 1 around
+surface_through(rows: List<List<Point3>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>) -> Result<FreeSurface> :: 1 row_ends
+surface_through(rows: List<List<Point3>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>) -> Result<FreeSurface> :: 2 column_ends
+surface_near(rows: List<List<Point3>>, within: Length, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>) -> Result<FreeSurface> :: 1 within
+surface_near(rows: List<List<Point3>>, within: Length, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>) -> Result<FreeSurface> :: 2 row_ends
+surface_near(rows: List<List<Point3>>, within: Length, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>) -> Result<FreeSurface> :: 3 column_ends
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface> :: 1 degree_along
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface> :: 2 degree_up
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface> :: 3 weights
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface> :: 4 row_ends
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface> :: 5 column_ends
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface> :: 6 knots_along
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface> :: 7 knots_up
+loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface> :: 1 start
+loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface> :: 2 end
+loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface> :: 3 start_pull
+loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface> :: 4 end_pull
+loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface> :: 5 guides
+loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface> :: 6 bulge
+patch(outline: Wire, points: Option<List<Point3>>, guides: Option<List<Wire>>, facing: Option<Direction>) -> Result<FreePatch> :: 1 points
+patch(outline: Wire, points: Option<List<Point3>>, guides: Option<List<Wire>>, facing: Option<Direction>) -> Result<FreePatch> :: 2 guides
+patch(outline: Wire, points: Option<List<Point3>>, guides: Option<List<Wire>>, facing: Option<Direction>) -> Result<FreePatch> :: 3 facing
+stretched(solid: Solid, at: Plane, by: Length) -> Result<Solid> :: 2 by
+stretched_at(solid: Solid, face: FaceChoice, by: Length) -> Result<Solid> :: 2 by
+nozzle(line: Length, layer: Length) -> Result<Nozzle> :: 0 line
+nozzle(line: Length, layer: Length) -> Result<Nozzle> :: 1 layer
+bar(from: Point3, to: Point3, radius: Length) -> Bar :: 2 radius
+frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option<FrameBodies>) -> Result<Solid> :: 1 ball
+frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option<FrameBodies>) -> Result<Solid> :: 2 trim
+frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option<FrameBodies>) -> Result<Solid> :: 3 bodies
+check_clearance(assembly: Assembly, least: Length, touching: Option<List<MemberPair>>) -> Result<()> :: 1 least
+seat(face: Face, of: Part) -> Result<Seat> :: 1 of
+seat(edge: Edge, of: Part) -> Result<Seat> :: 1 of
+seat(plane: Plane, of: Member) -> Seat :: 1 of
+seat(axis: Axis, of: Member) -> Seat :: 1 of
+seat(at: Point3, of: Member) -> Seat :: 1 of
+distance(stays: Seat, moves: Seat, gap: Length) -> Result<Mate> :: 2 gap
+angle(stays: Seat, moves: Seat, angle: Angle) -> Result<Mate> :: 2 angle
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 0 teeth
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 1 module
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 2 backlash
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 3 thickness
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 4 bore
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 5 lean
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 6 shift
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 7 pressure_angle
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 8 measured
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 9 root_clearance
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 10 tip_cut
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 11 undercut
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 0 teeth
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 1 module
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 2 backlash
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 3 thickness
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 4 rim
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 5 lean
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 6 shift
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 7 pressure_angle
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 8 measured
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 9 root_clearance
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 10 tip_cut
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 11 undercut
+mate(gear: Gear, teeth: Int, bore: Option<Length>) -> Result<Gear> :: 1 teeth
+mate(gear: Gear, teeth: Int, bore: Option<Length>) -> Result<Gear> :: 2 bore
+ring_around(gear: Gear, teeth: Int, rim: Length) -> Result<Gear> :: 1 teeth
+ring_around(gear: Gear, teeth: Int, rim: Length) -> Result<Gear> :: 2 rim
+rack(gear: Gear, teeth: Int, rim: Length) -> Result<GearDrive> :: 1 teeth
+rack(gear: Gear, teeth: Int, rim: Length) -> Result<GearDrive> :: 2 rim
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 0 teeth
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 1 mate_teeth
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 2 module
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 3 tooth_length
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 4 backlash
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 5 shaft_angle
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 6 bore
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 7 mate_bore
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 8 base
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 9 shift
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 10 pressure_angle
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears> :: 11 root_clearance
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 0 wheel_teeth
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 1 module
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 2 backlash
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 3 worm_diameter
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 4 worm_length
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 5 wheel_thickness
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 6 starts
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 7 hand
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 8 worm_bore
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 9 wheel_bore
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 10 pressure_angle
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 11 measured
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 12 root_clearance
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears> :: 13 undercut
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 0 sun_teeth
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 1 planet_teeth
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 2 planets
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 3 module
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 4 backlash
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 5 thickness
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 6 rim
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 7 lean
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 8 sun_bore
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 9 planet_bore
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 10 sun_shift
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 11 planet_shift
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 12 pressure_angle
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 13 measured
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 14 tip_cut
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 15 gives_way
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 16 undercut
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears> :: 17 torque
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 0 sun_teeth
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 1 planet_teeth
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 2 planets
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 3 module
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 4 gap
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 5 thickness
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 6 rim
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 7 lean
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 8 sun_bore
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 9 planet_bore
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 10 sun_shift
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 11 planet_shift
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 12 pressure_angle
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 13 measured
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 14 tip_cut
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 15 gives_way
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 16 undercut
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet> :: 17 root_clearance
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 0 steps
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 1 distance
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 2 pin
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 3 gap
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 4 pin_gap
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 5 thickness
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 6 wall
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 7 arm_thickness
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 8 arm_width
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 9 crank_bore
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive> :: 10 wheel_bore
+drill(solid: Solid, at: Point3, way: Direction, radius: Length, depth: Option<Length>, head: Option<DrillHead>) -> Result<Solid> :: 1 at
+drill(solid: Solid, at: Point3, way: Direction, radius: Length, depth: Option<Length>, head: Option<DrillHead>) -> Result<Solid> :: 2 way
+drill(solid: Solid, at: Point3, way: Direction, radius: Length, depth: Option<Length>, head: Option<DrillHead>) -> Result<Solid> :: 3 radius
+drill(solid: Solid, at: Point3, way: Direction, radius: Length, depth: Option<Length>, head: Option<DrillHead>) -> Result<Solid> :: 4 depth
+drill(solid: Solid, at: Point3, way: Direction, radius: Length, depth: Option<Length>, head: Option<DrillHead>) -> Result<Solid> :: 5 head
+pocket(solid: Solid, face: FaceChoice, drawing: Drawing, depth: Length) -> Result<Solid> :: 3 depth
+boss(solid: Solid, face: FaceChoice, drawing: Drawing, height: Length) -> Result<Solid> :: 3 height
+relief(heights: List<List<Length>>, width: Length, depth: Length, base: Length) -> Result<Solid> :: 1 width
+relief(heights: List<List<Length>>, width: Length, depth: Length, base: Length) -> Result<Solid> :: 2 depth
+relief(heights: List<List<Length>>, width: Length, depth: Length, base: Length) -> Result<Solid> :: 3 base
+push_faces(solid: Solid, faces: FaceChoice, distance: Length) -> Result<Solid> :: 2 distance
+move_feature(solid: Solid, feature: Feature, by: Point3) -> Result<Solid> :: 2 by
+resize_feature(solid: Solid, feature: Feature, radius: Length) -> Result<Solid> :: 2 radius
+resized(solid: Solid, x: Option<Length>, y: Option<Length>, z: Option<Length>, in_proportion: Option<Bool>) -> Result<Solid> :: 1 x
+resized(solid: Solid, x: Option<Length>, y: Option<Length>, z: Option<Length>, in_proportion: Option<Bool>) -> Result<Solid> :: 2 y
+resized(solid: Solid, x: Option<Length>, y: Option<Length>, z: Option<Length>, in_proportion: Option<Bool>) -> Result<Solid> :: 3 z
+resized(solid: Solid, x: Option<Length>, y: Option<Length>, z: Option<Length>, in_proportion: Option<Bool>) -> Result<Solid> :: 4 in_proportion
+repaired(part: ScannedPart, weld: Option<Length>, close_holes: Option<Length>, cut_at: Option<Plane>, drop_pieces: Option<Volume>, allow_doubt: Option<Number>) -> Result<Repaired> :: 1 weld
+repaired(part: ScannedPart, weld: Option<Length>, close_holes: Option<Length>, cut_at: Option<Plane>, drop_pieces: Option<Volume>, allow_doubt: Option<Number>) -> Result<Repaired> :: 2 close_holes
+repaired(part: ScannedPart, weld: Option<Length>, close_holes: Option<Length>, cut_at: Option<Plane>, drop_pieces: Option<Volume>, allow_doubt: Option<Number>) -> Result<Repaired> :: 3 cut_at
+repaired(part: ScannedPart, weld: Option<Length>, close_holes: Option<Length>, cut_at: Option<Plane>, drop_pieces: Option<Volume>, allow_doubt: Option<Number>) -> Result<Repaired> :: 4 drop_pieces
+repaired(part: ScannedPart, weld: Option<Length>, close_holes: Option<Length>, cut_at: Option<Plane>, drop_pieces: Option<Volume>, allow_doubt: Option<Number>) -> Result<Repaired> :: 5 allow_doubt
+voxel_repaired(part: ScannedPart, cell: Option<Length>, thin: Option<ThinParts>) -> Result<Solid> :: 1 cell
+voxel_repaired(part: ScannedPart, cell: Option<Length>, thin: Option<ThinParts>) -> Result<Solid> :: 2 thin
+with_fewer_triangles(solid: Solid, within: Length, keep_edges: Option<Angle>) -> Result<FewerTriangles> :: 1 within
+with_fewer_triangles(solid: Solid, within: Length, keep_edges: Option<Angle>) -> Result<FewerTriangles> :: 2 keep_edges
+sweep(drawing: Drawing, path: Wire, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 2 frame
+sweep(drawing: Drawing, path: Wire, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 3 up
+sweep(drawing: Drawing, path: Wire, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 4 twist
+sweep(drawing: Drawing, path: Wire, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 5 size
+sweep(drawing: Drawing, path: Wire, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 6 wall
+sweep_between(stops: List<DrawingAt>, path: Wire, change: Option<SweepChange>, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 2 change
+sweep_between(stops: List<DrawingAt>, path: Wire, change: Option<SweepChange>, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 3 frame
+sweep_between(stops: List<DrawingAt>, path: Wire, change: Option<SweepChange>, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 4 up
+sweep_between(stops: List<DrawingAt>, path: Wire, change: Option<SweepChange>, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 5 twist
+sweep_between(stops: List<DrawingAt>, path: Wire, change: Option<SweepChange>, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 6 size
+sweep_between(stops: List<DrawingAt>, path: Wire, change: Option<SweepChange>, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid> :: 7 wall
+extrude_shaped(drawing: Drawing, height: Length, on: Option<Plane>, twist: Option<Angle>, end_scale: Option<Number>, eased: Option<Bool>, taper: Option<Angle>, back: Option<Length>) -> Result<Solid> :: 2 on
+extrude_shaped(drawing: Drawing, height: Length, on: Option<Plane>, twist: Option<Angle>, end_scale: Option<Number>, eased: Option<Bool>, taper: Option<Angle>, back: Option<Length>) -> Result<Solid> :: 3 twist
+extrude_shaped(drawing: Drawing, height: Length, on: Option<Plane>, twist: Option<Angle>, end_scale: Option<Number>, eased: Option<Bool>, taper: Option<Angle>, back: Option<Length>) -> Result<Solid> :: 4 end_scale
+extrude_shaped(drawing: Drawing, height: Length, on: Option<Plane>, twist: Option<Angle>, end_scale: Option<Number>, eased: Option<Bool>, taper: Option<Angle>, back: Option<Length>) -> Result<Solid> :: 5 eased
+extrude_shaped(drawing: Drawing, height: Length, on: Option<Plane>, twist: Option<Angle>, end_scale: Option<Number>, eased: Option<Bool>, taper: Option<Angle>, back: Option<Length>) -> Result<Solid> :: 6 taper
+extrude_shaped(drawing: Drawing, height: Length, on: Option<Plane>, twist: Option<Angle>, end_scale: Option<Number>, eased: Option<Bool>, taper: Option<Angle>, back: Option<Length>) -> Result<Solid> :: 7 back
+extrude_beveled(drawing: Drawing, height: Length, bevel: Length, on: Option<Plane>) -> Result<Solid> :: 2 bevel
+extrude_beveled(drawing: Drawing, height: Length, bevel: Length, on: Option<Plane>) -> Result<Solid> :: 3 on
+extrude_to(drawing: Drawing, solid: Solid, into: Length, on: Option<Plane>) -> Result<Solid> :: 2 into
+extrude_to(drawing: Drawing, solid: Solid, into: Length, on: Option<Plane>) -> Result<Solid> :: 3 on
+punch(solid: Solid, drawing: Drawing, on: Plane, depth: Option<Length>, draft: Option<Angle>) -> Result<Solid> :: 2 on
+punch(solid: Solid, drawing: Drawing, on: Plane, depth: Option<Length>, draft: Option<Angle>) -> Result<Solid> :: 3 depth
+punch(solid: Solid, drawing: Drawing, on: Plane, depth: Option<Length>, draft: Option<Angle>) -> Result<Solid> :: 4 draft
+section(drawing: Drawing, on: Plane) -> Section :: 1 on
+loft(sections: List<Section>, course: Option<LoftCourse>, start: Option<Point3>, end: Option<Point3>) -> Result<Solid> :: 1 course
+loft(sections: List<Section>, course: Option<LoftCourse>, start: Option<Point3>, end: Option<Point3>) -> Result<Solid> :: 2 start
+loft(sections: List<Section>, course: Option<LoftCourse>, start: Option<Point3>, end: Option<Point3>) -> Result<Solid> :: 3 end
+pipe_arm(path: Wire, bore: Length) -> PipeArm :: 1 bore
+pipe(arms: List<PipeArm>, wall: Length) -> Result<Solid> :: 1 wall
+rounded_pipe(arms: List<PipeArm>, wall: Length, radius: Length) -> Result<Solid> :: 1 wall
+rounded_pipe(arms: List<PipeArm>, wall: Length, radius: Length) -> Result<Solid> :: 2 radius
+draft(solid: Solid, faces: FaceChoice, angle: Angle, neutral: Plane) -> Result<Solid> :: 2 angle
+draft(solid: Solid, faces: FaceChoice, angle: Angle, neutral: Plane) -> Result<Solid> :: 3 neutral
+split_lap(solid: Solid, faces: FaceChoice, at: Plane, end: Plane, thickness: Length, clearance: Option<Length>, cut: Option<Length>, tip: Option<Length>) -> Result<Lapped> :: 2 at
+split_lap(solid: Solid, faces: FaceChoice, at: Plane, end: Plane, thickness: Length, clearance: Option<Length>, cut: Option<Length>, tip: Option<Length>) -> Result<Lapped> :: 3 end
+split_lap(solid: Solid, faces: FaceChoice, at: Plane, end: Plane, thickness: Length, clearance: Option<Length>, cut: Option<Length>, tip: Option<Length>) -> Result<Lapped> :: 4 thickness
+split_lap(solid: Solid, faces: FaceChoice, at: Plane, end: Plane, thickness: Length, clearance: Option<Length>, cut: Option<Length>, tip: Option<Length>) -> Result<Lapped> :: 5 clearance
+split_lap(solid: Solid, faces: FaceChoice, at: Plane, end: Plane, thickness: Length, clearance: Option<Length>, cut: Option<Length>, tip: Option<Length>) -> Result<Lapped> :: 6 cut
+split_lap(solid: Solid, faces: FaceChoice, at: Plane, end: Plane, thickness: Length, clearance: Option<Length>, cut: Option<Length>, tip: Option<Length>) -> Result<Lapped> :: 7 tip
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 0 diameter
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 1 pitch
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 2 length
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 3 clearance
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 4 crest
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 5 root
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 6 depth
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 7 hand
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 8 lead_in
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 0 diameter
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 1 pitch
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 2 length
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 3 clearance
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 4 crest
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 5 root
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 6 depth
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 7 hand
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid> :: 8 lead_in
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 0 radius
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 1 pitch
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 2 height
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 3 depth
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 4 half_width
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 5 crest
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 6 hand
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid> :: 7 inward
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring> :: 0 wire
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring> :: 1 coil
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring> :: 2 turns
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring> :: 3 rise
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring> :: 4 shape
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring> :: 5 ends
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring> :: 6 hand
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring> :: 0 wire
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring> :: 1 coil
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring> :: 2 turns
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring> :: 3 gap
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring> :: 4 lower
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring> :: 5 upper
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring> :: 6 hand
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring> :: 0 wire
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring> :: 1 coil
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring> :: 2 turns
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring> :: 3 lower_leg
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring> :: 4 upper_leg
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring> :: 5 gap
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring> :: 6 hand
+shell(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid> :: 1 open
+shell(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid> :: 2 wall
+hollow(solid: Solid, wall: Length) -> Result<Solid> :: 1 wall
+shell_around(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid> :: 1 open
+shell_around(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid> :: 2 wall
+thicken(solid: Solid, faces: FaceChoice, thickness: Length) -> Result<Solid> :: 2 thickness
+move_faces(solid: Solid, faces: FaceChoice, distance: Length, others: Option<Length>) -> Result<Solid> :: 2 distance
+move_faces(solid: Solid, faces: FaceChoice, distance: Length, others: Option<Length>) -> Result<Solid> :: 3 others
+any_shell(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled> :: 1 open
+any_shell(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled> :: 2 wall
+any_shell(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled> :: 3 cell
+any_hollow(solid: Solid, wall: Length, cell: Option<Length>) -> Result<Walled> :: 1 wall
+any_hollow(solid: Solid, wall: Length, cell: Option<Length>) -> Result<Walled> :: 2 cell
+any_shell_around(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled> :: 1 open
+any_shell_around(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled> :: 2 wall
+any_shell_around(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled> :: 3 cell
+any_offset(solid: Solid, distance: Length, cell: Option<Length>) -> Result<Walled> :: 2 cell
+read_dxf(file: File, layer: Option<Text>, unit: Option<FileUnit>) -> Result<DrawingFile> :: 1 layer
+read_dxf(file: File, layer: Option<Text>, unit: Option<FileUnit>) -> Result<DrawingFile> :: 2 unit
+part(name: Text, solid: Solid, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part> :: 3 bed
+part_of_bodies(name: Text, bodies: List<Body>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part> :: 3 bed
+split(name: Text, whole: Solid, seams: List<Seam>, prints: Option<List<Move>>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part> :: 3 prints
+split(name: Text, whole: Solid, seams: List<Seam>, prints: Option<List<Move>>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part> :: 5 bed
+clearance(first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit> :: 3 pulled
+clearance(first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit> :: 4 within
+fit_of(first: Part, second: Part, class: Fit, pulled: Point3) -> Result<PartFit> :: 3 pulled
+InlayFit.Lip(width: Length, below: Length) :: 0 width
+InlayFit.Lip(width: Length, below: Length) :: 1 below
+SweepSize.Guides(right: Option<Wire>, left: Option<Wire>, top: Option<Wire>, bottom: Option<Wire>) :: 0 right
+SweepSize.Guides(right: Option<Wire>, left: Option<Wire>, top: Option<Wire>, bottom: Option<Wire>) :: 1 left
+SweepSize.Guides(right: Option<Wire>, left: Option<Wire>, top: Option<Wire>, bottom: Option<Wire>) :: 2 top
+SweepSize.Guides(right: Option<Wire>, left: Option<Wire>, top: Option<Wire>, bottom: Option<Wire>) :: 3 bottom
+SpringTip.Loop(across: Option<Length>, opening: Option<Length>) :: 0 across
+SpringTip.Loop(across: Option<Length>, opening: Option<Length>) :: 1 opening

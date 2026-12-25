@@ -15,6 +15,7 @@ memory-stats = { workspace = true }
 
 [dev-dependencies]
 feruscad-check = { workspace = true }
+feruscad-language-reference = { path = "../../proofs/language/reference" }
 tempfile = "3"
 
 [[test]]

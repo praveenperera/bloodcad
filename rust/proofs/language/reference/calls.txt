@@ -1,0 +1,1040 @@
+FaultCode.OutOfReach
+FaultCode.Degenerate
+FaultCode.BadTolerance
+FaultCode.TooFine
+FaultCode.BadAngle
+FaultCode.Flattened
+FaultCode.ParallelDirections
+FaultCode.StraightArc
+FaultCode.OpenOutline
+FaultCode.CrossesItself
+FaultCode.StrayHole
+FaultCode.Touching
+FaultCode.Unclear
+FaultCode.BadSize
+FaultCode.NoCorner
+FaultCode.CornerTooLarge
+FaultCode.InsetTooLarge
+FaultCode.BadSections
+FaultCode.CrossesAxis
+FaultCode.OpenSurface
+FaultCode.Tangled
+FaultCode.NotFlat
+FaultCode.NothingLeft
+FaultCode.NotPositive
+FaultCode.OutOfRange
+FaultCode.BadName
+FaultCode.NameTaken
+FaultCode.UnknownPart
+FaultCode.NoGap
+FaultCode.BadSlot
+FaultCode.BadCount
+FaultCode.BadOptions
+FaultCode.NoRoom
+FaultCode.NoEdgeRoom
+FaultCode.BadEdge
+FaultCode.NoWallRoom
+FaultCode.NoExactWall
+FaultCode.BadFont
+FaultCode.MissingGlyph
+FaultCode.BadText
+FaultCode.FileTooLarge
+FaultCode.EmptyFile
+FaultCode.UnreadContent
+FaultCode.NotVerified
+FaultCode.BadMesh
+FaultCode.Overlap
+FaultCode.BadPlace
+FaultCode.TooLarge
+FaultCode.File
+FaultCode.BadFile
+FaultCode.NotOurs
+FaultCode.OrderChanged
+FaultCode.Busy
+FaultCode.WrongSolid
+FaultCode.WrongSketch
+FaultCode.NotFound
+FaultCode.Several
+FaultCode.EmptyList
+FaultCode.UnknownFaceName
+FaultCode.OtherFeature
+FaultCode.OtherSides
+FaultCode.Gone
+FaultCode.Joined
+FaultCode.NotBeside
+FaultCode.NotExact
+FaultCode.CannotUnroll
+FaultCode.OverlapsItself
+FaultCode.DetailTooDeep
+FaultCode.ThroughWall
+FaultCode.OffFace
+FaultCode.Blocked
+FaultCode.TooSteep
+FaultCode.AreasMeet
+FaultCode.LoosePiece
+FaultCode.Unprintable
+FaultCode.CannotClose
+FaultCode.BadPitch
+FaultCode.BadBand
+FaultCode.Undecided
+FaultCode.TooThin
+FaultCode.BadCells
+FaultCode.TooManyCells
+FaultCode.Endless
+FaultCode.NoSeam
+FaultCode.BadPath
+FaultCode.Stretched
+FaultCode.BadRows
+FaultCode.BadControls
+FaultCode.Pinched
+FaultCode.Creased
+FaultCode.BendTooTight
+FaultCode.ShortPiece
+FaultCode.MeetsItself
+FaultCode.CoilsTouch
+FaultCode.Buried
+FaultCode.Overhangs
+FaultCode.BelowFloor
+FaultCode.StrayPoint
+FaultCode.Askew
+FaultCode.StrayGuide
+FaultCode.Bulges
+FaultCode.Missed
+FaultCode.NotStraight
+FaultCode.SameBar
+FaultCode.ClosePoints
+FaultCode.PassesPoint
+FaultCode.SmallBall
+FaultCode.Apart
+FaultCode.TooClose
+FaultCode.BadMate
+FaultCode.Conflict
+FaultCode.Loose
+FaultCode.BadTeeth
+FaultCode.Undercut
+FaultCode.ThinRim
+FaultCode.BadPair
+FaultCode.TeethCollide
+FaultCode.LosesTouch
+FaultCode.NoHold
+FaultCode.TooMuchStrain
+FaultCode.WrongForce
+FaultCode.Collides
+FaultCode.Climbs
+FaultCode.Falls
+FaultCode.Torn
+FaultCode.BadMove
+FaultCode.OverBudget
+FaultCode.Refused
+code(fault: Fault) -> FaultCode
+reason(fault: Fault) -> Text
+polar(radius: Length, angle: Angle) -> Point2
+distance_to(from: Point2, to: Point2) -> Length
+distance_to(from: Point3, to: Point3) -> Length
+path(from: Point2) -> Result<Path>
+line(path: Path, to: Point2) -> Result<Path>
+arc(path: Path, through: Point2, to: Point2) -> Result<Path>
+tangent_arc(path: Path, to: Point2) -> Result<Path>
+curve(path: Path, leave: Point2, arrive: Point2, to: Point2) -> Result<Path>
+round(path: Path, radius: Length) -> Result<Path>
+end(path: Path) -> Point2
+heading(path: Path) -> Angle
+close(path: Path) -> Result<Loop>
+polygon(corners: List<Point2>) -> Result<Loop>
+regular(sides: Int, across: Length, at: Option<Point2>) -> Result<Loop>
+rectangle(width: Length, height: Length, at: Option<Point2>) -> Result<Loop>
+rounded_rectangle(width: Length, height: Length, radius: Length, at: Option<Point2>) -> Result<Loop>
+circle(radius: Length, at: Option<Point2>) -> Result<Loop>
+ellipse(radius_x: Length, radius_y: Length, at: Option<Point2>) -> Result<Loop>
+with_holes(outline: Loop, holes: List<Loop>) -> Result<Drawing>
+moved(outline: Loop, by: Point2) -> Result<Loop>
+turned(outline: Loop, angle: Angle) -> Result<Loop>
+area(drawing: Drawing) -> Area
+edge_length(drawing: Drawing) -> Length
+bounds(drawing: Drawing) -> Bounds2
+drawing(outline: Loop) -> Drawing
+area_count(drawing: Drawing) -> Int
+distance_to(drawing: Drawing, other: Drawing) -> Result<Length>
+moved(drawing: Drawing, by: Point2) -> Result<Drawing>
+turned(drawing: Drawing, angle: Angle) -> Result<Drawing>
+mirrored(drawing: Drawing) -> Result<Drawing>
+scaled(drawing: Drawing, times: Number) -> Result<Drawing>
+centered(drawing: Drawing) -> Result<Drawing>
+join(drawing: Drawing, other: Drawing) -> Result<Drawing>
+cut(drawing: Drawing, other: Drawing) -> Result<Drawing>
+join_all(drawings: List<Drawing>) -> Result<Drawing>
+join_all(drawing: Drawing, others: List<Drawing>) -> Result<Drawing>
+cut_all(drawing: Drawing, others: List<Drawing>) -> Result<Drawing>
+common(drawing: Drawing, other: Drawing) -> Result<Drawing>
+offset(drawing: Drawing, distance: Length) -> Result<Drawing>
+rounded(drawing: Drawing, radius: Length) -> Result<Drawing>
+beveled(drawing: Drawing, radius: Length) -> Result<Drawing>
+extrude(drawing: Drawing, height: Length, on: Option<Plane>) -> Result<Solid>
+revolve(drawing: Drawing, around: Axis, angle: Option<Angle>, on: Option<Plane>) -> Result<Solid>
+draw(font: Font, text: Text, size: Length, align: Option<TextAlign>, line_spacing: Option<Number>, letter_spacing: Option<Length>, round_letters: Option<RoundLetters>, bend: Option<Length>) -> Result<Drawing>
+measure(font: Font, text: Text, size: Length, line_spacing: Option<Number>, letter_spacing: Option<Length>) -> Result<TextRoom>
+has(font: Font, character: Text) -> Result<Bool>
+capital_height(font: Font, size: Length) -> Result<Length>
+size_for_capitals(font: Font, height: Length) -> Result<Length>
+box(width: Length, depth: Length, height: Length, center: Point3) -> Result<Solid>
+cylinder(radius: Length, height: Length, at: Point3) -> Result<Solid>
+cylinder_along(radius: Length, from: Point3, to: Point3) -> Result<Solid>
+cone(bottom: Length, top: Length, height: Length, at: Point3) -> Result<Solid>
+sphere(radius: Length, center: Point3) -> Result<Solid>
+torus(ring: Length, tube: Length, center: Point3) -> Result<Solid>
+join(solid: Solid, other: Solid) -> Result<Solid>
+cut(solid: Solid, other: Solid) -> Result<Solid>
+join_all(solids: List<Solid>) -> Result<Solid>
+join_all(solid: Solid, others: List<Solid>) -> Result<Solid>
+cut_all(solid: Solid, tools: List<Solid>) -> Result<Solid>
+common(solid: Solid, other: Solid) -> Result<Solid>
+moved(solid: Solid, by: Move) -> Result<Solid>
+volume(solid: Solid) -> Volume
+area(solid: Solid) -> Area
+mass(solid: Solid, density: Density) -> Result<Mass>
+bounds(solid: Solid) -> Bounds3
+centroid(solid: Solid) -> Point3
+low(bounds: Bounds2) -> Point2
+high(bounds: Bounds2) -> Point2
+center(bounds: Bounds2) -> Point2
+width(bounds: Bounds2) -> Length
+height(bounds: Bounds2) -> Length
+low(bounds: Bounds3) -> Point3
+high(bounds: Bounds3) -> Point3
+center(bounds: Bounds3) -> Point3
+size(bounds: Bounds3) -> Point3
+reversed(direction: Direction) -> Direction
+step(direction: Direction, length: Length) -> Point3
+angle_to(direction: Direction, other: Direction) -> Angle
+x(direction: Direction) -> Number
+y(direction: Direction) -> Number
+z(direction: Direction) -> Number
+direction(toward: Point3) -> Result<Direction>
+axis(through: Point3, along: Direction) -> Axis
+through(axis: Axis) -> Point3
+at(axis: Axis, length: Length) -> Point3
+direction(axis: Axis) -> Direction
+plane(at: Point3, facing: Direction) -> Result<Plane>
+with_x(plane: Plane, x: Direction) -> Result<Plane>
+moved(plane: Plane, by: Move) -> Result<Plane>
+origin(plane: Plane) -> Point3
+normal(plane: Plane) -> Direction
+turn(angle: Angle, around: Axis) -> Move
+mirror(through: Plane) -> Move
+stretch(x: Number, y: Number, z: Number, center: Point3) -> Move
+then(move: Move, next: Move) -> Move
+named(solid: Solid, name: Text) -> Result<Solid>
+with_new_faces_named(solid: Solid, name: Text, before: Solid) -> Result<Solid>
+with_faces_named(solid: Solid, name: Text, faces: FaceChoice) -> Result<Solid>
+face_names(solid: Solid) -> List<Text>
+feature(name: Text) -> FaceName
+start(name: FaceName) -> FaceName
+end(name: FaceName) -> FaceName
+side(name: FaceName, number: Int, of: Int) -> FaceName
+faces() -> FaceFinder
+edges() -> EdgeFinder
+corners() -> CornerFinder
+flat(finder: FaceFinder) -> FaceFinder
+round(finder: FaceFinder) -> FaceFinder
+cylinder(finder: FaceFinder) -> FaceFinder
+cone(finder: FaceFinder) -> FaceFinder
+sphere(finder: FaceFinder) -> FaceFinder
+torus(finder: FaceFinder) -> FaceFinder
+along(finder: FaceFinder, way: Direction) -> FaceFinder
+at_angle(finder: FaceFinder, way: Direction, angle: Angle) -> FaceFinder
+with_area(finder: FaceFinder, area: Area) -> FaceFinder
+with_radius(finder: FaceFinder, radius: Length) -> FaceFinder
+on_plane(finder: FaceFinder, plane: Plane) -> FaceFinder
+facing(finder: FaceFinder, way: Direction, up_to: Option<Angle>) -> FaceFinder
+named(finder: FaceFinder, name: FaceName) -> FaceFinder
+beside(finder: FaceFinder, face: FaceFinder) -> FaceFinder
+at(finder: FaceFinder, place: Point3) -> FaceFinder
+any_of(finder: FaceFinder, others: List<FaceFinder>) -> FaceFinder
+not(finder: FaceFinder, other: FaceFinder) -> FaceFinder
+and(finder: FaceFinder, other: FaceFinder) -> FaceFinder
+or(finder: FaceFinder, other: FaceFinder) -> FaceFinder
+within(finder: FaceFinder, a: Point3, b: Point3) -> FaceFinder
+at_distance(finder: FaceFinder, distance: Length, from: Point3) -> FaceFinder
+among(finder: FaceFinder, list: List<Face>) -> FaceFinder
+straight(finder: EdgeFinder) -> EdgeFinder
+round(finder: EdgeFinder) -> EdgeFinder
+curved(finder: EdgeFinder) -> EdgeFinder
+closed(finder: EdgeFinder) -> EdgeFinder
+convex(finder: EdgeFinder) -> EdgeFinder
+concave(finder: EdgeFinder) -> EdgeFinder
+along(finder: EdgeFinder, way: Direction) -> EdgeFinder
+at_angle(finder: EdgeFinder, way: Direction, angle: Angle) -> EdgeFinder
+with_length(finder: EdgeFinder, length: Length) -> EdgeFinder
+with_radius(finder: EdgeFinder, radius: Length) -> EdgeFinder
+with_angle(finder: EdgeFinder, from: Angle, to: Angle) -> EdgeFinder
+on_plane(finder: EdgeFinder, plane: Plane) -> EdgeFinder
+beside(finder: EdgeFinder, face: FaceFinder) -> EdgeFinder
+between(finder: EdgeFinder, one: FaceFinder, other: FaceFinder) -> EdgeFinder
+at(finder: EdgeFinder, place: Point3) -> EdgeFinder
+any_of(finder: EdgeFinder, others: List<EdgeFinder>) -> EdgeFinder
+not(finder: EdgeFinder, other: EdgeFinder) -> EdgeFinder
+and(finder: EdgeFinder, other: EdgeFinder) -> EdgeFinder
+or(finder: EdgeFinder, other: EdgeFinder) -> EdgeFinder
+within(finder: EdgeFinder, a: Point3, b: Point3) -> EdgeFinder
+at_distance(finder: EdgeFinder, distance: Length, from: Point3) -> EdgeFinder
+among(finder: EdgeFinder, list: List<Edge>) -> EdgeFinder
+at(finder: CornerFinder, place: Point3) -> CornerFinder
+beside(finder: CornerFinder, face: FaceFinder) -> CornerFinder
+any_of(finder: CornerFinder, others: List<CornerFinder>) -> CornerFinder
+not(finder: CornerFinder, other: CornerFinder) -> CornerFinder
+and(finder: CornerFinder, other: CornerFinder) -> CornerFinder
+or(finder: CornerFinder, other: CornerFinder) -> CornerFinder
+within(finder: CornerFinder, a: Point3, b: Point3) -> CornerFinder
+at_distance(finder: CornerFinder, distance: Length, from: Point3) -> CornerFinder
+among(finder: CornerFinder, list: List<Corner>) -> CornerFinder
+find_face(solid: Solid, finder: FaceFinder) -> Result<Face>
+find_edge(solid: Solid, finder: EdgeFinder) -> Result<Edge>
+find_corner(solid: Solid, finder: CornerFinder) -> Result<Corner>
+find_faces(solid: Solid, finder: FaceFinder) -> Result<Faces>
+find_edges(solid: Solid, finder: EdgeFinder) -> Result<Edges>
+first_face(solid: Solid, finder: FaceFinder, order: Order) -> Result<Face>
+first_edge(solid: Solid, finder: EdgeFinder, order: Order) -> Result<Edge>
+faces(solid: Solid, finder: Option<FaceFinder>) -> Result<List<Face>>
+edges(solid: Solid, finder: Option<EdgeFinder>) -> Result<List<Edge>>
+corners(solid: Solid, finder: Option<CornerFinder>) -> Result<List<Corner>>
+edges_of(solid: Solid, face: Face) -> Result<List<Edge>>
+neighbors_of(solid: Solid, face: Face) -> Result<List<Face>>
+faces_of(solid: Solid, edge: Edge) -> Result<(Face, Face)>
+drawing_of(solid: Solid, face: Face) -> Result<(Drawing, Plane)>
+nearest_on(solid: Solid, face: Face, to: Point3) -> Result<Point3>
+outward_at(solid: Solid, face: Face, to: Point3) -> Result<Direction>
+named_face(solid: Solid, name: FaceName) -> Result<Face>
+names_of(solid: Solid, face: Face) -> Result<List<FaceName>>
+named_surface(solid: Solid, name: FaceName) -> Result<Surface>
+named_faces(solid: Solid, name: FaceName) -> Result<Faces>
+named_edges(solid: Solid, one: FaceName, other: FaceName) -> Result<Edges>
+summary(solid: Solid) -> Result<Summary>
+surface(face: Face) -> Surface
+area(face: Face) -> Area
+center(face: Face) -> Point3
+bounds(face: Face) -> Bounds3
+outward(face: Face) -> Option<Direction>
+is_same(face: Face, other: Face) -> Bool
+shape(edge: Edge) -> EdgeShape
+length(edge: Edge) -> Length
+angle(edge: Edge) -> Angle
+center(edge: Edge) -> Point3
+start(edge: Edge) -> Point3
+end(edge: Edge) -> Point3
+is_closed(edge: Edge) -> Bool
+is_same(edge: Edge, other: Edge) -> Bool
+at(corner: Corner) -> Point3
+is_same(corner: Corner, other: Corner) -> Bool
+fillet(solid: Solid, edges: EdgeChoice, radius: Length) -> Result<Solid>
+fillet_each(solid: Solid, rounds: List<EdgeRound>) -> Result<Solid>
+round_of(edges: EdgeChoice, radius: Length) -> EdgeRound
+fillet_varying(solid: Solid, edges: EdgeChoice, stops: List<RadiusAt>) -> Result<Solid>
+radius_at(part: Number, radius: Length) -> RadiusAt
+fillet_room(solid: Solid, edges: EdgeChoice, most: Length) -> Result<RoundRoom>
+chamfer(solid: Solid, edges: EdgeChoice, size: Length) -> Result<Solid>
+chamfer_from(solid: Solid, edges: EdgeChoice, faces: FaceChoice, on: Length, across: Across) -> Result<Solid>
+without_faces(solid: Solid, faces: FaceChoice) -> Result<Solid>
+features() -> FeatureFinder
+holes(finder: FeatureFinder) -> FeatureFinder
+slots(finder: FeatureFinder) -> FeatureFinder
+pockets(finder: FeatureFinder) -> FeatureFinder
+bosses(finder: FeatureFinder) -> FeatureFinder
+posts(finder: FeatureFinder) -> FeatureFinder
+rounds(finder: FeatureFinder) -> FeatureFinder
+chamfers(finder: FeatureFinder) -> FeatureFinder
+balls(finder: FeatureFinder) -> FeatureFinder
+through(finder: FeatureFinder) -> FeatureFinder
+blind(finder: FeatureFinder) -> FeatureFinder
+with_radius(finder: FeatureFinder, radius: Length) -> FeatureFinder
+at(finder: FeatureFinder, place: Point3) -> FeatureFinder
+along(finder: FeatureFinder, way: Direction, up_to: Option<Angle>) -> FeatureFinder
+within(finder: FeatureFinder, a: Point3, b: Point3) -> FeatureFinder
+any_of(finder: FeatureFinder, others: List<FeatureFinder>) -> FeatureFinder
+not(finder: FeatureFinder, other: FeatureFinder) -> FeatureFinder
+and(finder: FeatureFinder, other: FeatureFinder) -> FeatureFinder
+or(finder: FeatureFinder, other: FeatureFinder) -> FeatureFinder
+features(solid: Solid, finder: Option<FeatureFinder>) -> Result<List<Feature>>
+find_feature(solid: Solid, finder: FeatureFinder) -> Result<Feature>
+find_features(solid: Solid, finder: FeatureFinder) -> Result<List<Feature>>
+nearest_feature(solid: Solid, finder: FeatureFinder, to: Point3) -> Result<Feature>
+flats_on(solid: Solid, shaft: Feature) -> Result<List<ShaftFlat>>
+kind(feature: Feature) -> FeatureKind
+at(feature: Feature) -> Point3
+axis(feature: Feature) -> Option<Direction>
+radius(feature: Feature) -> Option<Length>
+goes_through(feature: Feature) -> Option<Bool>
+faces(feature: Feature) -> Faces
+bore(feature: Feature) -> Option<Bore>
+is_same(feature: Feature, other: Feature) -> Bool
+axis(bore: Bore) -> Axis
+is_hollow(bore: Bore) -> Bool
+steps(bore: Bore) -> List<BoreStep>
+ends(bore: Bore) -> (BoreEnd, BoreEnd)
+length(bore: Bore) -> Length
+around(bore: Bore) -> Angle
+open_toward(bore: Bore) -> Option<Direction>
+core(bore: Bore) -> Option<Length>
+slot(bore: Bore) -> Option<(Length, Direction)>
+turned(bore: Bore) -> Bore
+skin_at(solid: Solid, at: Point3, up: Direction) -> Result<Skin>
+raised(solid: Solid, drawing: Drawing, on: Skin, height: Length) -> Result<Solid>
+engraved(solid: Solid, drawing: Drawing, on: Skin, depth: Length) -> Result<Solid>
+pierced(solid: Solid, drawing: Drawing, on: Skin) -> Result<Solid>
+raised_along(solid: Solid, drawing: Drawing, from: Plane, height: Length, stretch: Option<Number>) -> Result<Projected>
+engraved_along(solid: Solid, drawing: Drawing, from: Plane, depth: Length, stretch: Option<Number>) -> Result<Projected>
+place(skin: Skin, at: Point2, height: Length) -> Point3
+point(skin: Skin, place: Point3) -> Point2
+turn_length(skin: Skin) -> Option<Length>
+on_skin(path: Path, skin: Skin) -> Result<Wire>
+on_skin(outline: Loop, skin: Skin) -> Result<Wire>
+bend(skin: Skin) -> Option<Length>
+unrolled_at(solid: Solid, at: Point3, up: Direction) -> Result<Unrolled>
+outline(unrolled: Unrolled) -> Loop
+skin(unrolled: Unrolled) -> Skin
+fitted(unrolled: Unrolled, drawing: Drawing) -> Result<Drawing>
+balance(solid: Solid, density: Density) -> Result<Balance>
+balance_of(all: List<Balance>) -> Result<Balance>
+mass(balance: Balance) -> Mass
+center(balance: Balance) -> Point3
+inertia_around(balance: Balance, axis: Axis) -> Length^2 * Mass
+main_box(solid: Solid) -> MainBox
+nearest_to(solid: Solid, point: Point3) -> Result<Point3>
+blend(solid: Solid, other: Solid, radius: Length, beside: Option<Faces>, cell: Option<Length>) -> Result<Solid>
+infilled(solid: Solid, lattice: Implicit, wall: Length, cell: Option<Length>) -> Result<Solid>
+latticed(solid: Solid, lattice: Implicit, cell: Option<Length>) -> Result<Solid>
+voxel_offset(solid: Solid, distance: Length, cell: Option<Length>) -> Result<Solid>
+voxel_shell(solid: Solid, wall: Length, cell: Option<Length>) -> Result<Solid>
+voxel_join(solid: Solid, other: Solid, cell: Option<Length>) -> Result<Solid>
+voxel_cut(solid: Solid, other: Solid, cell: Option<Length>) -> Result<Solid>
+voxel_common(solid: Solid, other: Solid, cell: Option<Length>) -> Result<Solid>
+grid_error(solid: Solid) -> Length
+implicit_sphere(radius: Length) -> Result<Implicit>
+implicit_box(width: Length, depth: Length, height: Length, radius: Option<Length>) -> Result<Implicit>
+implicit_cylinder(radius: Length, height: Length) -> Result<Implicit>
+implicit_cone(radius: Length, height: Length) -> Result<Implicit>
+implicit_torus(ring: Length, tube: Length) -> Result<Implicit>
+capsule(from: Point3, to: Point3, radius: Length) -> Result<Implicit>
+half_space(plane: Plane) -> Implicit
+sweep(path: List<Point3>, profile: Implicit, closed: Option<Bool>) -> Result<Implicit>
+lattice(surface: LatticeSurface, period: Graded, wall: Graded) -> Result<Implicit>
+struts(period: Length, radius: Graded) -> Result<Implicit>
+join(shape: Implicit, other: Implicit) -> Result<Implicit>
+cut(shape: Implicit, other: Implicit) -> Result<Implicit>
+common(shape: Implicit, other: Implicit) -> Result<Implicit>
+smooth_join(shape: Implicit, other: Implicit, width: Graded) -> Result<Implicit>
+smooth_cut(shape: Implicit, other: Implicit, width: Length) -> Result<Implicit>
+smooth_common(shape: Implicit, other: Implicit, width: Length) -> Result<Implicit>
+offset(shape: Implicit, distance: Graded) -> Result<Implicit>
+wall(shape: Implicit, half: Graded) -> Result<Implicit>
+moved(shape: Implicit, by: Move) -> Result<Implicit>
+distance(shape: Implicit, from: Point3) -> Length
+to_solid(shape: Implicit, cell: Option<Length>) -> Result<Solid>
+graded_along(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded
+graded_around(axis: Axis, from: Length, to: Length, first: Length, last: Length) -> Graded
+graded_away_from(shape: Implicit, from: Length, to: Length, first: Length, last: Length) -> Graded
+gripped(solid: Solid, on: Skin, length: Length, pattern: Option<GripPattern>, pitch: Option<Length>, depth: Option<Length>, low: Option<GripEnd>, high: Option<GripEnd>) -> Result<Gripped>
+height_map(rows: List<List<Number>>) -> Result<HeightMap>
+stretched_height_map(rows: List<List<Number>>) -> Result<HeightMap>
+columns(map: HeightMap) -> Int
+rows(map: HeightMap) -> Int
+whole_skin_at(solid: Solid, at: Point3, up: Direction) -> Result<WholeSkin>
+raised_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured>
+engraved_texture(solid: Solid, map: HeightMap, on: Skin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured>
+skin_at(surface: FreeSurface, along: Number, up: Number, height: Length) -> Result<FreeSkin>
+whole_skin(surface: FreeSurface, height: Length) -> Result<FreeSkin>
+size(skin: FreeSkin) -> Point2
+spot(skin: FreeSkin) -> Point3
+raised_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>) -> Result<Textured>
+engraved_free_texture(solid: Solid, map: HeightMap, on: FreeSkin, span: TextureSpan, height: Length, relief: Option<Length>, cell: Option<Length>, fade: Option<Length>, most_triangles: Option<Int>, open: Option<OpenEnds>) -> Result<Textured>
+skew(textured: Textured) -> Angle
+wire(points: List<Point3>) -> Result<Wire>
+wire_arc(from: Point3, through: Point3, to: Point3) -> Result<Wire>
+wire_tangent_arc(from: Point3, leave: Direction, to: Point3) -> Result<Wire>
+wire_bent(corners: List<Point3>, radius: Length) -> Result<Wire>
+wire_helix(radius: Length, pitch: Length, height: Length, around: Axis, hand: Option<Hand>) -> Result<Wire>
+wire_bezier(points: List<Point3>) -> Result<Wire>
+at(wire: Wire, part: Number) -> Result<Point3>
+direction(wire: Wire, part: Number) -> Result<Direction>
+reversed(wire: Wire) -> Wire
+wire_circle(radius: Length, around: Axis) -> Result<Wire>
+wire_through(points: List<Point3>) -> Result<Wire>
+wire_ring_through(points: List<Point3>) -> Result<Wire>
+joined_wires(wires: List<Wire>) -> Result<Wire>
+on(outline: Loop, plane: Plane) -> Wire
+on(path: Path, plane: Plane) -> Result<Wire>
+moved(wire: Wire, by: Move) -> Result<Wire>
+is_closed(wire: Wire) -> Bool
+start(wire: Wire) -> Point3
+end(wire: Wire) -> Point3
+length(wire: Wire) -> Length
+surface_through(rows: List<List<Point3>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>) -> Result<FreeSurface>
+surface_near(rows: List<List<Point3>>, within: Length, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>) -> Result<FreeSurface>
+surface_from_controls(controls: List<List<Point3>>, degree_along: Option<Int>, degree_up: Option<Int>, weights: Option<List<List<Number>>>, row_ends: Option<LineEnds>, column_ends: Option<LineEnds>, knots_along: Option<List<Number>>, knots_up: Option<List<Number>>) -> Result<FreeSurface>
+spot(surface: FreeSurface, along: Number, up: Number) -> Result<SurfaceSpot>
+with_thickness(surface: FreeSurface, wall: Length, side: WallSide) -> Result<Solid>
+down_to(surface: FreeSurface, floor: Plane) -> Result<Solid>
+filled(surface: FreeSurface) -> Result<Solid>
+loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface>
+patch(outline: Wire, points: Option<List<Point3>>, guides: Option<List<Wire>>, facing: Option<Direction>) -> Result<FreePatch>
+spot(patch: FreePatch, at: Point3) -> Result<SurfaceSpot>
+with_thickness(patch: FreePatch, wall: Length, side: WallSide) -> Result<Solid>
+down_to(patch: FreePatch, floor: Plane) -> Result<Solid>
+filled(patch: FreePatch) -> Result<Solid>
+stretched(solid: Solid, at: Plane, by: Length) -> Result<Solid>
+stretched_at(solid: Solid, face: FaceChoice, by: Length) -> Result<Solid>
+inlaid(solid: Solid, drawing: Drawing, on: Skin, depth: Length, fit: Option<InlayFit>) -> Result<Inlaid>
+inlaid_along(solid: Solid, drawing: Drawing, from: Plane, depth: Length, fit: Option<InlayFit>, stretch: Option<Number>) -> Result<Inlaid>
+nozzle(line: Length, layer: Length) -> Result<Nozzle>
+line(nozzle: Nozzle) -> Length
+layer(nozzle: Nozzle) -> Length
+least_stroke(nozzle: Nozzle) -> Length
+least_stroke_on_bed(nozzle: Nozzle) -> Length
+check_drawing(nozzle: Nozzle, drawing: Drawing) -> Result<()>
+check_relief(nozzle: Nozzle, depth: Length, face: PrintedFace) -> Result<()>
+check_grip(nozzle: Nozzle, grip: Gripped) -> Result<()>
+check_texture(nozzle: Nozzle, texture: Textured, face: PrintedFace) -> Result<()>
+relief(nozzle: Nozzle, depth: Length, face: PrintedFace) -> ReliefPrint
+grip(nozzle: Nozzle, grip: Gripped) -> GripPrint
+texture(nozzle: Nozzle, texture: Textured, face: PrintedFace) -> TexturePrint
+legibility(nozzle: Nozzle, drawing: Drawing) -> Result<Legibility>
+bar(from: Point3, to: Point3, radius: Length) -> Bar
+solid(bar: Bar) -> Result<Solid>
+lean(bar: Bar) -> Result<Angle>
+frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option<FrameBodies>) -> Result<Solid>
+assembly(name: Text, parts: List<Part>, groups: Option<List<Assembly>>, place: Option<Move>) -> Result<Assembly>
+parts(assembly: Assembly) -> Result<List<Part>>
+place_of(assembly: Assembly, of: Member) -> Result<Move>
+mated(assembly: Assembly, mates: List<Mate>, held: Option<List<Member>>) -> Result<Mated>
+check_clearance(assembly: Assembly, least: Length, touching: Option<List<MemberPair>>) -> Result<()>
+pair(first: Member, second: Member) -> MemberPair
+assembly(mated: Mated) -> Assembly
+parts(mated: Mated) -> Result<List<Part>>
+freedom(mated: Mated) -> Int
+freedom_of(mated: Mated, of: Member) -> Result<Int>
+seat(face: Face, of: Part) -> Result<Seat>
+seat(edge: Edge, of: Part) -> Result<Seat>
+seat(plane: Plane, of: Member) -> Seat
+seat(axis: Axis, of: Member) -> Seat
+seat(at: Point3, of: Member) -> Seat
+coincident(stays: Seat, moves: Seat) -> Result<Mate>
+concentric(stays: Seat, moves: Seat) -> Result<Mate>
+distance(stays: Seat, moves: Seat, gap: Length) -> Result<Mate>
+angle(stays: Seat, moves: Seat, angle: Angle) -> Result<Mate>
+gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear>
+ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear>
+mate(gear: Gear, teeth: Int, bore: Option<Length>) -> Result<Gear>
+ring_around(gear: Gear, teeth: Int, rim: Length) -> Result<Gear>
+solid(gear: Gear) -> Solid
+teeth(gear: Gear) -> Int
+pitch_diameter(gear: Gear) -> Length
+tip_diameter(gear: Gear) -> Length
+root_diameter(gear: Gear) -> Length
+mesh(gear: Gear, other: Gear) -> Result<GearMesh>
+rack(gear: Gear, teeth: Int, rim: Length) -> Result<GearDrive>
+first(drive: GearDrive) -> Solid
+second(drive: GearDrive) -> Solid
+place(drive: GearDrive) -> Move
+follow(drive: GearDrive) -> Follow
+contact(drive: GearDrive) -> Number
+assembly(drive: GearDrive, name: Text) -> Result<Assembly>
+bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, backlash: Length, shaft_angle: Option<Angle>, bore: Option<Length>, mate_bore: Option<Length>, base: Option<Length>, shift: Option<Number>, pressure_angle: Option<Angle>, root_clearance: Option<Number>) -> Result<BevelGears>
+drive(bevels: BevelGears) -> GearDrive
+cones(bevels: BevelGears) -> List<Angle>
+apex(bevels: BevelGears) -> List<Length>
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears>
+drive(worm: WormGears) -> GearDrive
+reduction(worm: WormGears) -> Number
+lead_angle(worm: WormGears) -> Angle
+halves(worm: WormGears) -> Result<List<Solid>>
+planetary_gears(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, torque: Option<Torque>) -> Result<PlanetaryGears>
+sun(gears: PlanetaryGears) -> Gear
+planet(gears: PlanetaryGears) -> Gear
+ring(gears: PlanetaryGears) -> Gear
+planet_places(gears: PlanetaryGears) -> List<Move>
+ring_place(gears: PlanetaryGears) -> Move
+center_distance(gears: PlanetaryGears) -> Length
+reduction(gears: PlanetaryGears) -> Number
+contact(gears: PlanetaryGears) -> Number
+gap(gears: PlanetaryGears) -> Length
+stress(gears: PlanetaryGears) -> Option<TrainStress>
+assembly(gears: PlanetaryGears, name: Text) -> Result<Assembly>
+planetary_set(sun_teeth: Int, planet_teeth: Int, planets: Int, module: Length, gap: Length, thickness: Length, rim: Length, lean: ToothLean, sun_bore: Option<Length>, planet_bore: Option<Length>, sun_shift: Option<Number>, planet_shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, tip_cut: Option<Number>, gives_way: Option<GivesWay>, undercut: Option<Undercut>, root_clearance: Option<Number>) -> Result<PlanetarySet>
+gears(set: PlanetarySet) -> PlanetaryGears
+gap(set: PlanetarySet) -> Length
+play(set: PlanetarySet) -> Length
+part(set: PlanetarySet, name: Text) -> Result<Part>
+step_drive(steps: Int, distance: Length, pin: Length, gap: Length, pin_gap: Option<Length>, thickness: Option<Length>, wall: Option<Length>, arm_thickness: Option<Length>, arm_width: Option<Length>, crank_bore: Option<Length>, wheel_bore: Option<Length>) -> Result<StepDrive>
+crank(drive: StepDrive) -> Solid
+wheel(drive: StepDrive) -> Solid
+place(drive: StepDrive) -> Move
+wheel_turn(drive: StepDrive, crank: Angle) -> Angle
+assembly(drive: StepDrive, name: Text) -> Result<Assembly>
+drill(solid: Solid, at: Point3, way: Direction, radius: Length, depth: Option<Length>, head: Option<DrillHead>) -> Result<Solid>
+sketch_plane(solid: Solid, face: FaceChoice) -> Result<Plane>
+pocket(solid: Solid, face: FaceChoice, drawing: Drawing, depth: Length) -> Result<Solid>
+boss(solid: Solid, face: FaceChoice, drawing: Drawing, height: Length) -> Result<Solid>
+relief(heights: List<List<Length>>, width: Length, depth: Length, base: Length) -> Result<Solid>
+push_faces(solid: Solid, faces: FaceChoice, distance: Length) -> Result<Solid>
+move_feature(solid: Solid, feature: Feature, by: Point3) -> Result<Solid>
+resize_feature(solid: Solid, feature: Feature, radius: Length) -> Result<Solid>
+change_edge(solid: Solid, feature: Feature, finish: EdgeFinish) -> Result<Solid>
+halved(solid: Solid, plane: Plane) -> Result<Halves>
+split_by(solid: Solid, tools: List<Solid>) -> Result<List<Solid>>
+resized(solid: Solid, x: Option<Length>, y: Option<Length>, z: Option<Length>, in_proportion: Option<Bool>) -> Result<Solid>
+roof(drawing: Drawing, slope: Angle) -> Result<Solid>
+faults(part: ScannedPart) -> MeshFaults
+repaired(part: ScannedPart, weld: Option<Length>, close_holes: Option<Length>, cut_at: Option<Plane>, drop_pieces: Option<Volume>, allow_doubt: Option<Number>) -> Result<Repaired>
+voxel_repaired(part: ScannedPart, cell: Option<Length>, thin: Option<ThinParts>) -> Result<Solid>
+with_fewer_triangles(solid: Solid, within: Length, keep_edges: Option<Angle>) -> Result<FewerTriangles>
+simplified(solid: Solid) -> Result<Solid>
+twist_at(part: Number, angle: Angle) -> TwistAt
+size_at(part: Number, x: Number, y: Number) -> SizeAt
+sweep(drawing: Drawing, path: Wire, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid>
+drawing_at(part: Number, drawing: Drawing) -> DrawingAt
+sweep_between(stops: List<DrawingAt>, path: Wire, change: Option<SweepChange>, frame: Option<SweepFrame>, up: Option<Direction>, twist: Option<SweepTwist>, size: Option<SweepSize>, wall: Option<SweepWall>) -> Result<Solid>
+extrude_shaped(drawing: Drawing, height: Length, on: Option<Plane>, twist: Option<Angle>, end_scale: Option<Number>, eased: Option<Bool>, taper: Option<Angle>, back: Option<Length>) -> Result<Solid>
+extrude_beveled(drawing: Drawing, height: Length, bevel: Length, on: Option<Plane>) -> Result<Solid>
+extrude_to(drawing: Drawing, solid: Solid, into: Length, on: Option<Plane>) -> Result<Solid>
+punch(solid: Solid, drawing: Drawing, on: Plane, depth: Option<Length>, draft: Option<Angle>) -> Result<Solid>
+section(drawing: Drawing, on: Plane) -> Section
+loft(sections: List<Section>, course: Option<LoftCourse>, start: Option<Point3>, end: Option<Point3>) -> Result<Solid>
+pipe_arm(path: Wire, bore: Length) -> PipeArm
+pipe(arms: List<PipeArm>, wall: Length) -> Result<Solid>
+rounded_pipe(arms: List<PipeArm>, wall: Length, radius: Length) -> Result<Solid>
+hull(solids: List<Solid>) -> Result<Solid>
+hull_of_points(points: List<Point3>) -> Result<Solid>
+is_convex(solid: Solid) -> Bool
+grown_by(solid: Solid, tool: Solid) -> Result<Solid>
+polyhedron(points: List<Point3>, faces: List<List<Int>>) -> Result<Solid>
+draft(solid: Solid, faces: FaceChoice, angle: Angle, neutral: Plane) -> Result<Solid>
+split_lap(solid: Solid, faces: FaceChoice, at: Plane, end: Plane, thickness: Length, clearance: Option<Length>, cut: Option<Length>, tip: Option<Length>) -> Result<Lapped>
+threaded_rod(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid>
+thread_cutter(diameter: Length, pitch: Length, length: Length, clearance: Length, crest: Option<Number>, root: Option<Number>, depth: Option<Length>, hand: Option<Hand>, lead_in: Option<Bool>) -> Result<Solid>
+thread_ridge(radius: Length, pitch: Length, height: Length, depth: Option<Length>, half_width: Option<Length>, crest: Option<Length>, hand: Option<Hand>, inward: Option<Bool>) -> Result<Solid>
+compression_spring(wire: SpringWire, coil: Length, turns: Number, rise: SpringRise, shape: Option<SpringShape>, ends: Option<SpringEnds>, hand: Option<Hand>) -> Result<Spring>
+extension_spring(wire: Length, coil: Length, turns: Number, gap: Option<Length>, lower: Option<SpringTip>, upper: Option<SpringTip>, hand: Option<Hand>) -> Result<Spring>
+torsion_spring(wire: SpringWire, coil: Length, turns: Number, lower_leg: Length, upper_leg: Length, gap: Option<Length>, hand: Option<Hand>) -> Result<Spring>
+free_length(spring: Spring) -> Length
+solid_length(spring: Spring) -> Length
+pitch(spring: Spring) -> Length
+path(spring: Spring) -> Wire
+solid(spring: Spring) -> Result<Solid>
+shell(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid>
+hollow(solid: Solid, wall: Length) -> Result<Solid>
+shell_around(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid>
+offset(solid: Solid, distance: Length) -> Result<Solid>
+thicken(solid: Solid, faces: FaceChoice, thickness: Length) -> Result<Solid>
+move_faces(solid: Solid, faces: FaceChoice, distance: Length, others: Option<Length>) -> Result<Solid>
+any_shell(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled>
+any_hollow(solid: Solid, wall: Length, cell: Option<Length>) -> Result<Walled>
+any_shell_around(solid: Solid, open: FaceChoice, wall: Length, cell: Option<Length>) -> Result<Walled>
+any_offset(solid: Solid, distance: Length, cell: Option<Length>) -> Result<Walled>
+read_stl(file: File, unit: FileUnit) -> Result<MeshFile>
+read_obj(file: File, unit: FileUnit) -> Result<MeshFile>
+read_3mf(file: File) -> Result<MeshFile>
+read_glb(file: File, unit: Option<FileUnit>) -> Result<MeshFile>
+solid(mesh: MeshFile) -> Result<Solid>
+parts(mesh: MeshFile) -> List<ScannedPart>
+skipped(mesh: MeshFile) -> Int
+name(part: ScannedPart) -> Text
+color(part: ScannedPart) -> Option<Color>
+material(part: ScannedPart) -> Option<Text>
+triangle_count(part: ScannedPart) -> Int
+bounds(part: ScannedPart) -> Result<Bounds3>
+solid(part: ScannedPart) -> Result<Solid>
+solids(part: ScannedPart) -> Result<List<Solid>>
+read_svg(file: File, unit: Option<Length>) -> Result<DrawingFile>
+read_dxf(file: File, layer: Option<Text>, unit: Option<FileUnit>) -> Result<DrawingFile>
+svg_path(d: Text, unit: Length) -> Result<DrawingFile>
+drawing(file: DrawingFile) -> Result<Drawing>
+outlines(file: DrawingFile) -> List<FileOutline>
+scale_source(file: DrawingFile) -> ScaleSource
+skipped(file: DrawingFile) -> List<(Text, Int)>
+name(outline: FileOutline) -> Text
+height(outline: FileOutline) -> Length
+drawing(outline: FileOutline) -> Result<Drawing>
+loops(outline: FileOutline) -> Result<List<Loop>>
+open_paths(outline: FileOutline) -> List<Path>
+read_heights(file: File, channel: Option<PictureChannel>) -> Result<HeightMap>
+read_step(file: File) -> Result<StepFile>
+bodies(file: StepFile) -> List<StepBody>
+body(file: StepFile, name: Text) -> Result<StepBody>
+solids(file: StepFile) -> Result<List<Solid>>
+listing(file: StepFile, body: Option<Text>) -> Result<Text>
+unit(file: StepFile) -> Option<Length>
+name(body: StepBody) -> Text
+solid(body: StepBody) -> Result<Solid>
+placed(body: StepBody) -> Result<List<Solid>>
+places(body: StepBody) -> List<Move>
+off(body: StepBody) -> Result<Length>
+span(body: StepBody) -> Option<Bounds3>
+gap(printer: Printer, fit: Fit) -> Length
+hole(printer: Printer, diameter: Length) -> Length
+bed(printer: Printer) -> Point3
+first_layer(printer: Printer) -> Length
+first_layer_spread(printer: Printer) -> Length
+pieces_for(printer: Printer, length: Length, joint: Joint) -> Result<Int>
+seam(at: Plane, joint: Joint) -> Result<Seam>
+seams(solid: Solid, along: Direction, pieces: Int, joint: Joint) -> Result<List<Seam>>
+rgb(red: Int, green: Int, blue: Int) -> Color
+filament(slot: Int, name: Text, color: Color) -> Result<Filament>
+body(name: Text, solid: Solid, filament: Option<Filament>) -> Result<Body>
+part(name: Text, solid: Solid, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
+part_of_bodies(name: Text, bodies: List<Body>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
+split(name: Text, whole: Solid, seams: List<Seam>, prints: Option<List<Move>>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
+clearance(first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit>
+fit_of(first: Part, second: Part, class: Fit, pulled: Point3) -> Result<PartFit>
+press(first: Part, second: Part) -> Result<PartFit>
+rests_on(upper: Part, lower: Part) -> Result<PartFit>
+volume_at_most(part: Part, limit: Volume) -> Result<Requirement>
+volume_at_least(part: Part, limit: Volume) -> Result<Requirement>
+mass_at_most(part: Part, limit: Mass, density: Density) -> Result<Requirement>
+fits_in(part: Part, size: Point3) -> Result<Requirement>
+design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List<Requirement>>) -> Result<Design>
+verify(design: Design) -> Result<Verified>
+painted(solid: Solid) -> Painted
+with_color(shape: Painted, color: Color) -> Result<Painted>
+with_face_color(shape: Painted, faces: FaceChoice, color: Color) -> Result<Painted>
+moved(shape: Painted, by: Move) -> Result<Painted>
+solid(shape: Painted) -> Solid
+painted_body(name: Text, shape: Painted, filaments: List<Filament>) -> Result<Body>
+TextAlign.Left
+TextAlign.Center
+TextAlign.Right
+RoundLetters.AsDrawn
+RoundLetters.Level
+Order.Largest
+Order.Smallest
+Order.Farthest(way: Direction)
+Order.Nearest(to: Point3)
+Across.Far(far: Length)
+Across.Angle(angle: Angle)
+BoreEnd.Level
+BoreEnd.Sloped
+BoreEnd.Uneven
+LatticeSurface.Gyroid
+LatticeSurface.SchwarzP
+LatticeSurface.Diamond
+GripPattern.Straight
+GripPattern.Diagonal(angle: Angle)
+GripPattern.Diamond(angle: Angle)
+GripEnd.RunOut(length: Length)
+GripEnd.Open
+TextureSpan.Width(width: Length)
+TextureSpan.Around(copies: Int)
+OpenEnds.None
+OpenEnds.Low
+OpenEnds.High
+OpenEnds.Both
+LineEnds.Open
+LineEnds.Ring
+WallSide.Front
+WallSide.Back
+WallSide.Middle
+LoftEnd.Free
+LoftEnd.Along(to: Direction)
+LoftEnd.Leaning(angle: Angle)
+LoftEnd.Point(tip: Point3)
+LoftEnd.Round(tip: Point3)
+InlayFit.Bonded
+InlayFit.Lip(width: Length, below: Length)
+InlayFit.Gap(gap: Length)
+PrintedFace.Up
+PrintedFace.Upright
+FrameBodies.One
+FrameBodies.Several
+ToothLean.Straight
+ToothLean.Helical(by: Angle, hand: GearHand)
+ToothLean.Herringbone(by: Angle, hand: GearHand)
+GearHand.Right
+GearHand.Left
+ToothPlane.Normal
+ToothPlane.Transverse
+Undercut.Refused
+Undercut.Allowed
+GivesWay.RingTips
+GivesWay.InnerFeet
+DrillHead.Counterbore(radius: Length, depth: Length)
+DrillHead.Countersink(radius: Length, angle: Angle)
+EdgeFinish.Sharp
+EdgeFinish.Round(radius: Length)
+EdgeFinish.Chamfer(size: Length)
+InnerFacing.Outward
+InnerFacing.Unclear
+ThinParts.Refuse
+ThinParts.LeaveOut
+SweepFrame.Steady
+SweepFrame.Bending
+SweepFrame.Upright(up: Direction)
+SweepFrame.Toward(path: Wire)
+SweepTwist.None
+SweepTwist.Total(angle: Angle)
+SweepTwist.Eased(angle: Angle)
+SweepTwist.TurnEvery(length: Length)
+SweepTwist.Stops(stops: List<TwistAt>)
+SweepTwist.EvenStops(stops: List<TwistAt>)
+SweepSize.Same
+SweepSize.To(end: Number)
+SweepSize.EasedTo(end: Number)
+SweepSize.Stops(stops: List<SizeAt>)
+SweepSize.EvenStops(stops: List<SizeAt>)
+SweepSize.WidthTo(path: Wire)
+SweepSize.ReachTo(path: Wire)
+SweepSize.Guides(right: Option<Wire>, left: Option<Wire>, top: Option<Wire>, bottom: Option<Wire>)
+SweepWall.Solid
+SweepWall.Inside(wall: Length)
+SweepWall.Outside(wall: Length)
+SweepChange.Smooth(bulge: Length)
+SweepChange.Straight
+SweepChange.Eased
+LoftCourse.Ruled
+LoftCourse.Smooth(bulge: Length)
+Hand.Right
+Hand.Left
+SpringWire.Round(diameter: Length)
+SpringWire.Flat(width: Length, height: Length)
+SpringRise.Pitch(pitch: Length)
+SpringRise.Length(length: Length)
+SpringShape.Even
+SpringShape.Cone(top: Length)
+SpringShape.Barrel(middle: Length)
+SpringEnds.Open
+SpringEnds.OpenGround
+SpringEnds.Closed
+SpringEnds.ClosedGround
+SpringTip.Loop(across: Option<Length>, opening: Option<Length>)
+SpringTip.Plain
+FileUnit.Micron
+FileUnit.Millimeter
+FileUnit.Centimeter
+FileUnit.Inch
+FileUnit.Foot
+FileUnit.Meter
+ScaleSource.File
+ScaleSource.Caller
+ScaleSource.Assumed
+PictureChannel.Gray
+PictureChannel.Brightness
+PictureChannel.Red
+PictureChannel.Green
+PictureChannel.Blue
+Fit.Press
+Fit.Snug
+Fit.Sliding
+Fit.Loose
+Joint.Flat
+Joint.Pins(diameter: Option<Length>, depth: Option<Length>, count: Option<Int>, wall: Option<Length>, gap: Option<Gap>, upright_holes: Option<Bool>, fixed: Option<Bool>)
+Joint.Dovetails(slide: Direction, width: Option<Length>, depth: Option<Length>, count: Option<Int>, wall: Option<Length>, gap: Option<Gap>)
+Supports.Everywhere
+Supports.FromBed
+Supports.Off
+Brim.Auto
+Brim.Width(width: Length)
+Brim.Off
+Relief.ByPrinter
+Relief.By(width: Length)
+TextRoom.width: Length
+TextRoom.height: Length
+TextRoom.above: Length
+TextRoom.below: Length
+Summary.bodies: Int
+Summary.surfaces: Int
+Summary.faces: Int
+Summary.edges: Int
+Summary.corners: Int
+Summary.triangles: Int
+Summary.bounds: Bounds3
+Surface.Flat(plane: Plane)
+Surface.Cylinder(axis: Axis, radius: Length, hollow: Bool)
+Surface.Cone(axis: Axis, half_angle: Angle, hollow: Bool)
+Surface.Sphere(center: Point3, radius: Length, hollow: Bool)
+Surface.Torus(axis: Axis, ring: Length, tube: Length, hollow: Bool)
+Surface.Turned(axis: Axis)
+Surface.Free
+EdgeShape.Straight(along: Direction)
+EdgeShape.Round(center: Point3, axis: Direction, radius: Length, whole: Bool)
+EdgeShape.Curved
+RoundRoom.Enough
+RoundRoom.Limited(radius: Length, at: Point3)
+FeatureKind.Hole(radius: Length, depth: Length, mouth: HoleEnd, floor: HoleEnd)
+FeatureKind.Slot(width: Length, length: Length, depth: Length, through: Bool, open: Bool)
+FeatureKind.Pocket(shape: OutlineShape, depth: Length, through: Bool)
+FeatureKind.Boss(radius: Length, height: Length)
+FeatureKind.Post(shape: OutlineShape, height: Length)
+FeatureKind.Round(radius: Length, inner: Bool, length: Length)
+FeatureKind.Chamfer(width: Length, inner: Bool, length: Length)
+FeatureKind.Cone(from: Length, to: Length, height: Length, around: Angle, hollow: Bool)
+FeatureKind.Ball(radius: Length, hollow: Bool)
+FeatureKind.Ring(ring: Length, tube: Length, hollow: Bool)
+FeatureKind.Arc(radius: Length, angle: Angle, height: Length, hollow: Bool)
+HoleEnd.Open
+HoleEnd.Counterbore(radius: Length, depth: Length)
+HoleEnd.Countersink(radius: Length, angle: Angle)
+HoleEnd.Flat
+HoleEnd.Pointed(angle: Angle)
+HoleEnd.Ball
+HoleEnd.Narrower(radius: Length, open: Bool)
+HoleEnd.Closed
+OutlineShape.Regular(sides: Int, across: Length)
+OutlineShape.Rectangle(width: Length, length: Length)
+OutlineShape.Other(sides: Int, width: Length, length: Length)
+BoreStep.from: Length
+BoreStep.to: Length
+BoreStep.length: Length
+ShaftFlat.off: Length
+ShaftFlat.toward: Direction
+ShaftFlat.from: Length
+ShaftFlat.to: Length
+ShaftFlat.width: Length
+ShaftFlat.whole: Bool
+Projected.solid: Solid
+Projected.longest_stretch: Number
+Projected.least_depth: Length
+MainBox.center: Point3
+MainBox.along: Direction
+MainBox.across: Direction
+MainBox.up: Direction
+MainBox.length: Length
+MainBox.width: Length
+MainBox.height: Length
+Gripped.solid: Solid
+Gripped.grooves: Int
+Gripped.pitch: Length
+Gripped.narrowest_pitch: Length
+Gripped.widest_pitch: Length
+Gripped.crest: Length
+Gripped.lean: Angle
+Gripped.overhang: Angle
+Gripped.cut: CutGrip
+WholeSkin.skin: Skin
+WholeSkin.length: Length
+Textured.solid: Solid
+Textured.cell: Point2
+Textured.least_cell: Point2
+Textured.largest_cell: Point2
+Textured.triangles: Int
+Textured.margin: Length
+Textured.overhang: Angle
+Textured.laid: LaidTexture
+SurfaceSpot.at: Point3
+SurfaceSpot.front: Direction
+Inlaid.body: Solid
+Inlaid.inlay: Solid
+ReliefPrint.depth_shows: Bool
+ReliefPrint.ledges_hold: Bool
+GripPrint.depth_left: Length
+GripPrint.overhang: Angle
+GripPrint.holds: Bool
+TexturePrint.depth_left: Length
+TexturePrint.detail_left: Number
+TexturePrint.depth_shows: Bool
+TexturePrint.overhang: Angle
+TexturePrint.holds: Bool
+DrawnWidth.width: Length
+DrawnWidth.at: Point2
+Legibility.strokes_hold: Bool
+Legibility.gaps_hold: Bool
+Legibility.thinnest_stroke: DrawnWidth
+Legibility.narrowest_gap: Option<DrawnWidth>
+Legibility.smallest_opening: Option<DrawnWidth>
+GearMesh.place: Move
+GearMesh.center_distance: Length
+GearMesh.contact: Number
+GearMesh.gap: Length
+GearMesh.ratio: Number
+Follow.Turn(around: Axis, ratio: Number)
+Follow.Slide(along: Direction, per_turn: Length)
+TrainStress.sun: ToothStress
+TrainStress.planet: ToothStress
+TrainStress.ring: ToothStress
+TrainStress.ignores_shift: Bool
+ToothStress.bending: Pressure
+ToothStress.concentration: Number
+Halves.front: Option<Solid>
+Halves.back: Option<Solid>
+MeshFaults.open_edges: Int
+MeshFaults.crowded_edges: Int
+MeshFaults.turned_edges: Int
+MeshFaults.collapsed: Int
+Repaired.solid: Solid
+Repaired.report: RepairReport
+RepairReport.told: Text
+RepairReport.unchanged: Bool
+RepairReport.welded: Int
+RepairReport.farthest_move: Length
+RepairReport.removed: Int
+RepairReport.split_edges: Int
+RepairReport.flipped: Int
+RepairReport.cut: Option<Area>
+RepairReport.holes: List<FilledHole>
+RepairReport.dropped: List<DroppedPiece>
+RepairReport.joined: Int
+RepairReport.inner: List<InnerSurface>
+RepairReport.volume_doubt: Volume
+FilledHole.center: Point3
+FilledHole.width: Length
+FilledHole.area: Area
+FilledHole.volume_doubt: Volume
+DroppedPiece.center: Point3
+DroppedPiece.volume: Volume
+DroppedPiece.triangles: Int
+InnerSurface.center: Point3
+InnerSurface.volume: Volume
+InnerSurface.facing: InnerFacing
+FewerTriangles.solid: Solid
+FewerTriangles.removed: Int
+FewerTriangles.farthest: Length
+Lapped.back: Solid
+Lapped.front: Solid
+Walled.solid: Solid
+Walled.way: WallWay
+WallWay.Exact
+WallWay.Grid(cell: Length, error: Length, left_out: Length)
+X: Direction
+Y: Direction
+Z: Direction
+GROUND: Plane
+FRONT: Plane
+SIDE: Plane
+STANDARD_NOZZLE: Nozzle
+abs(x: Q) -> Q
+min(a: Q, b: Q) -> Q
+max(a: Q, b: Q) -> Q
+clamp(x: Q, low: Q, high: Q) -> Q
+sqrt(x: Q^2) -> Q
+squared(x: Q) -> Q^2
+cubed(x: Q) -> Q^3
+hypot(a: Q, b: Q) -> Q
+atan2(y: Q, x: Q) -> Angle
+floor(x: Number) -> Int
+ceil(x: Number) -> Int
+round(x: Number) -> Int
+pow(x: Number, exponent: Number) -> Number
+exp(x: Number) -> Number
+ln(x: Number) -> Number
+div(count: Int, by: Int) -> Int
+asin(x: Number) -> Angle
+acos(x: Number) -> Angle
+atan(x: Number) -> Angle
+sin(angle: Angle) -> Number
+cos(angle: Angle) -> Number
+tan(angle: Angle) -> Number
+radians(angle: Angle) -> Number
+len(list: List<T>) -> Int
+is_empty(list: List<T>) -> Bool
+first(list: List<T>) -> Option<T>
+last(list: List<T>) -> Option<T>
+reversed(list: List<T>) -> List<T>
+concat(list: List<T>, more: List<T>) -> List<T>
+flat(list: List<List<T>>) -> List<T>
+sum(list: List<Q>) -> Q
+or(value: Option<T>, other: T) -> T
+is_some(value: Option<T>) -> Bool
+is_none(value: Option<T>) -> Bool
+ok_or(value: Option<T>, reason: Text) -> Result<T>
+upper(text: Text) -> Text
+lower(text: Text) -> Text
+chars(text: Text) -> List<Text>
+fault(reason: Text) -> Fault
+ensure(condition: Bool, reason: Text) -> Result<()>
+dbg(value: T) -> T

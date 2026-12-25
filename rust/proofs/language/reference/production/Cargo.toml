@@ -1,0 +1,29 @@
+# a workspace of its own, so that no other build of the project ever needs it
+[workspace]
+
+[package]
+name = "feruscad-language-production"
+description = "Runs programs through the interpreter of the product, and writes down what it answers"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+feruscad = { path = "../../../../crates/feruscad" }
+feruscad-lang = { path = "../../../../crates/lang" }
+feruscad-language-reference = { path = ".." }
+mimalloc = "0.1"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+# as in the workspace of the product: it is large, and quick enough without optimization
+[profile.dev.package.feruscad-lang]
+opt-level = 0
+debug = "line-tables-only"

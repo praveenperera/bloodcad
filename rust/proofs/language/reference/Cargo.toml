@@ -1,0 +1,21 @@
+# a workspace of its own, so that no other build of the project ever needs it
+[workspace]
+
+[package]
+name = "feruscad-language-reference"
+description = "A second evaluator for a part of the FerusCAD language, and programs that both have to agree on"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# nothing here, on purpose: what the product uses could be wrong in the same way
+[dependencies]
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
