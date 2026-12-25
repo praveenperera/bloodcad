@@ -48,6 +48,14 @@ impl Found {
         Self::verdict(false, said)
     }
 
+    pub(super) fn untold(said: impl Into<String>) -> Self {
+        Self {
+            verdict: Verdict::Untold,
+            said: said.into(),
+            notes: Vec::new(),
+        }
+    }
+
     pub(super) fn verdict(holds: bool, said: impl Into<String>) -> Self {
         Self {
             verdict: Verdict::of(holds),

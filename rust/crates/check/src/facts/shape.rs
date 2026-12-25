@@ -3,8 +3,6 @@
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
-use rayon::prelude::*;
-
 use crate::mesh::Triangle;
 use crate::overlap::Solid;
 use crate::point::{Bounds, Point, axis};
@@ -15,7 +13,7 @@ use crate::trig::sin_cos;
 pub(super) const SPECK: f64 = 1e-4;
 
 /// Halves that lie on each other are not farther apart than this, in mm
-const JOINT: f64 = 1e-3;
+pub(super) const JOINT: f64 = 1e-3;
 
 /// One mesh, or several that are measured as if they were one part
 pub(super) struct Shape<'a> {
@@ -29,8 +27,6 @@ struct Crossing {
     at: f64,
     /// 1 into the material and -1 out of it
     turn: i64,
-    /// How straight it goes, from 0 along the face to 1
-    slope: f64,
 }
 
 /// A piece of a line. Both ends are in mm along it
@@ -102,13 +98,9 @@ impl Tree {
             |_, f| match Passage::of(f, p, way) {
                 Passage::Missed => ControlFlow::Continue(()),
                 Passage::Unclear => ControlFlow::Break(()),
-                Passage::Through { far, turn, sum } => {
+                Passage::Through { far, turn, .. } => {
                     if !(far < piece.from || far > piece.to) {
-                        out.push(Crossing {
-                            at: far,
-                            turn,
-                            slope: sum.abs() / f.cross().len(),
-                        });
+                        out.push(Crossing { at: far, turn });
                     }
                     ControlFlow::Continue(())
                 }
@@ -204,18 +196,6 @@ pub(super) struct Nearest {
     pub out: Point,
 }
 
-/// The thinnest wall and where it is, and at how many places it was measured
-pub(super) struct Thinnest {
-    pub least: Option<(f64, Point)>,
-    pub looked: u64,
-}
-
-/// How straight a line has to go through the far side of a wall. That is 45 degrees, with a little for rounding
-const STRAIGHT: f64 = std::f64::consts::FRAC_1_SQRT_2 - 6.8e-6;
-
-/// How many places of the surface are looked at for thin walls, beside some on every triangle
-const WALL_PLACES: u32 = 30_000;
-
 impl<'a> Shape<'a> {
     pub(super) fn new(solids: Vec<&'a Solid>) -> Self {
         let bounds = solids
@@ -293,139 +273,5 @@ impl<'a> Shape<'a> {
             );
         }
         out
-    }
-
-    /// How thick the wall below a place of the surface is, straight in, or nothing when it is thicker than `most`
-    /// or its far side leans by more than 45 degrees
-    fn wall_below(&self, p: Point, out: Point, most: f64) -> Option<f64> {
-        // the line starts just outside, so that a wall thinner than any step inward is still met
-        let lead = 1e-3;
-        let piece = Span {
-            from: 0.0,
-            to: most + lead,
-        };
-        let mut hits = Vec::new();
-        for s in &self.solids {
-            hits.extend(s.tree.crossings_beside(p.along(out, lead), -out, piece)?);
-        }
-        in_order(&mut hits);
-        let mut depth = 0;
-        for h in hits {
-            // beside an inner corner the start lies in the material next to it, which is left before the surface itself
-            if h.turn < 0 && depth == 0 {
-                continue;
-            }
-            depth += h.turn;
-            if depth == 0 {
-                return (h.slope >= STRAIGHT).then_some(h.at - lead);
-            }
-        }
-        None
-    }
-
-    /// The thinnest wall, all over or in a box, when it is thinner than `most`
-    pub(super) fn thinnest(&self, most: f64, within: Option<Bounds>) -> Thinnest {
-        let whole: f64 = self.triangles().map(|t| t.cross().len()).sum();
-        let count = f64::from(WALL_PLACES);
-        let (mut before, mut done) = (0.0, 0_u32);
-        let mut search = ThinSearch {
-            shape: self,
-            limit: most,
-            found: Thinnest {
-                least: None,
-                looked: 0,
-            },
-            waiting: Vec::new(),
-            room: LEAST_WAITING,
-        };
-        for t in self.triangles() {
-            let (u, v) = t.sides();
-            before += t.cross().len();
-            let mut places = Vec::new();
-            // places spread evenly over the whole surface, and some on every triangle, so that no small dent is missed
-            while done < WALL_PLACES && (f64::from(done) + 0.5) / count * whole < before {
-                let k = f64::from(done);
-                let (r, q) = (
-                    (k * 0.754_877_666_246_692_7 + 0.137) % 1.0,
-                    (k * 0.569_840_290_998_053_2 + 0.291) % 1.0,
-                );
-                let (r, q) = if r + q > 1.0 {
-                    (1.0 - r, 1.0 - q)
-                } else {
-                    (r, q)
-                };
-                places.push(t.at[0].along(u, r).along(v, q));
-                done += 1;
-            }
-            let longest = t.longest();
-            if t.cross().len() < 1e-4 * longest {
-                continue;
-            }
-            let middle = t.at[0].along(u, 1.0 / 3.0).along(v, 1.0 / 3.0);
-            places.push(middle);
-            if longest > 1.0 {
-                places.extend(t.at.map(|q| q.along(middle - q, 0.1)));
-            }
-            let out = t.normal();
-            for p in places {
-                if within.is_none_or(|b| b.holds(p)) {
-                    search.add(p, out);
-                }
-            }
-        }
-        search.finish()
-    }
-}
-
-/// How many places are measured at once at the least and at the most
-const LEAST_WAITING: usize = 256;
-const MOST_WAITING: usize = 1 << 15;
-
-/// Measures walls one after another in many threads
-///
-/// A place is only asked for a wall that is thinner than all before it. A line that is shorter meets fewer edges that leave
-/// it without an answer, so the limit of each place has to be the one that it has when they are measured in order
-struct ThinSearch<'a, 'b> {
-    shape: &'a Shape<'b>,
-    limit: f64,
-    found: Thinnest,
-    waiting: Vec<(Point, Point)>,
-    room: usize,
-}
-
-impl ThinSearch<'_, '_> {
-    fn add(&mut self, p: Point, out: Point) {
-        self.found.looked += 1;
-        self.waiting.push((p, out));
-        if self.waiting.len() >= self.room {
-            self.measure();
-        }
-    }
-
-    fn measure(&mut self) {
-        let mut left = self.waiting.as_slice();
-        while !left.is_empty() {
-            let limit = self.limit;
-            let thinner = |(i, &(p, out)): (usize, &(Point, Point))| {
-                let wall = self.shape.wall_below(p, out, limit);
-                wall.filter(|&x| x < limit)
-                    .map(|x| (i, x, p.along(out, -x / 2.0)))
-            };
-            // all before the first one that is thinner were asked with their own limit, and those behind it are asked again
-            let Some((i, x, at)) = left.par_iter().enumerate().find_map_first(thinner) else {
-                break;
-            };
-            self.limit = x;
-            self.found.least = Some((x, at));
-            left = &left[i + 1..];
-            self.room = LEAST_WAITING;
-        }
-        self.waiting.clear();
-        self.room = (2 * self.room).min(MOST_WAITING);
-    }
-
-    fn finish(mut self) -> Thinnest {
-        self.measure();
-        self.found
     }
 }
