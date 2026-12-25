@@ -256,6 +256,19 @@ fn a_feature_gets_another_place_and_size() {
         told(part.move_feature(&hole, Point3::ORIGIN)).0,
         FaultCode::BadSize
     );
+    let block = Solid::block(mm(20.0), mm(20.0), mm(10.0), Point3::ORIGIN).unwrap();
+    let blind = Drill::blind(at(0.0, 0.0, 5.0), -Direction::Z, mm(2.0), mm(6.0));
+    let blind = block.drill(blind).unwrap();
+    let hole = blind.find_feature(&features().holes()).unwrap();
+    let fault = blind.move_feature(&hole, (mm(0.0), mm(0.0), mm(-5.0)));
+    let fault = fault.unwrap_err();
+    assert_eq!(fault.code, FaultCode::NoWallRoom);
+    assert!(fault.hints[1].contains("drill it through"), "{fault}");
+    assert!(
+        fault.to_string().contains("come out of the part"),
+        "{fault}"
+    );
+
     // the fault names the feature that took the place of the lost one
     let near = "most like it here is the hole, 6 mm, through, 10 mm long, at (-5, 4, 5)";
     for lost in [

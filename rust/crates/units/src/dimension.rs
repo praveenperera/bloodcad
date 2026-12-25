@@ -6,6 +6,9 @@ use std::fmt;
 ///
 /// A force is a mass times a length over a time squared. Angle is a dimension of its own, so an angle is never taken for a
 /// plain number
+///
+/// No exponent goes past [`Dimension::MOST_POWER`], up or down, and no step on the way to a result may either. So brackets can decide
+/// whether a product is taken: with a length to the power of 12, `a * b / b` is refused and `a * (b / b)` is not
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Dimension {
     length: i8,
