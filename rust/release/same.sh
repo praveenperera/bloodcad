@@ -1,7 +1,7 @@
 #!/bin/sh
 # same.sh FOLDER: whether each system made the same files as the first one. FOLDER has a folder for each, as release/try.sh fills it
 set -eu
-# shellcheck source=release/names.sh
+# shellcheck source-path=SCRIPTDIR source=names.sh
 . "$(dirname "$0")/names.sh"
 if [ $# != 1 ]; then echo "usage: release/same.sh FOLDER" >&2; exit 2; fi
 cd "$1"

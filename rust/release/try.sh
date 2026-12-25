@@ -9,7 +9,7 @@ archive=$(full "$1")
 mkdir -p "$2"
 made=$(full "$2")
 cd "$(dirname "$0")/.."
-# shellcheck source=release/names.sh
+# shellcheck source-path=SCRIPTDIR source=names.sh
 . release/names.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -31,16 +31,14 @@ echo "${sum%% *}  $(basename "$archive")" > "$work/server/SHA256SUMS"
 bin=$work/installed
 case $system in
   windows-*)
-    # the lines of docs/install.md, with another folder and a stand-in for the download
-    cat > "$work/install.ps1" <<END
-function Invoke-WebRequest(\$Uri, \$OutFile, [switch]\$UseBasicParsing) {
+    # a stand-in for the download, which the installer finds before the one of PowerShell
+    cat > "$work/run.ps1" <<END
+function Invoke-WebRequest([string]\$Uri, [string]\$OutFile, [switch]\$UseBasicParsing) {
     Copy-Item (Join-Path '$(cygpath -w "$work/server")' (Split-Path \$Uri -Leaf)) \$OutFile -ErrorAction Stop
 }
+& '$(cygpath -w "$PWD/release/install.ps1")' -Version '$version' -To '$(cygpath -w "$bin")'
 END
-    awk '/^```powershell/ { on = 1; next } /^```/ && on { exit } on' docs/install.md |
-      sed "s|\$folder = .*|\$folder = '$(cygpath -m "$bin")'|" >> "$work/install.ps1"
-    grep -q "$(cygpath -m "$bin")" "$work/install.ps1" || stop "docs/install.md names no folder for Windows"
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/install.ps1")" || stop "the lines for Windows fail"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/run.ps1")" || stop "release/install.ps1 fails"
     ;;
   *)
     # shellcheck disable=SC2016 # its own arguments, and not those of this script

@@ -1,7 +1,7 @@
 #!/bin/sh
 # sums.sh FOLDER: writes SHA256SUMS for the archives in FOLDER, if there is exactly one for each system
 set -eu
-# shellcheck source=release/names.sh
+# shellcheck source-path=SCRIPTDIR source=names.sh
 . "$(dirname "$0")/names.sh"
 if [ $# != 1 ]; then echo "usage: release/sums.sh FOLDER" >&2; exit 2; fi
 cd "$1"
