@@ -2,8 +2,9 @@
 How `kernel/boolean/seams.rs` cuts the edges of two solids and puts the parts together again
 
 `pair_stops` splits the stops on a line in the middle and joins the n-th start with the n-th end. It never looks whether there are as many starts as ends, and
-`Rings::fill` stops the program when a point does not start one side of a face and end one. What is proven: neither can go wrong, whatever the answers of `over`,
-`above` and `crossed` are, as long as the same question gets the same answer
+`Rings::fill` refuses the two solids only when no side of a face starts where another one ends. What is proven: neither can go wrong, whatever the answers of `over`,
+`above` and `crossed` are, as long as the same question gets the same answer, and every pair of an edge and a triangle that is not asked about has no crossing.
+`passes_beside`, the search of the tree and the box in `winding` leave pairs out, and nothing here says that they are right to
 -/
 
 namespace Proofs.Cutting

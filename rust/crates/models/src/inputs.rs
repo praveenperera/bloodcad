@@ -2,7 +2,9 @@
 
 use std::ops::RangeInclusive;
 
-use bloodcad::{Angle, Fault, FaultCode, Fit, Length, Quantity, Result, degrees, mm};
+use bloodcad::{
+    Angle, Fault, FaultCode, Fit, Input, InputValue, Length, Quantity, Result, degrees, mm,
+};
 
 /// Sizes by name, such as `width=80mm`. A model takes those that it knows, and
 /// [`Inputs::finish`] refuses what is left
@@ -10,7 +12,7 @@ use bloodcad::{Angle, Fault, FaultCode, Fit, Length, Quantity, Result, degrees, 
 pub struct Inputs {
     given: Vec<(String, String)>,
     /// Every size that a model took, with the value that it got
-    taken: Vec<(String, String)>,
+    taken: Vec<Input>,
 }
 
 impl Inputs {
@@ -33,18 +35,27 @@ impl Inputs {
         })
     }
 
-    fn take<T: ToString>(
+    /// `told` says what the report keeps of a value
+    fn take<T: PartialEq>(
         &mut self,
         name: &str,
         default: T,
+        told: impl FnOnce(&T) -> InputValue,
         read: impl FnOnce(&str) -> Result<T>,
     ) -> Result<T> {
         let place = self.given.iter().position(|(known, _)| known == name);
-        let value = match place {
-            Some(i) => read(&self.given.swap_remove(i).1)?,
-            None => default,
+        let chosen = match place {
+            Some(i) => Some(read(&self.given.swap_remove(i).1)?),
+            None => None,
         };
-        self.taken.push((name.into(), value.to_string()));
+        let is_default = chosen.as_ref().is_none_or(|own| *own == default);
+        let value = chosen.unwrap_or(default);
+        let input = Input::new(name, told(&value));
+        self.taken.push(if is_default {
+            input.as_default()
+        } else {
+            input
+        });
         Ok(value)
     }
 
@@ -55,7 +66,7 @@ impl Inputs {
         default: Length,
         range: RangeInclusive<Length>,
     ) -> Result<Length> {
-        self.take(name, default, |text| {
+        self.take(name, default, measured, |text| {
             within(name, mm(number(name, text, "mm")?), range)
         })
     }
@@ -67,14 +78,15 @@ impl Inputs {
         default: Angle,
         range: RangeInclusive<Angle>,
     ) -> Result<Angle> {
-        self.take(name, default, |text| {
+        self.take(name, default, measured, |text| {
             within(name, degrees(number(name, text, "deg")?), range)
         })
     }
 
     /// A text of 1 to `most` characters
     pub fn text(&mut self, name: &str, default: &str, most: usize) -> Result<String> {
-        self.take(name, default.into(), |text| {
+        let told = |text: &String| InputValue::Text(text.clone());
+        self.take(name, default.into(), told, |text| {
             if (1..=most).contains(&text.chars().count()) {
                 Ok(text.into())
             } else {
@@ -88,15 +100,25 @@ impl Inputs {
         let find = |text: &str| among.iter().find(|(known, _)| *known == text);
         let names: Vec<&str> = among.iter().map(|(known, _)| *known).collect();
         let refused = || bad(name, &format!("it is one of {}", names.join(", ")));
-        let chosen = self.take(name, default.to_string(), |text| {
+        let told = |name: &String| InputValue::Choice(name.clone());
+        let chosen = self.take(name, default.to_string(), told, |text| {
             find(text).map(|_| text.into()).ok_or_else(refused)
         })?;
         find(&chosen).map(|&(_, value)| value).ok_or_else(refused)
     }
 
-    /// `on` or `off`
+    /// `true`/`false`, `on`/`off`, or `yes`/`no`
     pub fn switch(&mut self, name: &str) -> Result<bool> {
-        self.choice(name, "off", &[("off", false), ("on", true)])
+        self.take(
+            name,
+            false,
+            |&is_on| InputValue::Switch(is_on),
+            |text| match text.trim() {
+                "false" | "off" | "no" => Ok(false),
+                "true" | "on" | "yes" => Ok(true),
+                _ => Err(bad(name, "it is one of true, false, on, off, yes, no")),
+            },
+        )
     }
 
     /// A class of fit
@@ -105,16 +127,20 @@ impl Inputs {
     }
 
     /// Every size with its value, for the report. Fails when one was given that no model took
-    pub fn finish(self) -> Result<Vec<(String, String)>> {
+    pub fn finish(self) -> Result<Vec<Input>> {
         match self.given.first() {
             None => Ok(self.taken),
             Some((name, _)) => {
-                let known: Vec<&str> = self.taken.iter().map(|(known, _)| &known[..]).collect();
+                let known: Vec<&str> = self.taken.iter().map(Input::name).collect();
                 let reason = format!("the model has no such size, only {}", known.join(", "));
                 Err(bad(name, &reason))
             }
         }
     }
+}
+
+fn measured<T: Copy + Into<Quantity>>(value: &T) -> InputValue {
+    InputValue::Quantity((*value).into())
 }
 
 fn bad(name: &str, reason: &str) -> Fault {
@@ -139,4 +165,42 @@ where
     let near = if value > most { most } else { least };
     let reason = format!("{value} is outside of its range from {least} to {most}");
     Err(bad(name, &reason).measured(value, near))
+}
+
+#[cfg(test)]
+mod tests {
+    use bloodcad::{FaultCode, InputValue};
+
+    use super::Inputs;
+
+    #[test]
+    fn a_switch_records_a_boolean_input_value() {
+        let mut default_inputs = Inputs::parse::<&str>([]).unwrap();
+        assert!(!default_inputs.switch("tails").unwrap());
+        let recorded = default_inputs.finish().unwrap();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].value(), &InputValue::Switch(false));
+        assert!(recorded[0].is_default());
+
+        for (text, wanted, is_default) in [
+            ("on", true, false),
+            ("true", true, false),
+            ("yes", true, false),
+            ("off", false, true),
+            ("false", false, true),
+            ("no", false, true),
+        ] {
+            let mut inputs = Inputs::parse([format!("tails={text}")]).unwrap();
+            assert_eq!(inputs.switch("tails").unwrap(), wanted, "{text}");
+            let recorded = inputs.finish().unwrap();
+            assert_eq!(recorded[0].value(), &InputValue::Switch(wanted), "{text}");
+            assert_eq!(recorded[0].is_default(), is_default, "{text}");
+        }
+
+        let mut bad_inputs = Inputs::parse(["tails=maybe"]).unwrap();
+        assert_eq!(
+            bad_inputs.switch("tails").unwrap_err().code,
+            FaultCode::OutOfRange
+        );
+    }
 }

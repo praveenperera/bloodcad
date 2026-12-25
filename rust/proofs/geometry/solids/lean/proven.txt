@@ -8,6 +8,7 @@ crates/kernel/src/boolean/seams.rs pair_stops 45d8741583847c02 Cutting:split_is_
 crates/kernel/src/boolean/seams.rs run 4851a14fccce3ac1 Cutting:along_balances Cutting:corner_has_two
 crates/kernel/src/boolean/seams.rs traces 2295dacc58339553 Cutting:line_balances Cutting:crossing_has_two
 crates/kernel/src/boolean/seams.rs trace 230c4a034fd0476a Cutting:line_balances
+crates/kernel/src/boolean/seams.rs keep_whole 38f7fb330816345b Cutting:corner_has_two
 crates/kernel/src/boolean/seams.rs fill 7d3c76f896368d4e Cutting:crossing_has_two Cutting:corner_has_two
 crates/kernel/src/boolean/cross.rs pierce 1d4ad1c88bafae3f Cutting:same_from_both
 crates/kernel/src/boolean/clean.rs link bcf404b9c2aff425 Edits:untangle_closed
@@ -16,4 +17,3 @@ crates/kernel/src/boolean/clean.rs swap_edge 36663958105ae496 Edits:swap_closed
 crates/kernel/src/boolean/clean/merge.rs close_edge d108ffec8060873d Edits:moved_closed Edits:edge_closed
 crates/kernel/src/boolean/clean/untangle.rs untangle a09328bb0b07e9c5 Edits:untangle_closed Edits:back_to_back_closed
 crates/kernel/src/solid.rs part_fans#1 864d5b7c1277ad7d Edits:one_fan_each
-crates/kernel/src/solid.rs part_fans#2 ebebd62d98a6d589 Edits:one_fan_each

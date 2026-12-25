@@ -37,6 +37,13 @@ Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, 
   tolerance count with what they do to the place of the ball, so some of these rounds are refused
 - **A round goes on around the blunt end of a thread ridge.** Blood refuses it. The corner is one of the curved corners above, and at 110
   places in it the round is less than 0.015 mm off the lower of both balls
+- **An edge ends where one of its two faces ends**, and so do faces that are moved, opened or thickened. Blood goes on over every bend of
+  less than 20 degrees, also onto another flat face. In a part from a file, whose faces are not known, it stays that way. Rims with 18 or
+  more flat walls get exact corners for that reason, and a fifth of the triangles. Walls and offsets still take one corner point for both
+  faces there, as Blood does. A thin fan between them made more of the random walls fail
+- **Wide corners.** A ball in the corner of three faces can leave an edge at a place behind the corner, as beside the cut corner of a cube.
+  Blood refuses that. Here the tool goes on from there to where the edge begins. Of 590 random convex bodies and their cavities, 309 were
+  refused for that reason and 1 is now, and all others match their exact bounds in 400 directions
 - **A search ends.** `RollingBall::at` in Blood can run forever where the ball finds no way, and stops here after 30 steps
 - The back of a tool is judged by whole patches of the result and not by single triangles, so a step as thin as a facet is no fault
 
@@ -106,6 +113,7 @@ them.
   that had to leave out, so a check that needs it more exact answers `not_clear`
 - **Large trees are split another way**, as in the rest of the kernel, so some hulls of many facets come in another order. With the split of
   Blood, 300 of 300 random walls from a grid have the same triangles
+- **Chosen faces end at an edge**, see "an edge ends" above
 - Walls from a grid use the cube root of the kernel. One of 48 steps differs by one unit in the last place for that reason
 
 ### Known limits
@@ -191,6 +199,14 @@ draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull
 - **Refusals say what was missed.** `FacesMissed` of a lap, `Degenerate` for a polyhedron with too few points or faces, `TooLarge` for a
   bevel. A lap that runs out of its budget says so and does not claim that the tongue cannot follow the wall
 - A hand is `Hand` and not a flag, a lap has its three gaps in `LapGaps`, and options are structs with the values of Blood as defaults
+- **A thread cutter is in step with its rod.** The cutter of Blood reaches past its hole by 1% of the pitch and takes its groove along, so one
+  flank loses that much of the gap, and more goes to the facets. A fine thread touched its rod. Here the groove stays where the rod has it,
+  and the facets of the cutter lie around the true thread, so half of the clearance is left between all flanks
+- **Refusals name limits that work.** The length of a piece between two sharp corners was 0.1% too short to be taken. Where several bends or
+  pieces are refused, the radius or length is enough for all of them. The pitch at which the coils of a spring
+  touch took the neighbor for a straight wire, which was up to 0.2% of the wire too little for a coil hardly wider than it
+- **Smooth sweeps with equal outlines.** Blood divides by how far two outlines are apart to find the rings between them. For equal ones that is
+  the rounding of the last digits, so most of these sweeps were refused with `TooFine`
 
 ### Known limits
 
@@ -243,3 +259,20 @@ under other face numbers, and 151 differ. And
 | Pipes with round crotches | 4 | 4 | 2, see "rounded pipes" |
 
 Trees are split another way here, see above. These runs used the split of Blood, which changes the order of facets and nothing else
+
+## Sketches, shadows and scanned outlines
+
+| Blood | Rust (`kernel/src`) | State |
+| --- | --- | --- |
+| `sketch` | `sketch.rs`, `sketch/solve.rs` | see "rules" |
+| `sketch_shadow` | `shadow.rs`, `drawing/seen.rs` | same method |
+| `sketch_wire`, `Sheet.wires`, `Solid.sheet` | `sheet/wires.rs` | same method |
+| `path_noisy` | `path/noisy.rs`, `path/noisy/{band,beziers}.rs` | same method. Of 900 random rows of points 717 come out bit for bit, the others within 3e-10 mm |
+| `path_text` | `path/svg.rs` | same |
+
+Models use these through `bloodcad`: `Sketch`, `SketchRule`, `Solid::{shadow, outline}`, `Wire::{area_inside, near_points, ring_near_points}`,
+`Loop::near_points`, `Path::near_points` and `Drawing::svg_path`. [docs/sketches.md](docs/sketches.md) shows them.
+
+### Changed on purpose
+
+- **Rules of a sketch are values.** `SketchRule` has a case for each rule, and a conflict gives back the rule that is farthest from being met

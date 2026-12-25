@@ -10,7 +10,7 @@ use crate::fault::{Fault, FaultCode, FaultPlace, Result, coded};
 use crate::place::{Direction, Plane};
 use crate::point::Point3;
 use crate::solid::Solid;
-use crate::wire::{Wire, in_mm, inner};
+use crate::wire::{Wire, copied, in_mm};
 
 /// A smooth surface from points or curves. It has no thickness, so it is no solid yet
 ///
@@ -145,10 +145,10 @@ impl FreeSurface {
             end: how.end.into(),
             start_pull: how.start_pull,
             end_pull: how.end_pull,
-            guides: inner(&how.guides),
+            guides: copied(&how.guides),
             bulge: how.bulge.in_mm(),
         };
-        kernel::FreeSurface::loft(&inner(outlines), &options)
+        kernel::FreeSurface::loft(outlines.iter().map(|w| &w.0), &options)
             .map(Self)
             .map_err(|e| match e.kind {
                 FreeformErrorKind::Bulges { by } => {
@@ -271,7 +271,7 @@ impl From<&PatchOptions> for kernel::PatchOptions {
     fn from(o: &PatchOptions) -> Self {
         Self {
             points: in_mm(&o.points),
-            guides: inner(&o.guides),
+            guides: copied(&o.guides),
             facing: o.facing.map(|d| d.0),
         }
     }

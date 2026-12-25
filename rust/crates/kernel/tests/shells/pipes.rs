@@ -64,3 +64,14 @@ fn a_pipe_that_ends_in_an_oval_sharper_than_its_wall_gets_that_wall() {
     }
     assert!(inner > 200, "{inner}");
 }
+
+#[test]
+fn a_wall_around_a_pipe_from_round_to_oval_has_no_bubbles_at_its_rim() {
+    let pipe = pipe(12.0, [7.0, 13.0], 40.0, Tolerance::new(0.02, 10.0).unwrap());
+    let open = faces_at(&pipe, &[ORIGIN, up_to(40.0)]);
+    // a bubble would be a second shell
+    let made = shaped(pipe.shell_around(&open, 2.4, STANDARD), 1, 0);
+    let grown = made.bounds().size() - pipe.bounds().size();
+    assert_near(grown.z, 0.0, 1e-9);
+    assert!(grown.x > 4.0 && grown.y > 4.0, "{grown:?}");
+}

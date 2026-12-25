@@ -1,8 +1,11 @@
 //! Parts of a design, and the bodies in them
 
+mod bed;
+mod paint;
+
 use std::sync::Arc;
 
-use bloodcad_kernel::{self as kernel, V2};
+use bloodcad_kernel::{self as kernel, FaceName, V2};
 use bloodcad_units::{Area, Length, Typed};
 
 use crate::bounds::Bounds3;
@@ -18,22 +21,36 @@ use crate::printer::{Fit, Gap};
 use crate::relief::{Relief, check_relief};
 use crate::require::{GAP_WITHIN, GapLimits};
 use crate::solid::Solid;
+use crate::split::Whole;
 
-/// A piece of a part in a filament of its own, such as the letters on a sign
+pub(crate) use bed::check_bed;
+
+/// A piece of a part, such as the letters on a sign in a filament of their own
 #[derive(Clone, Debug)]
 pub struct Body {
     name: Name,
     solid: Solid,
+    /// The one of its inside, if it is painted
     filament: Option<Filament>,
+    /// The filaments of its faces, if there are several
+    paint: Option<paint::Paint>,
 }
 
 impl Body {
     /// A body in one filament. It lies where it belongs in the part
-    pub fn new(name: &str, solid: &Solid, filament: &Filament) -> Result<Self> {
+    ///
+    /// With `None` it prints with the filament of its part, from
+    /// [`Part::with_filament`]. When the part has none either, the slicer takes its first slot
+    pub fn new<'a>(
+        name: &str,
+        solid: &Solid,
+        filament: impl Into<Option<&'a Filament>>,
+    ) -> Result<Self> {
         Ok(Self {
             name: Name::new(name)?,
             solid: solid.clone(),
-            filament: Some(filament.clone()),
+            filament: filament.into().cloned(),
+            paint: None,
         })
     }
 
@@ -43,14 +60,7 @@ impl Body {
             name,
             solid: Solid(solid),
             filament,
-        }
-    }
-
-    /// The same body in another shape, such as after a move
-    pub(crate) fn with_solid(&self, solid: kernel::Solid) -> Self {
-        Self {
-            solid: Solid(Arc::new(solid)),
-            ..self.clone()
+            paint: None,
         }
     }
 
@@ -64,7 +74,8 @@ impl Body {
         &self.solid
     }
 
-    /// What it prints with, if somebody chose it
+    /// What it prints with, if somebody chose it. That of a painted body is the one of its inside, and
+    /// [`filaments`](Self::filaments) has those of its faces too
     pub fn filament(&self) -> Option<&Filament> {
         self.filament.as_ref()
     }
@@ -76,8 +87,13 @@ impl Digested for Body {
             name,
             solid,
             filament,
+            paint,
         } = self;
         d.all(&[name, solid, filament]);
+        // a body in one filament is written as it always was
+        if let Some(paint) = paint {
+            paint.digest_into(d);
+        }
     }
 }
 
@@ -90,6 +106,17 @@ pub enum Supports {
     FromBed,
     /// Nowhere
     Off,
+}
+
+impl Supports {
+    /// Its name in the files of an export
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Everywhere => "everywhere",
+            Self::FromBed => "from-bed",
+            Self::Off => "off",
+        }
+    }
 }
 
 impl Digested for Supports {
@@ -113,6 +140,17 @@ pub enum Brim {
     Off,
 }
 
+impl Brim {
+    /// Its name in the files of an export, with the width in mm beside
+    pub(crate) fn told(self) -> (&'static str, Option<f64>) {
+        match self {
+            Self::Auto => ("auto", None),
+            Self::Width(wide) => ("width", Some(wide.in_mm())),
+            Self::Off => ("off", None),
+        }
+    }
+}
+
 impl Digested for Brim {
     fn digest_into(&self, d: &mut Digester) {
         match self {
@@ -132,7 +170,12 @@ pub(crate) enum Make {
     /// Bodies that print as one object
     Bodies(Vec<Body>),
     /// Pieces that go together again, with at least one seam
-    Split { whole: Solid, seams: Vec<Seam> },
+    Split {
+        whole: Solid,
+        seams: Vec<Seam>,
+        /// The turns of the first pieces, in place of the common one
+        prints: Vec<Move>,
+    },
 }
 
 /// Where a part goes on the plates
@@ -169,6 +212,8 @@ impl Digested for Berth {
 #[derive(Clone, Debug)]
 pub(crate) struct PartOptions {
     pub(crate) print: Move,
+    /// The face that `print` lays on the bed, if the part was turned that way
+    pub(crate) bed: Option<FaceName>,
     pub(crate) place: Move,
     pub(crate) berth: Berth,
     pub(crate) pieces: usize,
@@ -191,6 +236,7 @@ impl Default for PartOptions {
     fn default() -> Self {
         Self {
             print: Move::NONE,
+            bed: None,
             place: Move::NONE,
             berth: Berth::Anywhere,
             pieces: 1,
@@ -211,6 +257,7 @@ impl Digested for PartOptions {
     fn digest_into(&self, d: &mut Digester) {
         let Self {
             print,
+            bed,
             place,
             berth,
             pieces,
@@ -224,6 +271,12 @@ impl Digested for PartOptions {
             brim,
             relief,
         } = self;
+        // a part without one is written as it always was
+        if let Some(face) = bed {
+            d.text("bed");
+            d.text(face.feature_name());
+            d.text(&face.to_string());
+        }
         d.all(&[
             print,
             place,
@@ -280,6 +333,7 @@ impl Part {
             name: Name::new(name)?,
             solid: solid.clone(),
             filament: None,
+            paint: None,
         };
         Self::made(name, Make::Bodies(vec![body]))
     }
@@ -331,6 +385,7 @@ impl Part {
             Make::Split {
                 whole: whole.clone(),
                 seams,
+                prints: Vec::new(),
             },
         )
     }
@@ -370,10 +425,40 @@ impl Part {
     }
 
     /// Turns it from the way it was modeled to the way it prints. Its height does not matter, since
-    /// the lowest point always goes to the bed
+    /// the lowest point always goes to the bed. [`with_bed`](Self::with_bed) names the face that lies
+    /// there instead
     pub fn with_print(&self, turn: impl Into<Move>) -> Result<Self> {
         let turn = self.rigid(turn.into())?;
+        if self.0.options.bed.is_some() {
+            // one that leaves the part as it was modeled asks for nothing
+            return if turn == Move::NONE {
+                Ok(self.clone())
+            } else {
+                Err(self.two_ways())
+            };
+        }
         Ok(self.with(|o| o.print = turn))
+    }
+
+    /// Turns for the pieces of a split part, in the order of their numbers. Each counts in place of the
+    /// common turn or face for the bed, and pieces without one keep that. The last call counts
+    ///
+    /// Loose pins always print upright. Only the design knows how many pieces there are, so its report
+    /// says when there are more turns than that
+    pub fn with_prints(&self, turns: Vec<Move>) -> Result<Self> {
+        let turns = turns.into_iter().map(|turn| self.rigid(turn));
+        let turns: Vec<Move> = turns.collect::<Result<_>>()?;
+        let mut data = (*self.0).clone();
+        match &mut data.make {
+            Make::Split { prints, .. } => *prints = turns,
+            Make::Bodies(_) if turns.is_empty() => {}
+            Make::Bodies(_) => {
+                let reason = "only the pieces of a split part have turns of their own";
+                let fault = self.refused(FaultCode::BadOptions, reason);
+                return Err(fault.hint("turn the whole part with `print`"));
+            }
+        }
+        Ok(Self(Arc::new(data)))
     }
 
     /// Moves it from where it was modeled to its place in the finished object
@@ -547,12 +632,22 @@ impl Part {
         }
     }
 
-    /// The cut solid with its seams and the filament of its pieces, or None for a part that stays
-    /// whole
-    pub(crate) fn cut(&self) -> Option<(&Solid, &[Seam], Option<&Filament>)> {
+    /// What there is to cut, or None for a part that stays whole
+    pub(crate) fn cut(&self) -> Option<Whole<'_>> {
         match &self.0.make {
             Make::Bodies(_) => None,
-            Make::Split { whole, seams } => Some((whole, seams, self.0.filament.as_ref())),
+            Make::Split {
+                whole,
+                seams,
+                prints,
+            } => Some(Whole {
+                name: self.name(),
+                solid: &whole.0,
+                filament: self.0.filament.as_ref(),
+                seams,
+                options: self.options(),
+                prints,
+            }),
         }
     }
 
@@ -576,9 +671,18 @@ impl Digested for Part {
                 d.text("bodies");
                 self.bodies().digest_into(d);
             }
-            Make::Split { whole, seams } => {
+            Make::Split {
+                whole,
+                seams,
+                prints,
+            } => {
                 d.text("split");
                 d.all(&[whole, seams, filament]);
+                // a part without them is written as it always was
+                if !prints.is_empty() {
+                    d.text("prints");
+                    prints.digest_into(d);
+                }
             }
         }
         options.digest_into(d);

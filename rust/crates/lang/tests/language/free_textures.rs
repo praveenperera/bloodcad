@@ -93,6 +93,43 @@ let made = box(width: whole.size().x, depth: whole.size().y, height: slant, cent
 }
 
 #[test]
+fn the_skew_of_a_slanted_surface_is_told() {
+    let row = |j: i32| {
+        let spot = |i: i32| {
+            at(
+                5.0 * f64::from(i) + 3.0 * f64::from(j),
+                10.0 * f64::from(j),
+                0.5 * f64::from(i * (6 - i)),
+            )
+        };
+        (0..7).map(spot).collect()
+    };
+    let rows: Vec<Vec<Point3>> = (0..3).map(row).collect();
+    let sheet = FreeSurface::through(&rows, SurfaceOptions::default()).unwrap();
+    let wall = sheet.with_thickness(mm(2.0), WallSide::Back).unwrap();
+    let on = sheet.skin_at(0.5, 0.5, mm(0.0)).unwrap();
+    let texture = Texture::new(TextureSpan::Width(mm(10.0)), mm(8.0));
+    let raised = wall.raised_free_texture(&map(), &on, texture).unwrap();
+    // the columns lean by 3 mm on 10 mm
+    assert!(raised.skew > degrees(10.0), "{:?}", raised.skew);
+    let slanted = SHEET.replace("5mm * i,", "5mm * i + 3mm * j,");
+    assert_ne!(slanted, SHEET);
+    assert_same(
+        &format!(
+            "{slanted}let raised = wall.raised_free_texture(map, on, span: .Width(10mm), height: 8mm)?
+let made = box(width: 1mm, depth: 1mm, height: 1mm * (raised.skew() / 1deg), center: (0mm, 0mm, 0mm))?"
+        ),
+        &Solid::block(
+            mm(1.0),
+            mm(1.0),
+            mm(1.0) * (raised.skew / degrees(1.0)),
+            at(0.0, 0.0, 0.0),
+        )
+        .unwrap(),
+    );
+}
+
+#[test]
 fn a_texture_that_does_not_fit_is_a_fault() {
     let beyond = "sheet.skin_at(along: 1.5, up: 0.5, height: 0mm)";
     assert_caught(SHEET, beyond, "BadSize");

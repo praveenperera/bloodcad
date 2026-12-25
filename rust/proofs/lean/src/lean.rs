@@ -37,17 +37,22 @@ fn parts(folder: &Path, name: &str) -> Result<Vec<String>> {
     Ok(all)
 }
 
-/// Checks everything that needs Lean
-pub(crate) fn check(folders: &Folders) -> Result<()> {
-    // nobody would look at a part that is not imported
-    let imports = fs::read_to_string(folders.proofs.join("Proofs.lean"))?;
-    for part in parts(&folders.proofs.join("Proofs"), "Proofs")? {
+/// Fails when `Proofs.lean` in a folder leaves out a part, as nobody would look at that one
+pub(crate) fn ensure_all_imported(folder: &Path) -> Result<()> {
+    let imports = fs::read_to_string(folder.join("Proofs.lean"))?;
+    for part in parts(&folder.join("Proofs"), "Proofs")? {
         let line = format!("import {part}");
         ensure!(
             imports.lines().any(|l| l == line),
             "`Proofs.lean` has no `{line}`"
         );
     }
+    Ok(())
+}
+
+/// Checks everything that needs Lean
+pub(crate) fn check(folders: &Folders) -> Result<()> {
+    ensure_all_imported(&folders.proofs)?;
     let (is_good, said) = lake(&folders.proofs, &["build", "Proofs", "Audit", "examples"])?;
     ensure!(is_good, "Lean finds a mistake:\n{said}");
     // the audit is a part of the build and speaks only when it runs, so that it is asked again

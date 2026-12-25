@@ -3,7 +3,7 @@
 use super::error::{DetailError, DetailErrorKind};
 use super::stretch::MOST_OF_RADIUS;
 use super::tool::{Floor, Tool};
-use crate::error::ShapeError;
+use crate::error::{ShapeError, ShapeErrorKind};
 use crate::profile::Profile;
 use crate::skin::turned::triangle_middle;
 use crate::skin::{Base, Skin, Span, Unrolled, segment_near};
@@ -77,7 +77,16 @@ impl Solid {
         let usual = tool_past(|space, _| (space.length() / 2.0).min(BEHIND_WALL));
         let tool = match usual {
             // barely behind the wall there is more room between the sides
-            Err(e) if is_from_depth(&e) => tool_past(|_, crest| crest).map_err(|_| e)?,
+            Err(e) if is_from_depth(&e) => tool_past(|_, crest| crest).map_err(|next| {
+                if matches!(
+                    next.kind,
+                    DetailErrorKind::Shape(ShapeErrorKind::OverBudget(_))
+                ) {
+                    next
+                } else {
+                    e
+                }
+            })?,
             usual => usual?,
         };
         let left = tool.engrave(self, Floor::Open)?;

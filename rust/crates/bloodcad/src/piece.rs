@@ -1,22 +1,28 @@
 //! Parts as they print, which is what files hold and checks look at
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::fmt;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use bloodcad_kernel::{self as kernel, Affine, ORIGIN, Painted, in_parallel, v3};
-
 use bloodcad_units::{Length, Volume};
 
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::filament::{Color, Filament};
 use crate::name::Name;
-use crate::part::{Body, Part, PartOptions};
+use crate::part::{Body, Brim, Part, PartOptions, Supports, check_bed};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
 use crate::report::{Answer, Subject, Verdict};
 use crate::require::PartFit;
-use crate::split::Whole;
+use crate::text::{plain, size_text};
+use crate::walls::{WALL_TIME, Walls};
+
+/// The slot that OrcaSlicer takes for a body without a filament
+const UNCHOSEN_SLOT: u32 = 1;
 
 /// Bodies look like this when nobody said which color their filament has
 pub(crate) const PLAIN_COLOR: Color = Color::rgb(154, 154, 154);
@@ -60,11 +66,27 @@ pub(crate) struct Piece {
     pub(crate) before: Option<Unrelieved>,
 }
 
+/// Deferred wall search for one printed piece, shared across clones
+struct WallSearch {
+    lying: Arc<kernel::Solid>,
+    found: OnceLock<Walls>,
+}
+
+impl fmt::Debug for WallSearch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.found.get() {
+            Some(walls) => walls.fmt(f),
+            None => f.write_str("Unmeasured"),
+        }
+    }
+}
+
 /// One object that prints: a whole part, or a piece or a loose pin of a split one
 ///
 /// [`Verified::pieces`](crate::Verified::pieces) and [`Refused::pieces`](crate::Refused::pieces)
 /// list them
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PrintedPiece {
     /// Its name in the files and the report
     pub name: Name,
@@ -75,6 +97,102 @@ pub struct PrintedPiece {
     pub size: Point3,
     /// The volume of its facets
     pub volume: Volume,
+    /// The filament slots that it prints with, in order. A body without a filament counts as slot 1,
+    /// which OrcaSlicer takes then
+    pub slots: Vec<u32>,
+    /// How much narrower its first layer is on each side, for a part with a relief that takes
+    /// something away
+    pub relief: Option<Length>,
+    /// The supports that its files ask for. None leaves them to the settings of the slicer
+    pub supports: Option<Supports>,
+    /// The brim that its files ask for. None leaves it to the settings of the slicer
+    pub brim: Option<Brim>,
+    /// Exact wall search, computed once on demand under its own non-fatal time limit
+    walls: Arc<WallSearch>,
+}
+
+impl PrintedPiece {
+    /// Its thinnest wall and a sharp edge, from the exact search of the kernel. For a piece with a
+    /// relief they are about its shape without that, since the step around the first layer is no
+    /// wall
+    ///
+    /// Computed once on demand under an inner time limit so an early wall search yields
+    /// [`Walls::NotKnown`] without refusing a verified design. An outer budget's deadline or stop
+    /// signal still stops the search promptly and is never cached
+    pub fn walls(&self) -> &Walls {
+        self.walls_within(WALL_TIME)
+    }
+
+    /// Computes and caches the wall summary under a chosen inner time limit unless an outer budget
+    /// stopped the search
+    pub(crate) fn walls_within(&self, time: Duration) -> &Walls {
+        if let Some(found) = self.walls.found.get() {
+            return found;
+        }
+        match Walls::of_within(&self.walls.lying, time) {
+            Ok(found) => self.walls.found.get_or_init(|| found),
+            Err(limit) if kernel::check_budget().is_ok() => {
+                self.walls.found.get_or_init(|| Walls::not_known(limit))
+            }
+            Err(limit) => Walls::from_limit(limit),
+        }
+    }
+}
+
+impl PartialEq for PrintedPiece {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.plate == other.plate
+            && self.size == other.size
+            && self.volume == other.volume
+            && self.slots == other.slots
+            && self.relief == other.relief
+            && self.supports == other.supports
+            && self.brim == other.brim
+            && self.walls() == other.walls()
+    }
+}
+
+/// Measures the walls of every piece in parallel before writing a report
+pub(crate) fn measure_walls(pieces: &[PrintedPiece]) {
+    in_parallel(pieces, |piece| {
+        piece.walls();
+    });
+}
+
+/// A line for a person, with all but the name in it when nothing was asked of the slicer
+impl fmt::Display for PrintedPiece {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let size = size_text(self.size.into());
+        write!(f, "{}: {size}, {:.1} mm3", self.name, self.volume.in_mm3())?;
+        if let Some(plate) = self.plate {
+            write!(f, ", plate {plate}")?;
+        }
+        let slots: Vec<String> = self.slots.iter().map(ToString::to_string).collect();
+        write!(f, ", filament {}", slots.join(" and "))?;
+        if let Some(relief) = self.relief {
+            let width = plain(relief.in_mm());
+            write!(f, ", first layer {width} mm narrower on each side")?;
+        }
+        match self.supports {
+            None => {}
+            Some(Supports::Everywhere) => f.write_str(", supports everywhere")?,
+            Some(Supports::FromBed) => f.write_str(", supports from the bed")?,
+            Some(Supports::Off) => f.write_str(", supports off")?,
+        }
+        match self.brim {
+            None => {}
+            Some(Brim::Auto) => f.write_str(", automatic brim")?,
+            Some(Brim::Width(wide)) => write!(f, ", brim {} mm wide", plain(wide.in_mm()))?,
+            Some(Brim::Off) => f.write_str(", brim off")?,
+        }
+        let of = if self.relief.is_some() {
+            "without the narrower first layer, "
+        } else {
+            ""
+        };
+        write!(f, ", {of}{}", self.walls())
+    }
 }
 
 /// Everything of a design that prints, with what the seams of split parts add to its checks
@@ -89,7 +207,9 @@ pub(crate) struct PieceSet {
 }
 
 impl PieceSet {
-    /// The pieces with their plates, in the order of the parts
+    /// The pieces with their plates and what else a person wants to know, in the order of the parts
+    ///
+    /// Does not search walls here; each piece measures its walls once on demand
     pub(crate) fn printed(&self, plates: Option<&Plates>) -> Vec<PrintedPiece> {
         let mut found: Vec<Option<usize>> = vec![None; self.pieces.len()];
         for laid in plates.into_iter().flat_map(Plates::iter).flatten() {
@@ -103,6 +223,14 @@ impl PieceSet {
                 plate,
                 size: piece.lying.bounds().size().into(),
                 volume: Volume::mm3(piece.lying.volume()),
+                slots: piece.slots(),
+                relief: piece.before.as_ref().map(|b| b.width),
+                supports: piece.options.supports,
+                brim: piece.options.brim,
+                walls: Arc::new(WallSearch {
+                    lying: Arc::clone(piece.without_step_arc()),
+                    found: OnceLock::new(),
+                }),
             })
             .collect()
     }
@@ -113,6 +241,8 @@ impl PieceSet {
 pub(crate) struct Unrelieved {
     /// The way it prints, on z = 0
     pub(crate) lying: Arc<kernel::Solid>,
+    /// Its bodies before the relief, each lying the way it prints
+    pub(crate) bodies: Vec<Body>,
     /// How much narrower the first layer is now on each side
     pub(crate) width: Length,
 }
@@ -129,6 +259,7 @@ impl Piece {
         options: &PartOptions,
         printer: &Printer,
     ) -> Result<Self> {
+        check_bed(&name, bodies, options)?;
         let whole = Self::laid(name, part, bodies, options, None)?;
         let Some(step) = options.relief.and_then(|relief| relief.step(printer)) else {
             return Ok(whole);
@@ -142,17 +273,17 @@ impl Piece {
         // cut before the turn too, and for the same reason
         let tool = tool.moved(back).step("relief")?;
         let narrow = |b: &Body| {
-            let cut = b.solid().kernel().cut(&tool).map_err(|e| {
+            b.without(&tool).map_err(|e| {
                 let what = format!("part {}, body {}, relief", whole.name, b.name());
                 Fault::of_shape(&what, e)
-            })?;
-            Ok(b.with_solid(cut))
+            })
         };
         let bodies: Vec<Body> = bodies.iter().map(narrow).collect::<Result<_>>()?;
         let narrowed = Self::laid(whole.name, part, &bodies, options, Some(whole.drop))?;
         Ok(Self {
             before: Some(Unrelieved {
                 lying: whole.lying,
+                bodies: whole.bodies,
                 width: step.width(),
             }),
             ..narrowed
@@ -172,13 +303,13 @@ impl Piece {
         let step = "print";
         let turned = model.moved(options.print.0).step(step)?;
         let drop = drop.unwrap_or_else(|| Affine::shift(v3(0.0, 0.0, -turned.bounds().low.z)));
-        let lay = |s: &kernel::Solid| s.moved(options.print.0)?.moved(drop);
+        let lay = |b: &Body| b.moved(options.print.0)?.moved(drop);
         let to_bed = options.print.0.then(drop);
         Ok(Self {
             modeled: bodies.to_vec(),
             bodies: bodies
                 .iter()
-                .map(|b| Ok(b.with_solid(lay(b.solid().kernel()).step(step)?)))
+                .map(|b| lay(b).step(step))
                 .collect::<Result<_>>()?,
             lying: Arc::new(turned.moved(drop).step(step)?),
             placed: Arc::new(model.moved(options.place.0).step("place")?),
@@ -192,11 +323,29 @@ impl Piece {
         })
     }
 
+    /// The filament slots of its bodies, each once and in order
+    fn slots(&self) -> Vec<u32> {
+        let mut slots = BTreeSet::new();
+        for body in &self.bodies {
+            let used = body.filaments();
+            if used.is_empty() {
+                slots.insert(UNCHOSEN_SLOT);
+            } else {
+                slots.extend(used.into_iter().map(Filament::slot));
+            }
+        }
+        slots.into_iter().collect()
+    }
+
     /// The piece the way it prints, without the step of a relief
     ///
     /// The first layer spreads over that step again, so nothing hangs there. All other questions are
     /// for `lying`
     pub(crate) fn without_step(&self) -> &kernel::Solid {
+        self.without_step_arc()
+    }
+
+    fn without_step_arc(&self) -> &Arc<kernel::Solid> {
         self.before.as_ref().map_or(&self.lying, |b| &b.lying)
     }
 }
@@ -219,19 +368,14 @@ pub(crate) fn undone(m: Affine) -> Affine {
 /// piece
 fn joined(part: &Name, bodies: &[Body]) -> Result<(Arc<kernel::Solid>, Colors)> {
     if let [only] = bodies {
-        let color = only.filament().map(Filament::color);
-        return Ok((only.solid().0.clone(), Colors::One(color)));
+        return Ok((only.solid().0.clone(), only.colors()));
     }
     // a union gives a face without a color that of the other solid, so these get one that no
     // filament has
     let marker = unused_color(bodies);
     let mut all: Vec<(Painted, &Name)> = bodies
         .iter()
-        .map(|b| {
-            let color = b.filament().map_or(marker, Filament::color);
-            let painted = b.solid().kernel().painted().with_color(color.into());
-            (painted, b.name())
-        })
+        .map(|b| (b.colored(marker), b.name()))
         .collect();
     // two neighbors at a time, so that a large body does not take part in every step
     while all.len() > 1 {
@@ -271,7 +415,7 @@ fn joined(part: &Name, bodies: &[Body]) -> Result<(Arc<kernel::Solid>, Colors)> 
 /// A color that none of the filaments has
 fn unused_color(bodies: &[Body]) -> Color {
     let is_free = |c: &Color| {
-        let mut used = bodies.iter().filter_map(Body::filament);
+        let mut used = bodies.iter().flat_map(Body::filaments);
         *c != PLAIN_COLOR && !used.any(|f| f.color() == *c)
     };
     let mut colors = (0..=u8::MAX).map(|blue| Color {
@@ -301,7 +445,7 @@ impl PieceSet {
     /// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
     pub(crate) fn first_color(&self) -> Option<Color> {
         let bodies = self.pieces.iter().flat_map(|p| &p.bodies);
-        let mut filaments = bodies.filter_map(Body::filament);
+        let mut filaments = bodies.flat_map(Body::filaments);
         let first = filaments.find(|f| f.slot() == 1)?;
         Some(first.color())
     }
@@ -311,14 +455,7 @@ impl Part {
     /// The pieces of the part, for the printer of the design
     pub(crate) fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
-        if let Some((whole, seams, filament)) = self.cut() {
-            let whole = Whole {
-                name: self.name(),
-                solid: &whole.0,
-                filament,
-                seams,
-                options: self.options(),
-            };
+        if let Some(whole) = self.cut() {
             whole.split_into(printer, &mut out)?;
         } else {
             let name = self.name();

@@ -20,5 +20,5 @@ fn tub(length: Length, depth: Length, bottom: Length, radius: Length, foot: Leng
     let tall = height - bottom + if bottom > 0mm { 1mm } else { 0mm }
     let block = box(width: length, depth, height: tall, center: (0mm, 0mm, bottom + tall / 2))?
     let round = block.fillet(edges().along(Z), radius)?
-    round.fillet(edges().beside(faces().facing(-Z)), radius: foot)
+    round.fillet(edges().beside(faces().flat().facing(-Z)), radius: foot)
 }

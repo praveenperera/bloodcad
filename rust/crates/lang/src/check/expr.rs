@@ -3,8 +3,7 @@
 use std::rc::Rc;
 
 use super::fit::listed_hint;
-use super::{Checked, Checker, Faults, Steps, Told, Typed, article};
-use crate::asks::given_up;
+use super::{Checked, Checker, Faults, IfUnread, Loop, Steps, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
 use crate::kinds::{
@@ -384,7 +383,13 @@ impl Checker<'_> {
 
     fn let_step(&mut self, binding: &Binding, steps: &mut Steps) {
         let value = self.binding_value(binding);
+        let start = self.body.locals.len();
         self.bind(&binding.target, value, steps, binding.value.span);
+        for own in &mut self.body.locals[start..] {
+            if own.if_unread == IfUnread::Tell {
+                own.if_unread = IfUnread::TellOfLet;
+            }
+        }
     }
 
     /// Gives names to a value or to its parts
@@ -418,9 +423,6 @@ impl Checker<'_> {
                             let code = part(from.clone());
                             if !name.is_nothing() {
                                 self.keep(name, Typed { ty, code }, steps);
-                            } else if ty.must_use().is_some() {
-                                let code = code.map(|code| given_up(&ty, code, name.span));
-                                steps.drop_value(code);
                             }
                         }
                     }
@@ -1066,6 +1068,20 @@ impl Checker<'_> {
     // loops
 
     fn for_each(&mut self, step: &For, want: Option<&Type>, span: Span) -> Checked {
+        let end = match (&step.guard, &step.source) {
+            (Some(guard), _) => guard.span,
+            (None, Series::Range { to, .. }) => to.span,
+            (None, Series::List(list)) => list.span,
+        };
+        let own = Loop {
+            start: self.body.locals.len(),
+            head: span.to(end),
+            has_state: step.state.is_some(),
+        };
+        self.looped(step, own, want, span)
+    }
+
+    fn looped(&mut self, step: &For, whole: Loop, want: Option<&Type>, span: Span) -> Checked {
         self.in_block(|own| {
             let mut around = Steps::default();
             let (element, rounds) = match own.source(&step.source, &mut around) {
@@ -1073,6 +1089,8 @@ impl Checker<'_> {
                 Err(Told) => (Err(Told), None),
             };
             let state = step.state.as_ref().map(|(name, start)| own.state(name, start, want, &mut around));
+            // what stands before the rounds runs once, and a name in there is not one of each round
+            own.body.loops.push(whole);
             let each_round = own.in_block(|own| {
                 let mut inner = Steps::default();
                 let place = match &step.target {
@@ -1089,6 +1107,7 @@ impl Checker<'_> {
                 };
                 body.map(|body| (body, inner, guard.flatten()))
             });
+            own.body.loops.pop();
             let (body, inner, guard) = each_round?;
             let rounds = rounds.filter(|_| !inner.broken).map(|(round, count)| Rounds { round, count, inner, guard, span });
             let (ty, code) = match state {

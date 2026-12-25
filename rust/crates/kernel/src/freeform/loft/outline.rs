@@ -1,6 +1,7 @@
 //! An outline or a guide of a loft by the share of its length, and by the way that all of them share
 
 use crate::around::{best_corner, best_start};
+use crate::budget::Limit;
 use crate::curve::by_place;
 use crate::error::ShapeErrorKind::OutOfReach;
 use crate::freeform::error::{FreeformError, FreeformErrorKind::Doubled};
@@ -148,15 +149,15 @@ impl Outline {
     }
 
     /// How far the corners of this outline have to turn to lie closest to those of the one before
-    pub(super) fn corner_turn(&self, before: &Self, shares: &[f64]) -> usize {
+    pub(super) fn corner_turn(&self, before: &Self, shares: &[f64]) -> Result<usize, Limit> {
         let first: Vec<V3> = shares.iter().map(|&s| before.along(s)).collect();
         let second: Vec<V3> = self.corners.iter().map(|&c| self.along(c)).collect();
-        best_corner(&first, &second, before.normal, |_| true).unwrap_or(0)
+        Ok(best_corner(&first, &second, before.normal, |_| true)?.unwrap_or(0))
     }
 
     /// The share of this outline that lies closest to the start of the one before, over the whole
     /// way around
-    pub(super) fn closest_start(&self, before: &Self, start: f64) -> f64 {
+    pub(super) fn closest_start(&self, before: &Self, start: f64) -> Result<f64, Limit> {
         const PLACES: u32 = 256;
         let round = |o: &Self| -> Vec<V3> {
             (0..PLACES)
@@ -164,9 +165,9 @@ impl Outline {
                 .collect()
         };
         // here the outline before is the one that starts somewhere, so it turns the other way
-        let turn = best_start(&round(self), &round(before), before.normal * -1.0);
+        let turn = best_start(&round(self), &round(before), before.normal * -1.0)?;
         let share = start + turn;
-        share - share.floor()
+        Ok(share - share.floor())
     }
 
     /// Where a guide comes closest to the outline

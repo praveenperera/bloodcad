@@ -306,13 +306,13 @@ fn a_funnel_is_open_from_its_mouth_to_its_spout() {
     let funnel = made.design().parts()[0].bodies()[0].solid().clone();
     let size = funnel.bounds().size();
     assert_eq!([size.x, size.y], [mm(80.0); 2]);
-    assert!((size.z - mm(0.75 * 66.0 + 25.0)).abs() < mm(1e-9));
+    assert!((size.z - mm(0.75 * 80.0 - 0.6 * 14.0 + 25.0)).abs() < mm(1e-9));
     // the spout alone is a ring, whose facets take less than a hundredth of it
     let ring = PI * (49.0 - 5.4 * 5.4) * 25.0;
     let mouth = 80.0 * 80.0 - 76.8 * 76.8;
     let volume = volumes(&made)[0];
     assert!(
-        volume > ring * 0.99 && volume < ring + mouth * 49.5,
+        volume > ring * 0.99 && volume < ring + mouth * 51.6,
         "{volume}"
     );
     // a rod goes all the way through, and touches nothing
@@ -320,6 +320,24 @@ fn a_funnel_is_open_from_its_mouth_to_its_spout() {
     let fault = funnel.common(&rod).unwrap_err();
     assert_eq!(fault.code, bloodcad::FaultCode::NothingLeft);
     assert_eq!(exported(&made).len(), 1);
+}
+
+#[test]
+fn a_funnel_prints_without_supports_at_every_end_of_the_range() {
+    for width in ["width=40", "width=160"] {
+        for spout in ["spout=10", "spout=30"] {
+            for wall in ["wall=1.2", "wall=3"] {
+                let made = made::<Funnel>(&[width, spout, wall]);
+                let report = made.report();
+                let hangs = report
+                    .answers
+                    .iter()
+                    .find(|own| own.id() == "overhang:funnel")
+                    .expect("every part is asked for its overhang");
+                assert!(!hangs.is_warning, "{width} {spout} {wall}: {}", hangs.text);
+            }
+        }
+    }
 }
 
 #[test]

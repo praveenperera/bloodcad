@@ -2,13 +2,13 @@
 
 use crate::edge::blend::{CornerSkin, SkinBorder, SkinRoom};
 use crate::edge::corner::{EdgeCorner, Patch};
-use crate::edge::cut::{AROUND, out_weld, swing};
+use crate::edge::cut::{AROUND, EdgeCut, out_weld, swing};
 use crate::edge::error::Flaw;
 use crate::edge::work::Turn;
 use crate::error::{ShapeError, ShapeErrorKind::InsideOut};
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::{Id, PointId, Table, Triangle, id};
-use crate::plane::Direction;
+use crate::plane::{Axis, Direction};
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::sweep::Soup;
@@ -461,12 +461,16 @@ impl EdgeTool {
         turn: Turn,
     ) -> Result<Vec<Option<Ring>>, Flaw> {
         match &c.patch {
-            Patch::Even { radius, tip } => {
+            Patch::Even {
+                radius,
+                tip,
+                behind,
+            } => {
                 let ball = PatchBall {
                     center: c.center,
                     radius: *radius,
                 };
-                let rings = self.even_patch(c, ball, *tip, facets);
+                let rings = self.even_patch(c, behind, (ball, *tip), facets);
                 Ok(rings.into_iter().map(Some).collect())
             }
             Patch::Free { turns, up } => FreePatch {
@@ -479,10 +483,22 @@ impl EdgeTool {
         }
     }
 
-    fn even_patch(&mut self, c: &EdgeCorner, ball: PatchBall, tip: V3, facets: usize) -> Vec<Ring> {
+    fn even_patch(
+        &mut self,
+        c: &EdgeCorner,
+        behind: &[Option<EdgeCut>],
+        (ball, tip_place): (PatchBall, V3),
+        facets: usize,
+    ) -> Vec<Ring> {
         let n = c.sides.len();
-        let over: Vec<(PointId, PointId)> = c
+        // the sections where the ball leaves the edges
+        let at_ball: Vec<&EdgeCut> = c
             .cuts
+            .iter()
+            .zip(behind)
+            .map(|(cut, behind)| behind.as_ref().unwrap_or(cut))
+            .collect();
+        let over: Vec<(PointId, PointId)> = at_ball
             .iter()
             .map(|cut| {
                 (
@@ -491,28 +507,51 @@ impl EdgeTool {
                 )
             })
             .collect();
-        let mut rings: Vec<Ring> = Vec::with_capacity(n);
-        for (i, cut) in c.cuts.iter().enumerate() {
-            let (touch, outer) = over[i];
-            let (far, far_outer) = over[(i + n - 1) % n];
-            let mut ring = vec![touch];
-            for k in 1..facets {
-                ring.push(self.point(cut.on_round(k, facets)));
-            }
-            let ridge = self.point(cut.outer_corner());
-            ring.extend([far, far_outer, ridge, outer]);
-            rings.push(ring);
-        }
-        let tip_place = tip;
-        let tip = self.point(tip);
+        // without the outer corner, which only counts where an edge begins
+        let arcs: Vec<Vec<PointId>> = at_ball
+            .iter()
+            .enumerate()
+            .map(|(i, cut)| {
+                let mut arc = vec![over[i].0];
+                for k in 1..facets {
+                    arc.push(self.point(cut.on_round(k, facets)));
+                }
+                arc.push(over[(i + n - 1) % n].0);
+                arc
+            })
+            .collect();
+        let rings: Vec<Ring> = (0..n)
+            .map(|i| {
+                let outer = [over[(i + n - 1) % n].1, over[i].1];
+                match &behind[i] {
+                    None => {
+                        let mut ring = arcs[i].clone();
+                        ring.extend([outer[0], self.point(c.cuts[i].outer_corner()), outer[1]]);
+                        ring
+                    }
+                    Some(_) => {
+                        let ring = self.ring(&c.cuts[i].ring(facets));
+                        self.lead(&arcs[i], outer, &ring, (ball, tip_place));
+                        ring
+                    }
+                }
+            })
+            .collect();
+        let tip = self.point(tip_place);
         for i in 0..n {
-            let (here, next) = (rings[i][facets + 2], rings[(i + 1) % n][facets + 2]);
-            self.soup.quad([over[i].1, here, tip, next]);
+            let (own, next) = (&rings[i], &rings[(i + 1) % n]);
+            // an edge that begins farther on has points of its own there
+            let around = [own[facets + 3], own[facets + 2], tip, next[facets + 2]];
+            let around = around.into_iter().chain([next[facets + 1]]);
+            let around: Vec<PointId> = around.filter(|&p| p != over[i].1).collect();
+            for w in around.windows(2) {
+                self.soup.triangle([over[i].1, w[0], w[1]]);
+            }
         }
         // from the contact before each edge to the one after it
-        let arcs: Vec<Vec<PointId>> = rings
-            .iter()
-            .map(|r| r[..=facets].iter().rev().copied().collect())
+        let arcs: Vec<Vec<PointId>> = arcs
+            .into_iter()
+            .map(|arc| arc.into_iter().rev().collect())
             .collect();
         let touch: Vec<PointId> = over.iter().map(|o| o.0).collect();
         let surface = if ball.radius > 0.0 {
@@ -530,6 +569,46 @@ impl EdgeTool {
         self.fan_patch(&touch, &arcs, ball);
         self.mark(Place::On(round));
         rings
+    }
+
+    /// The piece of a tool from the place behind a corner where a ball leaves an edge up to the
+    /// ring where that edge begins
+    ///
+    /// `outer` are the points over the right and the left end of the arc of the ball
+    fn lead(
+        &mut self,
+        arc: &[PointId],
+        outer: [PointId; 2],
+        ring: &[PointId],
+        (ball, tip): (PatchBall, V3),
+    ) {
+        let last = arc.len() - 1;
+        let [right, left] = outer;
+        let ends = [arc[last], arc[0], ring[0], ring[last]];
+        let surface = if ball.radius > 0.0 {
+            let way = self.soup.points[ring[0]] - self.soup.points[arc[0]];
+            Surface::Cylinder {
+                axis: Axis {
+                    through: ball.center,
+                    direction: Direction::of_unit(way.unit()),
+                },
+                radius: ball.radius,
+                hollow: true,
+            }
+        } else {
+            self.flat_through(&ends, tip).unwrap_or(Surface::Free)
+        };
+        let round = self.name(surface);
+        for i in 0..last {
+            self.soup.quad([arc[i], arc[i + 1], ring[i + 1], ring[i]]);
+        }
+        self.mark(Place::On(round));
+        let old = self.soup.triangles.len();
+        self.soup
+            .quad([arc[last], right, ring[last + 1], ring[last]]);
+        self.soup.quad([left, arc[0], ring[0], ring[last + 3]]);
+        self.mark(Place::Behind(round));
+        self.hide(old);
     }
 
     /// The plane through some points, with the material of the tool at `inside`. `None` where they lie

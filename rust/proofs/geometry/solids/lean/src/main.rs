@@ -25,7 +25,7 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 
 /// The tests of the kernel that tie the proofs to the code
 const TIES: [&str; 2] = [
-    "boolean::pieces::pieces_of_a_cut_triangle_lie_the_right_way_round",
+    "boolean::pieces::pieces_cover_a_cut_triangle_as_often_as_its_outline_does",
     "boolean::clean::merge::ties::edits_are_those_of_the_proofs_and_keep_the_surface_closed",
 ];
 
@@ -88,19 +88,31 @@ fn heard(command: &mut Command) -> Result<(bool, String)> {
     ))
 }
 
+/// What `cargo` needs to run one test of the kernel
+fn words_of(test: &str) -> [&str; 7] {
+    [
+        "test",
+        "-p",
+        "bloodcad-kernel",
+        "--lib",
+        "--",
+        "--exact",
+        test,
+    ]
+}
+
 /// Runs one test of the kernel of a workspace. Fails when it is not there
-fn tie(command: &mut Command, rust: &Path, test: &str) -> Result<(bool, String)> {
-    let words = ["test", "-p", "bloodcad-kernel", "--lib", "--", "--exact"];
-    let run = command.args(words).arg(test).current_dir(rust);
-    let (is_good, said) = heard(run)?;
+fn tie(command: &mut Command, rust: &Path) -> Result<(bool, String)> {
+    let (is_good, said) = heard(command.current_dir(rust))?;
     ensure!(
         said.contains("running 1 test"),
-        "`{test}` did not run:\n{said}"
+        "the test did not run:\n{said}"
     );
     Ok((is_good, said))
 }
 
 fn check_lean(folders: &Folders) -> Result<()> {
+    lean::ensure_all_imported(&folders.proofs)?;
     let (is_good, said) = lean::lake(&folders.proofs, &["build", "Proofs", "Audit"])?;
     ensure!(is_good, "Lean finds a mistake:\n{said}");
     // the audit speaks only when it runs, so it is asked again
@@ -131,7 +143,8 @@ fn main() -> Result<()> {
         }
         Part::Ties => {
             for test in TIES {
-                let (is_good, said) = tie(&mut Command::new("cargo"), &folders.rust, test)?;
+                let mut cargo = Command::new("cargo");
+                let (is_good, said) = tie(cargo.args(words_of(test)), &folders.rust)?;
                 ensure!(is_good, "`{test}` fails:\n{said}");
                 println!("holds: {test}");
             }

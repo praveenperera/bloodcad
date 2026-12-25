@@ -134,7 +134,7 @@ No check knows whether a part is strong, or whether a hole is where you wanted i
 | `box(40mm, 30mm, 5mm)` | Refused: sizes need their names | `box(width: 40mm, depth: 30mm, height: 5mm, center: (0mm, 0mm, 0mm))?` |
 | `box(..)` without a place | Refused: `box` needs its `center`, and `cylinder` and `cone` need `at`, the middle of their foot | `at: (0mm, 0mm, 0mm)` |
 | `rectangle(width, depth)` | Refused: a flat drawing has `width` along x and `height` along y | `rectangle(width, height: depth)?` |
-| `let b = ..` in a loop, to change the `b` outside | A warning, and **the shape outside stays as it was** | `for x in places with b = b { .. }` |
+| `let b = ..` in a loop, to change the `b` outside | Refused: the shape outside stays as it was | `for x in places with b = b { .. }` |
 | `body.moved(..)?` on a line of its own | Refused: it changes nothing | `let body = body.moved(..)?` |
 | Two shapes that are a little apart, or meet in an edge alone | Refused: they are two bodies | Let them reach 1 mm into each other |
 | A cutter that ends just below the surface | **No word about it:** a thin skin closes the hole | Let it stick out by 1 mm |

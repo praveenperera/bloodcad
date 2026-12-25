@@ -49,7 +49,13 @@ fn main() -> bloodcad::Result<()> {
 
 ## How even a wall is
 
-- Every place on the new surface is at the thickness from the old one, up to the usual 0.01 mm of facets on both sides
+- The corners of the facets on the new surface are at the thickness from the old one. The middle of a facet over a round face or a
+  rounded edge is closer, by up to half a percent of the thickness, which is 0.01 mm at 2 mm and 0.05 mm at 10 mm. Where sharp
+  edges meet in a corner it can be 0.04 mm closer at any thickness
+- The sides of a plate from `thicken` go on along the faces beside it, so it lies flush with them and is no straight prism. Beside a face that
+  turns by less than 20 degrees they stand upright on the edge. The end of a wall from `shell_around` beside an open face does the same
+- A face ends at the next edge, however little the one behind it leans. Only a face that goes on without an edge, as a round into its walls, is
+  taken with it
 - Where two faces bend by less than 30 degrees, their walls meet in a corner without a round. It stands out by up to 4 percent of the
   thickness
 - A wall that cannot be even is refused. The fault has the place, how thick the wall would be there, and the call that can still build it
@@ -59,6 +65,9 @@ fn main() -> bloodcad::Result<()> {
 - `no_wall_room` means that the wall is too thick for the part. Use a thinner one
 - `no_exact_wall` means that the faces of the part do not give this wall, as where they bend more sharply than it is thick. `any_shell`,
   `any_hollow`, `any_shell_around` and `any_offset` try the exact way first and a grid after it
+- A shoulder that meets a neck, or any round part on another, can leave ledges of a few thousandths of a mm2 between the facets of the two.
+  They look along the axis as well, so `faces().facing(Direction::Z)` opens them too, and there is no wall there. Open one face, as with
+  `topology()?.first_face(&top, Order::Largest)?`, or turn the whole outline in one step
 - A grid rounds what comes from it by its cells, about a quarter of the thickness. `WallWay::Grid` says how far off that is, and how far
   the parts reach that are too narrow for it. Checks that need it more exact answer `not_clear`
 - Round edges after the hollow is made, or choose rounds that are larger than the wall. A round smaller than the wall leaves a sharp edge

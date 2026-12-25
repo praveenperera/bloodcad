@@ -8,13 +8,14 @@ use super::shape::{SPECK, Shape};
 use crate::mesh::Triangle;
 use crate::point::Point;
 use crate::text::{brief, spot};
+use crate::trig::{atan2, sin_cos};
 
 /// An angle may miss what is asked by this many degrees, with a little for rounding
 const TURN_NEAR: f64 = TURN_WITHIN + 1e-3;
 
 /// The angle between two directions, in degrees
 fn apart(a: Point, b: Point) -> f64 {
-    a.cross(b).len().atan2(a.dot(b)) * 180.0 / PI
+    atan2(a.cross(b).len(), a.dot(b)) * 180.0 / PI
 }
 
 /// How far a direction is off, where flat pieces of a curved face may be turned against the curve by `bend`
@@ -37,12 +38,12 @@ impl Corner {
     /// Places that have to be on the surface: `d` leads from the corner into the material, and `side` along the faces.
     /// `half` is half of the angle between them
     fn places(self, p: Point, d: Point, side: Point, half: f64) -> [Point; 3] {
-        let (sin, cos) = half.sin_cos();
+        let (sin, cos) = sin_cos(half);
         match self {
             Self::Round(r) => {
                 let middle = p.along(d, r / sin);
                 let on = |part: f64| {
-                    let (x, y) = (part * (PI / 2.0 - half)).sin_cos();
+                    let (x, y) = sin_cos(part * (PI / 2.0 - half));
                     middle.along(d, -r * y).along(side, r * x)
                 };
                 let end = p
@@ -68,7 +69,7 @@ impl Shape<'_> {
         let near = within + SPECK;
         let n = self.nearest(p);
         let half = angle * PI / 360.0;
-        let (sin, cos) = half.sin_cos();
+        let (sin, cos) = sin_cos(half);
         let there = format!("at {}", spot(p));
         let measured = || {
             // how far the surface is from the corner tells the size of both shapes
@@ -105,7 +106,7 @@ impl Shape<'_> {
         let (e, g) = (d.across(), d.cross(d.across()));
         let mut best = (f64::INFINITY, p);
         for k in 0..36 {
-            let (a, b) = (f64::from(k) * PI / 36.0).sin_cos();
+            let (a, b) = sin_cos(f64::from(k) * PI / 36.0);
             let side = (e * b).along(g, a);
             let mut worst = (0.0, p);
             for q in [side, -side]

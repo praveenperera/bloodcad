@@ -3,23 +3,33 @@
 use std::f64::consts::PI;
 
 use super::asked::Travel;
-use super::meet::Moved;
+use super::meet::{Moved, UNSEEN};
 use crate::mesh::{DEEP, Triangle};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::text::brief;
 use crate::tree::{Inside, Tree};
 
+/// The widest ball that may fit into both parts somewhere on a way that is told as free, in mm
+pub(super) const PROMISED: f64 = 0.02;
+
 /// The movement between two looks near a place where parts touch, or are as close as they may get, in mm
 ///
-/// This is what makes `free` a proof. The largest ball that fits into both parts changes its width by at most half of the
-/// movement, up and down again. So where none of 0.01 mm fits at two looks, none of 0.02 mm fits at any time between them,
-/// and a smallest gap is kept up to 0.01 mm
-const STRIDE: f64 = 0.02;
+/// The step from two looks to the time between them is proven: the largest ball that fits into both parts changes its width
+/// by at most half of the movement, up and down again. So where nothing wider than [`UNSEEN`] fits at two looks, nothing
+/// wider than [`PROMISED`] fits at any time between them, and a smallest gap is kept but for half of this.
+///
+/// That a look sees everything wider than [`UNSEEN`] holds for parts without dents, for the reason that `shared.rs` gives.
+/// Beside a dent it is tried out on random parts, and nothing proves it
+const STRIDE: f64 = 2.0 * (PROMISED - UNSEEN);
 
 /// How many pairs of faces one line compares before it looks at places twice as far apart. From then on it can only find
 /// that parts meet, and not that they do not
 const MOST_WORK: u64 = 30_000_000;
+
+/// Why nobody knows whether parts overlap that touch
+pub(super) const TOO_MANY: &str =
+    "They touch at so many places that not all of them could be looked at for an overlap";
 
 /// How closely a line looks
 pub(super) struct Pace {
@@ -33,6 +43,8 @@ pub(super) struct Pace {
     pub passed: f64,
     /// The share of the way at which the first movement began that was too long for a proof
     pub since: f64,
+    /// The first share of the way at which a look did not come to an end
+    pub lost: f64,
 }
 
 impl Pace {
@@ -42,6 +54,7 @@ impl Pace {
         most: MOST_WORK,
         passed: 0.0,
         since: f64::INFINITY,
+        lost: f64::INFINITY,
     };
 
     /// Counts how many pairs of faces were compared
@@ -57,13 +70,22 @@ impl Pace {
     /// Notes that parts moved so far from a share of the way on without a look
     pub(super) fn pass(&mut self, share: f64, moved: f64) {
         self.passed = self.passed.max(moved);
-        if moved > STRIDE * 1.001 {
+        if moved > STRIDE {
             self.since = self.since.min(share);
         }
     }
 
-    /// What stays unknown about the way up to a share of it when parts moved too far between two looks for a proof
+    /// Notes that a look at a share of the way could not tell whether parts overlap
+    pub(super) fn lose(&mut self, share: f64) {
+        self.lost = self.lost.min(share);
+    }
+
+    /// What stays unknown about the way up to a share of it, when parts moved too far between two looks for a proof or a look
+    /// did not come to an end
     pub(super) fn doubt(&self, until: f64) -> Option<String> {
+        if self.lost <= until {
+            return Some(TOO_MANY.to_owned());
+        }
         (self.since < until).then(|| {
             format!(
                 "To look at all of it closely takes too long, so a contact that is shorter than {} mm of movement can be \
@@ -736,6 +758,7 @@ impl Rings {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod proven;
 
 #[cfg(test)]

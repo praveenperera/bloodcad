@@ -409,6 +409,9 @@ pub(super) fn open_judge(seed: u64) -> SkinVerdict {
             v.refused = Some(e);
             let is_right = match e.kind {
                 DetailErrorKind::OffFace => fate != Fate::Made,
+                DetailErrorKind::Blocked => {
+                    matches!(case.top, Top::Neck { .. }) && fate != Fate::Made
+                }
                 kind => is_size(kind),
             };
             if !is_right {

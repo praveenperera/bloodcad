@@ -6,12 +6,12 @@ use bloodcad_kernel::{
     Affine2, BoxPosition, DetailError,
     DetailErrorKind::{self, OverlapsItself, Shape, TooDeep, TooSteep},
     Direction, Loop, Path, Profile, RectanglePosition, RingOptions, ShapeErrorKind, Skin, Solid,
-    SpaceCurve, Tolerance, V2, V3, Wire, block, revolve, torus,
+    SpaceCurve, SweepOptions, Tolerance, V2, V3, Wire, block, revolve, sweep, torus,
     trig::{atan2, cos, hypot, sin, sin_cos, sin_cos_degrees},
     v2, v3,
 };
 
-use super::made::{ball, pointed, radius_of, upright};
+use super::made::{assert_one_body, assert_sound, ball, pointed, radius_of, upright};
 use super::turned::barrel;
 use crate::support::{assert_at, assert_near};
 
@@ -249,6 +249,28 @@ fn a_wire_goes_around_the_tube_of_a_ring_as_often_as_its_path_is_long() {
     assert_near(last.z, 0.0, 1e-5);
     assert_near(radius_of(last), 11.0, 1e-5);
     assert_near(atan2(last.y, last.x), 5.0 / 11.0, 1e-6);
+}
+
+#[test]
+fn a_rod_follows_a_wire_on_a_face() {
+    // a rib along a helix, half sunk into the part
+    let part = upright(10.0, 30.0);
+    let climb = line(v2(-15.0, -8.0), v2(15.0, 8.0));
+    let way = climb.on_skin(&on(&part, v3(0.0, -10.0, 15.0))).unwrap();
+    let round = Profile::new(Loop::circle(1.0).unwrap()).unwrap();
+    let rod = sweep(&round, &way, &SweepOptions::default()).unwrap();
+    assert_sound(&rod);
+    // a line of 34 mm, as the sides of the drawing are 30 and 16 mm
+    assert_near(rod.volume(), 34.0 * PI, 0.6);
+    let ribbed = part.union(&rod).unwrap();
+    assert_one_body(&ribbed, &part);
+    assert!(ribbed.volume() > part.volume() + 40.0);
+    // the middle of the rod runs on the face, so its crest is 1 mm outside of it
+    for (_, p) in places(&way, 24).skip(1).take(23) {
+        let out = v3(p.x, p.y, 0.0).unit();
+        let crest = ribbed.nearest(p + out * 5.0).unwrap();
+        assert_near(radius_of(crest), 11.0, 0.02);
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@ use super::shares::matched_loops;
 use super::smooth::SmoothWalls;
 use super::{Section, any_meet, loft};
 use crate::affine::Affine;
+use crate::budget::Limit;
 use crate::bulge::{Bulge, LOFT_BULGE, LoftReach, Ring};
 use crate::error::{ShapeError, ShapeErrorKind::OutOfReach};
 use crate::profile::facets_apart;
@@ -138,7 +139,7 @@ impl TurnedSections {
         let places = match options.course {
             LoftCourse::Smooth { bulge } if rows.len() > 2 => {
                 let walls = SmoothWalls::through(rows)?;
-                if let Some(b) = self.bulge(&outline, &walls, tips.map(|t| t.is_some()), bulge) {
+                if let Some(b) = self.bulge(&outline, &walls, tips.map(|t| t.is_some()), bulge)? {
                     return Err(SweepError::Bulges { at: b.at, by: b.by });
                 }
                 walls.rows(&outline, options.tolerance)?
@@ -165,7 +166,7 @@ impl TurnedSections {
         walls: &SmoothWalls,
         [start_tip, end_tip]: [bool; 2],
         allowed: f64,
-    ) -> Option<Bulge> {
+    ) -> Result<Option<Bulge>, Limit> {
         let last = walls.rings.len() - 1;
         let is_tip = |k: usize| k == 0 && start_tip || k == last && end_tip;
         let rings: Vec<Ring<'_>> = walls
@@ -186,9 +187,9 @@ impl TurnedSections {
         for k in 0..last {
             let poles = walls.poles(k);
             let beside_tip = is_tip(k) || is_tip(k + 1);
-            reach.look(poles.each_ref().map(Vec::as_slice), beside_tip, allowed);
+            reach.look(poles.each_ref().map(Vec::as_slice), beside_tip, allowed)?;
         }
-        reach.beyond(allowed)
+        Ok(reach.beyond(allowed))
     }
 
     /// Samples every section with the same number of points per loop
@@ -228,7 +229,7 @@ impl TurnedSections {
             let facets = counts.iter().map(|c| c[i].clone()).collect();
             for (flat, own) in flats
                 .iter_mut()
-                .zip(matched_loops(&chain, facets, walls, &places))
+                .zip(matched_loops(&chain, facets, walls, &places)?)
             {
                 flat.push(own);
             }

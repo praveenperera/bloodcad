@@ -149,6 +149,32 @@ impl Solid {
             && is_edge(k)
     }
 
+    /// Whether both faces beside a side go on beside another one that leaves its end
+    pub(crate) fn faces_go_on(&self, h: Side, k: Side) -> bool {
+        let pair = self.pair();
+        self.face_goes_on(h, k) && self.face_goes_on(pair[k], pair[h])
+    }
+
+    /// Whether the face to the left of a side goes on without an edge to the left of another one,
+    /// which leaves the corner where the first one arrives
+    ///
+    /// The surfaces tell. Where one is not known, as in a solid from a file, the facets around the
+    /// corner have to
+    fn face_goes_on(&self, a: Side, b: Side) -> bool {
+        let faces = self.faces();
+        let [f, g] = [a, b].map(|h| faces.of[h.triangle()]);
+        if f == g {
+            return true;
+        }
+        let at = self.corner(b);
+        let outward = [f, g].map(|f| faces.surfaces[f].outward_beside(at).map(Direction::vector));
+        if let [Some(a), Some(b)] = outward {
+            return a.dot(b) > 0.0 && a.cross(b).len() < FLAT_EDGE;
+        }
+        let between = self.sector(b, a);
+        between.into_iter().skip(1).all(|k| self.runs_on(k))
+    }
+
     /// Whether the surface goes on over a side without an edge
     pub(crate) fn runs_on(&self, h: Side) -> bool {
         self.is_smooth(h) && self.true_bulge(h).is_none_or(|turn| turn.abs() < FLAT_EDGE)

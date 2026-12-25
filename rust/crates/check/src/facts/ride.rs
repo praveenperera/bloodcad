@@ -7,7 +7,7 @@ use super::found::{Finding, Found, Verdict};
 use super::meet::{Apart, Meeting, Moved};
 use super::model::{Member, Model};
 use super::shape::upward;
-use super::steps::{Drift, Flow, MOST_TURN, Pace, Reach, Rings, Room, SHORT};
+use super::steps::{Drift, Flow, MOST_TURN, Pace, Reach, Rings, Room, SHORT, TOO_MANY};
 use crate::mesh::Triangle;
 use crate::place::Place;
 use crate::point::{Bounds, Point};
@@ -125,6 +125,10 @@ impl<'a> Couple<'a> {
                 at: still.point(x.at),
                 ..x
             }),
+            Meeting::Unsure(x) => Meeting::Unsure(Apart {
+                at: still.point(x.at),
+                ..x
+            }),
             Meeting::Overlap(p) => Meeting::Overlap(still.point(p)),
         }
     }
@@ -209,6 +213,28 @@ impl<'a> Couple<'a> {
 struct Ride<'a> {
     riders: Vec<Rider<'a>>,
     pairs: Vec<(usize, usize)>,
+}
+
+impl Ride<'_> {
+    /// Two that share material before anything moves, as the question that is asked of parts at rest finds it
+    ///
+    /// That one counts far smaller balls than a movement does, and it also takes an edge that goes through a face as one. So
+    /// it tells of a little that parts are pressed into each other, and it would tell of more that a look had missed
+    fn pressed(&self, model: &Model) -> Option<String> {
+        let (a, b) = self
+            .pairs
+            .iter()
+            .map(|&(i, j)| (&self.riders[i], &self.riders[j]))
+            .find(|(a, b)| model.is_pressed(a, b))?;
+        Some(pressed(a.name, b.name))
+    }
+}
+
+fn pressed(a: &str, b: &str) -> String {
+    format!(
+        "{a} and {b} share material already before anything moves. It is less than a movement counts, but nothing is told \
+         about parts that are in each other"
+    )
 }
 
 /// The share of the way between two looks at most, where parts are close to each other
@@ -325,6 +351,19 @@ impl Model {
         solids.iter().map(rider).collect()
     }
 
+    /// Whether two share material before anything moves, by the test for parts at rest
+    fn is_pressed(&self, a: &Rider, b: &Rider) -> bool {
+        let ask = || {
+            let place = a.before.then(b.before.back());
+            a.member.solid.clashes(place, &b.member.solid, 0.0)
+        };
+        if a.before == Place::AS_IT_IS && b.before == Place::AS_IT_IS {
+            self.pressed.of(a.number, b.number, ask)
+        } else {
+            ask()
+        }
+    }
+
     pub(super) fn gap(&self, pair: &Pair, room: Limit, when: &[Move]) -> Found {
         let places = self.places(when);
         let pairs: Vec<[(String, Vec<usize>); 2]> = match pair {
@@ -354,7 +393,7 @@ impl Model {
         } else {
             f64::INFINITY
         };
-        let mut bad = Vec::new();
+        let (mut bad, mut doubt) = (Vec::new(), None);
         let mut closest: Option<(f64, String)> = None;
         for [a, b] in &pairs {
             let name = format!("{} and {}", a.0, b.0);
@@ -365,7 +404,14 @@ impl Model {
                     match Couple::new(p, q).meeting(0.0, until) {
                         Meeting::Clear => {}
                         Meeting::Close(x) => least = Some(x),
+                        Meeting::Unsure(x) => {
+                            least = Some(x);
+                            doubt.get_or_insert(format!("{name}: {TOO_MANY}"));
+                        }
                         Meeting::Overlap(at) => shared = Some(at),
+                    }
+                    if doubt.is_none() && shared.is_none() && self.is_pressed(p, q) {
+                        doubt = Some(pressed(&a.0, &b.0));
                     }
                 }
             }
@@ -387,14 +433,21 @@ impl Model {
             }
         }
         let mut bad = bad.into_iter();
-        match (bad.next(), closest) {
-            (Some(said), _) => Found {
+        match (bad.next(), doubt, closest) {
+            (Some(said), _, _) => Found {
                 verdict: Verdict::Fails,
                 said,
                 notes: bad.collect(),
             },
-            (None, Some((_, said))) => Found::right(said),
-            (None, None) => Found::right(format!("all are more than {} mm apart", brief(limit))),
+            (None, Some(said), _) => Found {
+                verdict: Verdict::Untold,
+                said,
+                notes: Vec::new(),
+            },
+            (None, None, Some((_, said))) => Found::right(said),
+            (None, None, None) => {
+                Found::right(format!("all are more than {} mm apart", brief(limit)))
+            }
         }
     }
 
@@ -470,7 +523,7 @@ impl Model {
             .map(|&(i, j)| {
                 let far = match Couple::new(&ride.riders[i], &ride.riders[j]).meeting(0.0, FAR) {
                     Meeting::Clear => FAR,
-                    Meeting::Close(x) => x.far,
+                    Meeting::Close(x) | Meeting::Unsure(x) => x.far,
                     Meeting::Overlap(_) => 0.0,
                 };
                 (far, i, j)
@@ -490,9 +543,13 @@ impl Model {
                 let limit = closest.as_ref().map_or(FAR.max(2.0 * least), |(far, _)| {
                     (0.99 * far).max(least).max(1e-3)
                 });
-                let room = match couple.meeting(share, limit) {
+                let meeting = couple.meeting(share, limit);
+                if let Meeting::Unsure(_) = meeting {
+                    pace.lose(share);
+                }
+                let room = match meeting {
                     Meeting::Clear => limit,
-                    Meeting::Close(x) => {
+                    Meeting::Close(x) | Meeting::Unsure(x) => {
                         if x.far < least - SHORT {
                             let how =
                                 format!("{} and {} are {} mm apart", a.name, b.name, brief(x.far));
@@ -529,7 +586,7 @@ impl Model {
             || "nothing comes closer than 3 mm".to_owned(),
             |(_, said)| said,
         );
-        match pace.doubt(1.0) {
+        match pace.doubt(1.0).or_else(|| ride.pressed(self)) {
             None => Finding::Right(said),
             Some(doubt) => Finding::Untold(format!("{}: {said}. {doubt}", told_way(way))),
         }
@@ -552,6 +609,10 @@ impl Model {
                 let room = match couple.meeting(share, FAR) {
                     Meeting::Clear => FAR,
                     Meeting::Close(x) => x.far,
+                    Meeting::Unsure(x) => {
+                        pace.lose(share);
+                        x.far
+                    }
                     Meeting::Overlap(p) if share == 0.0 => {
                         return Err(format!(
                             "{}: {} and {} overlap before anything moves, at {}",
@@ -566,10 +627,13 @@ impl Model {
                         let long = a.way() + b.way();
                         while (hit - free) * long > SHARP {
                             let middle = (free + hit) / 2.0;
-                            if let Meeting::Overlap(q) = couple.meeting(middle, 1e-3) {
-                                (hit, at) = (middle, q);
-                            } else {
-                                free = middle;
+                            match couple.meeting(middle, 1e-3) {
+                                Meeting::Overlap(q) => (hit, at) = (middle, q),
+                                Meeting::Unsure(_) => {
+                                    pace.lose(middle);
+                                    free = middle;
+                                }
+                                Meeting::Close(_) | Meeting::Clear => free = middle,
                             }
                         }
                         if first.as_ref().is_none_or(|(sooner, _)| hit < *sooner) {
@@ -634,17 +698,25 @@ impl Model {
             (Some(after), Some(doubt)) if !after.is_above(far) => {
                 Finding::Untold(format!("{said}. {doubt}"))
             }
-            (after, _) => Finding::of(after.is_none_or(|a| a.holds(far)), said),
+            (after, _) if after.is_none_or(|a| a.holds(far)) => match ride.pressed(self) {
+                None => Finding::Right(said),
+                Some(doubt) => Finding::Untold(format!("{said}. {doubt}")),
+            },
+            _ => Finding::Wrong(said),
         }
     }
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod tests {
     use super::super::asked::{Measure, Question};
     use super::super::reader::read_facts;
     use super::*;
+    use crate::facts::steps::PROMISED;
+    use crate::point::axis;
     use crate::test_support::brick;
+    use crate::test_support::dents::{Deep, wrong};
 
     /// The answer to a line when only so many pairs of faces may be compared
     fn asked(model: &Model, line: &str, most: u64) -> Finding {
@@ -681,16 +753,24 @@ mod tests {
 
     #[test]
     fn what_was_not_looked_at_closely_is_not_told_and_what_was_found_stays_found() {
-        // the corners of two posts pass each other with 0.007 mm in common, which is no overlap and which no plane proves
+        // the corners of two posts pass each other with 0.007 mm in common, which is no overlap and which no plane proves.
+        // Before anything moves, a flat side of the wheel is there and nothing is shared
+        let flat = Place::turn(Point::ORIGIN, axis(2), 3.75, Point::ORIGIN);
+        let wheel = post(48, 10.0, 0.0, 5.0)
+            .iter()
+            .map(|f| f.map(|p| flat.point(p)))
+            .collect();
         let mut other = post(48, 10.0, 0.0, 5.0);
         for p in other.iter_mut().flatten() {
             p.x += 19.993;
         }
         let roof = brick([25.0, -1.0, 105.0], [28.0, 1.0, 110.0]).to_vec();
         let model = Model::from_corners(vec![
-            ("wheel".to_owned(), post(48, 10.0, 0.0, 5.0)),
+            ("wheel".to_owned(), wheel),
             ("other".to_owned(), other),
             ("roof".to_owned(), roof),
+            // the other post passes the corners of this one when it goes up
+            ("upper".to_owned(), post(48, 10.0, 10.0, 15.0)),
         ])
         .expect("each has an area");
         let cases = [
@@ -722,6 +802,52 @@ mod tests {
                 assert_eq!(is, wish, "{line} with {most}: {found:?}");
             }
         }
+    }
+
+    /// Parts with a corner of one in line with a corner, an edge or a face of the other one, or 0.000000001 to 0.02 mm beside
+    /// it, at the start of a movement and at its end
+    #[test]
+    fn a_movement_from_or_to_a_place_right_beside_a_corner_is_judged_there() {
+        let wrong = wrong(&[Deep::Beside(PROMISED)], |pair, by| {
+            let word = |p: Point| format!("{} {} {}", p.x, p.y, p.z);
+            let model = |at: Point| {
+                let [a, b] = pair.faces(at);
+                let parts = vec![("still".to_owned(), a), ("other".to_owned(), b)];
+                Model::from_corners(parts).expect("both have an area")
+            };
+            let is_wrong = |model: &Model, line: &str| {
+                let found = asked(model, line, u64::MAX);
+                matches!(found, Finding::Wrong(_))
+            };
+            let here = model(by);
+            let is_shared = pair.ball(by) > 0.0;
+            let gap = read_facts("gap still other 0 to 1000", &here.parts, &here.bodies)
+                .expect("the line can be read");
+            let Question::Measure(Measure::Gap {
+                pair: two,
+                room,
+                when,
+            }) = &gap[0].question
+            else {
+                panic!("this is a gap");
+            };
+            let gap = here.gap(two, *room, when).verdict;
+            if !is_shared {
+                return gap != Verdict::Holds;
+            }
+            let away = [0, 1, 2].map(|k| axis(k) * if by.part(k) < 0.0 { -1.0 } else { 1.0 });
+            let line = format!("other slide {}", word(away[0] * 20.0));
+            let from_here = is_wrong(&here, &format!("free {line}"))
+                && is_wrong(&here, &format!("stopped {line}"));
+            // it comes from where both share nothing
+            let to_here = away.iter().all(|&way| {
+                let there = by + way * 60.0;
+                let line = format!("free other slide {}", word(by - there));
+                pair.ball(there) > 0.0 || is_wrong(&model(there), &line)
+            });
+            gap == Verdict::Fails && from_here && to_here
+        });
+        assert!(wrong.is_empty(), "{}: {wrong:?}", wrong.len());
     }
 
     #[test]

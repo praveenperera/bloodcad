@@ -7,6 +7,7 @@
 mod finish;
 mod outline;
 mod pins;
+mod prints;
 mod shaft;
 mod tails;
 mod touch;
@@ -30,6 +31,7 @@ use crate::joint::{Joint, Seam};
 use crate::name::Name;
 use crate::part::PartOptions;
 use crate::piece::{PieceSet, undone};
+use crate::place::Move;
 use crate::printer::Printer;
 
 use pins::{Pin, PinTool};
@@ -434,6 +436,8 @@ pub(crate) struct Whole<'a> {
     pub(crate) seams: &'a [Seam],
     /// How all pieces print
     pub(crate) options: &'a PartOptions,
+    /// The turns of the first pieces, in place of the common one
+    pub(crate) prints: &'a [Move],
 }
 
 impl Whole<'_> {

@@ -3,6 +3,7 @@
 use super::joined::LoftWalls;
 use crate::affine::Affine;
 use crate::around::best_start;
+use crate::budget::Limit;
 use crate::path::Loop;
 use crate::vector::{V2, V3};
 
@@ -24,7 +25,7 @@ pub(super) fn matched_loops(
     mut facets: Vec<Vec<usize>>,
     walls: &[LoftWalls],
     places: &[Affine],
-) -> Vec<Vec<V2>> {
+) -> Result<Vec<Vec<V2>>, Limit> {
     // neighbors that are alike need as many facets as the roundest of them
     let mut first = vec![0];
     for (k, w) in walls.iter().enumerate() {
@@ -47,7 +48,7 @@ pub(super) fn matched_loops(
         .map(|(l, &f)| l.sample(&facets[f]))
         .collect();
     if first[loops.len() - 1] == 0 {
-        return rings;
+        return Ok(rings);
     }
     // where each point lies on the way that all rings share, from 0 to 1
     let mut at: Vec<Vec<f64>> = vec![shares_of(&rings[0])];
@@ -60,7 +61,7 @@ pub(super) fn matched_loops(
         let carry = places[k].carried(places[k - 1]);
         let last: Vec<V3> = places[k - 1].all_along(&rings[k - 1]);
         let next: Vec<V3> = carry.all_along(&rings[k]);
-        let turn = best_start(&last, &next, places[k - 1].normal());
+        let turn = best_start(&last, &next, places[k - 1].normal())?;
         let own = shares_of(&rings[k])
             .into_iter()
             .map(|s| shared_place(&before, &at[k - 1], fraction(s + turn)))
@@ -68,11 +69,11 @@ pub(super) fn matched_loops(
         at.push(own);
     }
     let stops = stops_of(at.concat());
-    rings
+    let walked = rings
         .iter()
         .zip(&at)
-        .map(|(ring, at)| walk_polygon(ring, at, &stops))
-        .collect()
+        .map(|(ring, at)| walk_polygon(ring, at, &stops));
+    Ok(walked.collect())
 }
 
 /// The places that all rings get a point at, rising

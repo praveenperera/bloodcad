@@ -89,7 +89,8 @@ fn main() -> bloodcad::Result<()> {
 - `extrude_shaped` twists, scales and leans a prism, and `extrude_beveled` takes the edges off both ends
 - `punch` cuts a drawing into a part, with walls that lean by `draft`. The hole gets narrower on the way down, or wider for a negative angle
 - `draft` tilts faces that are there, for a mold. They turn around the line where they meet the neutral plane, and keep their names
-- `Solid::loft` finds which corners belong together. Smooth walls may swell past the outlines by as much as you allow, and are refused
+- `Solid::loft` goes through drawings on planes, such as `Plane::level(mm(25.0))`, with straight walls unless you ask for smooth ones. It
+  finds which corners belong together. Smooth walls may swell past the outlines by as much as you allow, and are refused
   beyond that. [surfaces.md](surfaces.md) has lofts that follow guides
 
 ## Around and between solids

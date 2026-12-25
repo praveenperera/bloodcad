@@ -225,13 +225,22 @@ pub fn calls(word: Option<&str>, json: bool) -> Answer {
             Json::Object(vec![
                 ("signature", own.signature.into()),
                 ("doc", own.doc.into()),
+                (
+                    "always_named",
+                    Json::List(own.always_named.into_iter().map(Json::from).collect()),
+                ),
+                ("in_order", Json::Bool(own.in_order)),
             ])
         });
         line(vec![("calls", Json::List(rows.collect()))])
     } else {
         found
             .iter()
-            .map(|own| format!("{}\n    {}\n", own.signature, own.doc))
+            .map(|own| {
+                let names = own.names_text();
+                let names = names.map_or(String::new(), |names| format!("    {names}\n"));
+                format!("{}\n    {}\n{names}", own.signature, own.doc)
+            })
             .collect()
     };
     Answer {

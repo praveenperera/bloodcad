@@ -7,6 +7,7 @@ use bloodcad_kernel::{
 
 use crate::cases::{Case, Family, block_at};
 use crate::dice::Dice;
+use crate::hostile::judge::MOST_ASTRAY;
 
 /// A solid and what to do to it, one step after the other
 #[derive(Clone, Debug)]
@@ -18,10 +19,20 @@ pub struct Recipe {
     /// Places that have to be compared, besides random ones
     pub spots: Vec<V3>,
     /// The volume at the end, where it is known
-    pub volume: Option<f64>,
+    pub volume: Option<KnownVolume>,
     /// Whether all tools go in with one call, as `join_all` and `cut_all` take them. All steps have to
     /// do the same then
     pub together: bool,
+}
+
+/// What the last result of a recipe should hold, in mm³
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct KnownVolume {
+    /// All of it, as if nothing was too thin
+    pub whole: f64,
+    /// What the kernel may lose or gain, as it can take a gap or a wall no wider than
+    /// [`MOST_ASTRAY`] for nothing. A face beside one can move across it with all of its area
+    pub thin: f64,
 }
 
 /// A family of recipes
@@ -149,7 +160,7 @@ impl Cells {
         )
     }
 
-    fn recipe(&self, by: Affine) -> Result<Recipe, ShapeError> {
+    fn recipe(&self, by: Affine, is_exact: bool) -> Result<Recipe, ShapeError> {
         let mut solids = self.blocks.iter().map(|(op, room)| {
             let block = between(
                 self.place(room.map(|r| r[0])),
@@ -160,7 +171,8 @@ impl Cells {
         let (_, first) = solids.next().expect("there is a block to start with")?;
         let steps = solids.collect::<Result<_, ShapeError>>()?;
         let mut spots = Vec::new();
-        let mut volume = 0.0;
+        let mut volume = KnownVolume::default();
+        let mut surface = 0.0;
         let counts = [0, 1, 2].map(|k| self.planes[k].len() - 1);
         for z in 0..counts[2] {
             for y in 0..counts[1] {
@@ -172,10 +184,36 @@ impl Cells {
                         by.point(low + v3(0.5171 * size.x, 0.4867 * size.y, 0.5093 * size.z)),
                     );
                     if self.holds([x, y, z]) {
-                        volume += size.x * size.y * size.z;
+                        volume.whole += size.x * size.y * size.z;
+                        for (axis, face) in [
+                            (0, size.y * size.z),
+                            (1, size.z * size.x),
+                            (2, size.x * size.y),
+                        ] {
+                            let c = [x, y, z];
+                            let has_low = c[axis] > 0 && {
+                                let mut n = c;
+                                n[axis] -= 1;
+                                self.holds(n)
+                            };
+                            let has_high = c[axis] + 1 < counts[axis] && {
+                                let mut n = c;
+                                n[axis] += 1;
+                                self.holds(n)
+                            };
+                            let exposed = usize::from(!has_low) + usize::from(!has_high);
+                            surface += face * exposed as f64;
+                        }
                     }
                 }
             }
+        }
+        if !is_exact {
+            // a surface that moves by up to `MOST_ASTRAY` everywhere changes volume by at most its
+            // area times that, or the outer box area when nothing should be left
+            let long = self.planes.each_ref().map(|p| p[p.len() - 1] - p[0]);
+            let box_area = 2.0 * (long[0] * long[1] + long[1] * long[2] + long[2] * long[0]);
+            volume.thin = surface.max(box_area) * MOST_ASTRAY;
         }
         Ok(Recipe {
             first,
@@ -376,7 +414,7 @@ impl Recipe {
             Hostile::Whole => {
                 let planes = whole_planes(d);
                 let steps = 1 + d.row(30);
-                Cells::new(d, planes, steps, true).recipe(Affine::IDENTITY)
+                Cells::new(d, planes, steps, true).recipe(Affine::IDENTITY, true)
             }
             Hostile::Planes | Hostile::TurnedPlanes => {
                 let planes = near_planes(d);
@@ -386,7 +424,7 @@ impl Recipe {
                 } else {
                     d.place(20.0)
                 };
-                Cells::new(d, planes, steps, false).recipe(by)
+                Cells::new(d, planes, steps, false).recipe(by, false)
             }
             Hostile::LongPlanes => {
                 let planes = near_planes(d);
@@ -395,7 +433,7 @@ impl Recipe {
                 } else {
                     d.place(20.0)
                 };
-                Cells::new(d, planes, 30, true).recipe(by)
+                Cells::new(d, planes, 30, true).recipe(by, false)
             }
             Hostile::Hinge => {
                 let count = 1 + d.pick(6);

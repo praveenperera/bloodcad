@@ -3,9 +3,9 @@
 use std::f64::consts::{PI, TAU};
 
 use bloodcad::{
-    Direction, Fault, FaultCode, Font, FreeSurface, Grip, GripEnd, GripPattern, HeightMap, Length,
-    LineEnds, OpenEnds, Point3, Quantity, Result, Skin, Solid, SurfaceOptions, TextOptions,
-    Texture, TextureSpan, WallSide, degrees, mm,
+    Direction, Fault, FaultCode, FaultPlace, Font, FreeSurface, Grip, GripEnd, GripPattern,
+    HeightMap, Length, LineEnds, OpenEnds, Point3, Quantity, Result, Skin, Solid, SurfaceOptions,
+    TextOptions, Texture, TextureSpan, WallSide, degrees, mm,
 };
 use bloodcad_trig::{cos, sin};
 
@@ -408,4 +408,38 @@ fn an_open_grip_deeper_than_its_wall_hears_the_deepest_that_is_not() {
     assert!(most > mm(0.4) && most < mm(0.5), "{through}");
     let made = sleeve.gripped(&on, grip(most.in_mm())).unwrap();
     assert_eq!(made.solid.surface_count(), sleeve.surface_count());
+}
+
+#[test]
+fn an_open_grip_over_a_low_step_or_hole_names_it_instead_of_a_wall() {
+    let base = Solid::cylinder(mm(10.0), mm(16.0), Point3::ORIGIN).unwrap();
+    let neck = Solid::cylinder(mm(9.7), mm(20.0), Point3::ORIGIN).unwrap();
+    let stepped = base.join(&neck).unwrap();
+    let on = stepped.skin_at(at(0.0, -10.0, 5.0), Direction::Z).unwrap();
+    let open = |depth: f64| Grip {
+        pattern: GripPattern::Straight,
+        depth: mm(depth),
+        ..Grip::new(mm(32.0)).ending(GripEnd::Open, GripEnd::Open)
+    };
+    let blocked = fault(stepped.gripped(&on, open(0.8)), FaultCode::Blocked);
+    assert!(blocked.reason.contains("step"), "{blocked}");
+    assert!(!blocked.hints[0].contains("wall"), "{blocked}");
+    assert!(matches!(
+        blocked.place,
+        Some(FaultPlace::Space(p)) if p.z > mm(16.0) && p.z < mm(20.0)
+    ));
+    let most = what_works(&blocked, 0.8);
+    assert!(most > mm(0.25) && most <= mm(0.3), "{blocked}");
+    assert!(stepped.gripped(&on, open(most.in_mm())).is_ok());
+
+    // with both ends already open, a cross hole does not advise opening the ends
+    let hole = Solid::block(mm(40.0), mm(4.0), mm(4.0), at(0.0, 0.0, 10.0)).unwrap();
+    let bored = knob().cut(&hole).unwrap();
+    let on = front(&bored);
+    let over_hole = fault(bored.gripped(&on, open(0.8)), FaultCode::OffFace);
+    assert!(over_hole.hints[0].contains("hole"), "{over_hole}");
+    assert!(
+        !over_hole.hints[0].contains("leave its end open"),
+        "{over_hole}"
+    );
 }

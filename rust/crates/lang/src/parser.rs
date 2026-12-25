@@ -1720,7 +1720,14 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 let name = self.name(STATE)?;
-                self.need(Sign::Equals, "and its start")?;
+                if !self.is(Sign::Equals) {
+                    let hint = format!(
+                        "write `with {0} = {0}` to start with the `{0}` from outside of the loop",
+                        name.text
+                    );
+                    return Err(self.expected_hint("`=` and its start", Some(&hint)));
+                }
+                self.bump();
                 state = Some((name, self.bracketed(false, Self::expr)?));
             } else {
                 break;

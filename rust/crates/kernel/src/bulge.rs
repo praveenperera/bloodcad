@@ -1,5 +1,6 @@
 //! How far a smooth loft swells, dips or swings past its outlines
 
+use crate::budget;
 use crate::flat_hull::hull_of;
 use crate::tolerance::{JOIN, SPECK};
 use crate::vector::{ORIGIN, V3, v3};
@@ -9,6 +10,9 @@ pub const LOFT_BULGE: f64 = 0.1;
 
 /// How often a piece of a cubic is halved. After that it is as good as straight
 const HALVINGS: usize = 24;
+
+/// What a look at one cubic counts against the budget. Most are in range at once
+const CUBIC_STEPS: usize = 8;
 
 /// The place that lies farthest beyond the outlines, and by how much
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -260,7 +264,12 @@ impl LoftReach {
     ///
     /// A cubic lies within its control points. So a piece is halved until they are in range or the
     /// curve itself is not, and no swell is too narrow to be seen
-    pub(crate) fn look(&mut self, poles: [&[V3]; 4], beside_tip: bool, allowed: f64) {
+    pub(crate) fn look(
+        &mut self,
+        poles: [&[V3]; 4],
+        beside_tip: bool,
+        allowed: f64,
+    ) -> Result<(), budget::Limit> {
         let middles = poles.map(|p| ring_middles(&self.outline, p));
         let mut i = 0;
         for l in 0..self.outline.len() {
@@ -275,6 +284,7 @@ impl LoftReach {
                 }
             }
             for _ in 0..self.outline[l] {
+                budget::step(CUBIC_STEPS * (2 + self.sides.len()))?;
                 let line = poles.map(|p| p[i]);
                 let arm: Cubic = [0, 1, 2, 3].map(|k| line[k] - hub[k]);
                 let Reach { low, high } = self.reach[i];
@@ -288,6 +298,7 @@ impl LoftReach {
                 i += 1;
             }
         }
+        Ok(())
     }
 
     /// Finds where `arm` is farthest out of the limit, if that is more than allowed. `line` gives

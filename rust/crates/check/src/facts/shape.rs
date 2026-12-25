@@ -9,6 +9,7 @@ use crate::mesh::Triangle;
 use crate::overlap::Solid;
 use crate::point::{Bounds, Point, axis};
 use crate::tree::{Passage, Tree};
+use crate::trig::sin_cos;
 
 /// Material that is thinner than this, or air, comes from rounding
 pub(super) const SPECK: f64 = 1e-4;
@@ -125,7 +126,7 @@ impl Tree {
         let u = way.across();
         let v = way.cross(u);
         (0..24).map(f64::from).find_map(|k| {
-            let (s, c) = (2.399_963 * k).sin_cos();
+            let (s, c) = sin_cos(2.399_963 * k);
             let step = 2.1e-4 * k;
             self.crossings(p.along(u, step * c).along(v, step * s), way, piece)
         })

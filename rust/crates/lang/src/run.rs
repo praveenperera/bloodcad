@@ -6,14 +6,13 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bloodcad::{Budget, Design, Printer};
-use sha2::{Digest as _, Sha256};
+use bloodcad::{Budget, Design, Input, InputFile, InputValue, Printer};
 
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{ReadFile as ParseFile, raised_problem};
 use crate::kinds::{AnyCode, Shared, Variant};
-use crate::machine::{Limits, Machine, Raised, Stop};
+use crate::machine::{Limits, Machine, Raised, Ran, Stop};
 use crate::nearest::nearest;
 use crate::place::{Step, Variable};
 use crate::sdk;
@@ -126,14 +125,11 @@ pub fn run(job: &Job<'_>) -> Outcome {
         };
         let start = Instant::now();
         match sizes(&program, job) {
-            Ok((values, texts)) => {
-                let (made, unanswered, log) = build(&program, job, values);
+            Ok((values, inputs)) => {
+                let (design, problems, log) = build(&program, job, values);
                 outcome.log = log;
-                match made {
-                    Ok(design) => outcome.design = Some(design.with_inputs(texts)),
-                    Err(problem) => outcome.checked.problems.push(problem),
-                }
-                outcome.checked.problems.extend(unanswered);
+                outcome.design = design.map(|own| own.with_inputs(inputs));
+                outcome.checked.problems.extend(problems);
             }
             Err(problems) => outcome.checked.problems.extend(problems),
         }
@@ -178,8 +174,8 @@ fn checked(program: Option<&Program>, problems: Vec<Diagnostic>) -> Checked {
     }
 }
 
-/// Values for all inputs with the places where they go, and the same as texts for the digest
-type Sizes = (Vec<(Variable, AnyCode)>, Vec<(String, String)>);
+/// Values for all inputs with the places where they go, and the same for the digest and the report
+type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>);
 
 /// The values of all inputs, from the caller or from the model
 fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
@@ -211,7 +207,7 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
         }
     }
     let mut values = Vec::new();
-    let mut texts = Vec::new();
+    let mut inputs = Vec::new();
     for input in &program.inputs {
         let given = job
             .sizes
@@ -221,13 +217,18 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
         let text = given.unwrap_or(&input.default);
         let value = match &input.kind {
             InputKind::File(parse) => file(input, parse, given, job)
-                .map(|(value, digest)| (value, format!("{text} {digest}"))),
+                .map(|(value, held)| (value, InputValue::File(InputFile::new(text, &held)))),
             _ => input.parse(text),
         };
         match value {
             Ok((value, same)) => {
                 values.push((input.variable, value));
-                texts.push((input.name.to_string(), same));
+                let is_default = given.is_none()
+                    || input
+                        .parse(&input.default)
+                        .is_ok_and(|(_, own)| own == same);
+                let own = Input::new(&*input.name, same);
+                inputs.push(if is_default { own.as_default() } else { own });
             }
             Err(problem) => problems.push(match given {
                 Some(given) => problem.about(format!("{}={given}", input.name)),
@@ -236,19 +237,19 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
         }
     }
     if problems.is_empty() {
-        Ok((values, texts))
+        Ok((values, inputs))
     } else {
         Err(problems)
     }
 }
 
-/// Reads what the file of an input holds, and gives the digest of its bytes beside, since the same path can hold other ones later
+/// Reads what the file of an input holds, and gives its bytes beside
 fn file(
     input: &ProgramInput,
     parse: &ParseFile,
     given: Option<&str>,
     job: &Job<'_>,
-) -> Result<(AnyCode, String), Box<Diagnostic>> {
+) -> Result<(AnyCode, Vec<u8>), Box<Diagnostic>> {
     let name = given.map_or(FileName::OfModel(&input.default), FileName::OfCaller);
     let bytes = (job.read)(name).map_err(|error| {
         let (path, from) = match name {
@@ -267,7 +268,6 @@ fn file(
                 .hint(hint),
         )
     })?;
-    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
     let value = parse(&bytes).map_err(|fault| {
         let raised = Raised::new(crate::machine::Cause::Step(fault), input.span);
         let mut problem = raised_problem(&raised);
@@ -277,16 +277,17 @@ fn file(
         );
         Box::new(problem)
     })?;
-    Ok((value, digest))
+    Ok((value, bytes))
 }
 
 type Log = Vec<(Span, String)>;
 
+/// Runs a model. There is a design unless one of the problems is an error
 fn build(
     program: &Program,
     job: &Job<'_>,
     values: Vec<(Variable, AnyCode)>,
-) -> (Result<Design, Diagnostic>, Vec<Diagnostic>, Log) {
+) -> (Option<Design>, Vec<Diagnostic>, Log) {
     let printer = Some(job.printer.clone());
     let mut machine = Machine::new(job.limits, &program.outermost, printer);
     let budget = Budget::new()
@@ -299,23 +300,26 @@ fn build(
         made = Some(steps(program, values, &mut machine));
         Ok(())
     });
-    let design = match (made, kept) {
-        (Some(Err(problem)), _) => Err(*problem),
-        (_, Err(fault)) => Err(raised_problem(&Raised::new(
-            crate::machine::Cause::Step(fault),
-            program.build_span,
-        ))),
-        (Some(Ok(design)), Ok(())) => Ok(design),
+    let (design, ending, ran) = match (made, kept) {
+        (Some(Err(problem)), _) => (None, Some(*problem), Ran::UpToAnError),
+        (_, Err(fault)) => {
+            let raised = Raised::new(crate::machine::Cause::Step(fault), program.build_span);
+            (None, Some(raised_problem(&raised)), Ran::UpToAnError)
+        }
+        (Some(Ok((design, lost))), Ok(())) => (Some(design), lost, Ran::Through),
         (None, Ok(())) => unreachable!("the budget runs its work"),
     };
-    (design, machine.unanswered(), machine.into_log())
+    let problems: Vec<Diagnostic> = ending.into_iter().chain(machine.unanswered(ran)).collect();
+    let is_good = !problems.iter().any(Diagnostic::is_error);
+    (design.filter(|_| is_good), problems, machine.into_log())
 }
 
+/// The design that `build` returns, with the problem of a fit or a requirement that it lacks
 fn steps(
     program: &Program,
     values: Vec<(Variable, AnyCode)>,
     machine: &mut Machine,
-) -> Result<Design, Box<Diagnostic>> {
+) -> Result<(Design, Option<Diagnostic>), Box<Diagnostic>> {
     let ended = |stop: Box<Stop>| {
         Box::new(match *stop {
             Stop::Halt(problem) => problem,
@@ -336,10 +340,9 @@ fn steps(
         // with nobody else who has it, it is moved out and not copied
         drop(made);
         let design = design.into_inner();
-        return match machine.asks.lost(&design) {
-            Some(problem) => Err(Box::new(problem)),
-            None => Ok(design),
-        };
+        let asks = std::mem::take(&mut machine.asks);
+        let lost = asks.lost(&design, machine, program.build_span);
+        return Ok((design, lost.map_err(ended)?));
     }
     // nobody in the file calls `build`
     let mut raised: Raised = made.only().map_err(ended)?;
