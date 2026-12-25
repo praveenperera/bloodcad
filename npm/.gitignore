@@ -1,0 +1,6 @@
+# npm.mjs stage puts these here, and they are only for the registry
+/packages/*/LICENSE
+/packages/*/NOTICES.md
+/packages/*/LICENSES.txt
+/packages/*/RUST-LIBRARY.html
+/packages/*-*/bin/

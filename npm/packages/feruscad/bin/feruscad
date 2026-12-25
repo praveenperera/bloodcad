@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+'use strict'
+
+// starts the program of the package for this system, which npm installs beside this one. Nothing is downloaded here, and no script runs
+// at the install
+
+const { spawn } = require('node:child_process')
+const { dirname, join } = require('node:path')
+
+const SYSTEMS = ['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64', 'win32-x64']
+const RELEASES = 'https://github.com/praveenperera/feruscad/releases'
+
+const isWindows = process.platform === 'win32'
+const system = `${process.platform}-${process.arch}`
+
+function stop(message) {
+  console.error(`feruscad: ${message}`)
+  process.exit(1)
+}
+
+function findProgram() {
+  if (!SYSTEMS.includes(system)) {
+    stop(`npm has no program for ${process.platform} on ${process.arch}, only for ${SYSTEMS.join(', ')}.
+Build it with Rust instead:
+  cargo install --locked feruscad-cli`)
+  }
+  let manifest
+  try {
+    manifest = require.resolve(`@feruscad/${system}/package.json`)
+  } catch {
+    const installer = isWindows
+      ? `irm ${RELEASES}/latest/download/install.ps1 | iex`
+      : `curl -fsSL ${RELEASES}/latest/download/install.sh | sh`
+    stop(`the package @feruscad/${system} is missing, which has the program for this system.
+npm leaves it out with --omit=optional, or if node_modules came from another system. One of these installs it:
+  npm i -g feruscad
+  cargo install --locked feruscad-cli
+  ${installer}`)
+  }
+  return join(dirname(manifest), 'bin', isWindows ? 'feruscad.exe' : 'feruscad')
+}
+
+const program = findProgram()
+const child = spawn(program, process.argv.slice(2), { stdio: 'inherit' })
+
+// this process ends after the program and never before it. A console of Windows gives Ctrl-C to both, and other systems only do so
+// from a terminal, so there each signal goes on to the program
+const signals = isWindows ? ['SIGINT', 'SIGBREAK'] : ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']
+for (const signal of signals) {
+  process.on(signal, () => {
+    if (!isWindows) child.kill(signal)
+  })
+}
+
+child.on('error', (error) => stop(`cannot start ${program}: ${error.message}`))
+child.on('close', (code, signal) => {
+  if (signal === null) process.exit(code)
+  // ends the same way, so that a shell sees what happened
+  for (const own of signals) process.removeAllListeners(own)
+  process.kill(process.pid, signal)
+})

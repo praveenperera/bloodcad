@@ -1,0 +1,41 @@
+{
+  "name": "feruscad",
+  "version": "0.1.0",
+  "description": "Parametric CAD for 3D printing: checks a model, builds it, and writes files for a slicer",
+  "keywords": [
+    "cad",
+    "3d-printing",
+    "parametric",
+    "3mf",
+    "stl",
+    "cli"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/praveenperera/feruscad",
+  "bugs": "https://github.com/praveenperera/feruscad/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/praveenperera/feruscad.git",
+    "directory": "npm/packages/feruscad"
+  },
+  "type": "commonjs",
+  "bin": {
+    "feruscad": "bin/feruscad"
+  },
+  "files": [
+    "bin/feruscad"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@feruscad/linux-x64": "0.1.0",
+    "@feruscad/linux-arm64": "0.1.0",
+    "@feruscad/darwin-arm64": "0.1.0",
+    "@feruscad/darwin-x64": "0.1.0",
+    "@feruscad/win32-x64": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
