@@ -273,13 +273,13 @@ fn a_shape_and_a_condition_have_the_same_name_without_mixing() {
         ),
         // values go in order, and one that only fits a parameter that always takes its name asks for that
         (
-            "dbg(blend(part, part, 2mm)?)",
+            "let own = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?\ndbg(blend(own, own, 2mm)?)",
             "unnamed_argument",
             "this could be `radius` or `cell` of `blend`",
         ),
         // no name helps a value that fits nowhere
         (
-            "dbg(blend(part, part, \"wide\")?)",
+            "let own = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?\ndbg(blend(own, own, \"wide\")?)",
             "type_mismatch",
             "`beside` of `blend` is an Option<Faces>, and this is a Text",
         ),
