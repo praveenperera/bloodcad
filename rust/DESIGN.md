@@ -17,7 +17,7 @@ repository stay as the reference that results are compared with.
 | `view` | pictures of parts as PNG files, the self-contained offline HTML 3D viewer, and the program that builds both | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `feruscad` |
-| `cli` | the `feruscad` command, with the presets of printers | all |
+| `cli` | the `feruscad` command, with the presets of printers and the demo | all |
 | `models` | five of the models in `models/` as Rust programs, to compare both ways | `feruscad` |
 | `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
@@ -138,6 +138,8 @@ Inputs (declared sizes with ranges) + Printer
 - The presets of `feruscad init` are in `cli/src/presets.rs`, and hold only what the maker of a printer says: its bed, and the first layer of
   the usual nozzle. Whatever stands in a profile counts as measured, so fits, holes and the spread of the first layer stay out of them, and
   the report goes on to name these as defaults
+- `feruscad demo` is an export of `models/tube-clamp.fcad` like any other, with no way around a check. Only it starts another program, the
+  browser, and only for somebody at a terminal
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

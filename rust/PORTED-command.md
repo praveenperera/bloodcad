@@ -19,6 +19,7 @@ does the work of both, since a model needs no compiler and no project around it.
 | `new NAME` | the same, `cli/src/new.rs` | changed: one file beside you, since a model needs no folder, no tests and no build around it |
 | `calibrate [rod=MM]` | the same, `cli/src/calibrate.rs` with `models/calibration.fcad` | same files, checks and place, and like there no `printer.json` is read. Changed: `rod` needs its unit, and `--printer` can name a profile for the bed and the first layer |
 | none | `init`, `cli/src/init.rs` with `cli/src/presets.rs` | new: a `printer.json` with the bed of a known printer, and the starter in a folder without a model |
+| none | `demo`, `cli/src/demo.rs` with `models/tube-clamp.fcad` | new: a finished model with all files of its export |
 | none | `look`, `cli/src/picture.rs` | new: one picture of a model that nobody has checked, cut open or with its parts apart |
 | no limit of its own | `--seconds N` of `check`, `export`, `ready` and `look`, `cli/src/args.rs` | new: from 1 to 3600, for a build and again for its checks, and the hint about time names it |
 | a trace of the program | exit code 3, `cli/src/crash.rs` | new: told as a mistake of feruscad, with its place and the files that were written |

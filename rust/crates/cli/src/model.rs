@@ -911,49 +911,56 @@ pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer>
     if let Some(results) = session.no_sizes() {
         return Ok(session.answer(results, Command::Export, json, End::Refused));
     }
-    let runs: Vec<(&Run, Build)> = session
-        .runs
-        .all()
-        .iter()
-        .map(|run| (run, session.main_build(run)))
-        .collect();
     let wanted = Wanted {
         is_anew: args.anew,
         step: args.step.as_deref(),
     };
-    let written = match make_all(&runs, &wanted) {
-        Ok(ready) => write_all(&runs, ready, &wanted),
-        Err(own) => {
-            let (at, refusal) = *own;
-            let mut out: Vec<Option<Written>> = runs.iter().map(|_| None).collect();
-            out[at] = Some(refusal);
-            out
-        }
-    };
-    let done = |((run, build), written): ((_, Build), Option<Written>)| {
-        let run: &Run = run;
-        let is_good = written.as_ref().is_some_and(|own| own.result.is_ok());
-        Done {
-            run,
-            // somebody who misses the error would take the files of an earlier run for new ones
-            there: (!is_good).then(|| build.files_in(&run.out)),
-            build,
-            ends: EndsTried::NotAsked,
-            written,
-            ready: None,
-            is_good,
-        }
-    };
-    let all: Vec<Done<'_>> = runs.into_iter().zip(written).map(done).collect();
-    let end = if all.iter().all(|own| own.is_good) {
-        End::Done
-    } else if all.iter().all(|own| own.build.is_good()) {
-        // the designs are right, and their files could not be written
-        End::Failed
-    } else {
-        End::Refused
-    };
+    let (all, end) = session.export(&wanted);
     Ok(session.answer(session.results(all), Command::Export, json, end))
+}
+
+impl Session {
+    /// Builds and checks each run, and writes the files of all of them if each one holds
+    pub fn export(&self, wanted: &Wanted<'_>) -> (Vec<Done<'_>>, End) {
+        let runs: Vec<(&Run, Build)> = self
+            .runs()
+            .iter()
+            .map(|run| (run, self.main_build(run)))
+            .collect();
+        let written = match make_all(&runs, wanted) {
+            Ok(ready) => write_all(&runs, ready, wanted),
+            Err(own) => {
+                let (at, refusal) = *own;
+                let mut out: Vec<Option<Written>> = runs.iter().map(|_| None).collect();
+                out[at] = Some(refusal);
+                out
+            }
+        };
+        let done = |((run, build), written): ((_, Build), Option<Written>)| {
+            let run: &Run = run;
+            let is_good = written.as_ref().is_some_and(|own| own.result.is_ok());
+            Done {
+                run,
+                // somebody who misses the error would take the files of an earlier run for new ones
+                there: (!is_good).then(|| build.files_in(&run.out)),
+                build,
+                ends: EndsTried::NotAsked,
+                written,
+                ready: None,
+                is_good,
+            }
+        };
+        let all: Vec<Done<'_>> = runs.into_iter().zip(written).map(done).collect();
+        let end = if all.iter().all(|own| own.is_good) {
+            End::Done
+        } else if all.iter().all(|own| own.build.is_good()) {
+            // the designs are right, and their files could not be written
+            End::Failed
+        } else {
+            End::Refused
+        };
+        (all, end)
+    }
 }
 
 /// The files of each build, or none while one of them does not hold. A folder that refuses its files is told with the place of its

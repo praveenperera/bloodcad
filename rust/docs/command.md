@@ -3,6 +3,7 @@
 Every command and what it is for. `feruscad check --help` lists the options of one.
 
 ```sh
+feruscad demo                                                       # a finished example: a model, its checks, its files and its viewer
 feruscad init --printer bambu-p1s                                   # printer.json, and a first model if the folder has none
 feruscad list models/starter.fcad                                    # its sizes, with defaults, ranges and what they are for
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
@@ -22,6 +23,16 @@ feruscad guide round edges                                          # the sectio
 feruscad fmt models/starter.fcad                                    # format in place
 feruscad notices                                                    # whose work is in the program, with its licences
 ```
+
+## A finished example
+
+`demo` writes [tube-clamp.fcad](../models/tube-clamp.fcad), a clamp of two halves, into a new folder for temporary files or into `--to FOLDER`.
+It checks and exports the model as any other, with a STEP file beside it, and opens `viewer.html` in the browser. With `--no-open` or
+`--json`, in a pipe, over SSH, in CI and without a screen it opens nothing. It runs again in the same folder, and never replaces a
+`tube-clamp.fcad` that somebody changed.
+
+The JSON has `ok`, `folder`, `model`, `viewer`, `opened`, `out`, `files`, `step`, `pieces`, `counts`, `build_ms`, `verify_ms` and `problems`.
+If a check fails, as with a `printer.json` in the folder whose bed is too small, the answer is that of `export`.
 
 ## A folder for a printer
 

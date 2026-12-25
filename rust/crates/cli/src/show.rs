@@ -601,7 +601,7 @@ pub fn counted(count: usize, one: &'static str, more: &'static str) -> &'static 
     if count == 1 { one } else { more }
 }
 
-fn ms(time: Duration) -> String {
+pub fn ms(time: Duration) -> String {
     let ms = time.as_secs_f64() * 1e3;
     if ms < 10.0 {
         format!("{ms:.1} ms")
@@ -610,7 +610,7 @@ fn ms(time: Duration) -> String {
     }
 }
 
-fn in_ms(time: Duration) -> Json {
+pub fn in_ms(time: Duration) -> Json {
     Json::Number((time.as_secs_f64() * 1e6).round() / 1e3)
 }
 
@@ -698,7 +698,7 @@ fn warnings_of(done: &Done<'_>) -> usize {
 }
 
 /// Behind a word that sounds as if nothing was left to do
-fn with_warnings(count: usize) -> String {
+pub fn with_warnings(count: usize) -> String {
     match count {
         0 => String::new(),
         1 => ", with 1 warning".into(),
@@ -832,7 +832,7 @@ pub fn point(at: feruscad::Point3) -> Json {
     )
 }
 
-fn pieces_json(pieces: &[PrintedPiece]) -> Json {
+pub fn pieces_json(pieces: &[PrintedPiece]) -> Json {
     let pieces = pieces.iter().map(|piece| {
         Json::Object(vec![
             ("name", piece.name.as_str().into()),
@@ -906,6 +906,18 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
     ]
 }
 
+/// How many answers there are of each kind
+pub fn counts_json(report: &Report) -> Json {
+    let tally = report.tally();
+    let counts = [
+        ("holds", tally.holds),
+        ("warnings", tally.warnings),
+        ("excepted", tally.excepted),
+        ("open", tally.open),
+    ];
+    Json::Object(counts.map(|(name, count)| (name, count.into())).into())
+}
+
 fn report_json(report: &Report) -> Json {
     let answers = report.answers.iter().map(|own| {
         let is_excepted = own.verdict != Verdict::Holds && report.exceptions.contains(&own.id());
@@ -922,19 +934,9 @@ fn report_json(report: &Report) -> Json {
             ("text", note.text.as_str().into()),
         ])
     });
-    let tally = report.tally();
-    let counts = [
-        ("holds", tally.holds),
-        ("warnings", tally.warnings),
-        ("excepted", tally.excepted),
-        ("open", tally.open),
-    ];
     Json::Object(vec![
         ("answers", Json::List(answers.collect())),
-        (
-            "counts",
-            Json::Object(counts.map(|(name, count)| (name, count.into())).into()),
-        ),
+        ("counts", counts_json(report)),
         ("notes", Json::List(notes.collect())),
         ("digest", report.digest.to_string().into()),
     ])

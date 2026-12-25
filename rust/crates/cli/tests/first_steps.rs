@@ -1,4 +1,4 @@
-//! What somebody runs first: a folder for a printer
+//! What somebody runs first: a folder for a printer, and a finished example
 
 #[path = "shared/folder.rs"]
 mod folder;
@@ -180,4 +180,79 @@ fn every_printer_of_the_list_can_be_taken_and_no_other() {
         (2, &json!("bad_command"))
     );
     assert!(!folder.0.join("new").exists());
+}
+
+#[test]
+fn a_demo_leaves_all_files_of_an_export_and_runs_again() {
+    let folder = Folder::new("demo", &[]);
+    for _ in 0..2 {
+        let (exit, text) = folder.told(&["demo", "--to", "try/it", "--no-open", "--json"]);
+        let told = parsed(&text);
+        assert_eq!(
+            (exit, &told["ok"], &told["opened"]),
+            (0, &json!(true), &json!(false)),
+            "{text}"
+        );
+        assert_eq!(told["counts"]["warnings"], 0, "{text}");
+        let files = told["files"].as_array().expect("files").iter();
+        let files = files.chain([&told["model"], &told["viewer"], &told["step"]]);
+        let files: Vec<&str> = files.filter_map(Value::as_str).collect();
+        for ending in [
+            ".fcad",
+            ".stl",
+            ".3mf",
+            ".step",
+            "viewer.html",
+            "overview.png",
+        ] {
+            assert!(
+                files.iter().any(|own| own.ends_with(ending)),
+                "{ending}: {text}"
+            );
+        }
+        for file in files {
+            assert!(folder.0.join(file).is_file(), "{file}");
+        }
+    }
+    let model = "try/it/tube-clamp.fcad";
+    let (exit, text) = folder.told(&["demo", "--to", "try/it"]);
+    assert_eq!(exit, 0, "{text}");
+    // the output of a test is no terminal, so nothing opens
+    assert_has(
+        &text,
+        &[
+            "checks hold.",
+            "\nviewer try/it/out/tube-clamp/viewer.html\n",
+            model,
+        ],
+    );
+    let (exit, text) = folder.told(&["check", model, "tube=32mm"]);
+    assert_eq!(exit, 0, "{text}");
+
+    fs::write(folder.0.join(model), "mine").expect("a file");
+    let (exit, text) = folder.told(&["demo", "--to", "try/it"]);
+    assert_eq!(exit, 2);
+    assert_has(
+        &text,
+        &["error[unwritable_file]", "take another folder with --to"],
+    );
+    assert_eq!(text_of(&folder.0.join(model)), "mine");
+}
+
+#[test]
+fn a_demo_for_a_bed_that_is_too_small_says_what_a_check_says() {
+    let bed = r#"{"width": 40, "depth": 40, "height": 40}"#;
+    let printer = format!(r#"{{"format": "kit-printer", "version": 1, "bed_mm": {bed}}}"#);
+    let folder = Folder::new("demo-small", &[("printer.json", &printer)]);
+    let (exit, text) = folder.told(&["demo", "--to", ".", "--json"]);
+    let told = parsed(&text);
+    assert_eq!(
+        (exit, &told["ok"], &told["export"]),
+        (1, &json!(false), &json!(null))
+    );
+    assert!(
+        told["report"]["counts"]["open"].as_u64() > Some(0),
+        "{text}"
+    );
+    assert!(!folder.0.join("tube-clamp.step").exists());
 }

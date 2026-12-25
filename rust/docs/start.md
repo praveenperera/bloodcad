@@ -20,6 +20,24 @@ cargo install --locked --path crates/cli
 This took more than six minutes on a machine with four cores. It needs up to 6 GB of memory. With less, add `-j 2` to the last line,
 and close other programs. Then `feruscad --version` works in every folder.
 
+## See what comes out
+
+This writes a finished model into the folder `demo`, checks it, and makes all files of an export. On a machine with a screen it also opens
+the 3D viewer in your browser:
+
+```sh
+feruscad demo --to demo
+```
+
+```text
+wrote demo/tube-clamp.fcad, a clamp of two halves for a tube, with 5 sizes to change
+..
+all 24 checks hold. ..
+..
+Change a size with
+  feruscad check demo/tube-clamp.fcad tube=32mm
+```
+
 ## Make a part
 
 Make a folder for your own parts, and save this in it as `bitstand.fcad`:
