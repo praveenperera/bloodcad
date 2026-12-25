@@ -431,7 +431,9 @@ impl PartFit {
             );
             let fault = Fault::new(FaultCode::OutOfRange, "press", reason)
                 .hint("ask for a larger overlap, or for the one that the printer needs");
-            return Err(self.names(fault.measured(overlap.get(), within.gap())));
+            // the next one that a person types, as the same one is refused too
+            let works = Length::mm(tidy(within.gap().in_mm() + 0.001));
+            return Err(self.names(fault.measured(overlap.get(), works)));
         }
         Ok(self)
     }

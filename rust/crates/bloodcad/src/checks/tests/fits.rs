@@ -1259,3 +1259,24 @@ fn parts_that_lean_press_by_what_their_deepest_place_tells() {
         assert_eq!(outcome(&gap[0]), Some(Passed), "{}", gap[0]);
     }
 }
+
+#[test]
+fn the_overlap_that_a_refusal_names_is_taken() {
+    let [a, b] = pair(-0.05);
+    let cases = [
+        (0.01, None),
+        (0.02, None),
+        (0.05, Some(0.05)),
+        (0.03, Some(0.0304)),
+    ];
+    for (asked, within) in cases {
+        let ask = |overlap: f64| {
+            let fit = PartFit::press_by(&a, &b, mm(overlap))?;
+            within.map_or(Ok(fit.clone()), |most| fit.within(exact(most)))
+        };
+        let told = ask(asked).unwrap_err();
+        let works = told.required.unwrap().value;
+        assert!(works < asked + 0.0121, "{told}");
+        ask(works).unwrap_or_else(|e| panic!("{told}, and then {e}"));
+    }
+}
