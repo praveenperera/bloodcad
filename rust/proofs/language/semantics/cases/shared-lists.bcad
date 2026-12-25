@@ -1,5 +1,5 @@
 //# case names-with-an-underscore-for-shared-lists ms=3000
-//# told
+//# expect error too_many_steps 10:9
 //! A model
 
 fn build() -> Result<Design> {

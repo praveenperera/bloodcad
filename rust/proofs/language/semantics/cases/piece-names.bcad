@@ -1,5 +1,5 @@
 //# case piece-and-part
-//# told
+//# refused
 //! A model
 
 fn build() -> Result<Design> {
@@ -10,7 +10,7 @@ fn build() -> Result<Design> {
 }
 
 //# case pieces-of-pieces
-//# told
+//# refused
 //! A model
 
 fn build() -> Result<Design> {

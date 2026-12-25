@@ -1,5 +1,5 @@
 //# case field
-//# told
+//# expect error must_be_used 3:26
 //! A model
 
 struct Lid { part: Part, light: Requirement }
@@ -15,7 +15,7 @@ fn build() -> Result<Design> {
 }
 
 //# case parameter
-//# told
+//# expect error must_be_used 3:21
 //! A model
 
 fn whole(own: Part, light: Requirement) -> Result<Design> {
@@ -28,7 +28,7 @@ fn build() -> Result<Design> {
 }
 
 //# case counted-list
-//# told
+//# expect error must_be_used 6:9
 //! A model
 
 fn build() -> Result<Design> {
@@ -39,7 +39,7 @@ fn build() -> Result<Design> {
 }
 
 //# case fit-in-a-field
-//# told
+//# expect error must_be_used 3:34
 //! A model
 
 struct Pair { parts: List<Part>, fit: PartFit }
@@ -56,7 +56,7 @@ fn build() -> Result<Design> {
 }
 
 //# case field-of-a-call
-//# told
+//# expect error must_be_used 3:30
 //! A model
 
 struct Kit { design: Design, more: List<Requirement> }
@@ -68,7 +68,7 @@ fn kit() -> Result<Kit> {
 fn build() -> Result<Design> { kit()?.design }
 
 //# case one-record-placed-in-an-assembly
-//# told
+//# expect error lost_requirement 7:28
 //! A model
 
 struct Side { part: Part, limit: Requirement }
@@ -86,7 +86,7 @@ fn build() -> Result<Design> {
 }
 
 //# case one-record-in-an-assembly-that-does-not-move
-//# told
+//# expect error lost_requirement 7:28
 //! A model
 
 struct Side { part: Part, limit: Requirement }
@@ -104,7 +104,8 @@ fn build() -> Result<Design> {
 }
 
 //# case on-a-plate
-//# told
+//# expect error lost_requirement 5:10
+//# expect dbg [volume_at_most(own, 1cm3)?] = [Requirement { part: Name("lid"), rule: VolumeAtMost(Positive(Volume(1000.0))) }]
 //! A model
 
 fn build() -> Result<Design> {
@@ -114,7 +115,8 @@ fn build() -> Result<Design> {
 }
 
 //# case some-requirement-with-dots
-//# told
+//# expect error lost_requirement 5:16
+//# expect dbg match [volume_at_most(own, 1cm3)?].first() { Some(..) => 1, None => 0 } = 1
 //! A model
 
 fn build() -> Result<Design> {
@@ -124,7 +126,7 @@ fn build() -> Result<Design> {
 }
 
 //# case the-same-without-the-label
-//# told
+//# expect error lost_requirement 8:41
 //! A model
 
 struct Side { part: Part, limit: Option<Requirement> }

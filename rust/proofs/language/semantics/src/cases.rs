@@ -10,7 +10,8 @@
 //!
 //! The lines behind `expect` are the ones of [`told`]. Lines of `dbg` are part of them. A case from the core of the language has lines
 //! behind `says` instead, which leave out places and warnings, and one about
-//! marks has the lines of [`marked`] behind `marks`. `//# told` alone asks for a warning or an error, whichever, and `//# told CODE` for one with this code
+//! marks has the lines of [`marked`] behind `marks`. `//# told CODE` asks for an error with that code and no design, and `//# refused`
+//! asks for any error and no design (only for open-bug replays whose future error code is not fixed)
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -20,6 +21,14 @@ use bloodcad_lang::diagnostic::Diagnostic;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{FileName, Job, Limits, Outcome, run};
 use color_eyre::eyre::{Context, Result, bail};
+
+/// How a case without exact `//# expect` lines is judged
+enum Told {
+    /// An error with this exact code, and no design
+    ErrorCode(String),
+    /// Any error and no design, for open-bug replays whose future error code is not fixed
+    Refused,
+}
 
 /// One model with what has to come of it
 pub struct Case {
@@ -34,9 +43,8 @@ pub struct Case {
     marks: Vec<String>,
     /// The most megabytes that the program may have taken after it, however short
     peak: Option<u64>,
-    /// Whether it is enough that anything at all is said, as nobody knows yet in which words
-    /// The code of a problem that has to be there, which is empty if any will do
-    told: Option<String>,
+    /// Non-exact refusal expectation, when exact spans/lines are not pinned
+    told: Option<Told>,
     /// Answers that the report has to have, each of them once
     answers: Vec<Wanted>,
     /// True for a standalone model file without `//# case` headers, where `dbg` output is allowed
@@ -85,7 +93,16 @@ pub fn read(path: &Path) -> Result<Vec<Case>> {
         } else if let Some(own) = line.strip_prefix("//# answer ") {
             case.answers.push(Wanted::read(own)?);
         } else if let Some(code) = line.strip_prefix("//# told") {
-            case.told = Some(code.trim().to_string());
+            let code = code.trim();
+            if code.is_empty() {
+                bail!(
+                    "{}: bare `//# told` is not allowed; name an error code or use `//# expect` / `//# refused`",
+                    path.display()
+                );
+            }
+            case.told = Some(Told::ErrorCode(code.to_string()));
+        } else if line.trim() == "//# refused" {
+            case.told = Some(Told::Refused);
         } else {
             case.text.push_str(line);
             case.text.push('\n');
@@ -393,10 +410,24 @@ pub fn run_files(paths: &[PathBuf], only: Option<&str>, show: bool, times: usize
             }
             continue;
         }
-        if let Some(code) = case.told.as_ref().filter(|_| !show) {
-            let missing = if code.is_empty() { "nothing" } else { "no " }.to_string() + code;
-            let is_said = |own: &Diagnostic| code.is_empty() || own.code_text() == *code;
-            if !result.checked.problems.iter().any(is_said) {
+        if let Some(wanted) = case.told.as_ref().filter(|_| !show) {
+            let (ok, missing) = match wanted {
+                Told::ErrorCode(code) => (
+                    result.design.is_none()
+                        && result
+                            .checked
+                            .problems
+                            .iter()
+                            .any(|own| own.is_error() && own.code_text() == *code),
+                    format!("no {code}"),
+                ),
+                Told::Refused => (
+                    result.design.is_none()
+                        && result.checked.problems.iter().any(Diagnostic::is_error),
+                    "no error".into(),
+                ),
+            };
+            if !ok {
                 bad += 1;
                 println!(
                     "{}: {missing} is said, and this came of it\n  {}",
@@ -490,4 +521,22 @@ fn is_steady(source: &Source, case: &Case, times: usize) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    #[test]
+    fn bare_told_is_rejected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("bare.bcad");
+        std::fs::write(
+            &file,
+            "//# case bad\n//# told\nfn build() -> Result<Design> { Err(fault(\"no\")) }\n",
+        )
+        .expect("write");
+        let err = read(&file).err().expect("bare told must be rejected");
+        assert!(err.to_string().contains("bare `//# told` is not allowed"));
+    }
 }

@@ -1,5 +1,5 @@
 //# case same-limit-twice
-//# told
+//# refused
 //! A lid with two limits of one kind, of which one fails
 
 fn build() -> Result<Design> {
@@ -8,7 +8,7 @@ fn build() -> Result<Design> {
 }
 
 //# case same-fit-twice
-//# told
+//# refused
 //! Two fits of one kind for one gap
 
 fn build() -> Result<Design> {

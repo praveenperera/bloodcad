@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use color_eyre::eyre::{Context, Result, ensure};
+use color_eyre::eyre::{Context, Result, bail, ensure};
 
 use crate::Seeds;
 use crate::cases;
@@ -14,19 +14,25 @@ pub fn home() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
 }
 
-/// Runs the build tool of Lean, with two threads to keep memory low. Gives whether it went well with all that it said
-pub fn lake(folder: &Path, words: &[&str]) -> Result<(bool, String)> {
+/// Runs the build tool of Lean, with two threads to keep memory low. Gives whether it went well, stdout, and stderr apart
+fn lake_output(folder: &Path, words: &[&str]) -> Result<(bool, String, String)> {
     let out = Command::new("lake")
         .args(words)
         .env("LEAN_NUM_THREADS", "2")
         .current_dir(folder)
         .output()
         .wrap_err("`lake` does not run, it comes with Lean")?;
-    let said = [out.stdout, out.stderr].concat();
     Ok((
         out.status.success(),
-        String::from_utf8_lossy(&said).into_owned(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
     ))
+}
+
+/// Runs the build tool of Lean, with two threads to keep memory low. Gives whether it went well with all that it said
+pub fn lake(folder: &Path, words: &[&str]) -> Result<(bool, String)> {
+    let (ok, stdout, stderr) = lake_output(folder, words)?;
+    Ok((ok, format!("{stdout}{stderr}")))
 }
 
 /// Checks all proofs and what they rest on
@@ -75,10 +81,12 @@ pub fn programs(seeds: Seeds, model: Model) -> Result<String> {
     ];
     words.extend(steps.map(|steps| steps.to_string()));
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let (is_good, said) = lake(&home().join("lean"), &words)?;
-    ensure!(is_good, "Lean writes no programs:\n{said}");
-    let start = said.find("//# case ").unwrap_or_default();
-    Ok(said[start..].into())
+    let (is_good, stdout, stderr) = lake_output(&home().join("lean"), &words)?;
+    ensure!(is_good, "Lean writes no programs:\n{stdout}{stderr}");
+    let Some(start) = stdout.find("//# case ") else {
+        bail!("Lean wrote no cases:\n{stdout}{stderr}");
+    };
+    Ok(stdout[start..].into())
 }
 
 /// Runs fresh programs on the real checker and the real machine. Returns how many come out in another way than in the model

@@ -87,6 +87,22 @@ theorem as_many_answers_as_needs {meets fit others unknown} {d : Design Part Fit
     rw [ih fun r hr => h r (by simp [hr])]
     omega
 
+/-- When the checks finish, each fit has an answer, and both of its parts are in the design -/
+theorem each_fit_is_answered {meets fit l unknown} {d : Design Part Fit Need} (h : known name ends about d) :
+    ∀ f ∈ d.fits, (∃ p ∈ d.parts, name p = (ends f).1) ∧ (∃ q ∈ d.parts, name q = (ends f).2)
+      ∧ fit f ∈ report name about meets fit (some l) unknown d := by
+  intro f hf
+  simp only [known, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨p, hp, hnp⟩, ⟨q, hq, hnq⟩⟩ := h.1 f hf
+  refine ⟨⟨p, hp, hnp⟩, ⟨q, hq, hnq⟩, ?_⟩
+  exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr (List.mem_map.mpr ⟨f, hf, rfl⟩))))
+
+/-- When the checks finish, the fit answers sit in order behind the checks' own answers, one for each fit -/
+theorem as_many_answers_as_fits {meets fit l unknown} {d : Design Part Fit Need} :
+    ∃ after, report name about meets fit (some l) unknown d = l ++ d.fits.map fit ++ after
+      ∧ (d.fits.map fit).length = d.fits.length :=
+  ⟨_, rfl, by simp⟩
+
 /-- Files are there only if each requirement and each fit of the design holds, or the caller named its answer, and only if the checks came to
 their end -/
 theorem written_means_answered {meets fit others unknown over exceptions} {d : Design Part Fit Need} (h : known name ends about d)

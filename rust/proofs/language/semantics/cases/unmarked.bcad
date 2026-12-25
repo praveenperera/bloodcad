@@ -1,5 +1,7 @@
 //# case last
-//# told
+//# expect warning unanswered_failure 3:29
+//# expect dbg own.volume() = 4.155749mm3
+//# expect design
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -12,7 +14,7 @@ fn build() -> Result<Design> {
 }
 
 //# case some-with-dots
-//# told
+//# expect error must_be_used 7:21
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -24,7 +26,7 @@ fn build() -> Result<Design> {
 }
 
 //# case some-with-dots-or-none
-//# told
+//# expect error must_be_used 7:21
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -36,7 +38,7 @@ fn build() -> Result<Design> {
 }
 
 //# case ok-with-dots
-//# told
+//# expect error must_be_used 7:21
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -48,7 +50,7 @@ fn build() -> Result<Design> {
 }
 
 //# case field-with-dots-that-another-match-reads
-//# told
+//# expect error must_be_used 8:35
 //! A model
 
 enum Ring { Plain, Made(size: Length, made: Result<Solid>) }
@@ -63,7 +65,8 @@ fn build() -> Result<Design> {
 }
 
 //# case state-of-a-loop
-//# told
+//# expect warning unanswered_failure 3:42
+//# expect design
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
@@ -74,7 +77,8 @@ fn build() -> Result<Design> {
 }
 
 //# case returns-before-it-looks
-//# told
+//# expect warning unanswered_failure 3:42
+//# expect design
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
@@ -87,7 +91,8 @@ fn build() -> Result<Design> {
 }
 
 //# case right-side-of-and
-//# told
+//# expect warning unanswered_failure 3:42
+//# expect design
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
@@ -100,7 +105,8 @@ fn build() -> Result<Design> {
 }
 
 //# case one-place-of-a-list
-//# told
+//# expect warning unanswered_failure 3:42
+//# expect design
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
@@ -111,7 +117,8 @@ fn build() -> Result<Design> {
 }
 
 //# case a-loop-up-to-another-count
-//# told
+//# expect warning unanswered_failure 3:42
+//# expect design
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
@@ -123,7 +130,8 @@ fn build() -> Result<Design> {
 }
 
 //# case limits-that-could-not-be-made
-//# told
+//# expect warning unanswered_failure 5:19
+//# expect design
 //! A model
 
 fn build() -> Result<Design> {
@@ -133,7 +141,7 @@ fn build() -> Result<Design> {
 }
 
 //# case one-of-two-checks
-//# told
+//# expect error unanswered_check 4:19
 //! A model
 
 fn build() -> Result<Design> {
@@ -143,7 +151,7 @@ fn build() -> Result<Design> {
 }
 
 //# case a-check-behind-dots
-//# told
+//# expect error must_be_used 5:32
 //! A model
 
 fn build() -> Result<Design> {

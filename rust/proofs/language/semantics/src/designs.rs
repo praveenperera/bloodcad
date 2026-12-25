@@ -10,7 +10,7 @@ use std::process::Command;
 use bloodcad::{Budget, Exceptions, Limits as Bounds, Report, Subject, Verdict};
 use bloodcad_lang::Limits;
 use bloodcad_lang::source::Source;
-use color_eyre::eyre::{Result, bail};
+use color_eyre::eyre::{Result, bail, ensure};
 
 use crate::cases::{outcome, told};
 use crate::random::Random;
@@ -289,6 +289,11 @@ fn wrong(random: &mut Random, model: &Model, folder: &Path) -> Result<Option<Str
     std::fs::write(&file, &model.text)?;
     let _ = std::fs::remove_dir_all(&out);
     let command = std::env::current_exe()?.with_file_name("bloodcad");
+    ensure!(
+        command.exists(),
+        "`bloodcad` binary not found at {}; run `cargo build --bins` first",
+        command.display()
+    );
     let mut run = Command::new(command);
     run.arg("export").arg(&file).arg("--out").arg(&out);
     for id in &excepted {

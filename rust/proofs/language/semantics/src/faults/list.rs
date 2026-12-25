@@ -119,10 +119,10 @@ pub(super) const PROOFS: &[Fault] = &[
     Fault {
         name: "`dbg` counts as an answer",
         file: "Semantics/Marked.lean",
-        right: "forAll print v.errs",
-        wrong: "forAll throw v.errs",
+        right: "| .say a b, e => andThen (eval r a e) fun v => andThen (forAll print v.errs)",
+        wrong: "| .say a b, e => andThen (eval r a e) fun v => andThen (forAll answer v.errs)",
         looks: &[],
-        says: "breaks clean",
+        says: "breaks no_seen_without_answer",
     },
     Fault {
         name: "the lines that are cut are not counted",
@@ -258,7 +258,7 @@ pub(super) const CODE: &[Fault] = &[
         right: "} else if !own.given_up {",
         wrong: "} else if !own.given_up && !IS_AWAKE {",
         looks: &["cases", "cases/lost-requirements.bcad"],
-        says: "nothing is said",
+        says: "expected\n  error lost_requirement",
     },
     Fault {
         name: "a requirement on an earlier shape stays behind without a word",

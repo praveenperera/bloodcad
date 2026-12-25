@@ -1,5 +1,5 @@
 //# case count-of-a-loop
-//# told
+//# expect error must_be_used 7:9
 //! A model
 
 fn hole(at: Length) -> Result<Solid> { cylinder(radius: at, height: 5mm, at: (0mm, 0mm, 0mm)) }
@@ -11,7 +11,7 @@ fn build() -> Result<Design> {
 }
 
 //# case first
-//# told
+//# expect error must_be_used 5:12
 //! A model
 
 fn build() -> Result<Design> {
@@ -21,7 +21,7 @@ fn build() -> Result<Design> {
 }
 
 //# case is-empty
-//# told
+//# expect error must_be_used 5:13
 //! A model
 
 fn build() -> Result<Design> {
@@ -31,7 +31,7 @@ fn build() -> Result<Design> {
 }
 
 //# case reversed
-//# told
+//# expect error must_be_used 9:9
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -45,7 +45,7 @@ fn build() -> Result<Design> {
 }
 
 //# case counted-parameter
-//# told
+//# expect error must_be_used 5:39
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -58,7 +58,7 @@ fn build() -> Result<Design> {
 }
 
 //# case some-of-a-result
-//# told
+//# expect error must_be_used 5:56
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -71,7 +71,7 @@ fn build() -> Result<Design> {
 }
 
 //# case list-of-lists
-//# told
+//# expect error must_be_used 7:13
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -84,7 +84,7 @@ fn build() -> Result<Design> {
 }
 
 //# case match-ok-or-any
-//# told
+//# expect error must_be_used 5:47
 //! A model
 
 fn build() -> Result<Design> {
@@ -94,7 +94,7 @@ fn build() -> Result<Design> {
 }
 
 //# case match-any
-//# told
+//# expect error must_be_used 5:19
 //! A model
 
 fn build() -> Result<Design> {
@@ -104,7 +104,7 @@ fn build() -> Result<Design> {
 }
 
 //# case count-without-a-name
-//# told
+//# expect error must_be_used 6:9
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -115,7 +115,7 @@ fn build() -> Result<Design> {
 }
 
 //# case count-of-a-call
-//# told
+//# expect error must_be_used 8:9
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -128,7 +128,7 @@ fn build() -> Result<Design> {
 }
 
 //# case is-none
-//# told
+//# expect error must_be_used 7:15
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -141,7 +141,7 @@ fn build() -> Result<Design> {
 }
 
 //# case state-that-nothing-reads
-//# told
+//# expect error must_be_used 6:35
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
@@ -152,7 +152,7 @@ fn build() -> Result<Design> {
 }
 
 //# case shadowed
-//# told
+//# expect error must_be_used 6:9
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
@@ -164,7 +164,7 @@ fn build() -> Result<Design> {
 }
 
 //# case shadowed-in-a-block
-//# told
+//# expect error must_be_used 6:9
 //! A model
 
 fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }

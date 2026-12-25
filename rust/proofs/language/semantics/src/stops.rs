@@ -51,7 +51,7 @@ fn built(source: &Source, case: &Case, time: Duration) -> (Ended, Option<Design>
         .collect();
     // the clock of the geometry and the one of the language are two, and each has words of its own
     let is_time = |(code, text): &(String, String)| {
-        code == "budget" || text.contains("the model takes more than 0 s")
+        code == "budget" || (code == "too_many_steps" && is_lang_time_limit(text))
     };
     if codes.iter().any(is_time) {
         return (Ended::Stopped, None);
@@ -60,6 +60,15 @@ fn built(source: &Source, case: &Case, time: Duration) -> (Ended, Option<Design>
         Ended::Made(codes.into_iter().map(|(_, text)| text).collect()),
         None,
     )
+}
+
+/// Matches the language clock timeout message for any whole number of seconds
+fn is_lang_time_limit(text: &str) -> bool {
+    let Some((_, rest)) = text.split_once("the model takes more than ") else {
+        return false;
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0 && rest[digits..].starts_with(" s")
 }
 
 fn judged(design: &Design, time: Duration) -> Ended {
@@ -168,4 +177,19 @@ pub fn run(files: &[PathBuf], count: u32, longest: Duration) -> Result<usize> {
     }
     println!("{designs} designs, {bad} wrong ends");
     Ok(bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_lang_time_limit;
+
+    #[test]
+    fn lang_time_limit_matches_any_seconds() {
+        assert!(is_lang_time_limit("error: the model takes more than 0 s"));
+        assert!(is_lang_time_limit("error: the model takes more than 1 s\n"));
+        assert!(is_lang_time_limit("the model takes more than 120 s"));
+        assert!(!is_lang_time_limit("the model takes more than s"));
+        assert!(!is_lang_time_limit("the model takes more than 5 ms"));
+        assert!(!is_lang_time_limit("too many steps"));
+    }
 }

@@ -17,7 +17,7 @@ fn build() -> Result<Design> {
 
 fn build() -> Result<Design> {
     let plate = box(width: 60mm, depth: 30mm, height: 8mm, center: (0mm, 0mm, 4mm))?
-    let drilled = plate.drill(at: (20mm, 0mm, 8mm), way: -Z, radius: 2.2mm, head: .Counterbore(4mm, 2mm))?
+    let drilled = plate.drill(at: (20mm, 0mm, 8mm), way: -Z, radius: 2.2mm, head: .Counterbore(radius: 4mm, depth: 2mm))?
     let moved = drilled.move_feature(drilled.find_feature(features().holes())?, by: (-5mm, 0mm, 0mm))?
     let wider = moved.resize_feature(moved.find_feature(features().holes())?, radius: 2.5mm)?
     let part = wider.push_faces(faces().facing(Y), distance: 2mm)?

@@ -87,6 +87,14 @@ inductive Expr
   /-- A limit that is used up -/
   | over
 
+/-- Whether an expression contains a `match` on `Result` or a `_name` binding -/
+def Expr.hasAnswer : Expr → Bool
+  | .onRes _ _ _ | .giveUp _ _ => true
+  | .num _ | .var _ | .bad _ | .fault _ | .over => false
+  | .bind a b | .say a b | .pair a b | .call a b => a.hasAnswer || b.hasAnswer
+  | .try_ a | .at_ a _ | .upTo _ a | .again a => a.hasAnswer
+  | .ite c a b => c.hasAnswer || a.hasAnswer || b.hasAnswer
+
 /-- The places of a program that can make a failure -/
 def Expr.places : Expr → List Nat
   | .num _ | .var _ | .over => []
@@ -925,6 +933,221 @@ theorem none_without_a_word (x : Expr) (k : Nat) (h : k < (run now x).2.marks.le
     rcases hc k hk with hk | ⟨w, hk, rfl⟩
     · exact absurd hk (start k)
     · exact hk
+
+/-- No mark has been taken by `match` or `_name` -/
+def Unseen (s : St) : Prop := ∀ (k : Nat) (m : Mark), s.marks[k]? = some m → m.seen = false
+
+def KeepsUnseen (m : Flow α) : Prop := ∀ s, Unseen s → Unseen (m s).2
+
+theorem KeepsUnseen.value {v : α} : KeepsUnseen (value v) := fun _ h => h
+theorem KeepsUnseen.stop {w} : KeepsUnseen (stop w : Flow α) := fun _ h => h
+
+theorem KeepsUnseen.andThen {m : Flow α} {f : α → Flow β} (hm : KeepsUnseen m) (hf : ∀ v, KeepsUnseen (f v)) :
+    KeepsUnseen (andThen m f) := by
+  intro s hs
+  have h1 := hm s hs
+  unfold Marked.andThen
+  rcases he : m s with ⟨r, s1⟩
+  rw [he] at h1
+  cases r with
+  | error _ => exact h1
+  | ok v => exact hf v s1 h1
+
+theorem Unseen.change {s : St} {n c : Nat} {f : Mark → Mark} (h : Unseen s) (hf : ∀ m, m.seen = false → (f m).seen = false) :
+    Unseen { marks := s.marks.modify n f, count := c } := by
+  intro k x hx
+  obtain ⟨m, hm, rfl⟩ := at_modify hx
+  split
+  · exact hf m (h k m hm)
+  · exact h k m hm
+
+theorem KeepsUnseen.throw {k} : KeepsUnseen (throw k) := fun _ h => h.change fun _ h => h
+theorem KeepsUnseen.print {k} : KeepsUnseen (print k) := fun _ h => h.change fun _ h => h
+
+theorem KeepsUnseen.forAll {f : Nat → Flow Unit} (h : ∀ k, KeepsUnseen (f k)) : ∀ l, KeepsUnseen (forAll f l)
+  | [] => .value
+  | k :: rest => .andThen (h k) fun _ => KeepsUnseen.forAll h rest
+
+theorem KeepsUnseen.rounds {body : Flow Val} (h : KeepsUnseen body) : ∀ n, KeepsUnseen (rounds body n)
+  | 0 => .value
+  | n + 1 => .andThen h fun _ => .andThen (KeepsUnseen.rounds h n) fun _ => .value
+
+theorem Unseen.hear {s : St} {k : Nat} (h : Unseen s) : Unseen (s.hear k) := h.change fun _ h => h
+
+theorem Unseen.forget {s : St} {n k : Nat} (h : Unseen s) : Unseen (s.forget n k) := by
+  intro i x hx
+  obtain ⟨m, hm, rfl⟩ := at_forget hx
+  split
+  · exact h i m hm
+  · exact h i m hm
+
+theorem KeepsUnseen.caught {m : Flow Val} (h : KeepsUnseen m) : KeepsUnseen (caught now m) := by
+  intro s hs
+  have h1 := h s hs
+  unfold Marked.caught
+  rcases he : m s with ⟨r, s1⟩
+  rw [he] at h1
+  rcases r with (n | _ | _) | (_ | n | _ | _)
+  case error.fail => exact h1.forget.hear
+  case ok.err => exact h1.forget.hear
+  all_goals exact h1
+
+theorem Unseen.made {s : St} {x : Mark} {c : Nat} (h : Unseen s) (hx : x.seen = false) :
+    Unseen { marks := s.marks ++ [x], count := c } := by
+  intro k m hm
+  simp only [List.getElem?_append] at hm
+  split at hm
+  · exact h k m hm
+  · rw [List.getElem?_singleton] at hm
+    split at hm <;> simp at hm
+    exact hm ▸ hx
+
+/-- Without `match` or `_name`, no expression ever marks a failure as seen (in particular `dbg` never answers one) -/
+theorem no_seen_without_answer : ∀ x e, x.hasAnswer = false → KeepsUnseen (eval now x e) := by
+  intro x
+  induction x with
+  | num => exact fun _ _ => .value
+  | var i => intro e _; simp only [eval]; split <;> first | exact .value | exact .stop
+  | bad p => exact fun _ _ _ h => h.made rfl
+  | fault p => exact fun _ _ _ h => h.made rfl
+  | again a iha =>
+    intro e hx
+    exact .andThen (iha e hx) fun v => by cases v <;> first | exact fun _ h => h.hear | exact .stop
+  | bind a b iha ihb =>
+    intro e hx; simp [Expr.hasAnswer] at hx
+    exact .andThen (iha e hx.1) fun _ => ihb _ hx.2
+  | try_ a iha =>
+    intro e hx
+    exact .andThen (iha e hx) fun v => by cases v <;> first | exact .andThen .throw fun _ => .stop | exact .value
+  | onRes _ _ _ => intro _ hx; simp [Expr.hasAnswer] at hx
+  | giveUp _ _ => intro _ hx; simp [Expr.hasAnswer] at hx
+  | say a b iha ihb =>
+    intro e hx; simp [Expr.hasAnswer] at hx
+    exact .andThen (iha e hx.1) fun _ => .andThen (.forAll (fun _ => .print) _) fun _ => ihb e hx.2
+  | ite c a b ihc iha ihb =>
+    intro e hx; simp [Expr.hasAnswer] at hx
+    exact .andThen (ihc e hx.1.1) fun v => by split <;> first | exact ihb e hx.2 | exact iha e hx.1.2 | exact .stop
+  | pair a b iha ihb =>
+    intro e hx; simp [Expr.hasAnswer] at hx
+    exact .andThen (iha e hx.1) fun _ => .andThen (ihb e hx.2) fun _ => .value
+  | at_ a i iha =>
+    intro e hx
+    exact .andThen (iha e hx) fun v => by
+      cases v <;> first
+        | exact .stop
+        | (dsimp only; split <;> first | exact .value | exact .stop)
+  | upTo n b ihb => intro e hx; exact .andThen (.rounds (ihb e hx) n) fun _ => .value
+  | call body a ih iha =>
+    intro e hx; simp [Expr.hasAnswer] at hx
+    exact .andThen (iha e hx.2) fun v => .caught (ih [v] hx.1)
+  | over => exact fun _ _ => .stop
+
+/-- In a program without `match` or `_name`, no failure is ever hidden as seen: unless it ended the run, it is told in `lines`, forgotten by
+a failing call, or a `Fault` that was never in a `Result` -/
+theorem unanswered_without_answer (x : Expr) (hx : x.hasAnswer = false) (k : Nat) (h : k < (run now x).2.marks.length) :
+    (run now x).1 = .error (.fail k)
+    ∨ ∃ m, (run now x).2.marks[k]? = some m
+        ∧ ((∃ n, (m.place, n) ∈ lines (run now x).2 ∧ 0 < n) ∨ m.instead ≠ none ∨ m.heard = false) := by
+  have hmain := none_without_a_word x k h
+  rcases hmain with heq | ⟨m, hm, hrest⟩
+  · exact .inl heq
+  · have hu := no_seen_without_answer x [] hx {} (by intro j m' hm'; simp at hm')
+    revert hm hrest
+    unfold run
+    rcases hs : eval now x [] {} with ⟨r, s⟩
+    rw [hs] at hu
+    rcases r with w | (_ | n | _ | _)
+    case ok.err =>
+      intro hm hrest
+      by_cases hnk : n = k
+      · exact .inl (by simp [hnk])
+      · refine .inr ⟨m, hm, ?_⟩
+        obtain ⟨m0, hm0, heq⟩ := at_modify (l := s.marks) hm
+        simp [hnk] at heq
+        have hseen : m.seen = false := heq ▸ hu k m0 hm0
+        rcases hrest with h1 | h2 | h3 | h4
+        · exact .inl h1
+        · simp [hseen] at h2
+        · exact .inr (.inl h3)
+        · exact .inr (.inr h4)
+    all_goals
+      intro hm hrest
+      refine .inr ⟨m, hm, ?_⟩
+      have hseen : m.seen = false := hu k m hm
+      rcases hrest with h1 | h2 | h3 | h4
+      · exact .inl h1
+      · simp [hseen] at h2
+      · exact .inr (.inl h3)
+      · exact .inr (.inr h4)
+
+/-- `dbg` leaves every mark's place and status unchanged -/
+theorem print_keeps_shape (k : Nat) (s : St) :
+    (print k s).2.marks.map (fun m => (m.place, m.how)) = s.marks.map (fun m => (m.place, m.how)) := by
+  simp only [print, St.change]
+  refine List.ext_getElem? fun i => ?_
+  simp only [List.getElem?_map, List.getElem?_modify]
+  cases s.marks[i]? with
+  | none => rfl
+  | some m => simp; split <;> exact ⟨rfl, rfl⟩
+
+theorem forAll_print_keeps_shape (l : List Nat) (s : St) :
+    (forAll print l s).2.marks.map (fun m => (m.place, m.how)) = s.marks.map (fun m => (m.place, m.how)) := by
+  induction l generalizing s with
+  | nil => rfl
+  | cons k rest ih =>
+    simp only [forAll, andThen]
+    have h1 := print_keeps_shape k s
+    rcases hp : print k s with ⟨r, s1⟩
+    rw [hp] at h1
+    cases r with
+    | error _ => exact h1
+    | ok _ => exact (ih s1).trans h1
+
+theorem leftOver_places_eq {l1 l2 : List Mark} (h : l1.map (fun m => (m.place, m.how)) = l2.map (fun m => (m.place, m.how))) :
+    (l1.filter (·.how.isLeft)).map Mark.place = (l2.filter (·.how.isLeft)).map Mark.place := by
+  induction l1 generalizing l2 with
+  | nil =>
+    cases l2 with
+    | nil => rfl
+    | cons _ _ => simp at h
+  | cons a t1 ih =>
+    cases l2 with
+    | nil => simp at h
+    | cons b t2 =>
+      simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at h
+      obtain ⟨⟨hp, hh⟩, ht⟩ := h
+      simp only [List.filter_cons, hh]
+      split
+      · simp only [List.map_cons, hp, ih ht]
+      · exact ih ht
+
+theorem lines_eq_of_shape {s1 s2 : St}
+    (h : s1.marks.map (fun m => (m.place, m.how)) = s2.marks.map (fun m => (m.place, m.how))) :
+    lines s1 = lines s2 := by
+  have hp : (leftOver s1).map Mark.place = (leftOver s2).map Mark.place := leftOver_places_eq h
+  have hc : ∀ p, (leftOver s1).countP (fun m => m.place == p) = (leftOver s2).countP (fun m => m.place == p) := by
+    intro p
+    change (leftOver s1).countP ((· == p) ∘ Mark.place) = (leftOver s2).countP ((· == p) ∘ Mark.place)
+    rw [← List.countP_map, ← List.countP_map, hp]
+  simp only [lines, hp]
+  refine List.map_congr_left fun p _ => by rw [hc p]
+
+/-- `dbg` answers no failure: printing a value leaves every mark's status and the lines at the end unchanged -/
+theorem say_keeps_lines (a : Expr) (e : List Val) (s : St) (v : Val) (s1 : St) (h : eval now a e s = (.ok v, s1)) :
+    (eval now (.say a (.num 0)) e s).2.marks.map Mark.how = s1.marks.map Mark.how
+    ∧ lines (eval now (.say a (.num 0)) e s).2 = lines s1 := by
+  have hshape : (eval now (.say a (.num 0)) e s).2.marks.map (fun m => (m.place, m.how)) =
+      s1.marks.map (fun m => (m.place, m.how)) := by
+    simp only [eval, andThen, h]
+    have hp := forAll_print_keeps_shape v.errs s1
+    rcases hf : forAll print v.errs s1 with ⟨r, s2⟩
+    rw [hf] at hp
+    cases r with
+    | error _ => exact hp
+    | ok _ => exact hp
+  refine ⟨?_, lines_eq_of_shape hshape⟩
+  have := congrArg (List.map Prod.snd) hshape
+  simpa [List.map_map, Function.comp_def] using this
 
 /-- There are no more lines than places in the program, however many failures a loop makes -/
 theorem no_more_lines_than_places (x : Expr) : (lines (run now x).2).length ≤ x.places.length := by

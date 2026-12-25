@@ -123,7 +123,8 @@ fn build() -> Result<Design> {
 }
 
 //# case a-check-that-went-through-a-function-with-a-value
-//# told
+//# expect warning unanswered_failure 4:5
+//# expect design
 //! The kind of a failure is that of the `Result` that had it last, so this one is a warning and no error
 
 fn checked(size: Int) -> Result<Int> {

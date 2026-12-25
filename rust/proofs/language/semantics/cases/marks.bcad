@@ -65,7 +65,7 @@ fn build() -> Result<Design> {
 }
 
 //# case a-check-that-only-a-lid-needs
-//# told
+//# expect error unanswered_check 7:16
 //! A model
 
 /// Whether it has a lid
@@ -78,7 +78,7 @@ fn build() -> Result<Design> {
 }
 
 //# case one-lost-check-among-thousands-of-tries
-//# told
+//# expect error unanswered_check 10:31
 //! A model
 
 fn attempt(i: Int) -> Result<Int> {
@@ -96,7 +96,8 @@ fn build() -> Result<Design> {
 }
 
 //# case a-fault-that-a-failed-try-had-and-that-is-used-again
-//# told
+//# expect warning unanswered_failure 10:15
+//# expect design
 //! A model
 
 fn attempt(why: Fault) -> Result<Int> {
@@ -114,7 +115,8 @@ fn build() -> Result<Design> {
 }
 
 //# case a-check-of-the-caller-that-a-failed-try-leaves
-//# told
+//# expect error unanswered_check 10:16
+//# expect dbg size = 3
 //! A model
 
 fn attempt(fits: Result<()>, size: Int) -> Result<Int> {
@@ -131,7 +133,7 @@ fn build() -> Result<Design> {
 }
 
 //# case a-requirement-of-the-caller-that-a-failed-try-leaves
-//# told
+//# expect error lost_requirement 10:24
 //! A model
 
 fn attempt(own: Part, limit: Requirement, size: Int) -> Result<Design> {
@@ -145,7 +147,8 @@ fn build() -> Result<Design> {
 }
 
 //# case the-others-of-a-build-that-fails
-//# told
+//# expect error refused 4:19
+//# expect warning unanswered_failure 4:58
 //! A model
 
 fn build() -> Result<Design> {

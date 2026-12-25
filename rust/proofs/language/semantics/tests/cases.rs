@@ -64,6 +64,7 @@ fn each_run_says_the_same_with_any_number_of_threads() {
         "cases",
         "../../../models",
         "../../../models/ladder",
+        "cases/ends-edits.bcad",
         "cases/refused.bcad",
         "--times",
         "5",
@@ -141,15 +142,21 @@ fn copies_of_a_large_value_are_paid_for() {
 }
 
 #[test]
-#[ignore = "open, 67: a time that ends during the checks makes them panic in two places"]
+#[ignore = "open: a time that ends during the checks makes them panic in two places"]
 fn a_time_that_ends_during_the_checks_is_told() {
     is_content(&["stops", "cases/ended.bcad", "--seconds", "10"]);
 }
 
 #[test]
-#[ignore = "open, 67: the checks panic on some of the ends, and nobody has counted yet for the builds"]
+#[ignore = "open: the checks panic on some of the ends, and nobody has counted yet for the builds"]
 fn a_time_that_ends_anywhere_is_told() {
-    is_content(&["stops", "cases/ends.bcad", "--seconds", "2"]);
+    is_content(&[
+        "stops",
+        "cases/ends.bcad",
+        "cases/ends-edits.bcad",
+        "--seconds",
+        "2",
+    ]);
 }
 
 #[test]
@@ -164,7 +171,7 @@ fn each_answer_has_a_name_of_its_own() {
 }
 
 #[test]
-#[ignore = "open, 64: two limits of one kind are taken, and the answers about several bodies share a name"]
+#[ignore = "open: two limits of one kind are taken, and the answers about several bodies share a name"]
 fn a_question_has_one_answer() {
     is_content(&["cases", "cases/shared-names.bcad"]);
 }

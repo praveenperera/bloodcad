@@ -1,5 +1,5 @@
 //# case a-variable-that-takes-a-later-place
-//# told
+//# expect error unnamed_argument 7:21
 //! A model
 
 fn plate(width: Length, depth: Length) -> Result<Solid> { box(width: width, depth: depth, height: 10mm, center: (0mm, 0mm, 5mm)) }
@@ -12,7 +12,7 @@ fn build() -> Result<Design> {
 }
 
 //# case count-in-a-division
-//# told
+//# expect error unnamed_argument 5:13
 //! A model
 
 fn build() -> Result<Design> {
@@ -22,7 +22,7 @@ fn build() -> Result<Design> {
 }
 
 //# case clamp-the-other-way-round
-//# told
+//# expect error nothing_between 4:9
 //! A model
 
 fn build() -> Result<Design> {

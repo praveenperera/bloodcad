@@ -109,6 +109,8 @@ inductive Step (Ask Key : Type)
   | make (ask : Ask) (parts : List Key)
   /-- A place of the text passes over the one with this number -/
   | pass (number : Nat) (how : Pass)
+  /-- A call that began when `since` entries existed failed and forgot what it made (`Asks::keep_first`) -/
+  | forget (since : Nat)
 
 /-- Whether this place gives up what it passes over. With `old`, a bare `_` does so too -/
 def Pass.givesUp (old : Bool) : Pass → Bool
@@ -120,6 +122,12 @@ def after (old : Bool) : List (Step Ask Key) → List (Made Ask Key) → List (M
   | [], known => known
   | .make ask parts :: rest, known => after old rest (known ++ [⟨ask, parts, false⟩])
   | .pass number how :: rest, known => after old rest (known.modify number fun own => { own with left := own.left || how.givesUp old })
+  | .forget since :: rest, known => after old rest (known.take since)
+
+/-- A failing call forgets what it made and keeps every entry from before it began -/
+theorem forget_keeps_before {old : Bool} {known : List (Made Ask Key)} {since k : Nat} :
+    (after old [.forget since] known)[k]? = if k < since then known[k]? else none := by
+  simp [after, List.getElem?_take]
 
 /-- With the new rule only a written name gives one up -/
 theorem left_means_named {steps : List (Step Ask Key)} : ∀ {known : List (Made Ask Key)} {k : Nat} {own : Made Ask Key},
@@ -154,6 +162,13 @@ theorem left_means_named {steps : List (Step Ask Key)} : ∀ {known : List (Made
             | bare => exact .inl ⟨old, rfl, by simpa [Pass.givesUp] using hwl⟩
             | named => exact .inr (by simp [he])
           · exact .inl ⟨old, rfl, hwl⟩
+      · exact .inr (List.mem_cons_of_mem _ hin)
+    | forget since =>
+      rcases ih h hl with ⟨was, hw, hwl⟩ | hin
+      · rw [List.getElem?_take] at hw
+        split at hw
+        · exact .inl ⟨was, hw, hwl⟩
+        · simp at hw
       · exact .inr (List.mem_cons_of_mem _ hin)
 
 /-- With the new rule, when files are written after a settled run, then for each requirement that the run made about parts whose names the
@@ -220,9 +235,16 @@ example : let r := twoLids false
 example : let r : Example := ⟨⟨[("lid", 1)], [], []⟩, after false [.make ("lid", 100) [("lid", 1)], .pass 0 .named] [], []⟩
     Example.settled r = true ∧ r.writes = true := by decide
 
-/-- **A counterexample of both rules the other way round**: the first try fails after it asked something of a lid, and the second one asks
-something else of the same lid. The design has all that it should have, and the run ends -/
+/-- Without forgetting, a failed first try that asked something of a lid would end the run even though the second try asks for it -/
 example : Example.settled (⟨⟨[("lid", 1)], [], [("lid", 600)]⟩,
     after false [.make ("lid", 450) [("lid", 1)], .make ("lid", 600) [("lid", 1)]] [], []⟩ : Example) = false := by decide
+/-- When the failed try forgets what it made (`keep_first`), the second try's design is settled and files are written -/
+example : let r : Example := ⟨⟨[("lid", 1)], [], [("lid", 600)]⟩,
+    after false [.make ("lid", 450) [("lid", 1)], .forget 0, .make ("lid", 600) [("lid", 1)]] [], []⟩
+    Example.settled r = true ∧ r.writes = true := by decide
+/-- A failing call still cannot forget a requirement made by its caller before the call began -/
+example : Example.settled (⟨⟨[("lid", 1)], [], [("lid", 600)]⟩,
+    after false [.make ("lid", 450) [("lid", 1)], .make ("lid", 500) [("lid", 1)], .forget 1, .make ("lid", 600) [("lid", 1)]] [], []⟩ : Example)
+    = false := by decide
 
 end Asked

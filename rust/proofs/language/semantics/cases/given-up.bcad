@@ -1,5 +1,5 @@
 //# case tuple
-//# told
+//# expect error lost_requirement 5:11
 //! A model
 
 fn lid() -> Result<(Part, Requirement)> {
@@ -13,7 +13,7 @@ fn build() -> Result<Design> {
 }
 
 //# case underscore-in-a-loop
-//# told
+//# expect error lost_requirement 6:15
 //! A model
 
 fn build() -> Result<Design> {
@@ -25,7 +25,7 @@ fn build() -> Result<Design> {
 }
 
 //# case underscore-in-one-loop-and-a-name-in-another
-//# told
+//# expect error lost_requirement 6:15
 //! A model
 
 fn build() -> Result<Design> {
@@ -38,7 +38,9 @@ fn build() -> Result<Design> {
 }
 
 //# case failed-lid-behind-an-underscore
-//# told
+//# expect error lost_requirement 8:41
+//# expect dbg match side.limit { Some(_) => "limited", None => "free" } = limited
+//# expect dbg match side.limit { Some(_) => "limited", None => "free" } = limited
 //! A model
 
 struct Side { part: Part, limit: Option<Requirement> }
@@ -52,7 +54,7 @@ fn build() -> Result<Design> {
 }
 
 //# case a-check-that-another-loop-passes-over
-//# told
+//# expect error unanswered_check 6:15
 //! A model
 
 fn build() -> Result<Design> {
@@ -66,7 +68,7 @@ fn build() -> Result<Design> {
 }
 
 //# case all-checks-passed-over
-//# told
+//# expect error unanswered_check 6:15
 //! A model
 
 fn build() -> Result<Design> {
