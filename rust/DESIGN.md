@@ -19,7 +19,7 @@ repository stay as the reference that results are compared with.
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
 | `cli` | the `bloodcad` command | all |
 | `models` | three of the models in `models/` as Rust programs, to compare both ways | `bloodcad` |
-| `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check` |
+| `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `bloodcad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
 
 `check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
@@ -37,6 +37,9 @@ requirement and no verdict: if a model needs one, it goes into the SDK, where Ru
 - One table of units serves literals, parsing and printing in both
 - `Positive<Q>` and `Clearance` can only be made from a finite value above zero. Contact, clearance and press fit are
   separate calls, so a gap of zero is an error and never a kind of clearance
+- What two parts have in common is a type with a state for "could not be computed", which is `not_clear` in every check
+  and never contact. Only shared material can be asked for its depth, and that is told together with a proof that no
+  place is deeper than the limit. A search that ends early gives no depth
 
 ## Geometry
 
@@ -68,6 +71,13 @@ Rust models and the language call the same functions. The language takes its typ
   `PartFit::of_class` takes any class, also a press fit, for a model whose fit is an input
 - A gap is larger than what its measure may be off, so parts that touch never pass as a clearance. A length is refused
   where the fit is made, and a class by `Design::new`, which knows the printer
+- The closest place cannot tell whether a lid sits in the middle, so `PartFit::on_sides` also asks for the way to each side.
+  It is a proof like that of `play_along`, and a side that nothing is proven about does not pass
+- `PartFit::press_by` takes an overlap that no printer changes. It is larger than what it may be off by, or parts that only
+  touch would pass as pressed, and an overlap whose depth is not known does not pass
+- `PartFit::rests_on_with` takes `RestOptions`: the way that the weight pulls, and how far the part may still go that way
+- A fit is between two sides, each a part or one body of a part that prints in place. `Part::body_at` finds the body by a
+  point in it, and `Design::new` looks again in its own part of that name. Only whole parts press
 - A volume or a mass is that of the facets that print. The answer says so, as a round shape has a little more or less
 - Files such as fonts come in as bytes that the caller has read. Their content is part of the digest
 

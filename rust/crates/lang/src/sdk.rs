@@ -9,6 +9,7 @@ mod directions;
 mod edges;
 mod editing;
 mod features;
+mod fits;
 mod frames;
 mod gears;
 mod grids;
@@ -44,6 +45,7 @@ pub use assemblies::{Member, MemberPair};
 pub use edges::{EdgeChoice, EdgeRound, FaceChoice};
 pub use editing::DrillHead;
 pub use features::FeatureFinder;
+pub use fits::Side;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
 pub use springs::SpringTip;
@@ -1882,51 +1884,7 @@ fn designs(all: &mut Registry) {
         }
     );
 
-    all.function("clearance", "a gap between two parts: a class, or a length above 0.02mm, as parts that touch would pass below. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| -> Result<About<PartFit>> {
-        let fit = PartFit::clearance(&first, &second, gap.parse()?)?;
-        let fit = pulled.map_or(Ok(fit.clone()), |by| fit.pulled(by))?;
-        let fit = match within {
-            Some(within) => fit.within(clearance(within)?)?,
-            None => fit,
-        };
-        let fit = if round_hole == Some(true) { fit.in_round_hole()? } else { fit };
-        Ok(About::new(fit, Sort::Clearance, [&first, &second]))
-    })
-    .in_order();
-    all.function(
-        "fit_of",
-        "what a class of fit asks for, for a class that is an input: `press` for `.Press`, and a clearance with the second part `pulled` before the gap is measured for any other",
-        ["first", "second", "class", "!pulled"],
-        |first: Part, second: Part, class: Fit, pulled: Point3| {
-            let sort = match class {
-                Fit::Press => Sort::Press,
-                _ => Sort::Clearance,
-            };
-            let fit = PartFit::of_class(&first, &second, class, pulled);
-            fit.map(|fit| About::new(fit, sort, [&first, &second]))
-        },
-    )
-    .in_order();
-    all.function(
-        "press",
-        "parts that go together with force",
-        ["first", "second"],
-        |first: Part, second: Part| {
-            PartFit::press(&first, &second)
-                .map(|fit| About::new(fit, Sort::Press, [&first, &second]))
-        },
-    )
-    .in_order();
-    all.function(
-        "rests_on",
-        "the first part lies on the second one",
-        ["upper", "lower"],
-        |upper: Part, lower: Part| {
-            PartFit::rests_on(&upper, &lower)
-                .map(|fit| About::new(fit, Sort::RestsOn, [&upper, &lower]))
-        },
-    )
-    .in_order();
+    fits::register(all);
     all.function(
         "volume_at_most",
         "the part has at most this much material",

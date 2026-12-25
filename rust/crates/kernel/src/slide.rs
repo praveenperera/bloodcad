@@ -185,7 +185,8 @@ impl Pushed<'_> {
                 continue;
             }
             let (deep, place) = self.sinks_from(before, value, enough)?;
-            if deep <= next {
+            // a look between the two may find the part a little way into what stops it
+            if deep <= next || deep - first < 2.0 * DEEP {
                 // it goes on sinking in from the first contact on, and that is known exactly
                 let start = radius_after(first)?;
                 let halfway = radius_after((first + deep) / 2.0)?;

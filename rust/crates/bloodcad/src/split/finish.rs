@@ -13,7 +13,7 @@ use crate::place::Move;
 use crate::point::Point3;
 use crate::printer::Printer;
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, GAP_WITHIN, GapLimits, PartFit};
+use crate::require::{FitRule, FitSide, GAP_WITHIN, GapLimits, PartFit, Sides};
 
 use super::pins::{Pin, PinTool};
 use super::tails::{Tail, TailTool};
@@ -129,13 +129,14 @@ impl Finish<'_> {
                 within: Clearance::new(Length::mm(GAP_WITHIN))?,
                 pull,
                 in_round_hole: tool.upright_holes,
+                sides: Sides::Closest,
             }
         } else {
             FitRule::Press
         };
         Ok(PartFit {
-            first: first.clone(),
-            second: second.clone(),
+            first: FitSide::whole(first.clone()),
+            second: FitSide::whole(second.clone()),
             rule,
         })
     }

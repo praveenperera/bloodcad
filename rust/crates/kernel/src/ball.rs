@@ -6,6 +6,8 @@ use crate::solid::Solid;
 use crate::tree::{BoxTree, TreeKind, TreeNode};
 use crate::vector::V3;
 
+pub(crate) mod over;
+
 /// A ball inside of a solid
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InnerBall {
@@ -35,6 +37,13 @@ const SPOTS: [[f64; 3]; 12] = [
     [0.75, 0.25, 0.0],
 ];
 
+/// What to do at a place where a wider ball fits than the most that was asked for
+#[derive(Clone, Copy)]
+enum Wider {
+    Shrinks,
+    IsLeftOut,
+}
+
 /// A surface that is ready for the distances of many points
 #[derive(Clone)]
 pub(crate) struct NearSurface {
@@ -53,12 +62,29 @@ impl Solid {
     /// percent at a right angle. No limit for the walls could allow for that, so such places are
     /// not searched
     ///
+    /// It is a lower end only: a wider ball can fit in between those places, twice as wide and more
+    /// under a part that lies askew. [`ball_over`](Self::ball_over) proves that there is none
+    ///
     /// Only a ball wider than the radius `over` counts, and the search stops at `most`. Both make
     /// it faster
     pub fn widest_ball(&self, over: f64, most: f64) -> Option<InnerBall> {
+        self.widest_at_spots(over, most, Wider::Shrinks)
+    }
+
+    /// The same, without the places where a wider ball fits than one of the radius `most`
+    ///
+    /// Once [`ball_over`](Self::ball_over) has proven that such a ball only fits into corners of
+    /// pressed walls, this gives the widest one that was found anywhere else
+    pub fn widest_ball_within(&self, most: f64) -> Option<InnerBall> {
+        self.widest_at_spots(0.0, most, Wider::IsLeftOut)
+    }
+
+    fn widest_at_spots(&self, over: f64, most: f64, wider: Wider) -> Option<InnerBall> {
         let size = self.bounds().size();
         // no ball inside is wider than the narrowest side of the box
-        let limit = most.min(size.x.min(size.y).min(size.z) / 2.0);
+        let narrowest = size.x.min(size.y).min(size.z) / 2.0;
+        let limit = most.min(narrowest);
+        let leaves_out = matches!(wider, Wider::IsLeftOut) && most < narrowest;
         if limit <= over {
             return None;
         }
@@ -84,6 +110,9 @@ impl Solid {
                 }
                 let (mut low, mut high) = (least, limit);
                 if near.holds_ball(p, inward, high) {
+                    if leaves_out {
+                        continue;
+                    }
                     low = high;
                 }
                 while high - low > BALL_STEP {

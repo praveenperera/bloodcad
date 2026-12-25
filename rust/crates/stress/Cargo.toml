@@ -22,5 +22,8 @@ png = "0.18"
 rayon.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
+[dev-dependencies]
+bloodcad = { workspace = true }
+
 [lints]
 workspace = true
