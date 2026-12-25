@@ -147,7 +147,8 @@ New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`,
 - **Held up all the way.** Blood looks at places on the way to see what a loose part lies on, so a part could cross a hole that no look had
   under it, or climb a rib between two looks. `motion/support.rs` proves for the whole range that something is under each loose part, and
   `motion/rest.rs` that nothing lifts one by more than `most` above the deepest place that it had. That limit is exact, where a chain
-  of loose parts could climb by twice as much before. Where the climb is too near to it, the answer is `Unproven`
+  of loose parts could climb by twice as much before. Where the climb is too near to it, the kernel returns `CloseClimb`
+  (`FaultCode::Undecided` / `Verdict::NotClear` in the SDK)
 - **A press fit counts at rest too.** What `with_touching` allows two parts is also how deep they may be in each other before one lifts
   the other. So a rib that is thinner than this depth lifts nobody
 - **Mates that hold only out of reach are refused.** Two planes that are nearly parallel can meet more than 1 km away, where rounding is
