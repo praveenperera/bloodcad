@@ -625,6 +625,13 @@ fn the_report_says_how_each_part_prints_and_how_thin_it_is() {
     assert_eq!(walls["is_known"], true);
     assert_eq!(walls["thinnest"]["size_mm"], 4.0);
     assert_eq!(walls["thinnest"]["at_mm"][2], 2.0);
+    for coord in walls["thinnest"]["at_mm"].as_array().unwrap() {
+        let value = coord.as_f64().unwrap();
+        assert!(
+            value != 0.0 || !value.is_sign_negative(),
+            "negative zero in at_mm: {walls}"
+        );
+    }
     assert_eq!(
         (&walls["reason"], &walls["sharp_edge_at_mm"]),
         (&Value::Null, &Value::Null)

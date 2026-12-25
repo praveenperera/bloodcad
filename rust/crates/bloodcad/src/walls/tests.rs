@@ -1,5 +1,7 @@
 use std::fs;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -30,7 +32,7 @@ fn wedge() -> Solid {
 }
 
 fn walls_of(solid: &Solid) -> Walls {
-    Walls::of_within(solid.kernel(), WALL_TIME)
+    Walls::of_within(solid.kernel(), WALL_TIME).unwrap_or_else(Walls::not_known)
 }
 
 fn measured(walls: &Walls) -> Thinnest {
@@ -163,6 +165,52 @@ fn a_search_that_ends_says_that_nothing_is_known() {
             "sharp_edge_at_mm": null,
         })
     );
+}
+
+#[test]
+fn an_outer_budget_stop_is_prompt_and_does_not_poison_walls() {
+    let tile = span([0.0; 3], [10.0, 10.0, 2.0]);
+    let part = Part::new("tile", &tile).unwrap();
+    let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+    let verified = design.verify(&Exceptions::none()).unwrap();
+
+    // an already-set stop flag stops walls() immediately without poisoning the piece
+    let stop = Arc::new(AtomicBool::new(true));
+    let started = Instant::now();
+    let stopped = Budget::new().stop_with(stop).run(|| {
+        let walls = verified.pieces()[0].walls();
+        assert_eq!(
+            walls,
+            &Walls::NotKnown("the search ended before it knew: the run was asked to stop".into())
+        );
+        Ok(())
+    });
+    assert!(stopped.is_err());
+    assert!(started.elapsed() < Duration::from_secs(1));
+
+    // a shorter outer time limit also stops promptly and leaves the piece unpoisoned
+    let started = Instant::now();
+    let timed_out = Budget::new().time(Duration::ZERO).run(|| {
+        let walls = verified.pieces()[0].walls();
+        assert_eq!(
+            walls,
+            &Walls::NotKnown(
+                "the search ended before it knew: the time of the budget is over".into()
+            )
+        );
+        Ok(())
+    });
+    assert!(timed_out.is_err());
+    assert!(started.elapsed() < Duration::from_secs(1));
+
+    // afterwards, with no tripped outer budget, walls() and export() measure normally
+    let wall = measured(verified.pieces()[0].walls()).wall.unwrap();
+    assert!((wall.size.in_mm() - 2.0).abs() < 1e-9);
+    let dir = TempDir::new().unwrap();
+    verified.export(dir.path()).unwrap();
+    let report: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("report.json")).unwrap()).unwrap();
+    assert_eq!(report["parts"][0]["walls"]["is_known"], true);
 }
 
 #[test]

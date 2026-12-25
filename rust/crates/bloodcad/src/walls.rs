@@ -1,9 +1,10 @@
 //! The thinnest wall of what prints, for a person who looks at the report
 
 use std::fmt;
+use std::sync::LazyLock;
 use std::time::Duration;
 
-use bloodcad_kernel::{self as kernel, Span, Taper};
+use bloodcad_kernel::{self as kernel, Limit, Span, Taper};
 use bloodcad_units::Length;
 
 use crate::point::Point3;
@@ -50,27 +51,40 @@ fn middle(span: &Span) -> Point3 {
 }
 
 impl Walls {
-    /// Looks through all walls under a detached time limit so an early search never trips an outer
-    /// budget or refuses a verified design
-    pub(crate) fn of_within(lying: &kernel::Solid, time: Duration) -> Self {
+    /// Looks through all walls under an inner time limit while still honoring any active outer
+    /// budget's deadline or stop signal. Inner expiry never trips the outer budget
+    pub(crate) fn of_within(lying: &kernel::Solid, time: Duration) -> Result<Self, Limit> {
         let budget = kernel::Budget {
             time: Some(time),
             ..kernel::Budget::default()
         };
-        let found = match kernel::outside_budget(|| budget.run(|| lying.thinnest(Taper::STANDARD)))
-        {
-            Ok(Ok(Ok(found))) => Ok(found),
-            Ok(Ok(Err(limit))) | Ok(Err(limit)) | Err(limit) => Err(limit),
+        let found = match budget.run(|| lying.thinnest(Taper::STANDARD)) {
+            Ok(Ok(found)) => found,
+            Ok(Err(limit)) | Err(limit) => return Err(limit),
         };
-        match found {
-            Ok(found) => Self::Measured(Thinnest {
-                wall: found.wall.map(|span| Wall {
-                    size: Length::mm(span.size),
-                    at: middle(&span),
-                }),
-                sharp_edge: found.edge.map(|span| middle(&span)),
+        Ok(Self::Measured(Thinnest {
+            wall: found.wall.map(|span| Wall {
+                size: Length::mm(span.size),
+                at: middle(&span),
             }),
-            Err(limit) => Self::NotKnown(format!("the search ended before it knew: {limit}")),
+            sharp_edge: found.edge.map(|span| middle(&span)),
+        }))
+    }
+
+    pub(crate) fn not_known(limit: Limit) -> Self {
+        Self::NotKnown(format!("the search ended before it knew: {limit}"))
+    }
+
+    /// Uncached fallback for an outer-budget stop so a transient cancellation never poisons a
+    /// piece's cached measurement
+    pub(crate) fn from_limit(limit: Limit) -> &'static Self {
+        static TIME: LazyLock<Walls> = LazyLock::new(|| Walls::not_known(Limit::Time));
+        static TRIANGLES: LazyLock<Walls> = LazyLock::new(|| Walls::not_known(Limit::Triangles));
+        static STOPPED: LazyLock<Walls> = LazyLock::new(|| Walls::not_known(Limit::Stopped));
+        match limit {
+            Limit::Time => &TIME,
+            Limit::Triangles => &TRIANGLES,
+            Limit::Stopped => &STOPPED,
         }
     }
 }

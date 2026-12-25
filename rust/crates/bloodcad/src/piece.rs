@@ -117,17 +117,26 @@ impl PrintedPiece {
     /// relief they are about its shape without that, since the step around the first layer is no
     /// wall
     ///
-    /// Computed once on demand under a detached time limit so an early search yields
-    /// [`Walls::NotKnown`] without refusing a verified design
+    /// Computed once on demand under an inner time limit so an early wall search yields
+    /// [`Walls::NotKnown`] without refusing a verified design. An outer budget's deadline or stop
+    /// signal still stops the search promptly and is never cached
     pub fn walls(&self) -> &Walls {
         self.walls_within(WALL_TIME)
     }
 
-    /// Computes and caches the wall summary under a chosen time limit
+    /// Computes and caches the wall summary under a chosen inner time limit unless an outer budget
+    /// stopped the search
     pub(crate) fn walls_within(&self, time: Duration) -> &Walls {
-        self.walls
-            .found
-            .get_or_init(|| Walls::of_within(&self.walls.lying, time))
+        if let Some(found) = self.walls.found.get() {
+            return found;
+        }
+        match Walls::of_within(&self.walls.lying, time) {
+            Ok(found) => self.walls.found.get_or_init(|| found),
+            Err(limit) if kernel::check_budget().is_ok() => {
+                self.walls.found.get_or_init(|| Walls::not_known(limit))
+            }
+            Err(limit) => Walls::from_limit(limit),
+        }
     }
 }
 

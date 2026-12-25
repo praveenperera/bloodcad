@@ -109,7 +109,16 @@ impl Inputs {
 
     /// `on` or `off`
     pub fn switch(&mut self, name: &str) -> Result<bool> {
-        self.choice(name, "off", &[("off", false), ("on", true)])
+        self.take(
+            name,
+            false,
+            |&is_on| InputValue::Switch(is_on),
+            |text| match text {
+                "off" => Ok(false),
+                "on" => Ok(true),
+                _ => Err(bad(name, "it is one of off, on")),
+            },
+        )
     }
 
     /// A class of fit
@@ -156,4 +165,27 @@ where
     let near = if value > most { most } else { least };
     let reason = format!("{value} is outside of its range from {least} to {most}");
     Err(bad(name, &reason).measured(value, near))
+}
+
+#[cfg(test)]
+mod tests {
+    use bloodcad::InputValue;
+
+    use super::Inputs;
+
+    #[test]
+    fn a_switch_records_a_boolean_input_value() {
+        let mut default_inputs = Inputs::parse::<&str>([]).unwrap();
+        assert!(!default_inputs.switch("tails").unwrap());
+        let recorded = default_inputs.finish().unwrap();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].value(), &InputValue::Switch(false));
+        assert!(recorded[0].is_default());
+
+        let mut on_inputs = Inputs::parse(["tails=on"]).unwrap();
+        assert!(on_inputs.switch("tails").unwrap());
+        let recorded = on_inputs.finish().unwrap();
+        assert_eq!(recorded[0].value(), &InputValue::Switch(true));
+        assert!(!recorded[0].is_default());
+    }
 }

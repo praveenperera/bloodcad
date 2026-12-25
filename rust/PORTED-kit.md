@@ -30,9 +30,10 @@ options of a part and what a report says of them. "Same" means the same meaning,
 
 - **The number is that of the exact search**, `Solid::thinnest`, as in Blood. It is not that of the check `body-width`, which cuts a body
   at chosen heights and says nothing about the places between them
-- **A search that ends early says so without failing the design.** Walls are measured on demand under a detached time limit, so
-  `verify` and `--ends` do not pay for them and an early search yields `Walls::NotKnown` (`is_known: false` in `report.json`) without
-  tripping an outer `Budget`. Blood refuses the model then
+- **A search that ends early says so without failing the design.** Walls are measured on demand under an inner time limit, so
+  `verify` and `--ends` do not pay for them and inner expiry yields `Walls::NotKnown` (`is_known: false` in `report.json`) without
+  tripping an outer `Budget`, while an outer stop or shorter deadline still stops the search promptly without poisoning the piece. Blood
+  refuses the model then
 - **It is no check.** A thin wall may be what somebody wants, so it has no limit and no verdict
 - **A part with a relief is measured without it**, since the step around the first layer is no wall. This is as in Blood
 

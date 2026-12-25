@@ -321,7 +321,7 @@ fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<Raw
 }
 
 fn walls(walls: &Walls) -> RawWalls<'_> {
-    let at = |p: Point3| [p.x, p.y, p.z].map(|x| settled(x.in_mm()));
+    let at = |p: Point3| [p.x, p.y, p.z].map(|x| tidy(settled(x.in_mm())));
     match walls {
         Walls::Measured(found) => RawWalls {
             is_known: true,
