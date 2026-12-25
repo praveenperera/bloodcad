@@ -27,12 +27,13 @@ fn a_stop_that_is_added_to_a_round_joint_is_found_at_its_far_angle() {
     assert!((60.0..95.0).contains(&value), "{value}");
 }
 
-/// A small foot below the first half, on which it stands `high` above a floor
+/// A small foot below the first half, on which it stands `high` above a floor. It is at the end that
+/// no joint has a spring at
 fn on_a_foot(j: &Joint, high: f64) -> Joint {
     let own = j.first().bounds();
     let at = own.center();
     let low = own.low.z - high - 1.0;
-    let foot = boxed(1.0, 1.0, high + 1.5, v3(at.x - 0.5, at.y - 0.5, low));
+    let foot = boxed(1.0, 1.0, high + 1.5, v3(own.low.x + 0.3, at.y - 0.5, low));
     j.join(JointHalf::First, &foot).unwrap()
 }
 

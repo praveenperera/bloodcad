@@ -7,14 +7,18 @@ use rayon::prelude::*;
 fn judged(family: Mechanism, seeds: std::ops::Range<u64>) -> (usize, usize) {
     let verdicts: Vec<_> = seeds
         .into_par_iter()
-        .map(|seed| {
-            let v = family.judge(seed);
-            assert_eq!(v.faults, [""; 0], "{family:?} {seed}");
-            (usize::from(v.refused.is_some()), v.compared)
-        })
+        .map(|seed| (seed, family.judge(seed)))
         .collect();
-    let sum = |of: fn(&(usize, usize)) -> usize| verdicts.iter().map(of).sum();
-    (sum(|v| v.0), sum(|v| v.1))
+    // the harness loses what a thread of the pool says as it panics
+    let faults: Vec<_> = verdicts
+        .iter()
+        .filter(|(_, v)| !v.faults.is_empty())
+        .map(|(seed, v)| (seed, &v.faults))
+        .collect();
+    assert!(faults.is_empty(), "{family:?}: {faults:#?}");
+    let refused = verdicts.iter().filter(|(_, v)| v.refused.is_some());
+    let compared = verdicts.iter().map(|(_, v)| v.compared);
+    (refused.count(), compared.sum())
 }
 
 #[test]

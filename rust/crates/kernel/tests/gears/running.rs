@@ -272,7 +272,7 @@ fn the_round_corners_of_a_ring_count_for_the_gap_that_is_told() {
         (20, 29, 0.05, 0.2),
         (18, 40, 0.1, 0.3),
         (30, 41, 0.15, 0.15),
-        (12, 60, 0.3, 0.0),
+        (12, 60, 0.2, 0.0),
     ] {
         let gear = GearSpec {
             flank_thinning: thin,

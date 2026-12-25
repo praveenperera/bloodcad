@@ -141,11 +141,20 @@ fn assert_whole(spec: ScrewLidSpec) {
     assert_on_bed(lid, "lid");
     let size = lid.bounds();
     assert_near(size.high.z, tall, 1e-9);
-    // a wall around the thread, with room for the facets of it
+    // a wall around the thread, with room for the facets on both sides of it
     let edge = size.high.x;
-    for solid in [ring(edge - wall + 0.03, edge, tall), ring(0.0, edge, wall)] {
-        let share = shared_volume(lid, &solid) / solid.volume();
-        assert_near(share, 1.0, 1e-6);
+    let inside = edge - 0.02;
+    for solid in [
+        ring(edge - wall + 0.03, inside, tall),
+        ring(0.0, inside, wall),
+    ] {
+        let missing = solid.volume() - shared_volume(lid, &solid);
+        assert!(
+            missing < 1e-6 * solid.volume(),
+            "{missing} mm³ of {} are gone: {:?}",
+            solid.volume(),
+            solid.cut(lid).map(|s| s.bounds())
+        );
     }
     // and not a thicker floor than asked for
     let drill = boxed(1.0, 1.0, tall + 2.0, v3(-0.5, -0.5, -1.0));
