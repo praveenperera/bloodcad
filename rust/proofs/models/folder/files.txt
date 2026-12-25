@@ -10,3 +10,4 @@ pictures/assembled.png
 pictures/plate-1.png
 pictures/parts/base.png
 pictures/overview.png
+viewer.html

@@ -149,3 +149,86 @@ fn features_get_numbers_in_the_picture_and_a_line_each() {
     let none = drawn(folder, "cube.stl -o cube.png --sides top --features");
     assert_eq!(none.lines().nth(1), Some("no features"));
 }
+
+#[test]
+fn the_command_writes_an_offline_html_viewer_from_stls_and_folders() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    fs::write(folder.join("base.stl"), stl(cube(12.0))).unwrap();
+    fs::write(folder.join("lid.stl"), stl(cube(8.0))).unwrap();
+
+    let said = drawn(folder, "base.stl lid.stl -o viewer.html");
+    assert!(said.starts_with("viewer.html: 2 parts, "), "{said}");
+    let html = fs::read_to_string(folder.join("viewer.html")).unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>"));
+    assert!(html.contains("\"name\":\"base\"") && html.contains("\"name\":\"lid\""));
+    assert!(!html.contains("http://") && !html.contains("https://"));
+
+    // PNG-only flags (including --size and --flawed) are refused cleanly when writing HTML
+    let err = refused(folder, "base.stl -o bad.html --sides top", 2);
+    assert!(
+        err.contains("HTML viewer output supports only --title"),
+        "{err}"
+    );
+    let err = refused(folder, "base.stl -o bad.html --size 1200", 2);
+    assert!(
+        err.contains("HTML viewer output supports only --title"),
+        "{err}"
+    );
+    let err = refused(folder, "base.stl -o bad.html --size 1500", 2);
+    assert!(
+        err.contains("HTML viewer output supports only --title"),
+        "{err}"
+    );
+    let err = refused(folder, "base.stl -o bad.html --flawed", 2);
+    assert!(err.contains("PNG"), "{err}");
+    assert!(!folder.join("bad.html").exists());
+
+    // an export folder with parts.json writes both assembled and build-plate views, groups
+    // multi-body parts into one logical part, and handles huge non-contiguous plate numbers
+    let exported = folder.join("exported");
+    fs::create_dir_all(exported.join("parts")).unwrap();
+    let plate_bytes = stl(cube(12.0));
+    let bar_bytes = stl(cube(6.0));
+    fs::write(exported.join("parts/sign.plate.stl"), &plate_bytes).unwrap();
+    fs::write(exported.join("parts/sign.bar.stl"), &bar_bytes).unwrap();
+    let sha = |bytes: &[u8]| -> String {
+        <sha2::Sha256 as sha2::Digest>::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let parts_json = format!(
+        r##"{{
+        "format": "printable-parts",
+        "version": 1,
+        "unit": "mm",
+        "model": "demo",
+        "bed_mm": {{ "width": 220.0, "depth": 220.0 }},
+        "parts": [{{
+            "id": "sign",
+            "bodies": [
+                {{ "id": "plate", "mesh": "parts/sign.plate.stl", "sha256": "{plate_sha}", "material": {{ "slot": 1, "color": "#1478dc" }} }},
+                {{ "id": "bar", "mesh": "parts/sign.bar.stl", "sha256": "{bar_sha}", "material": {{ "slot": 2, "color": "#c80000" }} }}
+            ],
+            "print_transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 0],
+            "assembly_transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5]
+        }}],
+        "plates": [{{ "number": 1000000000, "name": "plate-far", "parts": ["sign"] }}]
+    }}"##,
+        plate_sha = sha(&plate_bytes),
+        bar_sha = sha(&bar_bytes),
+    );
+    fs::write(exported.join("parts.json"), parts_json).unwrap();
+    let said = drawn(folder, "exported -o folder-viewer.html");
+    assert!(said.starts_with("folder-viewer.html: 1 part, "), "{said}");
+    let folder_html = fs::read_to_string(folder.join("folder-viewer.html")).unwrap();
+    assert!(
+        folder_html.contains("\"bed\":[220.0,220.0]") || folder_html.contains("\"bed\":[220,220]")
+    );
+    assert!(folder_html.contains("\"plates\":[{\"number\":1000000000,"));
+    assert!(folder_html.contains("\"name\":\"sign\""));
+    assert!(!folder_html.contains("\"name\":\"sign.plate\""));
+    assert!(folder_html.contains("#1478dc"));
+    assert!(folder_html.contains("\"c\":[200,0,0]"));
+}

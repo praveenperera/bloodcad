@@ -10,19 +10,20 @@ use feruscad_kernel::{V3, v3};
 use feruscad_view::{Cut, NARROWEST, View, WIDEST};
 use thiserror::Error;
 
-/// Draws parts as a PNG file, from several sides and cut open
+/// Draws parts as a PNG file, or writes an interactive 3D HTML viewer
 ///
 /// Takes STL files, or one folder with a parts.json, whose parts are shown assembled or on a plate.
-/// The exit status is 0 for a picture, 1 for input that cannot be drawn, and 2 for a wrong command
-/// line
+/// The exit status is 0 for a picture or viewer, 1 for input that cannot be drawn, and 2 for a
+/// wrong command line
 #[derive(Debug, Parser)]
 #[command(name = "feruscad-view", version)]
 pub(crate) struct Args {
     /// STL files, or one folder with a parts.json
     #[arg(required = true, value_name = "PART.stl")]
     pub files: Vec<PathBuf>,
-    /// The picture. The folder that it goes to is made if it is not there
-    #[arg(short, long, value_name = "OUT.png", value_parser = PathBufValueParser::new().try_map(picture_path))]
+    /// Output file (.png for a rendered sheet, .html for an interactive 3D viewer). Parent folders
+    /// are created if missing
+    #[arg(short, long, value_name = "OUT.png|OUT.html", value_parser = PathBufValueParser::new().try_map(output_path))]
     pub out: PathBuf,
     /// Shows one plate of a folder on the print bed
     #[arg(long, value_name = "NUMBER")]
@@ -35,9 +36,9 @@ pub(crate) struct Args {
     /// in -x=MM, takes away the other side. Adds a cut to a list of sides that has none
     #[arg(long, value_name = "PLACE", allow_hyphen_values = true)]
     pub cut: Option<CutPlace>,
-    /// Width of the picture in pixels
-    #[arg(long, value_name = "PIXELS", default_value = "1500", value_parser = RangedU64ValueParser::<usize>::new().range(NARROWEST as u64..=WIDEST as u64))]
-    pub size: usize,
+    /// Width of the picture in pixels (1500 unless given)
+    #[arg(long, value_name = "PIXELS", value_parser = RangedU64ValueParser::<usize>::new().range(NARROWEST as u64..=WIDEST as u64))]
+    pub size: Option<usize>,
     /// Heading of the picture
     #[arg(long, value_name = "TEXT")]
     pub title: Option<String>,
@@ -85,7 +86,7 @@ pub(crate) fn with_joined_angles(words: impl IntoIterator<Item = OsString>) -> V
 /// What is wrong with a value
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub(crate) enum BadValue {
-    #[error("a picture ends in .png")]
+    #[error("an output file ends in .png or .html")]
     NoPicture,
     #[error("it needs {0} numbers with commas between them")]
     Numbers(usize),
@@ -96,9 +97,9 @@ pub(crate) enum BadValue {
 }
 
 /// A swapped file name must not cost the mesh
-fn picture_path(path: PathBuf) -> Result<PathBuf, BadValue> {
-    let is_picture = path.extension().is_some_and(|e| e == "png");
-    is_picture.then_some(path).ok_or(BadValue::NoPicture)
+fn output_path(path: PathBuf) -> Result<PathBuf, BadValue> {
+    let is_valid = path.extension().is_some_and(|e| e == "png" || e == "html");
+    is_valid.then_some(path).ok_or(BadValue::NoPicture)
 }
 
 fn numbers<const N: usize>(text: &str) -> Result<[f64; N], BadValue> {
@@ -309,10 +310,10 @@ mod tests {
         let (place, size) = (v3(-104.0, 0.0, 343.0), 30.0);
         assert_eq!(e.zoom, Some(Around { place, size }));
         assert_eq!(e.cut, Some(CutPlace::Plane(Cut::z(4.0))));
-        assert_eq!(e.size, 1500);
+        assert_eq!(e.size, None);
         let r = parse("a.stl --overhangs b.stl -o x.png --cut -z=4 --size 1200").unwrap();
         assert_eq!(r.files, [PathBuf::from("a.stl"), PathBuf::from("b.stl")]);
-        assert_eq!((r.overhangs, r.size), (Some(45.0), 1200));
+        assert_eq!((r.overhangs, r.size), (Some(45.0), Some(1200)));
         assert_eq!(r.cut, Some(CutPlace::Plane(Cut::z(4.0).flipped())));
         for line in ["--overhangs=60", "--overhangs 60"] {
             let r = parse(&format!("a.stl -o a.png {line}")).unwrap();

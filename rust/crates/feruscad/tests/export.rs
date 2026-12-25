@@ -174,6 +174,7 @@ fn every_file_reads_back_clean_and_with_its_parts_where_they_belong() {
         "pictures/parts/peg.png",
         "pictures/parts/sign.png",
         "pictures/overview.png",
+        "viewer.html",
     ];
     assert_eq!(names, wanted.map(Path::new));
     assert_eq!(made.saved.written, wanted);
@@ -968,10 +969,10 @@ fn the_files_carry_the_supports_and_the_brim_that_the_parts_ask_for() {
     }
 }
 
-/// The files that the report counts, so all but the pictures
+/// The files that the report counts, so all but the spare files (pictures and viewer)
 fn counted(files: Vec<PathBuf>) -> Vec<PathBuf> {
-    let is_picture = |f: &PathBuf| f.extension().is_some_and(|e| e == "png");
-    files.into_iter().filter(|f| !is_picture(f)).collect()
+    let is_spare = |f: &PathBuf| f.extension().is_some_and(|e| e == "png" || e == "html");
+    files.into_iter().filter(|f| !is_spare(f)).collect()
 }
 
 /// A folder with an export of one cube, the design, and the files that its report counts
@@ -1118,6 +1119,7 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
     }
     assert_eq!(refused("export the design"), FaultCode::File);
     fs::remove_dir_all(out.join("pictures")).unwrap();
+    fs::remove_file(out.join("viewer.html")).unwrap();
     assert!(list.exists() && out.join("parts").exists());
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::Nothing);
 
@@ -1279,4 +1281,99 @@ fn a_pre_rename_bloodcad_export_folder_is_recognized_as_current() {
     // also recognized when copied without the hidden record
     fs::remove_file(&list_path).unwrap();
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::OfThis(files));
+}
+
+#[test]
+fn the_viewer_is_written_self_contained_deterministic_and_spare() {
+    let design_obj = mixed();
+    let ready = verified(design_obj.clone());
+
+    let first_dir = TempDir::new().unwrap();
+    let second_dir = TempDir::new().unwrap();
+    let first = ready.export(first_dir.path()).unwrap();
+    let second = ready.export(second_dir.path()).unwrap();
+    assert!(second.notes.is_empty(), "{:?}", second.notes);
+
+    let viewer_path = first_dir.path().join("viewer.html");
+    assert!(first.files.contains(&viewer_path));
+    assert!(first.notes.is_empty(), "{:?}", first.notes);
+
+    let html = fs::read_to_string(&viewer_path).unwrap();
+    let html_second = fs::read_to_string(second_dir.path().join("viewer.html")).unwrap();
+    assert_eq!(html, html_second);
+
+    // matches Verified::viewer() and the spare entry in Verified::files()
+    let standalone = ready.viewer().unwrap();
+    assert_eq!(standalone.path(), "viewer.html");
+    assert!(standalone.is_spare());
+    assert_eq!(standalone.bytes(), html.as_bytes());
+    let in_files = ready.files().unwrap();
+    let from_files = in_files.iter().find(|f| f.path() == "viewer.html").unwrap();
+    assert!(from_files.is_spare());
+    assert_eq!(from_files.bytes(), html.as_bytes());
+
+    // valid self-contained HTML with zero external references
+    assert!(html.starts_with("<!DOCTYPE html>"));
+    assert!(html.contains("</html>"));
+    for forbidden in ["http://", "https://", "//cdn", "unpkg.com", "jsdelivr"] {
+        assert!(
+            !html.contains(forbidden),
+            "unexpected external ref: {forbidden}"
+        );
+    }
+
+    // carries the expected part names, filament colors, plates, and bed dimensions
+    assert!(html.contains("\"title\":\"holder\""));
+    assert!(html.contains("\"name\":\"base\""));
+    assert!(html.contains("\"name\":\"peg\""));
+    assert!(html.contains("\"name\":\"sign\""));
+    assert!(html.contains("#ffffff"));
+    // the red bar body inside `sign` is emitted as its own RGB chunk
+    assert!(html.contains("\"c\":[200,0,0]"));
+    assert!(html.contains("\"plates\":[{\"number\":1,") && html.contains("{\"number\":2,"));
+    assert!(html.contains("\"bed\":[256,256]") || html.contains("\"bed\":[256.0,256.0]"));
+
+    // report.json hashes do not include viewer.html, so editing or deleting it does not stale the export
+    let report = json(&first_dir.path().join("report.json"));
+    let report_files = report["files"].as_array().unwrap();
+    assert!(report_files.iter().all(|f| f["path"] != "viewer.html"));
+    let expected_counted = counted(first.files.clone());
+    add_a_space(&viewer_path);
+    assert_eq!(
+        design_obj.files_in(first_dir.path()).unwrap(),
+        FilesIn::OfThis(expected_counted.clone())
+    );
+
+    // re-export preserves a user-modified viewer.html with a note
+    fs::write(&viewer_path, "<!-- custom viewer -->").unwrap();
+    let reexported = ready.export(first_dir.path()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&viewer_path).unwrap(),
+        "<!-- custom viewer -->"
+    );
+    assert!(!reexported.files.contains(&viewer_path));
+    assert!(
+        reexported
+            .saved
+            .skipped
+            .iter()
+            .any(|s| s.path == "viewer.html")
+    );
+    assert!(
+        reexported
+            .notes
+            .iter()
+            .any(|n| n.starts_with("viewer.html: it was not written")),
+        "{:?}",
+        reexported.notes
+    );
+
+    // export_anew (Leftovers::Remove) cleans up cleanly on an unmodified folder
+    let smaller = verified(design(vec![cube("one", 10.0)]).with_name("holder").unwrap());
+    let anew = smaller.export_anew(second_dir.path()).unwrap();
+    assert!(anew.notes.is_empty(), "{:?}", anew.notes);
+    assert!(anew.saved.leftover.is_empty(), "{:?}", anew.saved.leftover);
+    let updated_html = fs::read_to_string(second_dir.path().join("viewer.html")).unwrap();
+    assert!(updated_html.contains("\"name\":\"one\""));
+    assert!(!updated_html.contains("\"name\":\"peg\""));
 }

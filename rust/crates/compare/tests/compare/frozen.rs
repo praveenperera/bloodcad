@@ -548,3 +548,19 @@ fn a_file_for_the_slicer_that_only_the_other_engine_wrote_is_found_with_and_with
         assert_eq!(there, extra, "with the files: {}", files.is_some());
     }
 }
+
+#[test]
+fn a_viewer_file_in_the_other_engine_does_not_break_agreement() {
+    let (own, other) = (good(), good());
+    let set = frozen(own.path());
+    write(
+        other.path().join("set/plate/viewer.html"),
+        "<!DOCTYPE html><html></html>",
+    )
+    .expect("the folder is there");
+    for files in [None, Some(own.path())] {
+        let found = judged(&set, other.path(), files);
+        assert_eq!(wrong(&found), [], "with the files: {}", files.is_some());
+        assert!(matches!(found.verdict(), Verdict::Agree { .. }), "{found}");
+    }
+}

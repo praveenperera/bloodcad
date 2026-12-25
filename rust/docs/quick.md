@@ -15,7 +15,8 @@ feruscad check sensorbox.fcad --ends             # also with each size at both e
 feruscad export sensorbox.fcad                   # the same as `check`, and then writes the files
 ```
 
-The files are in `out/sensorbox`. Look at `pictures/overview.png` first, and open `sensorbox.3mf` in OrcaSlicer. For another slicer, take
+The files are in `out/sensorbox`. Look at `pictures/overview.png` first (it marks overhangs and problems), also open `viewer.html` in a browser for an interactive offline 3D preview
+(orbit, build plate view, explode, cross-section), and open `sensorbox.3mf` in OrcaSlicer. For another slicer, take
 `plate-1.3mf`, or the parts one by one from `parts/`. A model with a fault writes no files.
 After a change `check` calls the old files stale, so `export` again before you print.
 

@@ -1,0 +1,916 @@
+//! Self-contained, offline interactive HTML/WebGL 3D viewer for designs and parts
+
+use std::collections::BTreeMap;
+
+use feruscad_kernel::{Affine, Bounds, Color, V3, check_budget, v3};
+use serde::Serialize;
+
+use crate::error::SheetError;
+use crate::paint::part_color;
+use crate::part::Part;
+use crate::scene::Bed;
+
+const TEMPLATE: &str = include_str!("viewer/template.html");
+
+/// Maximum combined triangles embedded in one standalone HTML viewer
+///
+/// Keeps generated `viewer.html` files compact enough to open smoothly in desktop and mobile
+/// browsers; larger designs return [`SheetError::TooManyViewerTriangles`] so exports record a note
+/// instead of emitting an unwieldy HTML file
+pub const MOST_VIEWER_TRIANGLES: usize = 1_000_000;
+
+/// Cosine of the crease threshold angle (35 degrees) for splitting smooth-group normals
+const CREASE_COS: f64 = 0.819_152_044_288_991_8;
+
+/// Maximum vertices per WebGL1 `UNSIGNED_SHORT` index chunk
+const MAX_CHUNK_VERTS: usize = u16::MAX as usize;
+
+/// Where a part sits on a build plate
+#[derive(Clone, Copy, Debug)]
+pub struct PlateSpot {
+    /// Plate number, starting at 1
+    pub plate: usize,
+    /// Rigid transform placing the part mesh onto the print bed
+    pub place: Affine,
+}
+
+/// One part in the interactive 3D viewer, with its mesh and placements
+#[derive(Clone, Debug)]
+pub struct ViewerPart {
+    /// Named mesh and colors in base coordinates (such as its print pose or assembled pose)
+    pub part: Part,
+    /// Rigid transform placing the mesh into the assembled view
+    pub assembled: Affine,
+    /// Build-plate placement, if laid out on a print bed
+    pub plate: Option<PlateSpot>,
+}
+
+impl ViewerPart {
+    /// A part already in its assembled position, without a build-plate placement
+    pub fn assembled(part: Part) -> Self {
+        Self {
+            part,
+            assembled: Affine::IDENTITY,
+            plate: None,
+        }
+    }
+
+    /// The same part with a transform into the assembled view
+    #[must_use]
+    pub fn with_assembled(mut self, assembled: Affine) -> Self {
+        self.assembled = assembled;
+        self
+    }
+
+    /// The same part with a build-plate placement
+    #[must_use]
+    pub fn with_plate(mut self, plate: usize, place: Affine) -> Self {
+        self.plate = Some(PlateSpot { plate, place });
+        self
+    }
+}
+
+/// Interactive self-contained HTML 3D viewer for a design
+#[derive(Clone, Debug)]
+pub struct Viewer {
+    title: String,
+    parts: Vec<ViewerPart>,
+    bed: Option<Bed>,
+}
+
+impl Viewer {
+    /// Starts a viewer for the given parts
+    pub fn new(title: impl Into<String>, parts: Vec<ViewerPart>) -> Self {
+        Self {
+            title: title.into(),
+            parts,
+            bed: None,
+        }
+    }
+
+    /// Sets the print bed dimensions shown in Build Plate view
+    #[must_use]
+    pub fn with_bed(mut self, bed: Bed) -> Self {
+        self.bed = Some(bed);
+        self
+    }
+
+    /// Builds the self-contained UTF-8 HTML document
+    ///
+    /// Returns [`SheetError::NoParts`] when empty, [`SheetError::TooManyViewerTriangles`] when the
+    /// combined triangle count exceeds [`MOST_VIEWER_TRIANGLES`], or [`SheetError::OverBudget`] if
+    /// the active budget runs out. Parts sharing a [`Part::with_owner`] name and placement are
+    /// grouped into one logical part so multi-body parts stay together in the legend and Explode
+    /// view. Output bytes are deterministic for the same input
+    pub fn render(&self) -> Result<String, SheetError> {
+        if self.parts.is_empty() {
+            return Err(SheetError::NoParts);
+        }
+        let total_triangles: usize = self
+            .parts
+            .iter()
+            .map(|p| p.part.mesh.triangle_count())
+            .sum();
+        check_triangle_limit(total_triangles)?;
+
+        let mut pos_bytes: Vec<u8> = Vec::new();
+        let mut idx_bytes: Vec<u8> = Vec::new();
+        let mut norm_bytes: Vec<u8> = Vec::new();
+
+        let groups = group_parts(&self.parts);
+        let mut assembled_bounds = Bounds::NONE;
+        let mut plate_bounds_map: BTreeMap<usize, Bounds> = BTreeMap::new();
+        let mut raw_parts: Vec<RawPart> = Vec::with_capacity(groups.len());
+
+        for (index, group) in groups.iter().enumerate() {
+            check_budget()?;
+            let first = group.members[0];
+            let base_color = group
+                .members
+                .iter()
+                .find_map(|m| m.part.color)
+                .unwrap_or_else(|| part_color(index));
+
+            let mut a_bounds = Bounds::NONE;
+            for member in &group.members {
+                a_bounds = a_bounds.join(transformed_bounds(
+                    &member.part.mesh.points,
+                    member.assembled,
+                ));
+            }
+            assembled_bounds = assembled_bounds.join(a_bounds);
+            let size = a_bounds.size();
+            let center = a_bounds.center();
+
+            let (plate_num, plate_mat) = match first.plate {
+                Some(spot) if spot.plate > 0 => {
+                    let mut p_bounds = Bounds::NONE;
+                    for member in &group.members {
+                        if let Some(m_spot) = member.plate {
+                            p_bounds = p_bounds
+                                .join(transformed_bounds(&member.part.mesh.points, m_spot.place));
+                        }
+                    }
+                    plate_bounds_map
+                        .entry(spot.plate)
+                        .and_modify(|b| *b = b.join(p_bounds))
+                        .or_insert(p_bounds);
+                    (Some(spot.plate), Some(affine_to_gl_mat4(spot.place)))
+                }
+                _ => (None, None),
+            };
+
+            let mut chunks = Vec::new();
+            for member in &group.members {
+                let body_color = member.part.color.unwrap_or(base_color);
+                chunks.extend(encode_part_chunks(
+                    &member.part,
+                    body_color,
+                    &mut pos_bytes,
+                    &mut idx_bytes,
+                    &mut norm_bytes,
+                )?);
+            }
+
+            raw_parts.push(RawPart {
+                name: group.name.clone(),
+                color: hex_color(base_color),
+                size: [round4(size.x), round4(size.y), round4(size.z)],
+                assembled_bounds: bounds_array(a_bounds),
+                assembled_center: [round4(center.x), round4(center.y), round4(center.z)],
+                assembled_mat: affine_to_gl_mat4(first.assembled),
+                plate: plate_num,
+                plate_mat,
+                chunks,
+            });
+        }
+
+        // Pack all three sections contiguously: Float32 (4-byte aligned), Uint16 (2-byte aligned),
+        // Int8 (1-byte aligned), then adjust chunk offsets relative to the combined buffer
+        let idx_base = pos_bytes.len();
+        let norm_base = idx_base + idx_bytes.len();
+        for part in &mut raw_parts {
+            for ch in &mut part.chunks {
+                ch.io += idx_base;
+                ch.no += norm_base;
+            }
+        }
+        let mut combined = Vec::with_capacity(norm_base + norm_bytes.len());
+        combined.extend_from_slice(&pos_bytes);
+        combined.extend_from_slice(&idx_bytes);
+        combined.extend_from_slice(&norm_bytes);
+        let bin_b64 = encode_base64(&combined);
+
+        let bed_bounds = self.bed.map(|b| {
+            let hw = b.width() * 0.5;
+            let hd = b.depth() * 0.5;
+            Bounds {
+                low: v3(-hw, -hd, 0.0),
+                high: v3(hw, hd, 0.0),
+            }
+        });
+        let plates: Vec<RawPlate> = plate_bounds_map
+            .into_iter()
+            .map(|(number, part_b)| {
+                let framed_b = match bed_bounds {
+                    Some(bed) => part_b.join(bed),
+                    None => part_b,
+                };
+                RawPlate {
+                    number,
+                    bounds: bounds_array(framed_b),
+                    part_bounds: bounds_array(part_b),
+                }
+            })
+            .collect();
+
+        let payload = RawData {
+            title: self.title.clone(),
+            bed: self.bed.map(|b| [round4(b.width()), round4(b.depth())]),
+            plates,
+            assembled_bounds: bounds_array(assembled_bounds),
+            parts: raw_parts,
+        };
+        let json = serde_json::to_string(&payload).expect("viewer metadata serializes to JSON");
+        let safe_json = escape_script_json(&json);
+        let safe_title = escape_html(&self.title);
+
+        let html = render_template(TEMPLATE, &safe_title, &safe_json, &bin_b64);
+        Ok(html)
+    }
+}
+
+fn check_triangle_limit(total_triangles: usize) -> Result<(), SheetError> {
+    if total_triangles > MOST_VIEWER_TRIANGLES {
+        return Err(SheetError::TooManyViewerTriangles);
+    }
+    Ok(())
+}
+
+struct PartGroup<'a> {
+    name: String,
+    owner: Option<String>,
+    members: Vec<&'a ViewerPart>,
+}
+
+/// Groups multi-body parts that share an explicit `Part::owner` and matching placement
+fn group_parts(parts: &[ViewerPart]) -> Vec<PartGroup<'_>> {
+    let mut groups: Vec<PartGroup<'_>> = Vec::with_capacity(parts.len());
+    for item in parts {
+        if let Some(owner) = item.part.owner.as_deref()
+            && let Some(existing) = groups
+                .iter_mut()
+                .find(|g| g.owner.as_deref() == Some(owner) && same_placement(g.members[0], item))
+        {
+            existing.members.push(item);
+            continue;
+        }
+        let name = item
+            .part
+            .owner
+            .as_deref()
+            .unwrap_or(item.part.name.as_ref())
+            .to_owned();
+        let owner = item.part.owner.as_deref().map(str::to_owned);
+        groups.push(PartGroup {
+            name,
+            owner,
+            members: vec![item],
+        });
+    }
+    groups
+}
+
+fn same_placement(a: &ViewerPart, b: &ViewerPart) -> bool {
+    same_affine(a.assembled, b.assembled)
+        && match (a.plate, b.plate) {
+            (None, None) => true,
+            (Some(pa), Some(pb)) => pa.plate == pb.plate && same_affine(pa.place, pb.place),
+            _ => false,
+        }
+}
+
+fn same_affine(a: Affine, b: Affine) -> bool {
+    let eq = |u: V3, v: V3| {
+        u.x.to_bits() == v.x.to_bits()
+            && u.y.to_bits() == v.y.to_bits()
+            && u.z.to_bits() == v.z.to_bits()
+    };
+    eq(a.x, b.x) && eq(a.y, b.y) && eq(a.z, b.z) && eq(a.origin, b.origin)
+}
+
+/// Replaces template placeholders in a single pass so substituted text is never re-expanded
+fn render_template(template: &str, title: &str, data: &str, bin: &str) -> String {
+    let mut out = String::with_capacity(template.len() + title.len() * 3 + data.len() + bin.len());
+    let mut rest = template;
+    while let Some(pos) = rest.find("__FCAD_") {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        if let Some(after) = tail.strip_prefix("__FCAD_TITLE__") {
+            out.push_str(title);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("__FCAD_DATA__") {
+            out.push_str(data);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("__FCAD_BIN__") {
+            out.push_str(bin);
+            rest = after;
+        } else {
+            out.push_str("__FCAD_");
+            rest = &tail["__FCAD_".len()..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RawData {
+    title: String,
+    bed: Option<[f64; 2]>,
+    plates: Vec<RawPlate>,
+    assembled_bounds: [f64; 6],
+    parts: Vec<RawPart>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPlate {
+    number: usize,
+    bounds: [f64; 6],
+    part_bounds: [f64; 6],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPart {
+    name: String,
+    color: String,
+    size: [f64; 3],
+    assembled_bounds: [f64; 6],
+    assembled_center: [f64; 3],
+    assembled_mat: [f64; 16],
+    plate: Option<usize>,
+    plate_mat: Option<[f64; 16]>,
+    chunks: Vec<RawChunk>,
+}
+
+#[derive(Serialize)]
+struct RawChunk {
+    /// RGB color [0..255]
+    c: [u8; 3],
+    /// Position byte offset in combined binary buffer
+    po: usize,
+    /// Vertex count
+    vc: usize,
+    /// Index byte offset in combined binary buffer
+    io: usize,
+    /// Index count (3 * triangles)
+    ic: usize,
+    /// Normal byte offset in combined binary buffer
+    no: usize,
+}
+
+/// Encodes one part's triangles into smooth-group-normal indexed WebGL chunks grouped by color
+fn encode_part_chunks(
+    part: &Part,
+    base_color: Color,
+    pos_bytes: &mut Vec<u8>,
+    idx_bytes: &mut Vec<u8>,
+    norm_bytes: &mut Vec<u8>,
+) -> Result<Vec<RawChunk>, SheetError> {
+    let mesh = &part.mesh;
+    let mut color_groups: Vec<([u8; 3], Vec<usize>)> = Vec::new();
+    for (t, own) in part.own.iter().enumerate().take(mesh.corners.len()) {
+        let c = own.unwrap_or(base_color);
+        let rgb = [c.red, c.green, c.blue];
+        if let Some((_, list)) = color_groups.iter_mut().find(|(col, _)| *col == rgb) {
+            list.push(t);
+        } else {
+            color_groups.push((rgb, vec![t]));
+        }
+    }
+
+    let mut chunks = Vec::new();
+    for (rgb, tris) in color_groups {
+        check_budget()?;
+        let geom = build_smooth_geometry(mesh, &tris);
+        emit_u16_chunks(rgb, &geom, pos_bytes, idx_bytes, norm_bytes, &mut chunks);
+    }
+    Ok(chunks)
+}
+
+/// Crease-split positions, packed normals, and triangle indices for one color group
+struct SmoothGeometry {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[i8; 3]>,
+    triangles: Vec<[u32; 3]>,
+}
+
+/// Splits shared vertices across sharp creases (> 35 deg) and averages normals inside smooth fans
+fn build_smooth_geometry(mesh: &crate::mesh::Mesh, tris: &[usize]) -> SmoothGeometry {
+    let mut vert_tris: Vec<Vec<(usize, u8)>> = vec![Vec::new(); mesh.points.len()];
+    for (local_i, &t) in tris.iter().enumerate() {
+        let corners = mesh.corners[t];
+        for (slot, &v) in corners.iter().enumerate() {
+            vert_tris[v as usize].push((local_i, slot as u8));
+        }
+    }
+
+    let mut out_pos: Vec<[f32; 3]> = Vec::new();
+    let mut out_norm: Vec<[i8; 3]> = Vec::new();
+    let mut out_tris: Vec<[u32; 3]> = vec![[0; 3]; tris.len()];
+    let mut visited: Vec<bool> = Vec::new();
+
+    for (v_idx, incident) in vert_tris.iter().enumerate() {
+        if incident.is_empty() {
+            continue;
+        }
+        let p = mesh.points[v_idx];
+        let pos = [clean_f32(p.x), clean_f32(p.y), clean_f32(p.z)];
+        visited.clear();
+        visited.resize(incident.len(), false);
+
+        for start in 0..incident.len() {
+            if visited[start] {
+                continue;
+            }
+            let seed_tri = tris[incident[start].0];
+            let seed_n = mesh.normals[seed_tri];
+            let mut sum = v3(0.0, 0.0, 0.0);
+            let out_v = out_pos.len() as u32;
+
+            for (k, &(local_i, slot)) in incident.iter().enumerate().skip(start) {
+                if visited[k] {
+                    continue;
+                }
+                let t = tris[local_i];
+                let n = mesh.normals[t];
+                if k == start || n.dot(seed_n) >= CREASE_COS {
+                    visited[k] = true;
+                    let w = mesh.area(t).max(1e-12);
+                    sum = sum + n * w;
+                    out_tris[local_i][slot as usize] = out_v;
+                }
+            }
+
+            let unit = if sum.len() > 0.0 { sum.unit() } else { seed_n };
+            out_pos.push(pos);
+            out_norm.push([
+                quantize_norm(unit.x),
+                quantize_norm(unit.y),
+                quantize_norm(unit.z),
+            ]);
+        }
+    }
+
+    SmoothGeometry {
+        positions: out_pos,
+        normals: out_norm,
+        triangles: out_tris,
+    }
+}
+
+/// Emits one or more `u16`-indexed WebGL chunks so any mesh size works in WebGL1 without extensions
+fn emit_u16_chunks(
+    rgb: [u8; 3],
+    geom: &SmoothGeometry,
+    pos_bytes: &mut Vec<u8>,
+    idx_bytes: &mut Vec<u8>,
+    norm_bytes: &mut Vec<u8>,
+    chunks: &mut Vec<RawChunk>,
+) {
+    let verts = &geom.positions;
+    let norms = &geom.normals;
+    let tris = &geom.triangles;
+    if verts.len() <= MAX_CHUNK_VERTS {
+        let po = pos_bytes.len();
+        let io = idx_bytes.len();
+        let no = norm_bytes.len();
+        for p in verts {
+            for coord in p {
+                pos_bytes.extend_from_slice(&coord.to_le_bytes());
+            }
+        }
+        for n in norms {
+            for comp in n {
+                norm_bytes.push(*comp as u8);
+            }
+        }
+        for t in tris {
+            for &c in t {
+                idx_bytes.extend_from_slice(&(c as u16).to_le_bytes());
+            }
+        }
+        chunks.push(RawChunk {
+            c: rgb,
+            po,
+            vc: verts.len(),
+            io,
+            ic: tris.len() * 3,
+            no,
+        });
+        return;
+    }
+
+    let mut remap: Vec<u32> = vec![u32::MAX; verts.len()];
+    let mut used_orig: Vec<usize> = Vec::new();
+    let mut chunk_pos: Vec<[f32; 3]> = Vec::new();
+    let mut chunk_norm: Vec<[i8; 3]> = Vec::new();
+    let mut chunk_idx: Vec<u16> = Vec::new();
+
+    let flush = |chunk_pos: &mut Vec<[f32; 3]>,
+                 chunk_norm: &mut Vec<[i8; 3]>,
+                 chunk_idx: &mut Vec<u16>,
+                 used_orig: &mut Vec<usize>,
+                 remap: &mut [u32],
+                 pos_bytes: &mut Vec<u8>,
+                 idx_bytes: &mut Vec<u8>,
+                 norm_bytes: &mut Vec<u8>,
+                 chunks: &mut Vec<RawChunk>| {
+        if chunk_idx.is_empty() {
+            return;
+        }
+        let po = pos_bytes.len();
+        let io = idx_bytes.len();
+        let no = norm_bytes.len();
+        for p in chunk_pos.iter() {
+            for coord in p {
+                pos_bytes.extend_from_slice(&coord.to_le_bytes());
+            }
+        }
+        for n in chunk_norm.iter() {
+            for comp in n {
+                norm_bytes.push(*comp as u8);
+            }
+        }
+        for &c in chunk_idx.iter() {
+            idx_bytes.extend_from_slice(&c.to_le_bytes());
+        }
+        chunks.push(RawChunk {
+            c: rgb,
+            po,
+            vc: chunk_pos.len(),
+            io,
+            ic: chunk_idx.len(),
+            no,
+        });
+        for &orig in used_orig.iter() {
+            remap[orig] = u32::MAX;
+        }
+        used_orig.clear();
+        chunk_pos.clear();
+        chunk_norm.clear();
+        chunk_idx.clear();
+    };
+
+    for &t in tris {
+        let needed = t.iter().filter(|&&c| remap[c as usize] == u32::MAX).count();
+        if chunk_pos.len() + needed > MAX_CHUNK_VERTS {
+            flush(
+                &mut chunk_pos,
+                &mut chunk_norm,
+                &mut chunk_idx,
+                &mut used_orig,
+                &mut remap,
+                pos_bytes,
+                idx_bytes,
+                norm_bytes,
+                chunks,
+            );
+        }
+        for c in t {
+            let ci = c as usize;
+            let mapped = if remap[ci] != u32::MAX {
+                remap[ci] as u16
+            } else {
+                let id = chunk_pos.len() as u16;
+                remap[ci] = u32::from(id);
+                used_orig.push(ci);
+                chunk_pos.push(verts[ci]);
+                chunk_norm.push(norms[ci]);
+                id
+            };
+            chunk_idx.push(mapped);
+        }
+    }
+    flush(
+        &mut chunk_pos,
+        &mut chunk_norm,
+        &mut chunk_idx,
+        &mut used_orig,
+        &mut remap,
+        pos_bytes,
+        idx_bytes,
+        norm_bytes,
+        chunks,
+    );
+}
+
+fn transformed_bounds(points: &[V3], at: Affine) -> Bounds {
+    let mut b = Bounds::NONE;
+    for &p in points {
+        let q = at.point(p);
+        b.low = b.low.low(q);
+        b.high = b.high.high(q);
+    }
+    b
+}
+
+fn bounds_array(b: Bounds) -> [f64; 6] {
+    [
+        round4(b.low.x),
+        round4(b.low.y),
+        round4(b.low.z),
+        round4(b.high.x),
+        round4(b.high.y),
+        round4(b.high.z),
+    ]
+}
+
+fn affine_to_gl_mat4(m: Affine) -> [f64; 16] {
+    [
+        round6(m.x.x),
+        round6(m.x.y),
+        round6(m.x.z),
+        0.0,
+        round6(m.y.x),
+        round6(m.y.y),
+        round6(m.y.z),
+        0.0,
+        round6(m.z.x),
+        round6(m.z.y),
+        round6(m.z.z),
+        0.0,
+        round6(m.origin.x),
+        round6(m.origin.y),
+        round6(m.origin.z),
+        1.0,
+    ]
+}
+
+fn clean_f32(x: f64) -> f32 {
+    let v = x as f32;
+    if v == 0.0 { 0.0 } else { v }
+}
+
+fn quantize_norm(x: f64) -> i8 {
+    let v = (x.clamp(-1.0, 1.0) * 127.0).round();
+    (if v == 0.0 { 0.0 } else { v }) as i8
+}
+
+fn round4(x: f64) -> f64 {
+    let v = (x * 1e4).round() / 1e4;
+    if v == 0.0 { 0.0 } else { v }
+}
+
+fn round6(x: f64) -> f64 {
+    let v = (x * 1e6).round() / 1e6;
+    if v == 0.0 { 0.0 } else { v }
+}
+
+fn hex_color(c: Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.red, c.green, c.blue)
+}
+
+fn escape_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Escapes characters that could prematurely close a `<script>` tag inside HTML
+fn escape_script_json(json: &str) -> String {
+    json.replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
+/// Standard base64 encoder (RFC 4648) with zero external dependencies
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use feruscad_kernel::{BoxPosition, block};
+
+    use super::*;
+    use crate::Mesh;
+
+    fn cube_part(name: &str, size: f64, at: V3) -> Part {
+        let solid = block(v3(size, size, size), BoxPosition::Corner(at)).unwrap();
+        Part::new(name, Mesh::of_solid(&solid).unwrap()).unwrap()
+    }
+
+    fn extract_scene_json(html: &str) -> (serde_json::Value, String) {
+        let marker = "var DATA = ";
+        let start = html.find(marker).expect("DATA assignment") + marker.len();
+        let rest = &html[start..];
+        let end = rest.find(";\n").expect("DATA statement end");
+        let data = serde_json::from_str(&rest[..end]).expect("valid scene JSON");
+
+        let bin_marker = "var BIN_B64 = \"";
+        let bin_start = html.find(bin_marker).expect("BIN_B64 assignment") + bin_marker.len();
+        let bin_rest = &html[bin_start..];
+        let bin_end = bin_rest.find("\";\n").expect("BIN_B64 statement end");
+        (data, bin_rest[..bin_end].to_owned())
+    }
+
+    #[test]
+    fn empty_parts_are_refused() {
+        let err = Viewer::new("empty", vec![]).render().unwrap_err();
+        assert_eq!(err, SheetError::NoParts);
+    }
+
+    #[test]
+    fn single_and_multi_part_viewers_are_self_contained_and_deterministic() {
+        let rgb = |red, green, blue| Color { red, green, blue };
+        let base = cube_part("base", 20.0, v3(0.0, 0.0, 0.0)).with_color(rgb(40, 120, 200));
+        let lid = cube_part("lid", 20.0, v3(0.0, 0.0, 0.0))
+            .with_color(rgb(220, 80, 40))
+            .with_face_color(0, 2, rgb(255, 255, 255));
+        let parts = vec![
+            ViewerPart::assembled(base).with_plate(1, Affine::shift(v3(20.0, 20.0, 0.0))),
+            ViewerPart::assembled(lid)
+                .with_assembled(Affine::shift(v3(0.0, 0.0, 20.0)))
+                .with_plate(2, Affine::shift(v3(40.0, 30.0, 0.0))),
+        ];
+        let bed = Bed::new(256.0, 256.0).unwrap();
+        let first = Viewer::new("box", parts.clone())
+            .with_bed(bed)
+            .render()
+            .unwrap();
+        let second = Viewer::new("box", parts).with_bed(bed).render().unwrap();
+        assert_eq!(first, second);
+        assert!(first.starts_with("<!DOCTYPE html>"));
+        assert!(!first.contains("http://") && !first.contains("https://"));
+
+        let (scene, b64) = extract_scene_json(&first);
+        assert_eq!(scene["title"], "box");
+        assert_eq!(scene["bed"], serde_json::json!([256.0, 256.0]));
+        let plates = scene["plates"].as_array().unwrap();
+        assert_eq!(plates.len(), 2);
+        assert_eq!(plates[0]["number"], 1);
+        assert_eq!(plates[1]["number"], 2);
+        let parts = scene["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0]["name"], "base");
+        assert_eq!(parts[0]["color"], "#2878c8");
+        assert_eq!(parts[0]["size"], serde_json::json!([20.0, 20.0, 20.0]));
+        assert_eq!(
+            parts[0]["assembledBounds"],
+            serde_json::json!([0.0, 0.0, 0.0, 20.0, 20.0, 20.0])
+        );
+        assert_eq!(parts[1]["name"], "lid");
+        assert_eq!(parts[1]["plate"], 2);
+        // lid has two distinct face colors so it emits two color chunks
+        assert_eq!(parts[1]["chunks"].as_array().unwrap().len(), 2);
+
+        // base64 buffers are valid and match every chunk range
+        assert!(!b64.is_empty() && b64.len() % 4 == 0);
+        let pad = b64.bytes().rev().take_while(|&b| b == b'=').count();
+        let decoded_len = (b64.len() / 4) * 3 - pad;
+        for part in parts {
+            for ch in part["chunks"].as_array().unwrap() {
+                let po = ch["po"].as_u64().unwrap() as usize;
+                let vc = ch["vc"].as_u64().unwrap() as usize;
+                let io = ch["io"].as_u64().unwrap() as usize;
+                let ic = ch["ic"].as_u64().unwrap() as usize;
+                let no = ch["no"].as_u64().unwrap() as usize;
+                assert!(po + vc * 12 <= decoded_len);
+                assert!(io + ic * 2 <= decoded_len);
+                assert!(no + vc * 3 <= decoded_len);
+            }
+        }
+    }
+
+    #[test]
+    fn sparse_and_huge_plate_numbers_keep_only_existing_plates() {
+        let a = cube_part("a", 10.0, v3(0.0, 0.0, 0.0));
+        let b = cube_part("b", 10.0, v3(20.0, 0.0, 0.0));
+        let parts = vec![
+            ViewerPart::assembled(a).with_plate(3, Affine::IDENTITY),
+            ViewerPart::assembled(b).with_plate(1_000_000_000, Affine::IDENTITY),
+        ];
+        let html = Viewer::new("sparse", parts).render().unwrap();
+        let (scene, _) = extract_scene_json(&html);
+        let plates = scene["plates"].as_array().unwrap();
+        assert_eq!(plates.len(), 2);
+        assert_eq!(plates[0]["number"], 3);
+        assert_eq!(plates[1]["number"], 1_000_000_000);
+    }
+
+    #[test]
+    fn multi_body_parts_sharing_an_owner_stay_grouped_as_one_part() {
+        let rgb = |red, green, blue| Color { red, green, blue };
+        let plate = cube_part("sign.plate", 20.0, v3(0.0, 0.0, 0.0))
+            .with_owner("sign")
+            .with_color(rgb(255, 255, 255));
+        let bar = cube_part("sign.bar", 10.0, v3(20.0, 0.0, 0.0))
+            .with_owner("sign")
+            .with_color(rgb(200, 0, 0));
+        let parts = vec![
+            ViewerPart::assembled(plate).with_plate(1, Affine::IDENTITY),
+            ViewerPart::assembled(bar).with_plate(1, Affine::IDENTITY),
+        ];
+        let html = Viewer::new("grouped", parts).render().unwrap();
+        let (scene, _) = extract_scene_json(&html);
+        let parts = scene["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0]["name"], "sign");
+        assert_eq!(parts[0]["color"], "#ffffff");
+        assert_eq!(parts[0]["size"], serde_json::json!([30.0, 20.0, 20.0]));
+        let chunks = parts[0]["chunks"].as_array().unwrap();
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0]["c"], serde_json::json!([255, 255, 255]));
+        assert_eq!(chunks[1]["c"], serde_json::json!([200, 0, 0]));
+    }
+
+    #[test]
+    fn placeholder_tokens_in_title_or_part_names_are_never_expanded() {
+        let sneaky = cube_part("__FCAD_TITLE__ __FCAD_BIN__", 10.0, v3(0.0, 0.0, 0.0));
+        let html = Viewer::new(
+            "__FCAD_DATA__ __FCAD_BIN__",
+            vec![ViewerPart::assembled(sneaky)],
+        )
+        .render()
+        .unwrap();
+        assert!(html.contains("<title>__FCAD_DATA__ __FCAD_BIN__</title>"));
+        let (scene, b64) = extract_scene_json(&html);
+        assert_eq!(scene["title"], "__FCAD_DATA__ __FCAD_BIN__");
+        assert_eq!(scene["parts"][0]["name"], "__FCAD_TITLE__ __FCAD_BIN__");
+        assert_eq!(html.matches(&b64).count(), 1);
+    }
+
+    #[test]
+    fn viewer_triangle_cap_stops_oversized_meshes() {
+        assert!(check_triangle_limit(MOST_VIEWER_TRIANGLES).is_ok());
+        assert_eq!(
+            check_triangle_limit(MOST_VIEWER_TRIANGLES + 1),
+            Err(SheetError::TooManyViewerTriangles)
+        );
+    }
+
+    #[test]
+    fn html_and_script_closing_sequences_are_escaped() {
+        let danger = cube_part("</script><img onerror=1>", 10.0, v3(0.0, 0.0, 0.0));
+        let html = Viewer::new(
+            "a <b & \"c\"> </script>",
+            vec![ViewerPart::assembled(danger)],
+        )
+        .render()
+        .unwrap();
+        assert!(html.contains("<title>a &lt;b &amp; &quot;c&quot;&gt; &lt;/script&gt;</title>"));
+        assert_eq!(html.matches("</script>").count(), 1);
+        let (scene, _) = extract_scene_json(&html);
+        assert_eq!(scene["parts"][0]["name"], "</script><img onerror=1>");
+    }
+
+    #[test]
+    fn base64_matches_rfc4648_vectors() {
+        for (input, want) in [
+            (&b""[..], ""),
+            (&b"f"[..], "Zg=="),
+            (&b"fo"[..], "Zm8="),
+            (&b"foo"[..], "Zm9v"),
+            (&b"foob"[..], "Zm9vYg=="),
+            (&b"fooba"[..], "Zm9vYmE="),
+            (&b"foobar"[..], "Zm9vYmFy"),
+        ] {
+            assert_eq!(encode_base64(input), want);
+        }
+    }
+}

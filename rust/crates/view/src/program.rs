@@ -8,7 +8,9 @@ use std::{fs, process};
 
 use feruscad_files::{FileUnit, ImportError, mesh_of, read_stl_facets};
 use feruscad_kernel::{Bounds, Color, V3};
-use feruscad_view::{Bed, Look, Mesh, MeshError, Part, Sheet, SheetError, View, usual_cut};
+use feruscad_view::{
+    Bed, Look, Mesh, MeshError, Part, Sheet, SheetError, View, Viewer, ViewerPart, usual_cut,
+};
 use thiserror::Error;
 
 use crate::args::{Args, CutPlace, Side};
@@ -21,6 +23,12 @@ pub(crate) enum ProgramError {
     ManyFeatures,
     #[error("--plate needs one folder with a parts.json")]
     PlateOfFiles,
+    #[error("HTML viewer output supports only --title")]
+    HtmlOptions,
+    #[error(
+        "--flawed is only supported for PNG output, where open edges and faults are highlighted"
+    )]
+    HtmlFlawed,
     #[error("no part is named {0}")]
     NoSuchPart(String),
     #[error("two files are named {0}")]
@@ -60,6 +68,8 @@ impl ProgramError {
         match self {
             Self::ManyFeatures
             | Self::PlateOfFiles
+            | Self::HtmlOptions
+            | Self::HtmlFlawed
             | Self::NoSuchPart(_)
             | Self::SameName(_)
             | Self::Sheet(SheetError::TooManyViews) => 2,
@@ -260,8 +270,11 @@ fn views_of(args: &Args, parts: &[Part]) -> Result<Option<Vec<View>>, ProgramErr
     views.collect::<Result<_, _>>().map(Some)
 }
 
-/// Draws and writes the picture, and says what is in it
+/// Draws and writes the picture or interactive 3D HTML viewer, and says what is in it
 pub(crate) fn run(args: Args) -> Result<String, ProgramError> {
+    if args.out.extension().is_some_and(|e| e == "html") {
+        return run_html(args);
+    }
     let one_file = match &args.files[..] {
         [file] if is_stl(file) => Some(file),
         _ => None,
@@ -273,7 +286,7 @@ pub(crate) fn run(args: Args) -> Result<String, ProgramError> {
     let parts = parts_of(&args, &shown.list)?;
     let views = views_of(&args, &parts)?;
     let title = args.title.as_ref().unwrap_or(&shown.title);
-    let mut sheet = Sheet::new(title, parts).with_width(args.size);
+    let mut sheet = Sheet::new(title, parts).with_width(args.size.unwrap_or(1500));
     if let Some(views) = views {
         sheet = sheet.with_views(views);
     }
@@ -310,6 +323,82 @@ pub(crate) fn run(args: Args) -> Result<String, ProgramError> {
         writeln!(text, "problem: {p}").expect(TAKES_ALL);
     }
     Ok(text)
+}
+
+/// Builds and writes a self-contained interactive 3D HTML viewer
+fn run_html(args: Args) -> Result<String, ProgramError> {
+    if args.flawed {
+        return Err(ProgramError::HtmlFlawed);
+    }
+    let has_png_only = args.plate.is_some()
+        || args.sides.is_some()
+        || args.cut.is_some()
+        || args.size.is_some()
+        || !args.see_through.is_empty()
+        || args.overhangs.is_some()
+        || args.zoom.is_some()
+        || !args.point.is_empty()
+        || !args.face.is_empty()
+        || args.features;
+    if has_png_only {
+        return Err(ProgramError::HtmlOptions);
+    }
+    let (viewer_parts, part_count, default_title, bed) = if let [folder] = &args.files[..]
+        && !is_stl(folder)
+    {
+        let set = PartSet::read(folder)?;
+        let part_count = set.part_count();
+        let placed = set.placed();
+        let mut parts = Vec::with_capacity(placed.len());
+        for item in placed {
+            let part = build_part(&item.loaded)?;
+            let mut vp = ViewerPart::assembled(part).with_assembled(item.assembled);
+            if let Some(spot) = item.plate {
+                vp = vp.with_plate(spot.plate, spot.place);
+            }
+            parts.push(vp);
+        }
+        (parts, part_count, set.model, Some(set.bed))
+    } else {
+        let shown = load(&args)?;
+        let mut parts = Vec::with_capacity(shown.list.len());
+        for l in &shown.list {
+            parts.push(ViewerPart::assembled(build_part(l)?));
+        }
+        let count = parts.len();
+        (parts, count, shown.title, None)
+    };
+    let title = args.title.unwrap_or(default_title);
+    let mut viewer = Viewer::new(title, viewer_parts);
+    if let Some(bed) = bed {
+        viewer = viewer.with_bed(bed);
+    }
+    let html = viewer.render()?;
+    write_whole(&args.out, html.as_bytes()).map_err(|e| ProgramError::file(&args.out, e))?;
+    let unit = if part_count == 1 { "part" } else { "parts" };
+    Ok(format!(
+        "{}: {part_count} {unit}, {} bytes\n",
+        args.out.display(),
+        html.len()
+    ))
+}
+
+fn build_part(l: &Loaded) -> Result<Part, ProgramError> {
+    let (mesh, faces) = l.mesh()?;
+    let mut part = Part::new(&l.name, mesh).map_err(|source| ProgramError::Mesh {
+        name: l.name.clone(),
+        source,
+    })?;
+    if let Some(owner) = &l.owner {
+        part = part.with_owner(owner);
+    }
+    if let Some(color) = l.color {
+        part = part.with_color(color);
+    }
+    for f in faces {
+        part = part.with_face_color(f.of.start, f.of.len(), f.color);
+    }
+    Ok(part)
 }
 
 const TAKES_ALL: &str = "a string takes everything";

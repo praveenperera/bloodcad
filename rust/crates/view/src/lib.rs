@@ -34,6 +34,7 @@ mod picture;
 mod raster;
 mod scene;
 mod sheet;
+mod viewer;
 mod words;
 
 pub use camera::{Cut, View};
@@ -45,6 +46,7 @@ pub use part::{Look, Part, usual_cut};
 pub use picture::{MOST_PIXELS, Picture, stacked};
 pub use scene::Bed;
 pub use sheet::{Drawing, MOST_VIEWS, NARROWEST, Sheet, WIDEST};
+pub use viewer::{MOST_VIEWER_TRIANGLES, PlateSpot, Viewer, ViewerPart};
 
 #[cfg(test)]
 mod test_support;

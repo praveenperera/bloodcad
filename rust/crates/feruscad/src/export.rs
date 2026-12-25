@@ -30,8 +30,8 @@ pub struct Export {
     pub files: Vec<PathBuf>,
     /// Which of them are new, and what else is in the folder, with paths inside of it
     pub saved: Saved,
-    /// What the pictures show that somebody should look at, as in [`Pictures::notes`], and which of
-    /// them were not written
+    /// What the pictures show that somebody should look at, as in [`Pictures::notes`], and which
+    /// pictures or viewer files were not written
     pub notes: Vec<String>,
 }
 
@@ -69,9 +69,11 @@ impl Verified {
     /// - `parts.json` says which file is which part and where it goes, `report.json` what the
     ///   checks found, and `part-order.json` which parts the folder ever had
     /// - `pictures/` has what [`pictures`](Self::pictures) draws
+    /// - `viewer.html` has the self-contained offline interactive 3D viewer from
+    ///   [`viewer`](Self::viewer)
     ///
-    /// No picture stands in the way of the other files. One that cannot be drawn or written is in
-    /// [`Export::notes`], and one that somebody changed stays.
+    /// Neither a picture nor `viewer.html` stands in the way of the other files. One that cannot be
+    /// built or written is in [`Export::notes`], and one that somebody changed stays.
     ///
     /// All files are made before the first one is written, so a refusal changes none. The parts
     /// stay on the plates of the files that this replaces, and new ones follow at the end, since
@@ -130,6 +132,11 @@ impl Verified {
             mut notes,
         } = draw(self, &plates)?;
         files.extend(pictures);
+        match self.viewer_on(&plates) {
+            Ok(viewer) => files.push(viewer),
+            Err(e) if e.code == FaultCode::OverBudget => return Err(e),
+            Err(e) => notes.push(format!("viewer.html: there is no viewer. {e}")),
+        }
         let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
         let saved = lock.save(&files, leftovers)?;
         paths.retain(|path| !saved.skipped.iter().any(|s| s.path == *path));
@@ -149,6 +156,11 @@ impl Verified {
         let order = Order::of(&plates, &self.set.pieces);
         let mut files = self.files_on(&plates, &order, self.report())?;
         files.extend(self.pictures_on(&plates)?.files);
+        match self.viewer_on(&plates) {
+            Ok(viewer) => files.push(viewer),
+            Err(e) if e.code == FaultCode::OverBudget => return Err(e),
+            Err(_) => {}
+        }
         Ok(files)
     }
 

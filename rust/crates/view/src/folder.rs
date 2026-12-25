@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::{Component, Path};
 
-use feruscad_kernel::{Color, V3, v3};
-use feruscad_view::Bed;
+use feruscad_kernel::{Affine, Color, V3, v3};
+use feruscad_view::{Bed, PlateSpot};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -127,6 +127,18 @@ impl Place {
         let Self([a, b, c, by]) = self;
         a * p.x + b * p.y + c * p.z + by
     }
+
+    fn to_affine(self) -> Affine {
+        let Self([x, y, z, origin]) = self;
+        Affine { x, y, z, origin }
+    }
+}
+
+/// One loaded body together with its assembled and build-plate transforms
+pub(crate) struct Placed {
+    pub loaded: Loaded,
+    pub assembled: Affine,
+    pub plate: Option<PlateSpot>,
 }
 
 /// A part of a folder with its two places
@@ -198,12 +210,42 @@ impl PartSet {
         self.plates.len()
     }
 
+    /// How many logical parts there are (each multi-body part counts once)
+    pub fn part_count(&self) -> usize {
+        self.items.len()
+    }
+
     /// All parts where they belong in the finished object
     pub fn assembled(&self) -> Vec<Loaded> {
         self.items
             .iter()
             .flat_map(|i| i.placed(i.assembled))
             .collect()
+    }
+
+    /// All parts with both their assembled and build-plate placements, for the 3D HTML viewer
+    pub fn placed(&self) -> Vec<Placed> {
+        let mut list = Vec::new();
+        for item in &self.items {
+            let plate_num = self
+                .plates
+                .iter()
+                .find(|p| p.parts.iter().any(|id| id == &item.id))
+                .and_then(|p| usize::try_from(p.number).ok());
+            let plate = plate_num.map(|plate| PlateSpot {
+                plate,
+                place: item.on_bed.to_affine(),
+            });
+            let assembled = item.assembled.to_affine();
+            for body in &item.bodies {
+                list.push(Placed {
+                    loaded: body.clone(),
+                    assembled,
+                    plate,
+                });
+            }
+        }
+        list
     }
 
     /// The parts of a plate where they are printed

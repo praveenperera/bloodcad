@@ -116,12 +116,13 @@ This checks the part again, and writes the folder `out/bitstand`. When something
 | `pictures/overview.png` | All parts at a glance. Look at it first |
 | `pictures/assembled.png` | The finished object from six sides, one of them cut open |
 | `pictures/parts/stand.png` | A part the way it prints, with what hangs over in orange |
+| `viewer.html` | Self-contained offline 3D viewer to open in any browser |
 | `bitstand.3mf` | All plates, for OrcaSlicer |
 | `plate-1.3mf` | One plate, for other slicers |
 | `parts/stand.stl` | One part, the way it prints |
 
-**Always look at the pictures.** The checks find a part that falls to pieces or two parts in the same place. They cannot know that a hole
-is on the wrong side. Look at the cut too: is the floor as thick as you wanted, does each hole end where it should?
+**Always look at the pictures, and also open `viewer.html`.** The pictures highlight overhangs, problem text, and red marks, while `viewer.html` lets you orbit and slice the part in 3D. The checks find a part that falls to pieces or two parts in the same place. They cannot know that a hole
+is on the wrong side. Look at the cut too (or drag the cross-section slider in `viewer.html`): is the floor as thick as you wanted, does each hole end where it should?
 
 After a change, `check` calls these files stale. Then `export` again before you print.
 

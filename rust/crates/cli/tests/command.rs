@@ -1087,7 +1087,7 @@ fn a_picture_that_stays_is_a_note_and_no_failure() {
     let export = ["export", "block.fcad", "--out", "made"];
     let (exit, text) = folder.told(&export);
     assert_eq!(exit, 0, "{text}");
-    assert_has(&text, &["pictures/overview.png\n"]);
+    assert_has(&text, &["pictures/overview.png\n", "viewer.html\n"]);
     assert!(!text.contains("note: "), "{text}");
 
     let picture = folder.0.join("made/pictures/overview.png");
@@ -1103,6 +1103,17 @@ fn a_picture_that_stays_is_a_note_and_no_failure() {
     );
     let kept = fs::read_to_string(&picture).expect("the picture");
     assert_eq!(kept, "drawn over by hand");
+
+    let viewer = folder.0.join("made/viewer.html");
+    fs::write(&viewer, "<!-- edited viewer -->").expect("a file");
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &["note: viewer.html: it was not written"]);
+    assert!(!text.contains("wrote made/viewer.html"), "{text}");
+    assert_eq!(
+        fs::read_to_string(&viewer).expect("the viewer"),
+        "<!-- edited viewer -->"
+    );
 }
 
 /// A plate with a red top, which is `BODY`

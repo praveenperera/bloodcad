@@ -83,6 +83,9 @@ pub enum SheetError {
     /// More triangles, or more of them behind each other, than there is memory for
     #[error("the parts have too many triangles for a picture")]
     TooManyTriangles,
+    /// More triangles than an interactive 3D viewer takes
+    #[error("the parts have too many triangles for a 3D viewer")]
+    TooManyViewerTriangles,
     /// A heading so long that the picture would have more than
     /// [`MOST_PIXELS`](crate::MOST_PIXELS)
     #[error("the heading of so many parts leaves no room for a picture")]

@@ -34,6 +34,16 @@ impl Bed {
         Ok(Self { width, depth })
     }
 
+    /// Width along x, in mm
+    pub fn width(self) -> f64 {
+        self.width
+    }
+
+    /// Depth along y, in mm
+    pub fn depth(self) -> f64 {
+        self.depth
+    }
+
     pub(crate) fn corners(self) -> [V3; 4] {
         let (x, y) = (self.width / 2.0, self.depth / 2.0);
         [[-x, -y], [x, -y], [x, y], [-x, y]].map(|[x, y]| v3(x, y, 0.0))

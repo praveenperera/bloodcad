@@ -9,10 +9,11 @@ picture has the sizes and names what is wrong, and red marks show where.
 | `pictures/assembled.png` | the finished object from six sides, one of them cut open |
 | `pictures/plate-1.png` | a plate on the bed of the printer, one picture for each |
 | `pictures/parts/NAME.png` | a part the way it prints, with its overhangs in orange |
+| `viewer.html` | interactive offline 3D viewer for desktop and mobile browsers |
 
 Parts have the colors of their filaments. What a picture says is wrong does not stop an export, as the checks decide that, and neither
-does a picture that cannot be written. `Export::notes` has both in words, and a picture that somebody changed stays. `pictures` draws the
-same without a folder:
+does a picture or `viewer.html` that cannot be written. `Export::notes` has both in words, and one that somebody changed stays. `pictures`
+draws the PNGs without a folder, and `viewer` builds `viewer.html`:
 
 ```rust
 use feruscad::{Design, Exceptions, Part, Point3, Printer, Solid, mm};
@@ -23,22 +24,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let parts = vec![Part::new("post", &post)?, Part::new("cap", &cap)?];
     let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![])?;
 
-    let pictures = design.verify(&Exceptions::none())?.pictures()?;
+    let verified = design.verify(&Exceptions::none())?;
+    let pictures = verified.pictures()?;
     let names: Vec<&str> = pictures.files.iter().map(|f| f.path()).collect();
     assert_eq!(names[0], "pictures/assembled.png");
     assert_eq!(names[4], "pictures/overview.png");
     assert!(pictures.notes.is_empty());
+
+    let viewer = verified.viewer()?;
+    assert_eq!(viewer.path(), "viewer.html");
+    assert!(viewer.bytes().starts_with(b"<!DOCTYPE html>"));
     Ok(())
 }
 ```
 
 ## Pictures of files
 
-`feruscad-view` draws finished files as one PNG with several views and a cut through the middle. It needs no graphics card, window or
-network.
+`feruscad-view` draws finished files as one PNG with several views and a cut through the middle, or writes a self-contained offline 3D
+HTML viewer when `-o` ends in `.html`. It needs no graphics card, window or network.
 ```sh
 feruscad-view base.stl lid.stl -o parts.png                    # six views of two files
 feruscad-view out/box -o plate.png --plate 1                   # a folder with parts.json, as it lies on the plate
+feruscad-view out/box -o viewer.html                           # interactive offline 3D viewer from an export folder
 feruscad-view base.stl -o cut.png --cut x=12 --sides cut,open  # where a wall is thin
 feruscad-view base.stl -o hole.png --features --zoom 20,8,5,6  # 6 mm around a place, with the holes numbered
 ```
@@ -81,5 +88,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `Part::new` refuses a surface that is open or inside out, and names a place. `Part::flawed` draws it with the fault in red
 - Overlaps are searched with rays. Common space less than 0.05 mm deep along a ray counts as touching, and the volume in the heading is
   an estimate, a rough one for common space that is much thinner than wide
-- A picture is 900 to 3000 pixels wide and has at most 12 views, 20 million triangles and 100 million pixels. More is refused before
-  anything is drawn
+- A picture is 900 to 3000 pixels wide and has at most 12 views, 20 million triangles and 100 million pixels. An interactive 3D viewer takes
+  at most 1 million triangles. More is refused before anything is drawn

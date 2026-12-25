@@ -2,7 +2,8 @@
 
 use feruscad_kernel::{self as kernel, Affine, ShapeErrorKind, in_parallel};
 use feruscad_view::{
-    Bed, Drawing, Mesh, MeshError, NARROWEST, Part, Picture, Sheet, SheetError, View, stacked,
+    Bed, Drawing, Mesh, MeshError, NARROWEST, Part, Picture, Sheet, SheetError, View, Viewer,
+    ViewerPart, stacked,
 };
 
 use crate::checks::OVERHANG_DEGREES;
@@ -15,6 +16,8 @@ use crate::verify::Verified;
 
 /// The one picture that shows everything, for a first look
 const OVERVIEW: &str = "pictures/overview.png";
+/// The interactive 3D viewer for a browser
+const VIEWER: &str = "viewer.html";
 /// The folder with a picture of each part
 const PARTS: &str = "pictures/parts/";
 /// Width of pictures that have a whole row of the overview
@@ -55,6 +58,48 @@ impl Verified {
     /// [`Budget`](crate::Budget) stops them all
     pub fn pictures(&self) -> Result<Pictures> {
         self.pictures_on(&self.plates.clone()?)
+    }
+
+    /// Builds the self-contained, offline interactive 3D HTML viewer for a browser
+    ///
+    /// Parts have the colors of their filaments and can be switched between their assembled
+    /// positions and their build plates. The same design gives the same bytes
+    pub fn viewer(&self) -> Result<File> {
+        self.viewer_on(&self.plates.clone()?)
+    }
+
+    /// The interactive 3D viewer for another layout than the one that `verify` looked at
+    pub(crate) fn viewer_on(&self, plates: &Plates) -> Result<File> {
+        let bed = self.design().printer().bed();
+        let bed =
+            Bed::new(bed.width.in_mm(), bed.depth.in_mm()).map_err(refused_viewer("the bed"))?;
+        let album = Album {
+            title: self.design().name().as_str(),
+            set: &self.set,
+            first: self.set.first_color(),
+        };
+        let mut spots: Vec<Option<(usize, Affine)>> = vec![None; self.set.pieces.len()];
+        for (i, laid) in plates.iter().enumerate() {
+            for one in laid {
+                spots[one.piece] = Some((i + 1, one.spot.map()));
+            }
+        }
+        let parts = in_parallel(&self.set.pieces, |p| {
+            album.part(p, &p.lying, Affine::IDENTITY)
+        });
+        let mut viewer_parts = Vec::with_capacity(parts.len());
+        for ((piece, part), spot) in self.set.pieces.iter().zip(parts).zip(spots) {
+            let mut vp = ViewerPart::assembled(part?).with_assembled(piece.assemble);
+            if let Some((plate, by)) = spot {
+                vp = vp.with_plate(plate, by);
+            }
+            viewer_parts.push(vp);
+        }
+        let html = Viewer::new(self.design().name().as_str(), viewer_parts)
+            .with_bed(bed)
+            .render()
+            .map_err(refused_viewer(VIEWER))?;
+        Ok(File::new(VIEWER, html.into_bytes())?.spare())
     }
 
     /// The same for another layout than the one that `verify` looked at
@@ -253,10 +298,31 @@ fn refused(subject: impl Into<String>) -> impl FnOnce(SheetError) -> Fault {
         }
         let code = match e {
             SheetError::BadBed => FaultCode::OutOfRange,
-            SheetError::TooManyTriangles | SheetError::TooLarge => FaultCode::TooLarge,
+            SheetError::TooManyTriangles
+            | SheetError::TooManyViewerTriangles
+            | SheetError::TooLarge => FaultCode::TooLarge,
             _ => FaultCode::BadOptions,
         };
         Fault::new(code, subject, format!("its picture cannot be drawn: {e}"))
+    }
+}
+
+/// Why there is no interactive 3D viewer of something
+fn refused_viewer(subject: impl Into<String>) -> impl FnOnce(SheetError) -> Fault {
+    let subject = subject.into();
+    move |e| {
+        if let SheetError::OverBudget(limit) = e {
+            let over = ShapeErrorKind::OverBudget(limit).into();
+            return Fault::of_shape("viewer", over).about(subject);
+        }
+        let code = match e {
+            SheetError::BadBed => FaultCode::OutOfRange,
+            SheetError::TooManyTriangles
+            | SheetError::TooManyViewerTriangles
+            | SheetError::TooLarge => FaultCode::TooLarge,
+            _ => FaultCode::BadOptions,
+        };
+        Fault::new(code, subject, format!("its viewer cannot be built: {e}"))
     }
 }
 

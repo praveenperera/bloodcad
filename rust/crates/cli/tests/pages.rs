@@ -387,7 +387,7 @@ fn start_names_the_files_of_an_export() {
     let files = table.expect("the files").lines();
     let files = files.filter_map(|line| line.strip_prefix("| `")?.split('`').next());
     let files: Vec<&str> = files.collect();
-    assert_eq!(files.len(), 6);
+    assert_eq!(files.len(), 7);
     for file in files {
         assert!(
             folder.path().join("out/bitstand").join(file).is_file(),

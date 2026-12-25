@@ -72,6 +72,7 @@ object. A warning there has the verdict `holds` too, and its `text` begins with 
 - Every warning has an answer: another way up, `supports:`, a `brim:`, or a reason that you tell the person
 - `feruscad export ledge.fcad` wrote the files after your last change, with the same sizes and the same `--printer` as in your last check
 - You looked at `pictures/overview.png` in `out/ledge`. Each feature of the request is there, on the right side, and open where it should be
+- Every export also writes a self-contained, offline `viewer.html` alongside `pictures/`. Show `viewer.html` inline when your interface supports HTML preview, or point the person to open `out/ledge/viewer.html` in any desktop or mobile browser so they can orbit, explode, and cross-section the 3D design interactively
 - Tell the person which sizes you chose yourself, which side lies on the bed, and which file to open. Say what
   [no check can know](limits.md#what-no-check-tells-you), and that fits are guesses until
   [their printer is measured](start.md#measure-your-printer)

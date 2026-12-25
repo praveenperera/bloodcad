@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>__FCAD_TITLE__</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: var(--fcad-bg, #f4f6f9);
+  --surface: var(--fcad-surface, rgba(255, 255, 255, 0.88));
+  --surface-solid: var(--fcad-surface-solid, #ffffff);
+  --surface-hover: var(--fcad-surface-hover, rgba(15, 23, 42, 0.06));
+  --border: var(--fcad-border, rgba(15, 23, 42, 0.12));
+  --text: var(--fcad-text, #111827);
+  --muted: var(--fcad-muted, #5b6472);
+  --accent: var(--fcad-accent, #2563eb);
+  --accent-fg: var(--fcad-accent-fg, #ffffff);
+  --shadow: 0 4px 18px rgba(15, 23, 42, 0.09);
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--fcad-bg, #12161c);
+    --surface: var(--fcad-surface, rgba(24, 29, 37, 0.88));
+    --surface-solid: var(--fcad-surface-solid, #181d25);
+    --surface-hover: var(--fcad-surface-hover, rgba(255, 255, 255, 0.08));
+    --border: var(--fcad-border, rgba(255, 255, 255, 0.12));
+    --text: var(--fcad-text, #eef2f6);
+    --muted: var(--fcad-muted, #9aa4b2);
+    --accent: var(--fcad-accent, #3b82f6);
+    --accent-fg: var(--fcad-accent-fg, #ffffff);
+    --shadow: 0 6px 22px rgba(0, 0, 0, 0.38);
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px; line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+#app { position: relative; width: 100%; height: 100%; height: 100dvh; }
+#canvas {
+  display: block; width: 100%; height: 100%;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  cursor: grab;
+}
+#canvas:active { cursor: grabbing; }
+.hud {
+  position: absolute; z-index: 10; pointer-events: none;
+}
+.panel {
+  pointer-events: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.top-left {
+  top: 12px; left: 12px; right: 120px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.title-card {
+  padding: 7px 11px; display: flex; align-items: baseline; gap: 8px;
+  max-width: 100%;
+}
+.title-card h1 {
+  font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
+}
+.dims {
+  font-size: 11.5px; color: var(--muted); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.seg {
+  display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; gap: 2px;
+}
+button {
+  appearance: none; border: none; background: transparent; color: var(--text);
+  font: inherit; font-weight: 500; cursor: pointer;
+  padding: 5px 10px; border-radius: 7px;
+  transition: background 0.12s, color 0.12s;
+  white-space: nowrap;
+}
+button:hover { background: var(--surface-hover); }
+button.active { background: var(--accent); color: var(--accent-fg); }
+button:disabled { opacity: 0.4; cursor: default; }
+button:disabled:hover { background: transparent; }
+.top-right {
+  top: 12px; right: 12px; z-index: 22;
+  display: flex; gap: 6px; align-items: center;
+}
+.top-right .panel { padding: 3px; display: flex; gap: 2px; }
+.legend {
+  position: absolute; top: 56px; right: 12px; z-index: 20;
+  width: 248px; max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 150px);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.legend.collapsed { display: none; }
+.legend-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
+  font-size: 11.5px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.legend-head button {
+  padding: 2px 7px; font-size: 11px; text-transform: none; letter-spacing: 0;
+  color: var(--accent);
+}
+.legend-list { overflow-y: auto; padding: 4px; }
+.part-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: 7px; cursor: pointer;
+  user-select: none; -webkit-user-select: none;
+  transition: background 0.1s, opacity 0.12s;
+}
+.part-row:hover { background: var(--surface-hover); }
+.part-row.hidden { opacity: 0.42; }
+.part-row.hidden .part-name { text-decoration: line-through; }
+.swatch {
+  width: 13px; height: 13px; border-radius: 4px; flex: 0 0 13px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+}
+.part-info { flex: 1; min-width: 0; }
+.part-name {
+  font-weight: 500; font-size: 12.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.part-dims {
+  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.part-solo {
+  padding: 2px 6px; font-size: 10.5px; color: var(--muted); border-radius: 5px;
+  flex: 0 0 auto;
+}
+.part-solo:hover { color: var(--text); }
+.bottom {
+  bottom: 12px; left: 12px; right: 12px;
+  display: flex; justify-content: center;
+}
+.controls {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 8px 14px; padding: 7px 12px; max-width: 100%;
+}
+.ctrl-group {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 6px 7px; max-width: 100%;
+}
+.ctrl-label {
+  font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap;
+}
+.ctrl-val {
+  font-size: 11.5px; color: var(--muted); min-width: 52px; text-align: right;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 116px; height: 22px; background: transparent; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px; background: var(--border);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 15px; height: 15px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--surface-solid);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  margin-top: -5.5px;
+}
+input[type="range"]::-moz-range-track {
+  height: 4px; border-radius: 2px; background: var(--border);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px; height: 15px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--surface-solid);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.axis-pills { display: inline-flex; gap: 2px; }
+.axis-pills button { padding: 3px 7px; font-size: 11.5px; }
+.sep { width: 1px; height: 18px; background: var(--border); }
+.axes-badge {
+  position: absolute; bottom: 72px; left: 12px; z-index: 9;
+  pointer-events: none; width: 52px; height: 52px;
+}
+.fallback {
+  position: absolute; inset: 0; z-index: 30;
+  display: none; align-items: center; justify-content: center;
+  padding: 20px; background: var(--bg);
+}
+.fallback.show { display: flex; }
+.fallback-card {
+  max-width: 440px; width: 100%; padding: 20px;
+  background: var(--surface-solid); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow);
+}
+.fallback-card h2 { font-size: 16px; margin-bottom: 6px; }
+.fallback-card p { color: var(--muted); margin-bottom: 12px; }
+.fallback-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.fallback-list li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.hint {
+  position: absolute; bottom: 64px; right: 12px; z-index: 8;
+  pointer-events: none; font-size: 11px; color: var(--muted);
+  opacity: 0.72;
+}
+@media (max-width: 639px) {
+  .top-left { right: 138px; }
+  .title-card h1 { max-width: 140px; }
+  .dims { display: none; }
+  .hint { display: none; }
+  .legend {
+    top: 54px;
+    background: var(--surface-solid);
+  }
+  input[type="range"] { width: 92px; }
+  .controls { gap: 6px 8px; padding: 6px 8px; }
+  .controls button { padding: 4px 8px; font-size: 12px; }
+  .axes-badge { bottom: 84px; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="canvas" aria-label="Interactive 3D CAD viewer"></canvas>
+  <svg id="axesSvg" class="axes-badge" viewBox="-26 -26 52 52" aria-hidden="true"></svg>
+
+  <div class="hud top-left">
+    <div class="panel title-card">
+      <h1 id="title">__FCAD_TITLE__</h1>
+      <span id="overallDims" class="dims"></span>
+    </div>
+    <div id="modeBar" class="panel seg" style="display:none">
+      <button id="btnAssembled" class="active" type="button">Assembled</button>
+      <button id="btnPlate" type="button">Build Plate</button>
+    </div>
+    <div id="plateBar" class="panel seg" style="display:none"></div>
+  </div>
+
+  <div class="hud top-right">
+    <div class="panel">
+      <button id="btnReset" type="button" title="Reset view (R)">Reset</button>
+      <button id="btnLegend" type="button" title="Toggle parts list">Parts</button>
+    </div>
+  </div>
+
+  <aside id="legend" class="panel legend">
+    <div class="legend-head">
+      <span id="legendTitle">Parts</span>
+      <button id="btnShowAll" type="button" style="display:none">Show all</button>
+    </div>
+    <div id="legendList" class="legend-list"></div>
+  </aside>
+
+  <div class="hud bottom">
+    <div id="controls" class="panel controls">
+      <div id="explodeGroup" class="ctrl-group" style="display:none">
+        <span class="ctrl-label">Explode</span>
+        <input id="explodeRange" type="range" min="0" max="100" value="0" aria-label="Explode assembly">
+        <span id="explodeVal" class="ctrl-val">0%</span>
+      </div>
+      <div id="ctrlSep" class="sep" style="display:none"></div>
+      <div class="ctrl-group">
+        <button id="btnCut" type="button">Cross-section</button>
+        <div id="cutAxes" class="axis-pills" style="display:none">
+          <button data-axis="0" type="button">X</button>
+          <button data-axis="1" class="active" type="button">Y</button>
+          <button data-axis="2" type="button">Z</button>
+          <button id="btnFlip" type="button" title="Flip cut side">Flip</button>
+        </div>
+        <input id="cutRange" type="range" min="0" max="1000" value="500" style="display:none" aria-label="Cross-section plane position">
+        <span id="cutVal" class="ctrl-val" style="display:none"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hint">Drag to orbit · Scroll / pinch to zoom · Right-drag / 2-finger to pan</div>
+
+  <div id="fallback" class="fallback" role="alert">
+    <div class="fallback-card">
+      <h2>3D Preview Unavailable</h2>
+      <p id="fallbackMsg">WebGL is not available in this browser or webview. Open this file in a WebGL-capable browser to inspect the 3D model interactively.</p>
+      <ul id="fallbackList" class="fallback-list"></ul>
+    </div>
+  </div>
+  <noscript>
+    <div class="fallback show">
+      <div class="fallback-card">
+        <h2>JavaScript Required</h2>
+        <p>Enable JavaScript in a WebGL-capable browser to view __FCAD_TITLE__ in 3D.</p>
+      </div>
+    </div>
+  </noscript>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var DATA = __FCAD_DATA__;
+  var BIN_B64 = "__FCAD_BIN__";
+
+  var canvas = document.getElementById("canvas");
+  var axesSvg = document.getElementById("axesSvg");
+  var overallDims = document.getElementById("overallDims");
+  var modeBar = document.getElementById("modeBar");
+  var plateBar = document.getElementById("plateBar");
+  var btnAssembled = document.getElementById("btnAssembled");
+  var btnPlate = document.getElementById("btnPlate");
+  var btnReset = document.getElementById("btnReset");
+  var btnLegend = document.getElementById("btnLegend");
+  var legend = document.getElementById("legend");
+  var legendTitle = document.getElementById("legendTitle");
+  var legendList = document.getElementById("legendList");
+  var btnShowAll = document.getElementById("btnShowAll");
+  var explodeGroup = document.getElementById("explodeGroup");
+  var ctrlSep = document.getElementById("ctrlSep");
+  var explodeRange = document.getElementById("explodeRange");
+  var explodeVal = document.getElementById("explodeVal");
+  var btnCut = document.getElementById("btnCut");
+  var cutAxes = document.getElementById("cutAxes");
+  var btnFlip = document.getElementById("btnFlip");
+  var cutRange = document.getElementById("cutRange");
+  var cutVal = document.getElementById("cutVal");
+  var fallback = document.getElementById("fallback");
+  var fallbackMsg = document.getElementById("fallbackMsg");
+  var fallbackList = document.getElementById("fallbackList");
+
+  function fmt(v) {
+    var r = Math.round(v * 10) / 10;
+    return Object.is(r, -0) ? "0" : (r % 1 === 0 ? r.toFixed(0) : r.toFixed(1));
+  }
+
+  function showFallback(reason) {
+    if (reason) fallbackMsg.textContent = reason;
+    fallbackList.textContent = "";
+    for (var i = 0; i < DATA.parts.length; i++) {
+      var p = DATA.parts[i];
+      var li = document.createElement("li");
+      var sw = document.createElement("span");
+      sw.className = "swatch";
+      sw.style.background = p.color;
+      var txt = document.createElement("span");
+      txt.textContent = p.name + " — " + fmt(p.size[0]) + " × " + fmt(p.size[1]) + " × " + fmt(p.size[2]) + " mm";
+      li.appendChild(sw);
+      li.appendChild(txt);
+      fallbackList.appendChild(li);
+    }
+    fallback.classList.add("show");
+  }
+
+  var gl = canvas.getContext("webgl", { antialias: true, alpha: false, preserveDrawingBuffer: false })
+        || canvas.getContext("experimental-webgl", { antialias: true, alpha: false });
+  if (!gl) {
+    showFallback();
+    return;
+  }
+
+  function decodeBase64(b64) {
+    var raw = atob(b64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out.buffer;
+  }
+
+  var binBuf;
+  try {
+    binBuf = decodeBase64(BIN_B64);
+  } catch (e) {
+    showFallback("Could not decode embedded geometry.");
+    return;
+  }
+
+  function compileShader(type, src) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s) || "shader compile failed");
+    }
+    return s;
+  }
+
+  function linkProgram(vsSrc, fsSrc) {
+    var p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p) || "program link failed");
+    }
+    return p;
+  }
+
+  var meshVS = [
+    "attribute vec3 aPos;",
+    "attribute vec3 aNorm;",
+    "uniform mat4 uProj;",
+    "uniform mat4 uView;",
+    "uniform mat4 uModel;",
+    "varying vec3 vWorldPos;",
+    "varying vec3 vWorldNorm;",
+    "void main() {",
+    "  vec4 wp = uModel * vec4(aPos, 1.0);",
+    "  vWorldPos = wp.xyz;",
+    "  vWorldNorm = normalize(mat3(uModel) * aNorm);",
+    "  gl_Position = uProj * uView * wp;",
+    "}"
+  ].join("\n");
+
+  var meshFS = [
+    "precision highp float;",
+    "uniform vec3 uColor;",
+    "uniform vec3 uCamPos;",
+    "uniform vec3 uKeyDir;",
+    "uniform vec3 uFillDir;",
+    "uniform int uClipOn;",
+    "uniform vec4 uClipPlane;",
+    "uniform float uDark;",
+    "varying vec3 vWorldPos;",
+    "varying vec3 vWorldNorm;",
+    "void main() {",
+    "  if (uClipOn == 1 && dot(vWorldPos, uClipPlane.xyz) + uClipPlane.w > 0.0) discard;",
+    "  vec3 N = normalize(vWorldNorm);",
+    "  vec3 V = normalize(uCamPos - vWorldPos);",
+    "  if (!gl_FrontFacing) {",
+    "    N = -N;",
+    "    float ndl = max(dot(N, uKeyDir), 0.0) * 0.55 + max(dot(N, uFillDir), 0.0) * 0.25;",
+    "    vec3 cutTint = mix(uColor * 0.58, vec3(0.84, 0.45, 0.28), 0.36);",
+    "    vec3 col = cutTint * (0.42 + ndl);",
+    "    gl_FragColor = vec4(col, 1.0);",
+    "    return;",
+    "  }",
+    "  float key = max(dot(N, uKeyDir), 0.0);",
+    "  float fill = max(dot(N, uFillDir), 0.0);",
+    "  float hemi = N.z * 0.5 + 0.5;",
+    "  vec3 ambLow = mix(vec3(0.24, 0.26, 0.30), vec3(0.16, 0.18, 0.22), uDark);",
+    "  vec3 ambHigh = mix(vec3(0.42, 0.44, 0.48), vec3(0.34, 0.37, 0.42), uDark);",
+    "  vec3 amb = mix(ambLow, ambHigh, hemi);",
+    "  vec3 H = normalize(uKeyDir + V);",
+    "  float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.18;",
+    "  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.08;",
+    "  vec3 col = uColor * (amb + key * 0.62 + fill * 0.22) + vec3(spec + rim);",
+    "  gl_FragColor = vec4(min(col, vec3(1.0)), 1.0);",
+    "}"
+  ].join("\n");
+
+  var lineVS = [
+    "attribute vec3 aPos;",
+    "uniform mat4 uProj;",
+    "uniform mat4 uView;",
+    "uniform vec3 uOffset;",
+    "void main() {",
+    "  gl_Position = uProj * uView * vec4(aPos + uOffset, 1.0);",
+    "}"
+  ].join("\n");
+
+  var lineFS = [
+    "precision mediump float;",
+    "uniform vec4 uColor;",
+    "void main() { gl_FragColor = uColor; }"
+  ].join("\n");
+
+  var gpuParts = DATA.parts.map(function (p, idx) {
+    return {
+      index: idx,
+      name: p.name,
+      color: p.color,
+      size: p.size,
+      assembledBounds: p.assembledBounds || DATA.assembledBounds,
+      assembledCenter: p.assembledCenter,
+      assembledMat: new Float32Array(p.assembledMat),
+      plate: p.plate,
+      plateMat: p.plateMat ? new Float32Array(p.plateMat) : null,
+      visible: true,
+      rawChunks: p.chunks,
+      chunks: []
+    };
+  });
+
+  var meshProg = null, lineProg = null;
+  var mLoc = null, lLoc = null;
+  var lineBuf = null, bedBuf = null;
+  var contextLost = false;
+
+  function initGL() {
+    try {
+      meshProg = linkProgram(meshVS, meshFS);
+      lineProg = linkProgram(lineVS, lineFS);
+    } catch (e) {
+      return false;
+    }
+
+    mLoc = {
+      aPos: gl.getAttribLocation(meshProg, "aPos"),
+      aNorm: gl.getAttribLocation(meshProg, "aNorm"),
+      uProj: gl.getUniformLocation(meshProg, "uProj"),
+      uView: gl.getUniformLocation(meshProg, "uView"),
+      uModel: gl.getUniformLocation(meshProg, "uModel"),
+      uColor: gl.getUniformLocation(meshProg, "uColor"),
+      uCamPos: gl.getUniformLocation(meshProg, "uCamPos"),
+      uKeyDir: gl.getUniformLocation(meshProg, "uKeyDir"),
+      uFillDir: gl.getUniformLocation(meshProg, "uFillDir"),
+      uClipOn: gl.getUniformLocation(meshProg, "uClipOn"),
+      uClipPlane: gl.getUniformLocation(meshProg, "uClipPlane"),
+      uDark: gl.getUniformLocation(meshProg, "uDark")
+    };
+
+    lLoc = {
+      aPos: gl.getAttribLocation(lineProg, "aPos"),
+      uProj: gl.getUniformLocation(lineProg, "uProj"),
+      uView: gl.getUniformLocation(lineProg, "uView"),
+      uOffset: gl.getUniformLocation(lineProg, "uOffset"),
+      uColor: gl.getUniformLocation(lineProg, "uColor")
+    };
+
+    // Upload all part chunks to GPU buffers (rebuilt on context restore)
+    for (var i = 0; i < gpuParts.length; i++) {
+      gpuParts[i].chunks = gpuParts[i].rawChunks.map(function (ch) {
+        var posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(binBuf, ch.po, ch.vc * 3), gl.STATIC_DRAW);
+
+        var normBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Int8Array(binBuf, ch.no, ch.vc * 3), gl.STATIC_DRAW);
+
+        var idxBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(binBuf, ch.io, ch.ic), gl.STATIC_DRAW);
+
+        return {
+          color: [ch.c[0] / 255, ch.c[1] / 255, ch.c[2] / 255],
+          posBuf: posBuf,
+          normBuf: normBuf,
+          idxBuf: idxBuf,
+          ic: ch.ic
+        };
+      });
+    }
+
+    lineBuf = gl.createBuffer();
+    bedBuf = gl.createBuffer();
+    return true;
+  }
+
+  if (!initGL()) {
+    showFallback("WebGL shader setup failed.");
+    return;
+  }
+
+  canvas.addEventListener("webglcontextlost", function (ev) {
+    ev.preventDefault();
+    contextLost = true;
+    showFallback("The 3D graphics context was lost. Restoring automatically when available...");
+  }, false);
+
+  canvas.addEventListener("webglcontextrestored", function () {
+    contextLost = false;
+    if (initGL()) {
+      fallback.classList.remove("show");
+      state.dirty = true;
+    } else {
+      showFallback("Could not restore the 3D graphics context.");
+    }
+  }, false);
+
+  // Compute explode directions from assembled bounds center
+  var aB = DATA.assembledBounds;
+  var aCenter = [(aB[0] + aB[3]) * 0.5, (aB[1] + aB[4]) * 0.5, (aB[2] + aB[5]) * 0.5];
+  var aDiag = Math.hypot(aB[3] - aB[0], aB[4] - aB[1], aB[5] - aB[2]) || 10;
+  var explodeDirs = gpuParts.map(function (p, idx) {
+    var dx = p.assembledCenter[0] - aCenter[0];
+    var dy = p.assembledCenter[1] - aCenter[1];
+    var dz = p.assembledCenter[2] - aCenter[2];
+    var len = Math.hypot(dx, dy, dz);
+    if (len < 1e-3) {
+      var ang = (idx / Math.max(gpuParts.length, 1)) * Math.PI * 2;
+      return [Math.cos(ang) * aDiag * 0.35, Math.sin(ang) * aDiag * 0.35, (idx % 2 ? 1 : -1) * aDiag * 0.15];
+    }
+    var scale = 1.2 + (aDiag * 0.25) / len;
+    return [dx * scale, dy * scale, dz * scale];
+  });
+
+  // Index existing plates by number (supports sparse or large plate numbers without empty gaps)
+  var plateList = Array.isArray(DATA.plates) ? DATA.plates : [];
+  var plateByNumber = {};
+  for (var pi = 0; pi < plateList.length; pi++) {
+    plateByNumber[String(plateList[pi].number)] = plateList[pi];
+  }
+
+  // Camera math (Z-up)
+  var FOV = 40 * Math.PI / 180;
+
+  // Application state
+  var state = {
+    mode: "assembled",
+    plate: plateList.length > 0 ? plateList[0].number : null,
+    explode: 0,
+    cutOn: false,
+    cutAxis: 1,
+    cutFrac: 0.5,
+    cutFlip: true,
+    yaw: 0.62,
+    pitch: 0.46,
+    dist: 100,
+    target: [0, 0, 0],
+    dark: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches,
+    dirty: true
+  };
+
+  var hasPlates = plateList.length > 0 && gpuParts.some(function (p) { return p.plate !== null; });
+  var isMultiPart = gpuParts.length > 1;
+
+  function activePlateEntry() {
+    if (state.mode !== "plate" || state.plate === null) return null;
+    return plateByNumber[String(state.plate)] || null;
+  }
+
+  function activeBounds() {
+    var entry = activePlateEntry();
+    return entry ? entry.bounds : DATA.assembledBounds;
+  }
+
+  function activePartBounds() {
+    var entry = activePlateEntry();
+    return entry ? entry.partBounds : DATA.assembledBounds;
+  }
+
+  function explodeOffset(idx) {
+    if (state.mode !== "assembled" || state.explode <= 0 || !isMultiPart) return [0, 0, 0];
+    var d = explodeDirs[idx];
+    return [d[0] * state.explode, d[1] * state.explode, d[2] * state.explode];
+  }
+
+  function activeCutBounds() {
+    if (state.mode !== "assembled" || state.explode <= 0 || !isMultiPart) {
+      return activePartBounds();
+    }
+    var lo0 = Infinity, lo1 = Infinity, lo2 = Infinity;
+    var hi0 = -Infinity, hi1 = -Infinity, hi2 = -Infinity;
+    for (var i = 0; i < gpuParts.length; i++) {
+      var pb = gpuParts[i].assembledBounds;
+      var d = explodeOffset(i);
+      if (pb[0] + d[0] < lo0) lo0 = pb[0] + d[0];
+      if (pb[1] + d[1] < lo1) lo1 = pb[1] + d[1];
+      if (pb[2] + d[2] < lo2) lo2 = pb[2] + d[2];
+      if (pb[3] + d[0] > hi0) hi0 = pb[3] + d[0];
+      if (pb[4] + d[1] > hi1) hi1 = pb[4] + d[1];
+      if (pb[5] + d[2] > hi2) hi2 = pb[5] + d[2];
+    }
+    return isFinite(lo0) ? [lo0, lo1, lo2, hi0, hi1, hi2] : DATA.assembledBounds;
+  }
+
+  function cutPosition(b) {
+    var lo = b[state.cutAxis], hi = b[state.cutAxis + 3];
+    var pad = Math.max((hi - lo) * 0.002, 0.05);
+    return (lo - pad) + ((hi - lo) + pad * 2) * state.cutFrac;
+  }
+
+  function defaultCutFlipForAxis(axis) {
+    return cameraBasis().back[axis] < 0;
+  }
+
+  function fitDistance(r) {
+    var cw = canvas.clientWidth || window.innerWidth || 800;
+    var ch = canvas.clientHeight || window.innerHeight || 600;
+    var aspect = Math.max(0.2, cw / Math.max(1, ch));
+    var vHalf = FOV * 0.5;
+    var hHalf = Math.atan(Math.tan(vHalf) * aspect);
+    var minHalf = Math.min(vHalf, hHalf);
+    var margin = cw < 640 ? 1.24 : 1.18;
+    return (r / Math.sin(minHalf)) * margin;
+  }
+
+  function resetCamera() {
+    var b = state.mode === "assembled" ? activeCutBounds() : activeBounds();
+    var cx = (b[0] + b[3]) * 0.5;
+    var cy = (b[1] + b[4]) * 0.5;
+    var cz = (b[2] + b[5]) * 0.5;
+    var sx = b[3] - b[0], sy = b[4] - b[1], sz = b[5] - b[2];
+    var r = Math.hypot(sx, sy, sz) * 0.5 || 10;
+    state.target = [cx, cy, cz];
+    state.yaw = 0.62;
+    state.pitch = 0.46;
+    state.dist = fitDistance(r);
+    state.dirty = true;
+  }
+
+  function updateHeaderDims() {
+    var b = activePartBounds();
+    var sx = b[3] - b[0], sy = b[4] - b[1], sz = b[5] - b[2];
+    var text = fmt(sx) + " × " + fmt(sy) + " × " + fmt(sz) + " mm";
+    if (state.mode === "plate" && DATA.bed) {
+      text += " · Bed " + fmt(DATA.bed[0]) + " × " + fmt(DATA.bed[1]) + " mm";
+    }
+    overallDims.textContent = text;
+  }
+
+  function updateCutUI() {
+    btnCut.classList.toggle("active", state.cutOn);
+    cutAxes.style.display = state.cutOn ? "inline-flex" : "none";
+    cutRange.style.display = state.cutOn ? "block" : "none";
+    cutVal.style.display = state.cutOn ? "inline-block" : "none";
+    btnFlip.classList.toggle("active", state.cutFlip);
+    var axisBtns = cutAxes.querySelectorAll("button[data-axis]");
+    for (var i = 0; i < axisBtns.length; i++) {
+      axisBtns[i].classList.toggle("active", Number(axisBtns[i].getAttribute("data-axis")) === state.cutAxis);
+    }
+    if (state.cutOn) {
+      var b = activeCutBounds();
+      var pos = cutPosition(b);
+      var names = ["X", "Y", "Z"];
+      cutVal.textContent = names[state.cutAxis] + " " + fmt(pos) + " mm";
+    }
+  }
+
+  function updateModeUI() {
+    if (hasPlates) {
+      modeBar.style.display = "inline-flex";
+      btnAssembled.classList.toggle("active", state.mode === "assembled");
+      btnPlate.classList.toggle("active", state.mode === "plate");
+    }
+    if (hasPlates && state.mode === "plate" && plateList.length > 1) {
+      plateBar.style.display = "inline-flex";
+      var pBtns = plateBar.querySelectorAll("button");
+      for (var i = 0; i < pBtns.length; i++) {
+        pBtns[i].classList.toggle("active", Number(pBtns[i].getAttribute("data-plate")) === state.plate);
+      }
+    } else {
+      plateBar.style.display = "none";
+    }
+    var showExplode = isMultiPart && state.mode === "assembled";
+    explodeGroup.style.display = showExplode ? "flex" : "none";
+    ctrlSep.style.display = showExplode ? "block" : "none";
+    updateHeaderDims();
+    updateCutUI();
+    renderLegend();
+  }
+
+  function renderLegend() {
+    legendList.textContent = "";
+    var visibleCount = 0;
+    var anyHidden = false;
+    var activeParts = gpuParts.filter(function (p) {
+      return state.mode === "assembled" || p.plate === state.plate;
+    });
+    for (var i = 0; i < activeParts.length; i++) {
+      if (activeParts[i].visible) visibleCount++;
+      else anyHidden = true;
+    }
+    legendTitle.textContent = activeParts.length === 1 ? "1 Part" : activeParts.length + " Parts";
+    btnShowAll.style.display = anyHidden ? "inline-block" : "none";
+
+    for (var j = 0; j < activeParts.length; j++) {
+      (function (part) {
+        var row = document.createElement("div");
+        row.className = "part-row" + (part.visible ? "" : " hidden");
+        row.setAttribute("role", "button");
+        row.setAttribute("tabindex", "0");
+        row.title = "Click to hide or show " + part.name;
+
+        var sw = document.createElement("span");
+        sw.className = "swatch";
+        sw.style.background = part.color;
+
+        var info = document.createElement("div");
+        info.className = "part-info";
+        var nm = document.createElement("div");
+        nm.className = "part-name";
+        nm.textContent = part.name;
+        var dm = document.createElement("div");
+        dm.className = "part-dims";
+        dm.textContent = fmt(part.size[0]) + " × " + fmt(part.size[1]) + " × " + fmt(part.size[2]) + " mm";
+        info.appendChild(nm);
+        info.appendChild(dm);
+
+        row.appendChild(sw);
+        row.appendChild(info);
+
+        if (activeParts.length > 1) {
+          var solo = document.createElement("button");
+          solo.type = "button";
+          solo.className = "part-solo";
+          solo.textContent = "Only";
+          solo.title = "Show only " + part.name;
+          solo.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            var alreadySolo = part.visible && visibleCount === 1;
+            for (var k = 0; k < activeParts.length; k++) {
+              activeParts[k].visible = alreadySolo ? true : activeParts[k] === part;
+            }
+            renderLegend();
+            state.dirty = true;
+          });
+          row.appendChild(solo);
+        }
+
+        function toggle() {
+          part.visible = !part.visible;
+          renderLegend();
+          state.dirty = true;
+        }
+        row.addEventListener("click", toggle);
+        row.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); }
+        });
+        legendList.appendChild(row);
+      })(activeParts[j]);
+    }
+  }
+
+  // Build multi-plate selector pills for existing plates only
+  if (hasPlates && plateList.length > 1) {
+    for (var pn = 0; pn < plateList.length; pn++) {
+      (function (num) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "Plate " + num;
+        b.setAttribute("data-plate", String(num));
+        b.addEventListener("click", function () {
+          state.plate = num;
+          resetCamera();
+          updateModeUI();
+          state.dirty = true;
+        });
+        plateBar.appendChild(b);
+      })(plateList[pn].number);
+    }
+  }
+
+  // Collapse legend by default on narrow screens
+  if (window.innerWidth < 640) {
+    legend.classList.add("collapsed");
+  }
+  btnLegend.classList.toggle("active", !legend.classList.contains("collapsed"));
+
+  // Wire UI events
+  btnAssembled.addEventListener("click", function () {
+    if (state.mode === "assembled") return;
+    state.mode = "assembled";
+    resetCamera();
+    updateModeUI();
+    state.dirty = true;
+  });
+  btnPlate.addEventListener("click", function () {
+    if (state.mode === "plate") return;
+    state.mode = "plate";
+    resetCamera();
+    updateModeUI();
+    state.dirty = true;
+  });
+  btnReset.addEventListener("click", function () {
+    resetCamera();
+    state.dirty = true;
+  });
+  btnLegend.addEventListener("click", function () {
+    var collapsed = legend.classList.toggle("collapsed");
+    btnLegend.classList.toggle("active", !collapsed);
+  });
+  btnShowAll.addEventListener("click", function () {
+    for (var i = 0; i < gpuParts.length; i++) gpuParts[i].visible = true;
+    renderLegend();
+    state.dirty = true;
+  });
+  explodeRange.addEventListener("input", function () {
+    var pct = Number(explodeRange.value);
+    state.explode = pct / 100;
+    explodeVal.textContent = pct + "%";
+    updateCutUI();
+    state.dirty = true;
+  });
+  btnCut.addEventListener("click", function () {
+    state.cutOn = !state.cutOn;
+    if (state.cutOn) {
+      state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
+    }
+    updateCutUI();
+    state.dirty = true;
+  });
+  btnFlip.addEventListener("click", function () {
+    state.cutFlip = !state.cutFlip;
+    updateCutUI();
+    state.dirty = true;
+  });
+  cutAxes.addEventListener("click", function (ev) {
+    var ax = ev.target && ev.target.getAttribute && ev.target.getAttribute("data-axis");
+    if (ax === null || ax === undefined) return;
+    state.cutAxis = Number(ax);
+    state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
+    updateCutUI();
+    state.dirty = true;
+  });
+  cutRange.addEventListener("input", function () {
+    state.cutFrac = Number(cutRange.value) / 1000;
+    updateCutUI();
+    state.dirty = true;
+  });
+
+  window.addEventListener("keydown", function (ev) {
+    if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "BUTTON")) return;
+    if (ev.key === "r" || ev.key === "R") {
+      resetCamera();
+      state.dirty = true;
+    }
+  });
+
+  if (window.matchMedia) {
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    var onTheme = function (e) { state.dark = e.matches; state.dirty = true; };
+    if (mq.addEventListener) mq.addEventListener("change", onTheme);
+    else if (mq.addListener) mq.addListener(onTheme);
+  }
+
+  function cameraBasis() {
+    var cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+    var sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
+    var eye = [
+      state.target[0] + state.dist * cp * sy,
+      state.target[1] - state.dist * cp * cy,
+      state.target[2] + state.dist * sp
+    ];
+    var zx = eye[0] - state.target[0];
+    var zy = eye[1] - state.target[1];
+    var zz = eye[2] - state.target[2];
+    var zl = Math.hypot(zx, zy, zz) || 1;
+    zx /= zl; zy /= zl; zz /= zl;
+    // right = normalize(cross([0,0,1], z)) = normalize([-zy, zx, 0])
+    var xx = -zy, xy = zx, xz = 0;
+    var xl = Math.hypot(xx, xy) || 1;
+    xx /= xl; xy /= xl;
+    // up = cross(z, right)
+    var yx = zy * xz - zz * xy;
+    var yy = zz * xx - zx * xz;
+    var yz = zx * xy - zy * xx;
+    return { eye: eye, right: [xx, xy, xz], up: [yx, yy, yz], back: [zx, zy, zz] };
+  }
+
+  function mat4Perspective(fovy, aspect, near, far) {
+    var f = 1.0 / Math.tan(fovy * 0.5);
+    var nf = 1.0 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+
+  function mat4View(cam) {
+    var x = cam.right, y = cam.up, z = cam.back, e = cam.eye;
+    return new Float32Array([
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -(x[0] * e[0] + x[1] * e[1] + x[2] * e[2]),
+      -(y[0] * e[0] + y[1] * e[1] + y[2] * e[2]),
+      -(z[0] * e[0] + z[1] * e[1] + z[2] * e[2]),
+      1
+    ]);
+  }
+
+  function clampZoom(dist) {
+    var b = state.mode === "assembled" ? activeCutBounds() : activeBounds();
+    var r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 || 10;
+    var maxDist = Math.max(r * 14, fitDistance(r) * 4.5);
+    return Math.max(r * 0.2, Math.min(maxDist, dist));
+  }
+
+  function panBy(dx, dy) {
+    var cam = cameraBasis();
+    var h = canvas.clientHeight || 600;
+    var scale = (2 * state.dist * Math.tan(FOV * 0.5)) / h;
+    state.target[0] += (-cam.right[0] * dx + cam.up[0] * dy) * scale;
+    state.target[1] += (-cam.right[1] * dx + cam.up[1] * dy) * scale;
+    state.target[2] += (-cam.right[2] * dx + cam.up[2] * dy) * scale;
+    state.dirty = true;
+  }
+
+  function orbitBy(dx, dy) {
+    state.yaw -= dx * 0.007;
+    state.pitch = Math.max(-1.54, Math.min(1.54, state.pitch + dy * 0.007));
+    state.dirty = true;
+  }
+
+  // Mouse controls
+  var mouseMode = null;
+  var lastX = 0, lastY = 0;
+
+  canvas.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+  canvas.addEventListener("dblclick", function (ev) {
+    ev.preventDefault();
+    resetCamera();
+    state.dirty = true;
+  });
+  canvas.addEventListener("mousedown", function (ev) {
+    if (ev.button === 2 || ev.button === 1 || (ev.button === 0 && ev.shiftKey)) {
+      mouseMode = "pan";
+    } else if (ev.button === 0) {
+      mouseMode = "orbit";
+    } else {
+      return;
+    }
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    ev.preventDefault();
+  });
+  window.addEventListener("mousemove", function (ev) {
+    if (!mouseMode) return;
+    var dx = ev.clientX - lastX;
+    var dy = ev.clientY - lastY;
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    if (mouseMode === "orbit") orbitBy(dx, dy);
+    else panBy(dx, dy);
+  });
+  window.addEventListener("mouseup", function () { mouseMode = null; });
+  canvas.addEventListener("wheel", function (ev) {
+    ev.preventDefault();
+    var factor = Math.pow(1.0014, Math.max(-240, Math.min(240, ev.deltaY)));
+    state.dist = clampZoom(state.dist * factor);
+    state.dirty = true;
+  }, { passive: false });
+
+  // Touch controls: 1-finger orbit, 2-finger pinch-zoom + pan
+  var touchState = { count: 0, x: 0, y: 0, dist: 0 };
+
+  function readTouches(touches) {
+    if (touches.length === 1) {
+      return { count: 1, x: touches[0].clientX, y: touches[0].clientY, dist: 0 };
+    }
+    if (touches.length >= 2) {
+      var ax = touches[0].clientX, ay = touches[0].clientY;
+      var bx = touches[1].clientX, by = touches[1].clientY;
+      return {
+        count: 2,
+        x: (ax + bx) * 0.5,
+        y: (ay + by) * 0.5,
+        dist: Math.hypot(bx - ax, by - ay) || 1
+      };
+    }
+    return { count: 0, x: 0, y: 0, dist: 0 };
+  }
+
+  canvas.addEventListener("touchstart", function (ev) {
+    ev.preventDefault();
+    touchState = readTouches(ev.touches);
+  }, { passive: false });
+
+  canvas.addEventListener("touchmove", function (ev) {
+    ev.preventDefault();
+    var next = readTouches(ev.touches);
+    if (next.count !== touchState.count) {
+      touchState = next;
+      return;
+    }
+    if (next.count === 1) {
+      orbitBy(next.x - touchState.x, next.y - touchState.y);
+    } else if (next.count === 2) {
+      panBy(next.x - touchState.x, next.y - touchState.y);
+      if (touchState.dist > 1 && next.dist > 1) {
+        state.dist = clampZoom(state.dist * (touchState.dist / next.dist));
+        state.dirty = true;
+      }
+    }
+    touchState = next;
+  }, { passive: false });
+
+  canvas.addEventListener("touchend", function (ev) {
+    ev.preventDefault();
+    touchState = readTouches(ev.touches);
+  }, { passive: false });
+
+  canvas.addEventListener("touchcancel", function (ev) {
+    ev.preventDefault();
+    touchState = { count: 0, x: 0, y: 0, dist: 0 };
+  }, { passive: false });
+
+  // Grid builders
+  function buildBedLines(w, d) {
+    var hw = w * 0.5, hd = d * 0.5;
+    var minor = [], major = [], border = [];
+    var step = 10, big = 50;
+    var nx = Math.floor(hw / step), ny = Math.floor(hd / step);
+    for (var ix = -nx; ix <= nx; ix++) {
+      var x = ix * step;
+      if (Math.abs(x) >= hw - 0.01) continue;
+      var arr = (ix % (big / step) === 0) ? major : minor;
+      arr.push(x, -hd, -0.02, x, hd, -0.02);
+    }
+    for (var iy = -ny; iy <= ny; iy++) {
+      var y = iy * step;
+      if (Math.abs(y) >= hd - 0.01) continue;
+      var arr2 = (iy % (big / step) === 0) ? major : minor;
+      arr2.push(-hw, y, -0.02, hw, y, -0.02);
+    }
+    border.push(
+      -hw, -hd, -0.01, hw, -hd, -0.01,
+      hw, -hd, -0.01, hw, hd, -0.01,
+      hw, hd, -0.01, -hw, hd, -0.01,
+      -hw, hd, -0.01, -hw, -hd, -0.01
+    );
+    var quad = new Float32Array([
+      -hw, -hd, -0.06, hw, -hd, -0.06, hw, hd, -0.06,
+      -hw, -hd, -0.06, hw, hd, -0.06, -hw, hd, -0.06
+    ]);
+    return {
+      minor: new Float32Array(minor),
+      major: new Float32Array(major),
+      border: new Float32Array(border),
+      quad: quad
+    };
+  }
+
+  function buildFloorLines(b) {
+    var cx = (b[0] + b[3]) * 0.5, cy = (b[1] + b[4]) * 0.5;
+    var span = Math.max(b[3] - b[0], b[4] - b[1], 40) * 0.85;
+    var step = span > 200 ? 25 : (span > 80 ? 10 : 5);
+    var n = Math.min(20, Math.max(4, Math.ceil(span / step)));
+    var half = n * step;
+    var z = b[2] - 0.03;
+    var pts = [];
+    for (var i = -n; i <= n; i++) {
+      var d = i * step;
+      pts.push(cx + d, cy - half, z, cx + d, cy + half, z);
+      pts.push(cx - half, cy + d, z, cx + half, cy + d, z);
+    }
+    return new Float32Array(pts);
+  }
+
+  function buildCutFrame(b, axis, pos) {
+    var pad = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.08 + 2;
+    var x0 = b[0] - pad, x1 = b[3] + pad;
+    var y0 = b[1] - pad, y1 = b[4] + pad;
+    var z0 = b[2] - pad, z1 = b[5] + pad;
+    var c;
+    if (axis === 0) {
+      c = [[pos, y0, z0], [pos, y1, z0], [pos, y1, z1], [pos, y0, z1]];
+    } else if (axis === 1) {
+      c = [[x0, pos, z0], [x1, pos, z0], [x1, pos, z1], [x0, pos, z1]];
+    } else {
+      c = [[x0, y0, pos], [x1, y0, pos], [x1, y1, pos], [x0, y1, pos]];
+    }
+    return new Float32Array([
+      c[0][0], c[0][1], c[0][2], c[1][0], c[1][1], c[1][2],
+      c[1][0], c[1][1], c[1][2], c[2][0], c[2][1], c[2][2],
+      c[2][0], c[2][1], c[2][2], c[3][0], c[3][1], c[3][2],
+      c[3][0], c[3][1], c[3][2], c[0][0], c[0][1], c[0][2]
+    ]);
+  }
+
+  var bedGrid = DATA.bed ? buildBedLines(DATA.bed[0], DATA.bed[1]) : null;
+  var floorLines = buildFloorLines(DATA.assembledBounds);
+
+  var ZERO_OFFSET = [0, 0, 0];
+
+  function drawLines(verts, color, proj, view, offset) {
+    if (!verts || verts.length === 0) return;
+    gl.useProgram(lineProg);
+    gl.uniformMatrix4fv(lLoc.uProj, false, proj);
+    gl.uniformMatrix4fv(lLoc.uView, false, view);
+    gl.uniform3fv(lLoc.uOffset, offset || ZERO_OFFSET);
+    gl.uniform4fv(lLoc.uColor, color);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(lLoc.aPos);
+    gl.vertexAttribPointer(lLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.LINES, 0, verts.length / 3);
+  }
+
+  function drawQuad(verts, color, proj, view) {
+    gl.useProgram(lineProg);
+    gl.uniformMatrix4fv(lLoc.uProj, false, proj);
+    gl.uniformMatrix4fv(lLoc.uView, false, view);
+    gl.uniform3fv(lLoc.uOffset, ZERO_OFFSET);
+    gl.uniform4fv(lLoc.uColor, color);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bedBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(lLoc.aPos);
+    gl.vertexAttribPointer(lLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  function updateAxesGizmo(cam) {
+    var axes = [
+      { v: [1, 0, 0], c: "#e03e36", l: "X" },
+      { v: [0, 1, 0], c: "#26a641", l: "Y" },
+      { v: [0, 0, 1], c: "#3b82f6", l: "Z" }
+    ];
+    var projected = axes.map(function (a) {
+      var px = a.v[0] * cam.right[0] + a.v[1] * cam.right[1] + a.v[2] * cam.right[2];
+      var py = a.v[0] * cam.up[0] + a.v[1] * cam.up[1] + a.v[2] * cam.up[2];
+      var pz = a.v[0] * cam.back[0] + a.v[1] * cam.back[1] + a.v[2] * cam.back[2];
+      return { x: px * 17, y: -py * 17, z: pz, c: a.c, l: a.l };
+    });
+    projected.sort(function (a, b) { return a.z - b.z; });
+    var svg = "";
+    for (var i = 0; i < projected.length; i++) {
+      var p = projected[i];
+      svg += '<line x1="0" y1="0" x2="' + p.x.toFixed(1) + '" y2="' + p.y.toFixed(1) +
+        '" stroke="' + p.c + '" stroke-width="2" stroke-linecap="round"/>';
+      var lx = p.x * 1.28, ly = p.y * 1.28 + 3;
+      svg += '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="' + p.c +
+        '" font-size="8.5" font-weight="700" text-anchor="middle">' + p.l + "</text>";
+    }
+    axesSvg.innerHTML = svg;
+  }
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    var h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      state.dirty = true;
+    }
+  }
+
+  window.addEventListener("resize", resize);
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(resize).observe(canvas);
+  }
+
+  var workMat = new Float32Array(16);
+
+  function render() {
+    if (contextLost || gl.isContextLost()) return;
+    resize();
+    if (!state.dirty) return;
+    state.dirty = false;
+
+    var w = canvas.width, h = canvas.height;
+    gl.viewport(0, 0, w, h);
+
+    if (state.dark) gl.clearColor(0.071, 0.086, 0.110, 1.0);
+    else gl.clearColor(0.957, 0.965, 0.976, 1.0);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    var b = activeBounds();
+    var cutB = activeCutBounds();
+    var r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 || 10;
+    var near = Math.max(state.dist * 0.004, r * 0.001);
+    var far = Math.max(state.dist + r * 16, r * 28);
+    var proj = mat4Perspective(FOV, w / h, near, far);
+    var cam = cameraBasis();
+    var view = mat4View(cam);
+
+    // Draw reference bed or subtle floor grid (lower floor with exploded parts so none sink through)
+    gl.disable(gl.CULL_FACE);
+    if (state.mode === "plate" && bedGrid) {
+      var bedFill = state.dark ? [0.14, 0.17, 0.21, 0.85] : [0.89, 0.91, 0.94, 0.85];
+      var minorC = state.dark ? [1, 1, 1, 0.07] : [0.06, 0.09, 0.16, 0.08];
+      var majorC = state.dark ? [1, 1, 1, 0.16] : [0.06, 0.09, 0.16, 0.18];
+      var borderC = state.dark ? [0.45, 0.65, 0.95, 0.55] : [0.22, 0.38, 0.68, 0.45];
+      drawQuad(bedGrid.quad, bedFill, proj, view);
+      drawLines(bedGrid.minor, minorC, proj, view);
+      drawLines(bedGrid.major, majorC, proj, view);
+      drawLines(bedGrid.border, borderC, proj, view);
+    } else {
+      var floorC = state.dark ? [1, 1, 1, 0.07] : [0.06, 0.09, 0.16, 0.07];
+      var floorZShift = Math.min(0, cutB[2] - DATA.assembledBounds[2]);
+      drawLines(floorLines, floorC, proj, view, [0, 0, floorZShift]);
+    }
+
+    // Clipping plane uniform (aligned with exploded bounds when Explode > 0)
+    var clipPlane = [0, 0, 0, 0];
+    var cutPos = 0;
+    if (state.cutOn) {
+      cutPos = cutPosition(cutB);
+      var sign = state.cutFlip ? -1 : 1;
+      clipPlane[state.cutAxis] = sign;
+      clipPlane[3] = -sign * cutPos;
+    }
+
+    // View-anchored 3-point lighting
+    var kx = cam.right[0] * 0.48 + cam.up[0] * 0.68 + cam.back[0] * 0.55;
+    var ky = cam.right[1] * 0.48 + cam.up[1] * 0.68 + cam.back[1] * 0.55;
+    var kz = cam.right[2] * 0.48 + cam.up[2] * 0.68 + cam.back[2] * 0.55;
+    var kl = Math.hypot(kx, ky, kz) || 1;
+    var fx = -cam.right[0] * 0.65 - cam.up[0] * 0.20 + cam.back[0] * 0.40;
+    var fy = -cam.right[1] * 0.65 - cam.up[1] * 0.20 + cam.back[1] * 0.40;
+    var fz = -cam.right[2] * 0.65 - cam.up[2] * 0.20 + cam.back[2] * 0.40;
+    var fl = Math.hypot(fx, fy, fz) || 1;
+
+    gl.useProgram(meshProg);
+    gl.uniformMatrix4fv(mLoc.uProj, false, proj);
+    gl.uniformMatrix4fv(mLoc.uView, false, view);
+    gl.uniform3fv(mLoc.uCamPos, cam.eye);
+    gl.uniform3f(mLoc.uKeyDir, kx / kl, ky / kl, kz / kl);
+    gl.uniform3f(mLoc.uFillDir, fx / fl, fy / fl, fz / fl);
+    gl.uniform1i(mLoc.uClipOn, state.cutOn ? 1 : 0);
+    gl.uniform4fv(mLoc.uClipPlane, clipPlane);
+    gl.uniform1f(mLoc.uDark, state.dark ? 1.0 : 0.0);
+
+    // Disable face culling when cross-section is active so backfaces render with distinct interior shading
+    if (state.cutOn) {
+      gl.disable(gl.CULL_FACE);
+    } else {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+    }
+
+    for (var i = 0; i < gpuParts.length; i++) {
+      var part = gpuParts[i];
+      if (!part.visible) continue;
+      if (state.mode === "plate") {
+        if (part.plate !== state.plate || !part.plateMat) continue;
+        workMat.set(part.plateMat);
+      } else {
+        workMat.set(part.assembledMat);
+        if (state.explode > 0 && isMultiPart) {
+          var d = explodeOffset(i);
+          workMat[12] += d[0];
+          workMat[13] += d[1];
+          workMat[14] += d[2];
+        }
+      }
+      gl.uniformMatrix4fv(mLoc.uModel, false, workMat);
+      for (var c = 0; c < part.chunks.length; c++) {
+        var ch = part.chunks[c];
+        gl.uniform3fv(mLoc.uColor, ch.color);
+        gl.bindBuffer(gl.ARRAY_BUFFER, ch.posBuf);
+        gl.enableVertexAttribArray(mLoc.aPos);
+        gl.vertexAttribPointer(mLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, ch.normBuf);
+        gl.enableVertexAttribArray(mLoc.aNorm);
+        gl.vertexAttribPointer(mLoc.aNorm, 3, gl.BYTE, true, 0, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.idxBuf);
+        gl.drawElements(gl.TRIANGLES, ch.ic, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+
+    // Draw cutting plane guide frame
+    if (state.cutOn) {
+      var frameColor = state.dark ? [0.96, 0.62, 0.26, 0.72] : [0.85, 0.42, 0.12, 0.72];
+      drawLines(buildCutFrame(cutB, state.cutAxis, cutPos), frameColor, proj, view);
+    }
+
+    updateAxesGizmo(cam);
+  }
+
+  function frame() {
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  resetCamera();
+  state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
+  updateModeUI();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

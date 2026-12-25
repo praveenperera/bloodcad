@@ -277,7 +277,9 @@ fn no_picture_stands_in_the_way_of_the_files_for_the_printer() {
     assert_eq!(fs::read(out.join("pictures")).unwrap(), b"a list");
     let files = sized(20.0).files().unwrap();
     let needed: Vec<_> = files.iter().filter(|f| !f.is_spare()).collect();
-    assert_eq!(made.files.len(), needed.len());
+    // pictures/ was blocked, while viewer.html at the export root still wrote cleanly
+    assert_eq!(made.files.len(), needed.len() + 1);
+    assert!(made.files.contains(&out.join("viewer.html")));
     for f in needed {
         assert!(
             fs::read(out.join(f.path())).unwrap() == f.bytes(),

@@ -47,9 +47,10 @@ The models [starter](../models/starter.fcad), [nameplate](../models/nameplate.fc
 | [sensorbox](../models/sensorbox.fcad) | a tray with posts, vents and raised letters on its floor |
 | [vase](../models/vase.fcad) | a turned part with a hollow, and a picture from a formula all the way around |
 
-An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
-six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
-None of it stops an export, see [pictures.md](pictures.md).
+An export draws the design too, and writes a self-contained offline 3D `viewer.html`. Look at `pictures/overview.png` in its folder first, also open `viewer.html`
+in a browser for interactive 3D inspection, and check `pictures/assembled.png`, which has the finished object from six sides and cut open: a wall that is missing shows
+there and in no number. `note:` in the answer says what a picture found, or why a picture or `viewer.html` was not written. None of it stops
+an export, see [pictures.md](pictures.md).
 
 ## A whole model
 

@@ -87,7 +87,7 @@ feruscad check starter.fcad width=80mm
 feruscad export starter.fcad width=80mm --out box
 ```
 
-Look at `box/pictures/overview.png`, and then open `box/starter.3mf` in OrcaSlicer. [language.md](language.md) goes on from there.
+Look at `box/pictures/overview.png`, also open `box/viewer.html` in a browser, and then open `box/starter.3mf` in OrcaSlicer. [language.md](language.md) goes on from there.
 
 ## Without the script
 
