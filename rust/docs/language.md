@@ -32,7 +32,8 @@ it does not know of files that no export has named. Only a changed picture just 
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
-[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
+[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot. A loft makes the
+[funnel](../models/funnel.bcad), and the [screw](../models/screw.bcad) turns in its nut.
 
 | Model | It shows |
 | --- | --- |
@@ -106,11 +107,15 @@ from the folder of the model. A path that the caller gives goes from where the c
 
 ## Values and types
 
-- `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`)
+- `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`).
+  A literal and a size of the caller are the nearest number to what they say, so `3in == 76.2mm`. Only `rad` can be off in its last digits
 - Quantities: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Time`, `Temperature`, `Force`, `Pressure`, `Density`, `Torque`. A product or
-  a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`
+  a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`.
+  No power goes past 12, up or down, and no step on the way to a result may either. So with `a: Length^12`, `a * 1mm / 1mm` is refused
+  and `a * (1mm / 1mm)` is not. `*` and `/` of up to four quantities with a name never get there, and a power can, as `volume.cubed().squared()`
 - An `Angle` is no number. `turn.radians()` makes one, and `sin(turn)` takes the angle itself
 - `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole. A list fits where its elements do
+- `a % b` is at least 0 and below the size of `b`, so `-10deg % 360deg` is `350deg`. A zero has no sign, and `-0mm` is `0mm`
 - A bare `0` fits every quantity, since zero of any unit is the same. As a factor it is a plain number like any
   other: `0 * 5mm` is a `Length`. A name for it fits none: `let x = 0` is an `Int`
 - `(x, y)` is a `Point2` and `(x, y, z)` a `Point3`, both of lengths. Points add, subtract and scale, and have `.x`, `.y`, `.z`
@@ -140,13 +145,14 @@ shows the names. Arguments of type `Option<T>` may be left out, and take a plain
 
 - `rectangle`, `circle`, `rounded_rectangle`, `regular(sides: 6, across: 7mm)?`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
   the origin, or around a point as in `circle(radius: 2mm, at: (9mm, 0mm))?`. Loops and drawings join and cut each other,
-  and `outline.with_holes(loops)?` takes many holes at once
+  and `outline.with_holes(loops)?` takes many holes at once. `join_all(drawings)?` and `drawing.cut_all(others)?` take a list of either in one step
 - `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
   upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a
   drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there
 - `half.revolve(around: Z, on: FRONT)?` makes a turned part from half of its section, with the distance from the axis as x and the height as y
 - `cylinder` and `cone` stand upright at a point. `cylinder_along(from: a, to: b, radius: 2mm)?` lies or leans, as for a hole from the side
-- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions
+- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions,
+  and `way.x()`, `way.y()` and `way.z()` are its shares, from -1 to 1
 - `solid.moved((0mm, 0mm, 5mm))?` shifts, `solid.moved(turn(30deg, around: Z))?` turns, and `mirror(through: plane)` mirrors
 
 ## Steps that can fail
@@ -369,6 +375,9 @@ fn build() -> Result<Design> {
 - `solid.gripped(on: skin, length: 16mm)?` cuts grooves for a hand around a knob, `.Diamond(30deg)`, `.Straight` or `.Diagonal(angle)`.
   `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
   `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
+- `path.on_skin(skin)?` and `outline.on_skin(skin)?` lay a line on a face as a `Wire`, for a `sweep` or a surface that starts there. A slanted
+  line on a cylinder becomes a screw line, and may go around several times
+- `skin.bend()` is the `bend` of a text that stays level around a cone, as in `font.draw(name, size: 6mm, bend: skin.bend())?`. Other faces have none
 - `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
 - `solid.balance(1.24g/cm3)?` has the `mass()`, the `center()` and `inertia_around(axis)`, and `balance_of([a, b])?` takes two materials as one
 - `STANDARD_NOZZLE.check_drawing(drawing)?` refuses strokes and gaps that a printer leaves out. `check_relief(0.6mm, .Upright)?`, `check_grip(grip)?`
@@ -398,6 +407,9 @@ fn build() -> Result<Design> {
 - `surface_through(rows)?` goes through a grid of points, as in `for j in 0..4 { for i in 0..6 { (10mm * i, 10mm * j, height(i, j)) } }`.
   `surface_near(rows, within: 0.2mm)?` is for measured points, and `patch(ring, points: [top])?` closes a loop like a skin
 - `side.filled()?` is the solid inside, `side.with_thickness(1.6mm, .Back)?` a wall and `side.down_to(GROUND)?` a block. A bend that is too tight for the wall is refused
+- `surface.skin_at(along: 0.5, up: 0.5, height: 0mm)?` is a place on such a surface, and `surface.whole_skin(height: 0mm)?` one for all of it, with its `size()`.
+  `wall.raised_free_texture(map, on: place, span, height)?` and `engraved_free_texture` lay a picture of heights there. `height` of the place is where
+  the face lies in front of the surface: -1.6mm is the back of `.with_thickness(1.6mm, .Back)`. `skew()` of what they give tells how slanted the cells are
 - A `Wire` comes from a drawing with `outline.on(plane)`, or from `wire(points)?`, `wire_arc(from, through, to)?`, `wire_circle(radius, around: Z)?` and `wire_through(points)?`
 - `frame(bars, trim: above)?` joins a list of `bar(from, to, radius: 2mm)` into one solid, with a ball at each point where they end. Bars have to end at
   the very same point to meet
@@ -422,6 +434,8 @@ room: a printed pocket needs about 0.3 mm on every side.
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
 
+- A part of a mesh file has a `name()`, and tells its `color()` and its `material()` where the file gives them.
+  `triangle_count()` says how dense it is
 - `file.parts()[0].repaired()?` makes a sound solid of a broken mesh. `.solid` is the part, and `.report` says what was changed: `.told` in words,
   `.holes` and `.dropped` one by one. It closes holes up to 10 mm wide. `close_holes: 30mm` allows wider ones, and `cut_at: plane` cuts the
   ragged bottom of a scan flat and keeps what lies in front of the plane
@@ -506,7 +520,7 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
-  the part, and engraved ones end a little outside of its face
+  the part, and engraved ones end a little outside of its face. `font.has("é")?` tells whether it has a letter for a character
 - `split("rail", solid, seams: solid.seams(along: X, pieces: 3, joint)?)?` cuts a part that is longer than the bed. A `joint` is `.Pins()`,
   `.Dovetails(slide: Z)` or `.Flat`, and `printer.pieces_for(length, joint)` counts the pieces
 - `solid.cut_all(tools)?` and `join_all(solids)?` take a list in one step, which is faster for many small ones

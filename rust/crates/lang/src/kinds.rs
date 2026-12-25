@@ -399,6 +399,7 @@ kinds! { $
         InlayFit InlayFits inlay_fit all_inlay_fit: copied bloodcad::InlayFit,
         CutGrip CutGrips cut_grip all_cut_grip: shared crate::sdk::CutGrip,
         LaidTexture LaidTextures laid_texture all_laid_texture: shared crate::sdk::LaidTexture,
+        FreeSkin FreeSkins free_skin all_free_skin: shared bloodcad::FreeSkin,
         Nozzle Nozzles nozzle all_nozzle: copied bloodcad::Nozzle,
         Assembly Assemblies assembly all_assembly: shared bloodcad::Assembly,
         Mated AllMated mated all_mated: shared bloodcad::Mated,
