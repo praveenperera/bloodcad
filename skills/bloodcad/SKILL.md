@@ -1,6 +1,8 @@
 ---
 name: bloodcad
 description: Design parts for 3D printing with BloodCAD. Use when someone wants a printable part, a change to one, or a 3MF or STL file for a slicer such as OrcaSlicer.
+metadata:
+  internal: true
 ---
 
 # BloodCAD

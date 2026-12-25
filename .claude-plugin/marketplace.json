@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "feruscad",
+  "owner": {
+    "name": "Praveen Perera"
+  },
+  "metadata": {
+    "description": "FerusCAD, parametric CAD for 3D printing"
+  },
+  "plugins": [
+    {
+      "name": "feruscad",
+      "description": "Design parts for 3D printing with FerusCAD: write a .fcad model, check it, look at it, and export files for a slicer",
+      "source": "./skills/feruscad",
+      "strict": false,
+      "skills": ["./"],
+      "homepage": "https://github.com/praveenperera/feruscad",
+      "repository": "https://github.com/praveenperera/feruscad",
+      "license": "Apache-2.0",
+      "keywords": ["cad", "3d-printing", "parametric", "fcad"]
+    }
+  ]
+}

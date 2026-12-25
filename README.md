@@ -6,6 +6,32 @@ FerusCAD is a parametric CAD tool for 3D printing, built for AI agents. It inclu
 
 FerusCAD is early and not ready for release yet. It still has known faults and missing pieces, names may change, and nothing made with it has been printed yet.
 
+## Quick start
+
+Install the command from source with stable Rust. It takes several minutes and up to 6 GB of memory:
+
+```sh
+cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli
+feruscad demo                         # builds a pipe clamp and opens it in a 3D viewer
+feruscad init --printer bambu-p1s     # writes printer.json and a model to start from
+```
+
+Give your coding agent the skill:
+
+```sh
+npx skills add praveenperera/feruscad
+```
+
+In Claude Code, `/plugin marketplace add praveenperera/feruscad` and then `/plugin install feruscad@feruscad` do the same. For any other agent, paste this into `AGENTS.md` or a file in `.cursor/rules`:
+
+```md
+- Design 3D-printed parts with FerusCAD: one `.fcad` file per part. Read `feruscad guide quick.md#a-whole-model` before the first one
+- Never guess a call: use `feruscad guide <task>`, `feruscad calls <word>`, and `feruscad explain <code>`
+- After each change run `feruscad check part.fcad --json`, and `feruscad look part.fcad --out look.png` to see it
+- Fix the model, never the check. Exit code 0 can come with warnings, so answer each one
+- Finish with `feruscad export part.fcad`, and hand over `out/part/viewer.html` with the files for the slicer
+```
+
 ## A part in `.fcad`
 
 This wall bracket has a rounded inside corner, two countersunk screw holes, and a chamfer ([examples/bracket.fcad](examples/bracket.fcad)):
@@ -46,9 +72,9 @@ fn side_view() -> Result<Loop> {
 }
 ```
 
-## Build
+## Build from a checkout
 
-Build the CLI from `rust/` with stable Rust, or see [rust/docs/install.md](rust/docs/install.md) for install notes:
+Build the CLI from `rust/`, or see [rust/docs/install.md](rust/docs/install.md) for install notes:
 
 ```sh
 cd rust
@@ -57,13 +83,14 @@ target/release/feruscad check ../examples/starter.fcad width=80mm
 target/release/feruscad export ../examples/starter.fcad --out out/starter
 ```
 
-`check` builds the parts and reports sizes, volumes, clearances, and printability warnings. `export` writes 3MF and STL files for a slicer, a JSON report, and six-view inspection PNGs (`pictures/overview.png`). Existing `.bcad` models work alongside `.fcad`.
+`check` builds the parts and reports sizes, volumes, clearances, and printability warnings. `export` writes 3MF and STL files for a slicer, a JSON report, six-view inspection PNGs (`pictures/overview.png`), and an offline 3D viewer (`viewer.html`). `look` draws one PNG from any side, cut open or pulled apart, without an export. Existing `.bcad` models work alongside `.fcad`.
 
 ## For AI agents
 
 - Start with [rust/docs/agents.md](rust/docs/agents.md) or install the skill in [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md)
 - Read [rust/docs/quick.md](rust/docs/quick.md) once to write most parts, and copy common patterns from [rust/docs/recipes.md](rust/docs/recipes.md)
-- Look up calls and errors from the CLI with `feruscad calls <word>` and `feruscad explain <code>`
+- Look up tasks, calls, and errors from the CLI with `feruscad guide <task>`, `feruscad calls <word>`, and `feruscad explain <code>`
+- See a part without a browser with `feruscad look part.fcad --view front --cut z=12 --out look.png`
 - Check [rust/docs/limits.md](rust/docs/limits.md) for what automated checks catch and what still needs a human look
 
 ## Examples and editor support
@@ -90,6 +117,7 @@ Print checks and inspection test bed contact, first-layer stability, overhangs, 
 | [examples/](examples/README.md) | Runnable `.fcad` example models |
 | [editors/](editors/README.md) | Tree-sitter grammar, Zed extension, and TextMate grammar for `.fcad` |
 | [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md) | Agent skill for designing 3D-printed parts with FerusCAD |
+| [.claude-plugin/marketplace.json](.claude-plugin/marketplace.json) | Lets Claude Code install the skill from this repository |
 | [fonts/inter/](fonts/inter/) | Subset Inter font used by text examples and tests |
 
 ## Tests

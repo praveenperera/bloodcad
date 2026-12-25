@@ -6,7 +6,23 @@ gap that its model asks for.
 
 ## Install
 
+```sh
+cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli
+feruscad demo                            # a finished part in the 3D viewer
+npx skills add praveenperera/feruscad    # the skill for a coding agent
+```
+
 [docs/install.md](docs/install.md) has one line that installs a release on Linux and macOS, and the way for Windows. There is no release yet.
+
+An agent without skills reads this from `AGENTS.md` or a file in `.cursor/rules`:
+
+```md
+- Design 3D-printed parts with FerusCAD: one `.fcad` file per part. Read `feruscad guide quick.md#a-whole-model` before the first one
+- Never guess a call: use `feruscad guide <task>`, `feruscad calls <word>`, and `feruscad explain <code>`
+- After each change run `feruscad check part.fcad --json`, and `feruscad look part.fcad --out look.png` to see it
+- Fix the model, never the check. Exit code 0 can come with warnings, so answer each one
+- Finish with `feruscad export part.fcad`, and hand over `out/part/viewer.html` with the files for the slicer
+```
 
 ## Build
 
