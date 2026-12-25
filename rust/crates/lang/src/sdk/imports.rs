@@ -7,8 +7,8 @@ use bloodcad::{
     MeshFile, Path, PictureChannel, ScaleSource, ScannedPart, StepBody, StepFile,
 };
 
-use super::Describe;
-use crate::host::{List, Opaque, Registry};
+use super::{Color, Describe};
+use crate::host::{List, Registry};
 
 /// The bytes of a file that an input names. The call that takes them says which format they have
 #[derive(Clone)]
@@ -59,14 +59,6 @@ impl Describe for StepBody {
         format!("StepBody({:?})", self.name())
     }
 }
-
-impl Opaque for File {}
-impl Opaque for StepFile {}
-impl Opaque for StepBody {}
-impl Opaque for MeshFile {}
-impl Opaque for ScannedPart {}
-impl Opaque for DrawingFile {}
-impl Opaque for FileOutline {}
 
 pub(super) fn register(all: &mut Registry) {
     all.file(|bytes| Ok(File(bytes.into())));
@@ -222,6 +214,24 @@ fn meshes(all: &mut Registry) {
         "the name that the file gives it",
         ["part"],
         |own: ScannedPart| own.name().to_owned(),
+    );
+    all.function(
+        "color",
+        "the color of its largest area, if the file gives it one",
+        ["part"],
+        |own: ScannedPart| own.color().map(Color::from),
+    );
+    all.function(
+        "material",
+        "the name of its material in a 3MF file, if it has one",
+        ["part"],
+        |own: ScannedPart| own.material().map(str::to_owned),
+    );
+    all.function(
+        "triangle_count",
+        "how many triangles it has",
+        ["part"],
+        |own: ScannedPart| own.triangle_count(),
     );
     all.function(
         "bounds",

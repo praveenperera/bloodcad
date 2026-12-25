@@ -25,6 +25,7 @@ import Proofs.Triangles
 import Proofs.Judge
 import Proofs.Facets
 import Proofs.Look
+import Proofs.Start
 import Proofs.Space
 import Proofs.Cells
 import Proofs.Float.Halves

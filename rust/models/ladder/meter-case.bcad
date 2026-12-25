@@ -1,0 +1,68 @@
+//! A thin case for a meter with leaning walls, crossing ribs and rounded inside corners, and its lid
+
+/// How thick the ribs are
+input rib: Length = 2mm in 1.6mm..=3mm
+
+let wall = 2.4mm
+/// The open front of the case
+let front = 34mm
+let lean = tan(3deg)
+/// The screws
+let posts = [(-33mm, -63mm), (-33mm, 63mm), (33mm, -63mm), (33mm, 63mm)]
+
+fn build() -> Result<Design> {
+    let case = part("case", case()?, supports: .Everywhere)?
+    let lid = part("lid", lid()?, print: turn(180deg, around: X), supports: .Everywhere)?
+    design(parts: [case, lid], fits: [rests_on(lid, case)?])
+}
+
+fn case() -> Result<Solid> {
+    let block = outline(14mm)?.extrude_shaped(front, taper: -3deg)?.fillet(edges().at((40mm, 0mm, 0mm)), radius: 6mm)?
+    let hollow = block.shell(open: faces().facing(Z), wall: wall)?
+
+    let bars = rectangle(width: 100mm, height: rib, at: (0mm, -20mm))?
+        .join(rectangle(width: 100mm, height: rib, at: (0mm, 20mm))?)?
+        .join(rectangle(width: rib, height: 40mm, at: (0mm, 0mm))?)?
+    // out and back again rounds only the inner corners, where the ribs cross
+    let ribs = bars.offset(2mm)?.offset(-2mm)?.extrude(10.8mm, on: GROUND.moved((0mm, 0mm, 1.2mm))?)?
+    let inside = ribs.join(at_posts(4mm, from: 1.2mm, to: 30mm)?)?.common(block)?
+    // the flat tops stay free of the round
+    let case = hollow.blend(inside, radius: 2mm, beside: inside.find_faces(faces().facing(Z))?, cell: 0.4mm)?
+
+    let holes = at_posts(1.45mm, from: 8mm, to: 31mm)?
+    let left = for i in -2..=2 { box(width: 30mm, depth: 2.5mm, height: 17mm, center: (-45mm, 6mm * i, 7.5mm))? }
+    let right = for i in -2..=2 { box(width: 30mm, depth: 2.5mm, height: 17mm, center: (45mm, 6mm * i, 7.5mm))? }
+    case.cut(holes)?.cut_all(left)?.cut_all(right)
+}
+
+fn lid() -> Result<Solid> {
+    let grown = front * lean
+    let plate = outline(14mm + grown)?.extrude(3mm, on: level(front)?)?
+    let plate = plate.fillet(edges().at((40mm + grown, 0mm, 37mm)), radius: 2mm)?
+    // the outside of the lip leans with the wall, 0.25 mm inside of it
+    let low = 14mm + 30mm * lean - wall / cos(3deg) - 0.25mm
+    let plug = outline(low)?.extrude_shaped(4mm, taper: -3deg, on: level(30mm)?)?
+    let room = outline(low - 1.6mm)?.extrude_shaped(4mm, taper: -3deg, on: level(30mm)?)?
+    let lip = plug.cut(room)?.common(box(width: 100mm, depth: 160mm, height: 3mm, center: (0mm, 0mm, 32.5mm))?)?
+    let feet = at_posts(4mm, from: 30.2mm, to: 34mm)?.common(plug)?
+    let lid = join_all([plate, lip, feet])?
+
+    let window = rectangle(width: 44mm, height: 26mm, at: (0mm, 32mm))?
+    let keys = for i in 0..12 with all = window.drawing() { all.join(circle(radius: 4.5mm, at: (16mm * (i % 3 - 1), 4mm - 14mm * (i / 3).floor()))?)? }
+    let wider = rectangle(width: 47mm, height: 29mm, at: (0mm, 32mm))?
+    let opening = keys.extrude(5mm, on: level(33mm)?)?
+    let slant = loft([section(window, on: level(35.5mm)?), section(wider, on: level(37mm)?)])?
+    for p in posts with all = lid.cut(opening)?.cut(slant)? {
+        all.drill(at: (p.x, p.y, 37mm), way: -Z, radius: 1.7mm, head: .Countersink(radius: 3.4mm, angle: 90deg))?
+    }
+}
+
+/// Everything within some distance of a rectangle of 52 x 112 mm
+fn outline(distance: Length) -> Result<Loop> {
+    rounded_rectangle(width: 52mm + 2 * distance, height: 112mm + 2 * distance, radius: distance)
+}
+fn level(z: Length) -> Result<Plane> { GROUND.moved((0mm, 0mm, z)) }
+fn at_posts(radius: Length, from: Length, to: Length) -> Result<Solid> {
+    let disks = for p in posts with all = circle(radius: radius, at: posts[0])?.drawing() { all.join(circle(radius: radius, at: p)?)? }
+    disks.extrude(to - from, on: level(from)?)
+}

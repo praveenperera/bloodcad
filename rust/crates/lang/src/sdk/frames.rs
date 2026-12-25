@@ -3,7 +3,7 @@
 use bloodcad::{Bar, FrameBodies, FrameOptions, Length, Point3, Solid};
 
 use super::{Describe, corner};
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 impl Describe for Bar {
     fn describe(&self) -> String {
@@ -15,8 +15,6 @@ impl Describe for Bar {
         )
     }
 }
-
-impl Opaque for Bar {}
 
 pub(super) fn register(all: &mut Registry) {
     all.function(

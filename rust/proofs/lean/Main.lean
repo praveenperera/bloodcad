@@ -47,7 +47,9 @@ def float (low high : Int) : Dice Rat := do
   return m * two (low + (← below (high - low + 1).toNat))
 
 /-- What a coordinate can be: often a small whole number, so that many corners lie in one plane, and sometimes just beside it. Kinds 5 to 7
-have all corners in one plane, on one line or in one place, so that the later terms settle them -/
+have all corners in one plane, on one line or in one place, so that the later terms settle them. Kind 8 has numbers
+that count as zero, and ones that just do not. Kind 9 has the least and the largest numbers there are in an answer, and those just below the
+least. In kind 10 many corners settle onto each other -/
 def coordinate (kind axis : Nat) : Dice Rat := do
   let whole : Rat := ((← signed (← below 2)) : Int)
   match kind with
@@ -56,6 +58,17 @@ def coordinate (kind axis : Nat) : Dice Rat := do
   | 2 => float (-60) (-34)
   | 3 => if (← below 2) = 0 then return whole else float (-358) (-300)
   | 4 => if (← below 2) = 0 then return whole else return (even ((← signed (← below 20)) * two (-(532 + (← below 12) : Nat)) / 3)).getD 0
+  | 8 => match ← below 5 with
+    | 0 => float (-1074) (-900)
+    | 1 => float (-370) (-300)
+    | 2 => float (-306) (-304)
+    | _ => return whole
+  | 9 => match ← below 5 with
+    | 0 => return (← signed (2 ^ 52 + (← below 4))) * two (-357)
+    | 1 => return (← signed (2 ^ 53 - 1 - (← below 4))) * two (-358)
+    | 2 | 3 => return (← signed (2 ^ 53 - (← below 4))) * two (-33)
+    | _ => return whole
+  | 10 => if whole.num = 0 then float (-1074) (-360) else return whole
   | _ => return if axis + kind < 7 then whole else 1
 def place (kind : Nat) : Dice (V3 Rat) := return ⟨← coordinate kind 0, ← coordinate kind 1, ← coordinate kind 2⟩
 def corner (kind : Nat) : Dice Corner := do
@@ -96,14 +109,14 @@ def lines : Dice (List String) := do
     let (x, y) := (twoProduct even a b).getD (0, 0)
     return s!"product {numbers [a, b]} = {numbers [x, y]}"
   let mut out := sums ++ products ++ [s!"written = {numbers (V3.list ASIDE)}"]
-  for kind in List.range 8 do
+  for kind in List.range 11 do
     out := out ++ (← many 40 do
       let (a, b, c, d) := (← corner kind, ← corner kind, ← corner kind, ← corner kind)
-      let (det, slack) := (volumeNear even planeSlack a.at_ b.at_ c.at_ d.at_).getD (0, 0)
+      let (det, slack) := (volumeNear even planeSlack a.nudged.at_ b.nudged.at_ c.nudged.at_ d.nudged.at_).getD (0, 0)
       return s!"plane {words ([a, b, c, d].map Corner.said)} = {numbers [det, slack]} {one ((Call.plane a b c d).answer even)} {words (terms a b c d)}")
     out := out ++ (← many 30 do
       let (a, b, p) := (← corner kind, ← corner kind, ← corner kind)
-      return s!"line {words ([a, b, p].map Corner.said)} = {one ((Call.line a b p).answer even)} {if isBefore a.nudged b.nudged then 1 else 0}")
+      return s!"line {words ([a, b, p].map Corner.said)} = {one ((Call.line a b p).answer even)} {one ((Call.before a b).answer even)} {one (clearSide even clearSlack a.nudged.at_ b.nudged.at_ p.nudged.at_)}")
   return out
 
 end Exact

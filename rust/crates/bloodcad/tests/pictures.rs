@@ -218,6 +218,18 @@ fn parts_have_the_colors_of_their_filaments() {
     let plain = Seen::of(&sign, "parts/plain");
     assert!(plain.green() > 10_000 && plain.blue() < FEW);
 
+    // so it is without any filament, for a part of one body and of two
+    let uncolored = |name, solid| Part::new(name, solid).unwrap().bodies().remove(0);
+    let sign = of(vec![uncolored("low", &low), uncolored("high", &high)]);
+    let sign = drawn(vec![sign, cube("plain", 10.0, 40.0)]);
+    for name in ["parts/sign", "parts/plain"] {
+        let seen = Seen::of(&sign, name);
+        assert!(
+            seen.count(|[r, _, b]| b > 90.0 && r < 0.8 * b) > 10_000,
+            "{name}"
+        );
+    }
+
     // without anything in slot 1 it keeps the color of a picture
     let third = ink(3, "green", [0, 180, 0]);
     let sign = drawn(vec![two(&third), cube("plain", 10.0, 40.0)]);
