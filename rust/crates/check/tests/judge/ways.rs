@@ -611,4 +611,11 @@ stopped legs slide 0 0 -1.0115";
     // an overlap is one however many places there are
     let deep = words(1100, "free legs slide 0 0 -1.03");
     assert!(deep.contains("FAIL    1 free"), "{deep}");
+    // at rest a ball far below 0.01 mm counts, so nobody can say that a few only touch. Many are not even looked at
+    let gap = "gap legs table 0 when legs slide 0 0 -1.0115";
+    for (posts, is_too_many) in [(4, false), (1100, true)] {
+        let told = words(posts, gap);
+        assert!(told.contains("????    1 gap"), "{told}");
+        assert_eq!(told.contains("so many places"), is_too_many, "{told}");
+    }
 }
