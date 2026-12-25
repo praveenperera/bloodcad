@@ -14,7 +14,7 @@ use crate::show::{failure, failure_of, line};
 use crate::{Answer, End};
 
 /// A box with a lid, which the tests of the language build too
-pub const STARTER: &str = include_str!("../../../models/starter.fcad");
+pub const STARTER: &str = include_str!(env!("STARTER"));
 
 /// How a model is called
 const ENDING: &str = "fcad";

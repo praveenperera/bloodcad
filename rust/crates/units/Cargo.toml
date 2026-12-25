@@ -1,11 +1,13 @@
 [package]
 name = "feruscad-units"
 description = "Physical quantities, dimensions and units"
+keywords = ["units", "dimensions", "quantity", "length", "cad"]
+categories = ["mathematics", "science"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 
 [dependencies]
 feruscad-trig.workspace = true

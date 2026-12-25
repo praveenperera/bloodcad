@@ -1,8 +1,41 @@
 //! The packages that this workspace really has
 
 use std::path::Path;
+#[cfg(unix)]
+use std::process::Command;
 
 use feruscad_release::{Packages, Release, VERSION, check_licences, check_version, write_papers};
+
+/// A list in `release/names.sh`
+#[cfg(unix)]
+fn names(list: &str) -> Vec<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut shell = Command::new("sh");
+    shell.args(["-c", &format!(". release/names.sh && echo ${list}")]);
+    let said = shell.current_dir(root).output().expect("a shell").stdout;
+    let said = String::from_utf8(said).expect("names");
+    said.split_whitespace().map(str::to_owned).collect()
+}
+
+/// What the manifests of this workspace say, by the name of each package
+#[cfg(unix)]
+fn manifests() -> serde_json::Value {
+    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()));
+    cargo.args(["metadata", "--format-version", "1", "--locked", "--no-deps"]);
+    let said = cargo.current_dir(env!("CARGO_MANIFEST_DIR")).output();
+    let read: serde_json::Value =
+        serde_json::from_slice(&said.expect("cargo").stdout).expect("what Cargo knows");
+    let packages = read["packages"].as_array().expect("packages").iter();
+    packages
+        .map(|own| {
+            (
+                own["name"].as_str().expect("a name").to_owned(),
+                own.clone(),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
 
 #[test]
 fn every_dependency_has_an_allowed_licence() {
@@ -20,11 +53,7 @@ fn every_dependency_has_an_allowed_licence() {
 #[test]
 fn the_programs_have_their_papers_for_every_system() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut shell = std::process::Command::new("sh");
-    shell.args(["-c", ". release/names.sh && echo $packages"]);
-    let names = shell.current_dir(&root).output().expect("a shell").stdout;
-    let names = String::from_utf8(names).expect("the names of packages");
-    let names = names.split_whitespace().map(str::to_owned);
+    let names = names("packages");
     let places = [
         "product",
         "program",
@@ -36,7 +65,7 @@ fn the_programs_have_their_papers_for_every_system() {
     ];
     let mut release = Release {
         target: String::new(),
-        packages: names.collect(),
+        packages: names,
         values: places.map(|name| (name.to_owned(), "x".to_owned())).into(),
     };
     assert_eq!(release.packages.len(), 4);
@@ -63,4 +92,75 @@ fn the_text_of_the_release_is_about_this_version() {
     if let Err(fault) = check_version(VERSION, Some(&tag), &text) {
         panic!("{fault}");
     }
+}
+
+/// Somebody who adds a crate decides whether others get it, and one that they get needs no crate that they do not
+#[cfg(unix)]
+#[test]
+fn each_crate_for_others_is_in_the_list_after_those_that_it_needs() {
+    let crates = names("crates");
+    let all = manifests();
+    let public = all.as_object().expect("packages").iter();
+    let mut public: Vec<&String> = public
+        .filter(|(_, own)| own["publish"].is_null())
+        .map(|(name, _)| name)
+        .collect();
+    let mut listed: Vec<&String> = crates.iter().collect();
+    public.sort();
+    listed.sort();
+    assert_eq!(public, listed);
+
+    for (at, name) in crates.iter().enumerate() {
+        let own = &all[name];
+        for field in ["description", "license", "repository"] {
+            assert!(own[field].is_string(), "{name} has no {field}");
+        }
+        for need in own["dependencies"].as_array().expect("dependencies") {
+            // Cargo leaves out what only tests need, if it has a path and no version
+            let is_for_tests = need["kind"] == "dev" && need["req"] == "*";
+            if need["path"].is_null() || is_for_tests {
+                continue;
+            }
+            let other = need["name"].as_str().expect("a name");
+            assert_eq!(need["req"], format!("={VERSION}"), "{name} needs {other}");
+            let is_before = crates[..at].iter().any(|own| own == other);
+            assert!(is_before, "{name} needs {other}");
+        }
+    }
+}
+
+/// `cargo binstall` asks for a file by its name, and finds out only after the release whether there is one
+#[cfg(unix)]
+#[test]
+fn cargo_binstall_finds_the_archive_of_each_system() {
+    let all = manifests();
+    let binstall = &all["feruscad-cli"]["metadata"]["binstall"];
+    let overrides = binstall["overrides"].as_object().expect("systems");
+    let mut found = Vec::new();
+    for (target, own) in overrides {
+        let system = match target.as_str() {
+            "x86_64-unknown-linux-musl" => "linux-x64",
+            "aarch64-unknown-linux-musl" => "linux-arm64",
+            "aarch64-apple-darwin" => "macos-arm64",
+            "x86_64-apple-darwin" => "macos-x64",
+            "x86_64-pc-windows-msvc" => "windows-x64",
+            _ => panic!("no archive is for {target}"),
+        };
+        // as release/pack.sh names the archive and the folder in it
+        let name = format!("feruscad-{{ version }}-{system}");
+        let (ending, format) = match system {
+            "windows-x64" => ("zip", "zip"),
+            _ => ("tar.gz", "tgz"),
+        };
+        let url = format!("{{ repo }}/releases/download/v{{ version }}/{name}.{ending}");
+        assert_eq!(own["pkg-url"], url);
+        assert_eq!(own["bin-dir"], format!("{name}/{{ bin }}{{ binary-ext }}"));
+        let said = own.get("pkg-fmt").unwrap_or(&binstall["pkg-fmt"]);
+        assert_eq!(said, format);
+        found.push(system.to_owned());
+    }
+    let mut systems = names("systems");
+    systems.sort();
+    found.sort();
+    assert_eq!(found, systems);
 }

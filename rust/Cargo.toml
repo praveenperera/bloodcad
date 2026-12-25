@@ -8,17 +8,21 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/praveenperera/feruscad"
+# a new crate stays here until its own manifest says otherwise
 publish = false
 
 [workspace.dependencies]
-feruscad = { path = "crates/feruscad" }
-feruscad-check = { path = "crates/check" }
-feruscad-files = { path = "crates/files" }
-feruscad-kernel = { path = "crates/kernel" }
-feruscad-lang = { path = "crates/lang" }
-feruscad-trig = { path = "crates/trig" }
-feruscad-units = { path = "crates/units" }
-feruscad-view = { path = "crates/view" }
+# crates.io only takes a crate that names the versions of the others, and all of them are released together.
+# npm/scripts/npm.mjs changes these with the version above
+feruscad = { version = "=0.1.0", path = "crates/feruscad" }
+feruscad-check = { version = "=0.1.0", path = "crates/check" }
+feruscad-cli = { version = "=0.1.0", path = "crates/cli" }
+feruscad-files = { version = "=0.1.0", path = "crates/files" }
+feruscad-kernel = { version = "=0.1.0", path = "crates/kernel" }
+feruscad-lang = { version = "=0.1.0", path = "crates/lang" }
+feruscad-trig = { version = "=0.1.0", path = "crates/trig" }
+feruscad-units = { version = "=0.1.0", path = "crates/units" }
+feruscad-view = { version = "=0.1.0", path = "crates/view" }
 clap = { version = "4.6", features = ["derive"] }
 # on Linux it reads a long list by default, which takes too long for a look every few milliseconds
 memory-stats = { version = "1.2", features = ["always_use_statm"] }
@@ -30,6 +34,10 @@ sha2 = "0.10"
 missing_docs = "warn"
 unsafe_code = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(verus_keep_ghost)"] }
+
+[workspace.lints.cargo]
+# no crate depends on feruscad-cli, whose version stands with the others all the same
+unused_workspace_dependencies = "allow"
 
 [profile.release]
 # a wrong index or an overflow in geometry must stop, not make a wrong part
