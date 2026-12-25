@@ -1,6 +1,6 @@
 WALL MIN MM: THE THINNEST WALL OF A PART
 
-SHA to merge: e868fb07ac68d944fbdd01bea158e21d1c8e1352 (branch cloud/wall-min, the commit below this one)
+SHA to merge: e868fb07ac68d944fbdd01bea158e21d1c8e1352 (branch cloud/wall-min, the commit below those of this report)
 It has the newest origin/try/check (be56fba5) and origin/master (7cc5c5d2) in it.
 
 RESULT
@@ -46,8 +46,8 @@ FAULTS FOUND
 - rust/crates/check/src/facts/shape.rs:214-410 (as of 5bec32d9) and check/facts_ray.blood:221 and :273: `wall_below` gives nothing for a far
   side beyond 45 degrees and the caller takes this for "thick"; no look from edges and corners; 30,000 places on a part of any size
 - The same code told tips as walls (0 to 0.02 mm at thread run-outs, rims and pointed ends), see the list of changed answers
-- rust/crates/cli/tests/command.rs:904 fails for root, who may write into a folder that is read-only. It passes for any other user.
-  Not touched
+- rust/crates/cli/tests/command.rs:904 fails for root, who may write into a folder that is read-only, and so does
+  crates/bloodcad/src/print/tests/save.rs:399. Both pass for any other user. Not touched
 
 PLANTED MISTAKES
 Each was put into the search alone, and the tests of the judge about walls ran. All 34 were noticed. 1 to 33 ran on 4b818f30, the two commits after it
@@ -309,11 +309,17 @@ WHAT WAS RUN (on the SHA above, Rust 1.101.0)
 - cargo fmt --check, cargo clippy --locked --workspace --all-targets -- -D warnings: clean
 - bloodcad-check: 59 + 136 + 1 passed. bloodcad-compare: 44 passed. None failed or ignored
 - bloodcad-cli: 80 passed, 1 failed, see command.rs above; as another user that test passes (kits 27, ladder 1, reference 11 among them)
+- The parts of the workflow Rust by hand, as root:
+  engine 2812 passed, 1 failed, 13 ignored. The one is print/tests/save.rs `a_failed_or_interrupted_save_loses_nothing`, which writes into a
+  read-only folder like the one in command.rs, and passes as another user. The judge and compare are among these
+  stress 194 passed, 0 failed, 2 ignored. bloodcad-lang 258 passed. Same bits (musl): 24 passed
 - proofs/geometry/files, tests/walls.rs: 4 passed, 4 ignored (open questions of the SDK, as before)
 - The random tests with GARBLED=40000: 30,000 plates and hollows at any angle against the exact distance, 3 passed, 280 s
 
 NOT RUN
-- Tests of the kernel, lang, models, stress and the SDK on this machine: they are not changed, GitHub runs them
+- The workflow Rust on GitHub: since ede8d11e on master it runs only for master and for pull requests, so the push of cloud/wall-min-ready
+  starts none. Its parts were run by hand, see above. Its last run on this branch was at 7f8a129a: engine, stress, language and same bits
+  passed, lints failed in facts/thin/tests.rs, which is repaired
 - Anything that needs Blood: scripts/test.sh, scripts/test-guide.sh, the files of rust/reference/cases.json
 - tests/survey.rs of the proofs with a list of files
 
