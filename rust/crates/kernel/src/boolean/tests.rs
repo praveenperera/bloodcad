@@ -1,11 +1,12 @@
 use std::collections::HashSet;
+use std::f64::consts::TAU;
 
 use super::{Look, Operation, Settled, Take, Task, combine_marked};
 use crate::affine::Affine;
 use crate::bounds::Bounds;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::facet::DEEP;
-use crate::ids::{Id, Table, Triangle};
+use crate::ids::{Id, PointId, Table, Triangle};
 use crate::paint::Color;
 use crate::path::Loop;
 use crate::primitive::{BoxPosition, RingOptions, RoundOptions, block, cylinder, sphere};
@@ -471,6 +472,50 @@ fn a_run_of_short_edges_stays_where_it_is_however_many_there_are() {
             "{count} corners: {off}"
         );
     }
+}
+
+/// Several speck edges meeting one corner collapse into it without adding their lengths up as if
+/// one point had moved several times
+#[test]
+fn specks_around_one_corner_do_not_add_up() {
+    let mut points = Table::new();
+    let apex = points.push(v3(0.0, 0.0, 5.0));
+    let mut speck = [PointId::new(0); 3];
+    let mut base = [PointId::new(0); 3];
+    for i in 0..3 {
+        let (sin, cos) = sin_cos(TAU * (i as f64) / 3.0);
+        base[i] = points.push(v3(5.0 * cos, 5.0 * sin, 0.0));
+        let (mid_sin, mid_cos) = sin_cos(TAU * (i as f64 + 0.5) / 3.0);
+        speck[i] = points.push(v3(
+            0.85 * SPECK * mid_cos,
+            0.85 * SPECK * mid_sin,
+            5.0 - 0.3 * SPECK,
+        ));
+    }
+    let mut triangles = Vec::with_capacity(10);
+    for i in 0..3 {
+        let j = (i + 1) % 3;
+        // side 0 runs from speck[i] into the stationary apex, and the surviving side stays wide
+        triangles.push([speck[i], apex, base[i]]);
+        triangles.push([apex, speck[i], base[j]]);
+        triangles.push([speck[i], base[i], base[j]]);
+    }
+    triangles.push([base[0], base[2], base[1]]);
+    let solid = Solid::from_triangles(points, triangles, None).unwrap();
+    assert_eq!(solid.points().len(), 7);
+    let cleaned = Draft::from(solid.clone())
+        .cleaned(&all_of(&solid, true), SPECK)
+        .unwrap()
+        .unwrap();
+    assert!(cleaned.at_rest);
+    assert_eq!(cleaned.solid.points().len(), 4);
+    for side in cleaned.solid.corners().ids() {
+        let len = (cleaned.solid.points()[cleaned.solid.corners()[side.after()]]
+            - cleaned.solid.points()[cleaned.solid.corners()[side]])
+            .len();
+        assert!(len > SPECK, "speck edge stayed: {len}");
+    }
+    assert!(cleaned.solid.distance_to(v3(0.0, 0.0, 5.0)) < 2.0 * SPECK);
 }
 
 #[test]

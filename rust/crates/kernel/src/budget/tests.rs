@@ -22,7 +22,7 @@ use crate::tolerance::{SPECK, Tolerance};
 use crate::trig::sin_cos;
 use crate::vector::{v2, v3};
 
-/// Asks long work to stop from another thread once a quarter of it is done. The work has to find
+/// Asks long work to stop from another thread soon after it starts. The work has to find
 /// out by itself, long before it would have ended
 #[track_caller]
 fn assert_stops<T: Debug>(work: impl Fn() -> Result<T, ShapeError>) {
@@ -37,7 +37,7 @@ fn assert_stops<T: Debug>(work: impl Fn() -> Result<T, ShapeError>) {
     let mut seen = None;
     let (ended, late) = thread::scope(|s| {
         let asking = s.spawn(|| {
-            thread::sleep(whole / 4);
+            thread::sleep(whole / 8);
             stop.store(true, Ordering::Relaxed);
             Instant::now()
         });
