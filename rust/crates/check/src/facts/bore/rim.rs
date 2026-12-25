@@ -4,6 +4,7 @@ use std::f64::consts::PI;
 
 use super::degrees_between;
 use crate::facts::asked::Outline;
+use crate::trig::sin_cos;
 
 /// A place on an outline, the way out from it, and how many degrees around the middle it stands for
 #[derive(Clone, Copy, Debug)]
@@ -40,7 +41,7 @@ impl Rim {
     pub(super) fn around(o: &Outline, within: f64, arc: f64) -> Vec<Self> {
         let least = (8.0 * 360.0 / arc).max(48.0);
         let turns =
-            |n: f64| (0..n as u32).map(move |k| ((f64::from(k) + 0.5) / n * 2.0 * PI).sin_cos());
+            |n: f64| (0..n as u32).map(move |k| sin_cos((f64::from(k) + 0.5) / n * 2.0 * PI));
         let mut out: Vec<Self> = match *o {
             Outline::Circle { across } => turns((across * 4.0).max(least).min(MOST_PLACES).round())
                 .map(|(s, c)| Self::new([c * across / 2.0, s * across / 2.0], [c, s]))
@@ -66,7 +67,7 @@ impl Rim {
                 let along = stops(long, (across / 12.0).clamp(0.4, 0.8), 3.0 * within);
                 (0..6)
                     .flat_map(|k| {
-                        let (s, c) = (f64::from(k) * PI / 3.0).sin_cos();
+                        let (s, c) = sin_cos(f64::from(k) * PI / 3.0);
                         let place =
                             move |&t: &f64| [c * across / 2.0 - s * t, s * across / 2.0 + c * t];
                         along.iter().map(move |t| Self::new(place(t), [c, s]))
@@ -109,7 +110,7 @@ impl Rim {
             let (a, b) = (off - corner, long / 2.0 - corner);
             let (cx, cy) = (nx * a - ny * b, ny * a + nx * b);
             for i in 0..n as u32 {
-                let (s, c) = ((k as f64 + (f64::from(i) + 0.5) / n) * PI / 2.0).sin_cos();
+                let (s, c) = sin_cos((k as f64 + (f64::from(i) + 0.5) / n) * PI / 2.0);
                 out.push(Self::new([cx + c * corner, cy + s * corner], [c, s]));
             }
         }

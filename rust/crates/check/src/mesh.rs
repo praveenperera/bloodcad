@@ -365,6 +365,7 @@ impl Mesh {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod tests {
     use super::*;
     use crate::test_support::{Dice, in_file};

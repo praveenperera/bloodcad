@@ -4,6 +4,8 @@
 //! TIMES times. `dense ring AROUND ACROSS RIPPLE OUT.stl` makes a rippled ring of 2 AROUND ACROSS triangles, no two of
 //! which lie in one plane
 
+#![expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
+
 use std::error::Error;
 use std::f64::consts::TAU;
 use std::fs::write;

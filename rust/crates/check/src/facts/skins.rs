@@ -9,6 +9,7 @@ use crate::contact::Groups;
 use crate::mesh::{Mesh, Triangle};
 use crate::point::{Bounds, Point};
 use crate::tree::Tree;
+use crate::trig::atan2;
 
 /// The closed surfaces of a mesh. A body has one that faces outward and one more for each hollow inside
 #[derive(Clone, Debug)]
@@ -106,7 +107,7 @@ fn next_through(
     let mut next = Some(last);
     while let Some(at) = next {
         let far = triangles[at as usize / 3].at[(at as usize % 3 + 2) % 3] - t.at[k];
-        let turn = (far.dot(inward) / inward.len()).atan2(far.dot(side) / side.len());
+        let turn = atan2(far.dot(inward) / inward.len(), far.dot(side) / side.len());
         let turn = if turn <= 0.0 { turn + 2.0 * PI } else { turn };
         if turn < least {
             (best, least) = (at, turn);

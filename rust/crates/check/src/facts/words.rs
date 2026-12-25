@@ -4,6 +4,7 @@ use std::f64::consts::PI;
 use std::fmt;
 
 use crate::point::Point;
+use crate::trig::{acos, asin, atan, cos, sin, tan};
 
 /// Why a line of facts cannot be understood. Shown with the line, a mark under the place, the reason and a line that is
 /// right
@@ -399,12 +400,12 @@ impl<'a> Sum<'a> {
             let x = self.closed()?;
             let turn = PI / 180.0;
             return match name {
-                "sin" => Some((x * turn).sin()),
-                "cos" => Some((x * turn).cos()),
-                "tan" => Some((x * turn).tan()),
-                "asin" => Some(x.asin() / turn),
-                "acos" => Some(x.acos() / turn),
-                "atan" => Some(x.atan() / turn),
+                "sin" => Some(sin(x * turn)),
+                "cos" => Some(cos(x * turn)),
+                "tan" => Some(tan(x * turn)),
+                "asin" => Some(asin(x) / turn),
+                "acos" => Some(acos(x) / turn),
+                "atan" => Some(atan(x) / turn),
                 "sqrt" => Some(x.sqrt()),
                 _ => None,
             };
