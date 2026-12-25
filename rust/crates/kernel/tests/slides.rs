@@ -278,3 +278,31 @@ fn a_thin_wall_stops_a_thin_plate_between_two_looks() {
         assert_near(travel, way - plate, 0.02);
     }
 }
+
+#[test]
+fn a_narrow_ledge_stops_a_lid_where_the_two_meet() {
+    // the lid covers so much of a ledge that is 3 mm wide, and the rest of it is in the air
+    let ledge = rest((0.0, 3.0), (0.0, 20.0), (0.0, 9.5));
+    let cup = rest((0.0, 40.0), (0.0, 30.0), (0.0, 20.0))
+        .cut(&rest((2.0, 38.0), (2.0, 28.0), (9.5, 30.0)))
+        .unwrap()
+        .cut(&rest((5.0, 35.0), (5.0, 25.0), (2.0, 30.0)))
+        .unwrap();
+    let down = Direction::Z.reversed();
+    for cover in [0.022, 0.03, 0.05, 0.08, 0.3, 1.0] {
+        // the search looks at places all along the way, and one of them may lie less behind where
+        // the two meet than the 0.02 mm that stop a part
+        for above in (0..200).map(|k| 2.4 + 0.0017 * f64::from(k)) {
+            let low = 9.5 + above;
+            let lid = rest((3.0 - cover, 23.0), (-1.0, 21.0), (low, low + 2.0));
+            let plug = rest((5.0 - cover, 34.0), (6.0, 24.0), (low, low + 2.0));
+            for (part, under) in [(&lid, &ledge), (&plug, &cup)] {
+                let (travel, place) = stop(part, under, down);
+                assert!(
+                    (travel - above).abs() <= 1e-3 && (place.z - 9.5).abs() <= 1e-3,
+                    "{cover} mm of it stop after {travel} of {above} mm, at {place:?}"
+                );
+            }
+        }
+    }
+}
