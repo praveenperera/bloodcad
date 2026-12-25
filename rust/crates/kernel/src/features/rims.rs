@@ -8,6 +8,7 @@ use crate::order::by_size;
 use crate::plane::{Axis, Direction};
 use crate::surface::Surface;
 use crate::surface::beside::AxisView;
+use crate::tolerance::Tolerance;
 use crate::topology::{Edge, EdgeId, EdgeKind, Face, FaceId, Topology, VertexId, angle_between};
 use crate::trig::{atan2, cos, sin, tan};
 use crate::vector::{V3, v3};
@@ -551,6 +552,18 @@ pub(super) struct AcrossAxis {
 pub(super) struct ConeEnds {
     pub(super) small: AcrossAxis,
     pub(super) large: AcrossAxis,
+}
+
+impl ConeEnds {
+    /// Whether the cone has zero height or is narrower than standard chord sag, so it cannot be
+    /// told from a facet-mismatch sliver on a rim
+    pub(super) fn is_sliver(self) -> bool {
+        let (across, up) = (
+            self.large.out - self.small.out,
+            self.large.along - self.small.along,
+        );
+        up <= 0.0 || (across * across + up * up).sqrt() < Tolerance::STANDARD.chord
+    }
 }
 
 /// One end of some walls while its rims are gathered

@@ -1,5 +1,6 @@
 //! Cones, balls and rings that nothing else took, and the flat floors and tops of what was found
 
+use crate::ids::Table;
 use crate::surface::Surface;
 use crate::topology::{FaceId, Topology};
 
@@ -28,6 +29,7 @@ impl Topology<'_> {
 impl Search<'_, '_> {
     pub(super) fn add_cones(&mut self) {
         let t = self.t();
+        let mut skipped = Table::filled(t.faces().len(), false);
         for (id, f) in t.faces().numbered() {
             let Surface::Cone {
                 axis,
@@ -37,7 +39,7 @@ impl Search<'_, '_> {
             else {
                 continue;
             };
-            if !self.is_free(id) {
+            if !self.is_free(id) || skipped[id] {
                 continue;
             }
             // ribs, slits and letters cut one side into pieces, and past a groove all around another
@@ -59,6 +61,12 @@ impl Search<'_, '_> {
                 if theirs.large.along > ends.large.along {
                     ends.large = theirs.large;
                 }
+            }
+            if ends.is_sliver() {
+                for g in faces {
+                    skipped[g] = true;
+                }
+                continue;
             }
             let ConeEnds { small, large } = ends;
             self.add(Find {

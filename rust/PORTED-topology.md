@@ -124,9 +124,10 @@ Models use these through `bloodcad`: `Solid::{balance, main_box, nearest_to, unr
 Both engines list the same features with the same bits: `stress digest machined all 1 2999` makes 11,996 parts as a workshop does,
 with steps that cross each other, and compares every kind, size, place, face, row and flat. `stress digest features all 1 300`
 does so for 2,700 pairs of solids and their Booleans. No line differed before the changes on purpose below. After them, 2,849 of the
-11,996 parts differ in the digest (429 in printed sizes or features): 12 have an opening with something across, 58 a window with even sides
-that another step cut into, and the rest come from computing cone end radii from axis reach and slope and dropping conical sliver chamfers
-narrower than 0.01 mm (which cuts listed chamfers under 0.01 mm from 609 to 6 across those 11,996 parts).
+11,996 parts differ in the digest (470 in printed sizes or features): 12 have an opening with something across, 58 a window with even sides
+that another step cut into, and the rest come from computing cone end radii from axis reach and slope and dropping conical slivers narrower
+than 0.01 mm as both chamfers and cones (cutting listed chamfers under 0.01 mm from 609 to 6 and cones under 0.01 mm high from 55 to 1
+across those 11,996 parts).
 
 `stress features all 1 5000` judges the finder by itself. It makes 10,000 plates and shafts from known holes, slots, pockets, bosses
 and steps. All 130,739 features come out with their sizes, places and directions within 0.000001 mm, and nothing else is found.
@@ -162,8 +163,8 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
   coarse hole of 8 mm came out as 7.97 mm, or as a window with uneven sides
 - **A cut cone keeps its exact end radii.** Blood measures the small end from border points, so a cut through the middle of a facet pulls
   the radius in by the chord sag (9.993 mm for a 10 mm end) and widens a conical chamfer that was cut across. Rust computes the radii from
-  the reach along the axis and the slope of the cone, and ignores conical strips narrower than 0.01 mm (the standard chord tolerance) so
-  facet-mismatch slivers on a rim are not listed as separate chamfers
+  the reach along the axis and the slope of the cone, and ignores conical slivers narrower than 0.01 mm (the standard chord tolerance) in
+  both chamfer and cone detection so facet-mismatch slivers on a rim are listed as neither
 - **An opening whose walls a bar parts is listed once**, not once from each side
 - **A turned neighbor is measured.** Blood takes the distance from a rounded edge to a neighbor of the kind `Turned` as endless, so any
   such face passes. Rust measures its height over that surface
@@ -227,7 +228,7 @@ by all points farther than 4 mm from it. Seeds 1 to 400 of each family:
 | --- | --- | --- | --- |
 | dials, built, from a file and from halves | 0, 0, 1 | 0, 0, 0 | 0, 0, 0 |
 | soft, built, from a file and from halves | 2, 2, 2 | 0, 0, 0 | 0, 0, 0 |
-| workshop, built, from a file and from halves | 212, 210, 231 | 1, 1, 1 | 0, 0, 0 |
+| workshop, built, from a file and from halves | 212, 210, 232 | 1, 1, 1 | 0, 0, 0 |
 | tools | 27 | 25 | 0 |
 | roofs | 0 | 9 | 0 |
 

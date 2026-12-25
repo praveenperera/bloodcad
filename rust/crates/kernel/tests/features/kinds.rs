@@ -247,6 +247,38 @@ fn a_thin_round_on_a_boss_is_a_round_and_a_thin_cone_is_a_chamfer() {
     }
 }
 
+#[test]
+fn a_conical_rim_sliver_is_neither_a_chamfer_nor_a_cone() {
+    let bevelled = |size: f64| {
+        let mut side = Path::start(ORIGIN2).unwrap();
+        side.line_to(v2(8.0, 0.0)).unwrap();
+        side.line_to(v2(8.0, 5.0 - size)).unwrap();
+        side.line_to(v2(8.0 - size, 5.0)).unwrap();
+        side.line_to(v2(0.0, 5.0)).unwrap();
+        let profile = Profile::new(side.close().unwrap()).unwrap();
+        revolve(&profile, 360.0, Tolerance::default()).unwrap()
+    };
+    // slant width is 0.004 * sqrt(2) ≈ 0.0057 mm < 0.01 mm: neither chamfer nor cone
+    let sliver = bevelled(0.004);
+    let t = sliver.topology().unwrap();
+    let all = t.features();
+    assert!(
+        !all.iter().any(|f| matches!(
+            f.kind(),
+            FeatureKind::Chamfer { .. } | FeatureKind::Cone { .. }
+        )),
+        "unexpected chamfer or cone: {:?}",
+        told(&sliver)
+    );
+    assert_eq!(all.iter().count(), 1);
+    // above 0.01 mm it is still listed as a chamfer
+    let real = bevelled(0.02);
+    assert!(matches!(
+        only(&real, any().chamfers()).kind(),
+        FeatureKind::Chamfer { .. }
+    ));
+}
+
 const ORIGIN2: bloodcad_kernel::V2 = v2(0.0, 0.0);
 
 #[test]

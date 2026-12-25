@@ -3,7 +3,6 @@
 use crate::ids::Table;
 use crate::plane::{Axis, Direction};
 use crate::surface::Surface;
-use crate::tolerance::Tolerance;
 use crate::topology::{EdgeKind, FaceId};
 use crate::vector::V3;
 
@@ -47,13 +46,13 @@ impl Search<'_, '_> {
         degrees: f64,
         sharp: &[&FaceRim],
     ) -> Option<CutStrip> {
-        let ConeEnds { small, large } = self.rims.cone_ends(f, axis, degrees);
-        let (across, up) = (large.out - small.out, large.along - small.along);
-        let width = (across * across + up * up).sqrt();
-        // a conical strip narrower than chord sag cannot be told from facet mismatch on a rim
-        if width < Tolerance::STANDARD.chord || up <= 0.0 {
+        let ends = self.rims.cone_ends(f, axis, degrees);
+        if ends.is_sliver() {
             return None;
         }
+        let ConeEnds { small, large } = ends;
+        let (across, up) = (large.out - small.out, large.along - small.along);
+        let width = (across * across + up * up).sqrt();
         let (mut at_small, mut at_large) = (None, None);
         for r in sharp {
             let path = self.rims.edge(r).points();
