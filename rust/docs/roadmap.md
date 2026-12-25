@@ -4,6 +4,8 @@ What the [language](language.md) may get after the first release. Nothing here w
 
 ## Next
 
+- **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
+  of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
 - **Rules between inputs.** Today each input has a range of its own, and `ensure` refuses sizes that do not go together once the model runs. A rule
   such as `require diameter > 2 * wall` beside the inputs would be known before anything is built, so that a caller sees which sizes are allowed
 - **Types with a condition.** A `Length` that is always above zero, or a wall that is never thinner than 0.8 mm, checked once where the value
@@ -23,8 +25,9 @@ What the [language](language.md) may get after the first release. Nothing here w
   coverage limits showing which motions and claims are covered and which are not
 - **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
   and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
-- **Search for the best sizes.** Sizes that make a part lighter or faster to print while every requirement holds. Each result is
-  built and checked like any other model, and the search says when its limit ended it
+- **Automated design optimization.** Exploring bounded model parameters and print orientation to minimize weight, print time or cost while
+  every explicit geometry, fit and printability requirement holds. Finalists are built and checked with slicer results, uncertain or
+  unsupported strength constraints stay visible and never count as passes, and the search says when its limit ended it
 
 ## To decide first
 

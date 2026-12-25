@@ -147,6 +147,9 @@ Inputs (declared sizes with ranges) + Printer
 
 Files end in `.bcad`. A model declares inputs with ranges, builds with functions, and returns a `Design`.
 
+- **Language design principle:** prefer syntax and behavior that agents already know from mainstream languages. Every
+  departure from familiar syntax should eliminate a class of errors, improve verification, or make CAD operations
+  substantially easier to express. Use this rule when reviewing new language features
 - Unit literals (`2.5mm`, `30deg`, `2kg`), arithmetic with dimensions, named arguments, immutable bindings, local
   inference with types at function borders, records, closed variants with payloads, `match` that has to be complete,
   `Result` with `?`, bounded `for`, no recursion without a bound
