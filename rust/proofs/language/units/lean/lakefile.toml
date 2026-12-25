@@ -1,0 +1,13 @@
+name = "units"
+defaultTargets = ["Proofs", "Audit"]
+weakLeanArgs = ["-M4096"]
+
+# `sorry` is only a warning to Lean
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Proofs"
+
+[[lean_lib]]
+name = "Audit"

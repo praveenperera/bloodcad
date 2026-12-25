@@ -1,6 +1,10 @@
 //! A type for each dimension that the SDK takes
 //!
 //! Operators exist only where the result has a type, so `Length + Mass` does not compile
+//!
+//! A maker rounds once, from the `f64` that it gets. `Length::inches(0.1)` gets the `f64` next to a tenth, not a tenth itself, so it can
+//! be the neighbor of what `0.1in` reads as. `"0.1in".parse()` gives exactly the value of the text. Whole counts and halves are the same
+//! in both. Angles in radians are the exception, and up to 4 steps of `f64` off in both, or more below 1e-300
 
 use std::fmt;
 use std::iter::Sum;
@@ -345,3 +349,6 @@ impl Angle {
         sin / cos
     }
 }
+
+#[cfg(kani)]
+mod proofs;

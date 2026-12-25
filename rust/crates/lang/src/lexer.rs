@@ -1,6 +1,6 @@
 //! Text to tokens. It never fails as a whole: a bad place gives a diagnostic and reading goes on behind it
 
-use bloodcad_units::{NumberError, Unit, scan_number};
+use bloodcad_units::{Quantity, Unit, scan_number};
 
 use crate::diagnostic::{Code, Diagnostic};
 use crate::nearest::nearest;
@@ -17,8 +17,8 @@ pub enum Kind {
     Word(Word),
     /// A whole number without a unit
     Whole(i64),
-    /// A number with a unit, or one with a fraction. The unit has its row in the table
-    Real(f64, Option<&'static Unit>),
+    /// A number with a unit, or one with a fraction, as the value that it stands for
+    Real(Quantity),
     /// A number that has its diagnostic already
     Broken,
     /// A text in quotes. The parser reads what is inside
@@ -288,39 +288,26 @@ impl Lexer<'_> {
     }
 
     fn number(&mut self) {
-        let scanned = match scan_number(self.rest()) {
-            Ok(scanned) => scanned,
-            Err(error) => {
-                let len = match error {
-                    NumberError::TooLarge(len) => len,
-                    NumberError::NoDigit => 1,
-                };
-                self.problem(
-                    Code::BadNumber,
-                    len,
-                    "this number is too large",
-                    "use a number below 1e308",
-                );
-                self.push(Kind::Broken, len);
-                return;
-            }
+        let rest = self.rest();
+        let Some(scanned) = scan_number(rest) else {
+            // only a digit leads here, so this is out of reach
+            self.push(Kind::Broken, 1);
+            return;
         };
-        let behind = &self.rest()[scanned.len..];
+        let number_len = scanned.text().len();
+        let behind = &rest[number_len..];
         if let Some((unit, len)) = Unit::at_start(behind) {
-            let len = scanned.len + len;
-            if !unit.store(scanned.value).is_finite() {
-                self.problem(
-                    Code::BadNumber,
-                    len,
-                    "this number is too large",
-                    "use a smaller one",
-                );
-                self.push(Kind::Broken, len);
-                return;
+            let len = number_len + len;
+            match scanned.of(unit) {
+                Some(quantity) => self.push(Kind::Real(quantity), len),
+                None => self.too_large(len, "use a smaller one"),
             }
-            self.push(Kind::Real(scanned.value, Some(unit)), len);
             return;
         }
+        let Some(plain) = scanned.number() else {
+            self.too_large(number_len, "use a number below 1e308");
+            return;
+        };
         let word: usize = behind
             .chars()
             .take_while(|c| is_name_part(*c) || matches!(c, '°' | '²' | '³'))
@@ -328,30 +315,36 @@ impl Lexer<'_> {
             .sum();
         if word > 0 {
             let written = behind[..word].to_string();
-            self.at += scanned.len;
+            self.at += number_len;
             self.unknown_unit(&written);
-            self.at -= scanned.len;
-            self.push(Kind::Broken, scanned.len + word);
+            self.at -= number_len;
+            self.push(Kind::Broken, number_len + word);
             return;
         }
         if !scanned.whole {
-            self.push(Kind::Real(scanned.value, None), scanned.len);
-        } else if let Some(whole) = self.rest()[..scanned.len]
+            self.push(Kind::Real(plain), number_len);
+        } else if let Some(whole) = scanned
+            .text()
             .replace('_', "")
             .parse()
             .ok()
             .filter(|whole| *whole <= MOST_INT)
         {
-            self.push(Kind::Whole(whole), scanned.len);
+            self.push(Kind::Whole(whole), number_len);
         } else {
             self.problem(
                 Code::BadNumber,
-                scanned.len,
+                number_len,
                 format!("a whole number goes up to {MOST_INT}"),
                 "write it with a fraction, as in 1e20",
             );
-            self.push(Kind::Broken, scanned.len);
+            self.push(Kind::Broken, number_len);
         }
+    }
+
+    fn too_large(&mut self, len: usize, hint: &str) {
+        self.problem(Code::BadNumber, len, "this number is too large", hint);
+        self.push(Kind::Broken, len);
     }
 
     fn unknown_unit(&mut self, written: &str) {
