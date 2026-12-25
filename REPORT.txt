@@ -1,0 +1,682 @@
+TEST PARITY OF FEATURES, REPAIRS, ROUNDS, SHELLS, SWEEPS AND SKETCHES
+
+SHA to merge: fdda729a4be46d8835948c4a61026464b16a5efe (the commit below the one that adds this file), branch cloud/tests-features
+
+
+1. TESTS THAT FAIL
+
+None. No ported claim shows a wrong result of the Rust kernel, so there is no test with #[ignore] from this work.
+
+Three claims came out differently at first and were checked by hand:
+
+- edge_roll, "a round between coarse facets is right as far as they are". Pipe of 24 mm, arm of 18 mm at 45 degrees, facets of (0.1 mm, 20
+  degrees), round of 3 mm: 0.154 mm off the ball that touches the facets, where Blood asks for less than 0.13. The facets stand off the
+  true surfaces by up to 0.08 mm, and in a crotch of 45 degrees that moves a ball by 1 / sin(22.5) = 2.6 times as much, so by up to
+  0.2 mm. Rust judges this round by the exact way of the ball along the true surfaces, and there it is within the 0.165 mm that the test
+  already asks for (commit 76b14e6d, on purpose). The measure of Blood was not taken over
+- feature_many, "a proof of what a tool changed finds the same folds as one of the whole part". Of the 100 holes of Blood's own plates
+  1 gives a fold in Rust and not at least 3. A cut in Rust opened the thinnest floors, so the most that is left can be written. That
+  is a sound result. So that the search for new folds has some to find, the test makes the same plates 40 times as large too, where
+  8 of 100 fold in 32-bit numbers. The proof near the tool and the one of the whole part agree on all 200
+- stress/features, walls of 0.4 mm. My own first limit for the volume of an open rounded block was wrong for blocks of 2 and 3.3 mm, whose
+  rounds are smaller than the wall. Right below the open face the inside ends at the border of that face, and lower the wall is 0.4 mm
+  (measured in cross-sections). The limits of the test allow for it now. Blood asks for no volume there
+
+
+2. FAULTS FOUND
+
+- rust/crates/kernel/tests/editing/drilled.rs:549, on base/topology: assert_near was called without its third argument, so the test
+  program `editing` of the kernel did not compile and none of its tests ran. Repaired with 1e-9, and all of them pass. try/topology
+  has the same repair since 568c3875, letter by letter, so both merge without a conflict
+- No fault of Blood was found in these files
+
+
+3. WHAT IS NEW
+
+kernel/tests/stretch.rs             a straight middle that gets longer and shorter, walls that lean, and the sketch plane of an end from a file
+kernel/tests/booleans.rs            a cavity stays with the part around it, points in a hollow and close to a wall
+kernel/src/sound/tests.rs           the proof near a tool against that of the whole part, triangles known again by their places
+kernel/tests/machining/drilling.rs  15 slanted holes and 21 straight ones that start in the wall of a bore, with the refused ways. Nothing covered these
+kernel/tests/edges/basics.rs        the edge between two found faces and the shell of a found face
+kernel/tests/sweeps/                a loft that turns by 30, 90, 170 and 180 degrees, smooth changes between two stops, ends of a cone spring, and
+                                    whether threads, ducts and posts are closed after a Boolean
+kernel/tests/shells/                the wall around an oval pipe, and whether tees fit a file
+kernel/src/pipe.rs                  the fillet of a slanted crotch against the one picked by hand
+kernel/tests/drawings/              points along a loop, arcs in place of ellipses, thin walls out of arcs, offsets by nothing, moved splines
+stress/tests/sizes.rs               new file: stress/features, which had no counterpart. Nine tests at 1 or 2, 3.3, 10, 47, 150 and 400 mm. Each
+                                    part is read back from its file, and its volume is compared too, which Blood does not do
+stress/tests/fields.rs              14 random pairs that are blended, against their plain union
+stress/tests/pairs.rs, rolled.rs    the count of triangles of one cut, and coarse rounds that are closed
+
+
+4. DECISIONS
+
+- The Blood files in the repository are the measure. Where Rust was changed on purpose since, as the PORTED tables say, the Rust result stays
+- Names through drafts (rust/PORTED-topology.md, "Names through drafts wait") are written on try/topology already (a1f44558), so not here
+- Tests of sketch_*, path_noisy and SVG paths are on try/curves and not on this base. They were compared there (b40b21dd), and PATCH was tried on the newest state (3ca14f6e). Five of them take
+  one row of noise where Blood takes one for each seed, and one claim about sheets is missing. Those tests cannot build on this branch, so they
+  are in PATCH at the end. With the patch all 28 tests of `sketches` pass on try/curves
+- The number of seeds that Blood takes for a test with a seed is not written down anywhere. PATCH takes eight
+- path_shapes measures Curve.offset, which Rust does not have. The same spline is measured through Drawing::offset, with the same 0.0001 mm
+- sweeps, "a wall stays even beside sharp corners of the path and of the outline": two of the six seeds are refused in Rust, on purpose since
+  76e84e5b, and the test says so
+- The PORTED tables did not need a change
+
+
+5. PUBLIC FUNCTIONS OF BLOOD THAT RUST DOES NOT HAVE
+
+Nobody in kit/, models/ or examples/ calls any of these directly:
+
+- screw_lid (cad/joint_lid.blood:23), with all other joints. Its eight tests wait for them. rust/PORTED.md lists the group as not ported. Joints of other
+  kinds are used by kit/split.blood, kit/split_plan.blood, models/channel/main.blood and models/ladder/level7.blood
+- Pen moves by a distance: Path.h_line_to, h_line, v_line_to, v_line, arc_through_by, tangent_arc(dx, dy), sagitta_arc, h_sagitta_arc, v_sagitta_arc,
+  bulge_arc, h_bulge_arc, v_bulge_arc, ellipse(dx, dy), half_ellipse(dx, dy), smooth(dx, dy). Rust has each with a place as its end. Called by
+  verify/cases/curves_2d_pen.blood
+- Curve.line, bezier, tangent_arc, placed and offset. Called by stress/textures.blood and verify/cases/curves_2d_curve.blood and curves_2d_pen.blood. Rust has
+  the variants of the enum, Path::tangent_arc_to, Loop::moved and Drawing::offset
+- boolean_steps and sections: left out on purpose, see the PORTED tables
+
+
+6. WHAT WAS RUN
+
+On the SHA above, which has origin/master up to 9067fe7b in it, from rust/:
+
+- cargo fmt --check: clean
+- cargo clippy --locked --workspace --all-targets -- -D warnings: clean
+- cargo test --locked -p bloodcad-kernel --no-fail-fast: 1,784 passed, 0 failed, 9 ignored. None of the ignored ones is from this work
+- cargo test --locked -p bloodcad-stress --no-fail-fast: 205 passed, 0 failed, 2 ignored
+
+One merge of master earlier, on 38c1951b, since GitHub checks no `-ready` branches any more (ede8d11e):
+
+- the other crates of the part `engine`: 923 passed, 1 failed, 4 ignored
+- bloodcad-lang and bloodcad-cli: 214 passed, 1 failed, 0 ignored
+- the part `same bits`: 16 passed, 0 failed, 0 ignored
+
+The two that failed there do so because this machine runs everything as root. Both take the right to write away from a folder, which does not
+stop root: print::tests::save::a_failed_or_interrupted_save_loses_nothing (rust/crates/bloodcad/src/print/tests/save.rs:405) and
+the_formatter_replaces_a_file_whole_or_not_at_all (rust/crates/cli/tests/command.rs:633). Started as another user, both pass.
+
+On try/curves (3ca14f6e) with PATCH: cargo test -p bloodcad-kernel --test sketches: 28 passed, 0 failed, 0 ignored
+
+Not run: the other crates once more after the last merge of master, and no checks on GitHub
+
+STILL OPEN
+
+- Joints with their tests, screw_lid among them
+- PATCH has to go into try/curves, or into a commit after both branches are on master
+- This branch starts from base/topology, so it also brings the commits of that branch that are not on master yet
+
+7. TABLE
+
+Blood file | test | Rust test that covers it. "NEW" was written here. K is rust/crates/kernel, S is rust/crates/stress/tests, and paths without a letter start
+in rust/crates. Rows of files on try/curves were compared there
+
+feature_many | many holes one by one take the same as each alone | kernel/tests/machining/drilling.rs::many_holes_one_by_one_take_the_same_as_each_alone
+feature_many | a proof of what a tool changed finds the same folds as one of the whole part | NEW kernel/src/sound/tests.rs::a_proof_of_what_a_tool_changed_finds_the_same_as_one_of_the_whole_part
+feature_many | a point is as deep inside as the surface surrounds it | NEW kernel/tests/booleans.rs::a_point_in_a_hollow_is_outside_and_one_close_behind_a_wall_inside (Rust tells inside from outside with Solid::contains; on a face it may say either, so "no answer" there has no counterpart)
+feature_many | a triangle is known again by its places | NEW kernel/src/sound/tests.rs::a_triangle_is_known_again_by_its_places
+feature_many | a hole that is there already is not drilled again | kernel/tests/machining/drilling.rs::a_hole_that_is_there_already_is_not_drilled_again
+feature_remove | holes, pockets, bosses and grooves go away | kernel/tests/edges/openings.rs (all but the last) and kernel/tests/edges/sharp.rs. A round chosen in part: refused in Blood, healed in Rust, on purpose
+feature_remove | a solid gets a new size | kernel/tests/pieces.rs::a_solid_gets_a_new_size
+feature_roof | roofs over blocks, corners, holes and round outlines | kernel/tests/roofs.rs (several tests)
+feature_roof | the skeleton of a rectangle has a ridge and four hips | kernel/tests/roofs.rs::the_skeleton_of_a_rectangle_has_a_ridge_and_four_hips
+feature_slant | a slab comes out of parts at any angle in one piece | kernel/tests/stretch.rs::a_slab_comes_out_of_parts_at_any_angle_in_one_piece
+feature_slant | holes on a slope are open to the top | kernel/tests/machining/drilling.rs::holes_on_a_slope_are_open_to_the_top
+feature_slant | holes on the slope of a turned part are open as well | kernel/tests/machining/drilling.rs::holes_on_a_slope_are_open_to_the_top
+feature_slant | a drill that leaves the part at the mouth is refused | kernel/tests/machining/drilling.rs::a_drill_that_leaves_the_part_at_the_mouth_is_refused
+feature_slant | an arm above the mouth of a hole stays whole | kernel/tests/machining/drilling.rs::an_arm_above_the_mouth_of_a_hole_stays_whole
+feature_slant | a cavity that touches the outside stays a cavity | kernel/tests/repair/mending.rs::a_cavity_that_touches_the_outside_from_within_stays_a_cavity and kernel/tests/bodies.rs
+feature_slant | a plane that only touches gives no section on either side | kernel/src/section/tests.rs::a_plane_that_only_touches_gives_no_section_on_either_side
+feature | many solids join and cut at once | kernel/tests/booleans.rs::many_solids_join_and_cut_in_one_step. boolean_steps is left out of Rust on purpose
+feature | doubts about a Boolean are named | kernel/tests/pieces.rs::doubts_about_a_boolean_are_named
+feature | a cavity stays with the part around it | NEW kernel/tests/booleans.rs::a_cavity_stays_with_the_part_around_it
+feature | planes halve and section a solid | kernel/src/section/tests.rs::planes_section_a_solid and kernel/tests/pieces.rs
+feature | tools split a solid into all of its pieces | kernel/tests/pieces.rs::tools_split_a_solid_into_all_of_its_pieces
+feature | holes with plain, stepped and cone mouths | kernel/tests/machining/drilling.rs::holes_have_plain_stepped_and_cone_mouths
+feature | pockets and bosses sit on the middle of a face | kernel/tests/machining/pockets.rs::pockets_and_bosses_sit_on_the_middle_of_a_face
+feature | stretching adds and removes a straight middle | NEW kernel/tests/stretch.rs::a_straight_middle_gets_longer_and_shorter and ::walls_that_lean_are_not_stretched
+feature | patterns and mirrors count the original | bloodcad/tests/patterns.rs and kernel/tests/machining (patterns)
+feature | heights make a relief | kernel/tests/machining/reliefs.rs::heights_make_a_relief
+feature | a section that only follows the triangles is the one of a cut | kernel/src/section/tests.rs::a_section_that_only_follows_the_triangles_is_the_one_of_a_cut
+repair_cut | a scan with a ragged bottom gets a flat one, and keeps its surface | kernel/tests/repair/cut.rs::a_scan_with_a_ragged_bottom_gets_a_flat_one_and_keeps_its_surface
+repair_cut | a hole across the cut closes above it, and counts | kernel/tests/repair/cut.rs::a_hole_across_the_cut_closes_above_it_and_counts
+repair_cut | walls around a hollow, and walls inside of those, get their own faces | kernel/tests/repair/cut.rs::walls_around_a_hollow_and_walls_inside_of_those_get_their_own_faces
+repair_cut | surfaces that are inside out are cut like any other | kernel/tests/repair/cut.rs::surfaces_that_are_inside_out_are_cut_like_any_other
+repair_cut | the cut face of bodies that overlap counts once | kernel/tests/repair/cut.rs::the_cut_face_of_bodies_that_overlap_counts_once
+repair_cut | a cut turns nothing over that it does not touch | kernel/tests/repair/cut.rs::a_cut_turns_nothing_over_that_it_does_not_touch
+repair_cut | many walls around hollows are cut in one go | kernel/tests/repair/cut.rs::many_walls_around_hollows_are_cut_in_one_go
+repair_cut | what lies below the cut as a whole stops nothing | kernel/tests/repair/cut.rs::what_lies_below_the_cut_as_a_whole_stops_nothing
+repair_cut | a cut along a face, beside the mesh and with another direction | kernel/tests/repair/cut.rs::a_cut_can_run_along_a_face_and_has_to_meet_the_mesh
+repair_cut | random triangles become a solid or fail, with and without a cut | kernel/tests/repair/cut.rs::random_triangles_become_a_solid_or_fail
+repair_doubt | a box without two triangles over an edge is refused, or repaired with its doubt | kernel/tests/repair/doubt.rs::a_box_without_two_triangles_over_an_edge_is_refused_or_repaired_with_its_doubt
+repair_doubt | a lost corner is told from a lost face | kernel/tests/repair/doubt.rs::a_lost_corner_is_told_from_a_lost_face
+repair_doubt | the doubt of a hole in a round wall holds what is missing | kernel/tests/repair/doubt.rs::the_doubt_of_a_hole_in_a_round_wall_holds_what_is_missing
+repair_doubt | the wall of a lost bore and a gap in a ring are not covered in silence | kernel/tests/repair/doubt.rs::the_wall_of_a_lost_bore_is_not_covered_in_silence
+repair_doubt | a tapered or leaning bore without its wall is refused | kernel/tests/repair/doubt.rs::a_tapered_or_leaning_bore_without_its_wall_is_refused
+repair_doubt | a cone without its tip is refused, however far away the tip is | kernel/tests/repair/doubt.rs::a_cone_without_its_tip_is_refused_however_far_away_the_tip_is
+repair_doubt | a bore through a lip is refused without its wall, whichever way the lip slopes | kernel/tests/repair/doubt.rs::a_bore_through_a_lip_is_refused_without_its_wall_whichever_way_the_lip_slopes
+repair_doubt | a ring is not closed as a bar in silence | kernel/tests/repair/doubt.rs::a_ring_is_not_closed_as_a_bar_in_silence
+repair_doubt | a cone without its tip is refused with a ragged rim, and as a file rounds it | kernel/tests/repair/doubt.rs::a_cone_without_its_tip_is_refused_with_a_ragged_rim_and_as_a_file_rounds_it
+repair_doubt | the doubt of a lost ridge is the whole roof above the cut | kernel/tests/repair/doubt.rs::the_doubt_of_a_lost_ridge_is_the_whole_roof_above_the_cut
+repair_doubt | stepped and bent bores count in full | kernel/tests/repair/doubt.rs::a_stepped_bore_counts_in_full and ::a_bent_bore_counts_in_full
+repair_doubt | a flat hole passes when no doubt is allowed | kernel/tests/repair/doubt.rs::a_flat_hole_passes_when_no_doubt_is_allowed
+repair_flaps | a lip around a face is dropped with its doubt, and the face stays | kernel/tests/repair/flaps.rs::a_lip_around_a_face_is_dropped_with_its_doubt
+repair_flaps | a folded flap leaves neither a body nor a notch | kernel/tests/repair/flaps.rs::a_folded_flap_leaves_neither_a_body_nor_a_notch
+repair_flaps | a wall inside of a body goes, however it is bent, and the outside stays | kernel/tests/repair/flaps.rs::a_wall_inside_of_a_body_goes_however_it_is_bent
+repair_flaps | a flat bottom is no wall when a bent one lies above it | kernel/tests/repair/flaps.rs::a_flat_bottom_is_no_wall_when_a_bent_one_lies_above_it
+repair_flaps | several walls in one body all go | kernel/tests/repair/flaps.rs::several_walls_in_one_body_all_go
+repair_flaps | a body that is inside out keeps its cavity beside others that are not | kernel/tests/repair/flaps.rs::a_body_that_is_inside_out_keeps_its_cavity_beside_others_that_are_not
+repair | a clean mesh comes back unchanged | kernel/tests/repair/mending.rs::a_clean_mesh_comes_back_unchanged
+repair | loose, cracked and turned triangles come together | kernel/tests/repair/mending.rs::loose_cracked_and_turned_triangles_come_together
+repair | a surface that is inside out as a whole is turned over, a cavity is not | kernel/tests/repair/mending.rs::a_surface_that_is_inside_out_is_turned_over_and_its_cavity_stays
+repair | holes are closed and reported, wide ones are refused | kernel/tests/repair/mending.rs::holes_are_closed_and_reported_and_wide_ones_are_refused
+repair | a point in the middle of a neighbor's edge does not leave a crack | kernel/tests/repair/mending.rs::a_point_in_the_middle_of_an_edge_leaves_no_crack
+repair | copies, flat scraps and tiny pieces go, and the report lists them | kernel/tests/repair/mending.rs::copies_flat_scraps_and_tiny_pieces_go_and_the_report_lists_them
+repair | bodies that run into each other become one, those that touch stay apart | kernel/tests/repair/mending.rs::bodies_that_run_into_each_other_become_one_and_those_that_touch_stay_apart
+repair | what cannot be repaired fails with a reason | kernel/tests/repair/mending.rs::what_cannot_be_repaired_fails_with_a_reason
+repair | simplifying merges the triangles of flat faces | kernel/tests/repair/mending.rs::simplifying_merges_the_triangles_of_flat_faces
+repair | two holes that share a corner are closed one by one | kernel/tests/repair/mending.rs::two_holes_that_share_a_corner_are_closed_one_by_one
+repair | a triangle doubled back to back keeps one side | kernel/tests/repair/mending.rs::a_triangle_doubled_back_to_back_keeps_one_side
+repair | a patch doubled back to back on exact corners keeps one side | kernel/tests/repair/mending.rs::a_patch_doubled_back_to_back_keeps_one_side
+repair | bodies that share a face keep both sides of it | kernel/tests/repair/mending.rs::bodies_that_share_a_face_keep_both_sides_of_it
+repair | the cover of a hole stays off an edge between two of its corners | kernel/tests/repair/mending.rs::the_cover_of_a_hole_stays_off_an_edge_between_two_of_its_corners
+repair | a loose flap on an edge is dropped | kernel/tests/repair/flaps.rs::a_loose_flap_on_an_edge_is_dropped
+repair | a face with a flap along every edge stays | kernel/tests/repair/flaps.rs::a_face_with_a_flap_along_every_edge_stays
+repair | touching bodies with a hole beside the contact are in doubt | kernel/tests/repair/mending.rs::touching_bodies_with_a_hole_beside_the_contact_are_in_doubt
+repair | rims within rims get a ring each, and the bore stays open | kernel/tests/repair/mending.rs::rims_within_rims_get_a_ring_each_and_the_bore_stays_open
+repair | a patch missing from a drum is covered without flat triangles | kernel/tests/repair/mending.rs::a_patch_missing_from_a_drum_is_covered_without_flat_triangles
+repair | a cavity that touches the outside from within stays a cavity | kernel/tests/repair/mending.rs::a_cavity_that_touches_the_outside_from_within_stays_a_cavity
+repair | only bodies that overlap are joined | kernel/tests/repair/mending.rs::only_bodies_that_overlap_are_joined
+repair | the report counts each turned triangle once | kernel/tests/repair/mending.rs::the_report_counts_each_turned_triangle_once
+repair | touching bodies on common points need no repair | kernel/tests/repair/mending.rs::touching_bodies_on_common_points_need_no_repair
+tangle | a loft may turn until its walls pull through each other | NEW kernel/tests/sweeps/lofts.rs::a_loft_turns_until_its_walls_pull_through_each_other
+tangle | surfaces that pass through each other are no solid, and touching ones are | kernel/tests/engine/meshes.rs::surfaces_that_pass_through_each_other_are_no_solid_and_touching_ones_are
+tangle | a flap folded onto its neighbor counts, a thin wedge does not | kernel/src/tangle/tests.rs::a_flap_folded_onto_its_neighbor_counts_and_a_thin_wedge_does_not
+tangle | faces that lie on each other and face opposite ways are a skin | kernel/src/tangle/tests.rs::faces_that_lie_on_each_other_and_face_opposite_ways_are_a_skin
+tangle | a skin is found where each of its triangles is narrow | kernel/src/tangle/tests.rs::a_skin_is_found_where_each_of_its_triangles_is_narrow
+tangle | a Boolean does not refuse a skin that one of its solids brought along | kernel/tests/engine/solids.rs::a_boolean_does_not_refuse_a_skin_that_one_of_its_solids_brought_along
+tangle | a face with a crowd of long triangles does not slow the search down | kernel/src/tangle/tests.rs::a_face_with_a_crowd_of_long_triangles_does_not_slow_the_search_down
+stretch | a stretch keeps the number and the name of every face | kernel/tests/stretch.rs::a_stretch_keeps_the_number_and_the_name_of_every_face
+stretch | a stretch keeps flush neighbors apart | kernel/tests/stretch.rs::a_stretch_keeps_flush_neighbors_apart
+stretch | a slab between two thick ends lets them touch | kernel/tests/stretch.rs::a_slab_between_two_thick_ends_lets_them_touch
+stretch | one face moves with the rounds at its end | kernel/tests/stretch.rs::one_face_moves_with_the_rounds_at_its_end
+stretch | the first facets of a fine round are not straight | kernel/tests/stretch.rs::the_first_facets_of_a_fine_round_are_not_straight
+stretch | a straight piece beside a wall that leans a little | kernel/tests/stretch.rs::a_straight_piece_beside_a_wall_that_leans_a_little
+stretch | a slab that ends on a step keeps the walls there | kernel/tests/stretch.rs::a_slab_that_ends_on_a_step_keeps_the_walls_there
+stretch | a slab as thick as a flange or a slot leaves no skin and no crack | kernel/tests/stretch.rs::a_slab_as_thick_as_a_flange_or_a_slot_leaves_no_skin_and_no_crack
+stretch | a pocket that comes through a wall opens it | kernel/tests/stretch.rs::a_pocket_that_comes_through_a_wall_opens_it
+stretch | the flat end of a slanted part from a file moves | kernel/tests/stretch.rs::the_flat_end_of_a_slanted_part_from_a_file_moves, NEW there: the direction of its sketch plane within 1e-5
+stretch | a face on a slanted part keeps material behind it | kernel/tests/stretch.rs::a_face_on_a_slanted_part_keeps_material_behind_it
+stretch | holes behind a moved face stay, however close they are | kernel/tests/stretch.rs::holes_behind_a_moved_face_stay_however_close_they_are
+stretch | a face on a slanted part moves along its normal | kernel/tests/stretch.rs::a_face_on_a_slanted_part_moves_along_its_normal
+stretch | a cut after a stretch gives the same part as if nobody had cleaned it before | kernel/tests/stretch.rs::a_cut_after_a_stretch_gives_the_same_part_as_if_nobody_had_cleaned_it_before
+edge_blend | three rounds of different sizes meet at a corner of a block | kernel/tests/edges/sizes.rs::three_rounds_of_different_sizes_meet_at_a_corner_of_a_block
+edge_blend | two rounds of different sizes cross in a line beside a sharp edge | kernel/tests/edges/sizes.rs::two_rounds_of_different_sizes_cross_in_a_line_beside_a_sharp_edge
+edge_blend | all edges of two crossed bars are rounded at once | kernel/tests/edges/sizes.rs::all_edges_of_two_crossed_bars_are_rounded_at_once
+edge_blend | inner and outer edges of crossed bars have different sizes | kernel/tests/edges/sizes.rs::inner_and_outer_edges_of_crossed_bars_have_different_sizes
+edge_blend | the foot of a post has a size of its own on every side | kernel/tests/edges/sizes.rs::the_foot_of_a_post_has_a_size_of_its_own_on_every_side
+edge_blend | rounds of different sizes that cannot be are refused | kernel/tests/edges/sizes.rs::rounds_of_different_sizes_that_cannot_be_are_refused
+edge_blend | a thin wall behind the corner of a post is kept or refused | kernel/tests/edges/sizes.rs::a_thin_wall_behind_the_corner_of_a_post_is_kept_or_refused
+edge_blend | a corner of very different sizes has no crease | kernel/tests/edges/sizes.rs::a_corner_of_very_different_sizes_has_no_crease
+edge_blend | a round leaves a part beside its corner alone | kernel/tests/edges/sizes.rs::a_round_leaves_a_part_beside_its_corner_alone
+edge_blend | a round does not join two parts, also if both get one | kernel/tests/edges/sizes.rs::a_round_does_not_join_two_parts_also_if_both_get_one
+edge_choice | only the chosen edges of a post are worked on | kernel/tests/edges/chosen.rs::only_the_chosen_edges_of_a_post_are_worked_on
+edge_choice | a round on small rims works at any tolerance | kernel/tests/edges/chosen.rs::a_round_on_small_rims_works_at_any_tolerance
+edge_choice | a round on a post with round corners works at any tolerance | kernel/tests/edges/chosen.rs::a_round_on_a_post_with_round_corners_works_at_any_tolerance
+edge_choice | shallow edges side by side are found | kernel/tests/edges/chosen.rs::shallow_edges_side_by_side_are_found
+edge_choice | the surfaces of two faces tell an edge from a seam | kernel/tests/edges/chosen.rs::the_surfaces_of_two_faces_tell_an_edge_from_a_seam
+edge_choice | a slanted hole starts on the true wall of a bore | NEW kernel/tests/machining/drilling.rs::a_slanted_hole_starts_on_the_true_wall_of_a_bore
+edge_choice | a hole starts on the true wall of a coarse bore | NEW kernel/tests/machining/drilling.rs::a_hole_starts_on_the_true_wall_of_a_coarse_bore
+edge_corner | corners at a curved wall get a piece of a ball | kernel/tests/edges/corners.rs::corners_at_a_curved_wall_get_a_piece_of_a_ball
+edge_corner | a ball cut in eight gets all edges rounded | kernel/tests/edges/corners.rs::a_ball_cut_in_eight_gets_all_edges_rounded
+edge_corner | a pocket with a curved wall is rounded in its corners | kernel/tests/edges/corners.rs::a_pocket_with_a_curved_wall_is_rounded_in_its_corners
+edge_corner | the rim of a drop is rounded up to its narrow tip | kernel/tests/edges/corners.rs::the_rim_of_a_drop_is_rounded_up_to_its_narrow_tip
+edge_corner | the foot of half a boss is rounded around both corners | kernel/tests/edges/corners.rs::the_foot_of_half_a_boss_is_rounded_around_both_corners
+edge_corner | an edge that ends at a slanted face is rounded up to there | kernel/tests/edges/corners.rs::an_edge_that_ends_at_a_slanted_face_is_worked_on_up_to_there
+edge_corner | rounds that do not fit into a curved corner are refused | kernel/tests/edges/corners.rs::sizes_that_do_not_fit_into_a_curved_corner_are_refused
+edge_corner | a radius that changes goes on around a corner | kernel/tests/edges/corners.rs::a_radius_that_changes_goes_on_around_a_corner
+edge_corner | a rod beside a cut one keeps its rounded end | kernel/tests/edges/corners.rs::a_rod_beside_a_cut_one_keeps_its_rounded_end
+edge_crumb | slanted cuts leave no crumbs | kernel/tests/edges/slants.rs::slanted_cuts_leave_no_crumbs
+edge_crumb | slanted cuts leave no crumbs with fine facets | kernel/tests/edges/slants.rs::slanted_cuts_leave_no_crumbs_with_fine_facets
+edge_crumb | slanted cuts leave no crumbs with coarse facets | kernel/tests/edges/slants.rs::slanted_cuts_leave_no_crumbs_with_coarse_facets
+edge_crumb | small parts and hollows that were there before stay | kernel/tests/shells/offsets.rs::small_parts_and_hollows_that_were_there_before_stay
+edge_crumb | thin parts that are left of thicker ones stay | kernel/tests/shells/offsets.rs::thin_parts_that_are_left_of_thicker_ones_stay
+edge_crumb | a round smaller than the tolerance leaves whole parts alone | kernel/tests/edges/slants.rs::a_round_smaller_than_the_tolerance_leaves_whole_parts_alone
+edge_order | all edges of a post on a slab get a flat | kernel/tests/edges/corners.rs::all_edges_of_a_post_on_a_slab_get_a_flat
+edge_order | all edges of a post on a slab get a round | kernel/tests/edges/corners.rs::all_edges_of_a_post_on_a_slab_get_a_round
+edge_order | all edges of a pocket and a step get a flat or a round | kernel/tests/edges/corners.rs::all_edges_of_a_pocket_and_a_step_get_a_flat_or_a_round
+edge_order | a rim is rounded up to the radius of its corners | kernel/tests/edges/corners.rs::a_rim_is_rounded_up_to_the_radius_of_its_corners
+edge_order | a boss beside the middle of a tube gets a round | kernel/tests/edges/corners.rs::a_boss_beside_the_middle_of_a_tube_gets_a_round
+edge_order | a flat along a curved face leaves no crumbs | kernel/tests/edges/corners.rs::a_flat_along_a_curved_face_leaves_no_crumbs
+edge_order | a place picks an edge between curved faces and never a seam | kernel/tests/edges/chosen.rs::a_place_picks_an_edge_between_curved_faces
+edge_order | a flat on some edges of a post leaves the others sharp | kernel/tests/edges/chosen.rs::a_flat_on_some_edges_of_a_post_leaves_the_others_sharp
+edge_order | edges between flat faces are found at any angle | kernel/tests/edges/chosen.rs::edges_between_flat_faces_are_found_at_any_angle
+edge_pair | two rounds on a block that meet at a sharp edge are what each leaves of the other | kernel/tests/edges/walls.rs::two_rounds_on_a_block_that_meet_at_a_sharp_edge_are_what_each_leaves_of_the_other
+edge_pair | two rounds in a narrow corner are what each leaves of the other | kernel/tests/edges/walls.rs::two_rounds_in_a_narrow_corner_are_what_each_leaves_of_the_other
+edge_pair | a round fits where its face is wide enough at one end | kernel/tests/edges/walls.rs::a_round_fits_where_its_face_is_wide_enough_at_one_end
+edge_pair | two rounds go on around a corner until they cross | kernel/tests/edges/walls.rs::two_rounds_go_on_around_a_corner_until_they_cross
+edge_pair | rounds at faces that lean differently go around their corner | kernel/tests/edges/walls.rs::rounds_at_faces_that_lean_differently_go_around_their_corner
+edge_pair | rounds that leave nothing of a face are refused | kernel/tests/edges/walls.rs::rounds_that_leave_nothing_of_a_face_are_refused
+edge_pair | one unlike corner does not spoil a loop of edges | kernel/tests/edges/walls.rs::one_unlike_corner_does_not_spoil_a_loop_of_edges
+edge_pair | unlike rounds on a curved and a flat wall | kernel/tests/edges/walls.rs::unlike_rounds_meet_at_a_curved_and_a_flat_wall
+edge_roll | rounds around steep arms are those of a rolling ball | stress/tests/rolled.rs::rounds_around_steep_arms_are_those_of_a_rolling_ball
+edge_roll | rounds around leaning arms are those of a rolling ball | stress/tests/rolled.rs::rounds_around_leaning_arms_are_those_of_a_rolling_ball
+edge_roll | rounds around arms that lie low are those of a rolling ball | stress/tests/rolled.rs::rounds_around_arms_that_lie_low_are_those_of_a_rolling_ball
+edge_roll | a round between coarse facets is right as far as they are | stress/tests/rolled.rs::a_round_between_coarse_facets_is_right_as_far_as_they_are, NEW there: closed and in one piece. Limit changed on purpose, see decisions
+edge_roll | a ball runs through a narrow crotch faster than along its edge | stress/tests/rolled.rs::a_ball_runs_through_a_narrow_crotch_faster_than_along_its_edge
+edge_roll | a radius that changes steeply is no ball that comes back | stress/tests/rolled.rs::a_radius_that_changes_steeply_is_no_ball_that_comes_back
+edge_roll | an edge that is almost flat in places gets a right round | stress/tests/rolled.rs::an_edge_that_is_almost_flat_in_places_gets_a_right_round
+edge_roll | an arm that leans on a flat wall gets the round of a true ball | stress/tests/rolled.rs::an_arm_that_leans_on_a_flat_wall_gets_the_round_of_a_true_ball
+edge_room | the room for a round on one edge is the smaller face beside it | kernel/tests/edges/room.rs::the_room_for_a_round_on_one_edge_is_the_smaller_face_beside_it
+edge_room | two rounds share the face between them | kernel/tests/edges/room.rs::two_rounds_share_the_face_between_them
+edge_room | the place of the tight edge is found among edges with room | kernel/tests/edges/room.rs::the_place_of_the_tight_edge_is_found_among_edges_with_room
+edge_room | two rounds that stop each other name their corner | kernel/tests/edges/room.rs::two_rounds_that_stop_each_other_name_their_corner
+edge_room | a room that cannot be is refused | kernel/tests/edges/room.rs::a_room_that_cannot_be_is_refused
+edge_seam | the integral of a round is right for a flat plate | kernel/tests/edges/crossings.rs::the_integral_of_a_round_is_right_for_a_flat_plate
+edge_seam | stems on a bar of 10 mm are rounded | kernel/tests/edges/crossings.rs::stems_on_a_bar_of_10_mm_are_rounded
+edge_seam | stems on a bar of 13 mm are rounded | kernel/tests/edges/crossings.rs::stems_on_a_bar_of_13_mm_are_rounded
+edge_seam | stems on a bar of 20 mm are rounded | kernel/tests/edges/crossings.rs::stems_on_a_bar_of_20_mm_are_rounded
+edge_seam | stems on a bar of 40 mm are rounded | kernel/tests/edges/crossings.rs::stems_on_a_bar_of_40_mm_are_rounded
+edge_seam | the rim between a swelling bar and a stem is rounded | kernel/tests/edges/crossings.rs::the_rim_between_a_swelling_bar_and_a_stem_is_rounded
+edge_seam | a stem nearly as wide as its bar is rounded | kernel/tests/edges/crossings.rs::a_stem_nearly_as_wide_as_its_bar_is_rounded
+edge_seam | a round runs on over a shallow crease | kernel/tests/edges/crossings.rs::a_round_runs_on_over_a_shallow_crease
+edge_seam | a round that would come back into itself is refused | kernel/tests/edges/crossings.rs::a_round_that_would_come_back_into_itself_is_refused
+edge | a block is rounded over all edges | kernel/tests/edges/basics.rs::a_block_is_rounded_over_all_edges
+edge | a block is chamfered over all edges | kernel/tests/edges/basics.rs::a_block_is_chamfered_over_all_edges
+edge | rims of holes and cylinders are rounded | kernel/tests/edges/basics.rs::rims_of_holes_and_cylinders_are_rounded
+edge | inner edges are filled | kernel/tests/edges/basics.rs::inner_edges_are_filled
+edge | edges that go on smoothly are rounded as one | kernel/tests/edges/basics.rs::edges_that_go_on_smoothly_are_rounded_as_one
+edge | radii and distances may differ along and across an edge | kernel/tests/edges/basics.rs::radii_and_distances_may_differ_along_and_across_an_edge
+edge | a radius that swells between the ends of an edge | kernel/tests/edges/basics.rs::a_radius_swells_between_the_ends_of_an_edge
+edge | rounds work on parts of all sizes | kernel/tests/edges/basics.rs::rounds_work_on_parts_of_all_sizes
+edge | rounds that do not fit are refused | kernel/tests/edges/basics.rs::rounds_that_do_not_fit_are_refused
+edge | a size of 0 switches a round or a flat off | kernel/tests/edges/basics.rs::a_size_of_0_switches_a_round_or_a_flat_off
+edge | a place picks the rim and not a seam, and refuses a corner | kernel/tests/edges/basics.rs::a_place_picks_the_rim_and_not_a_seam_and_refuses_a_corner
+edge | work on an edge leaves everything beside it alone | kernel/tests/edges/basics.rs::work_on_an_edge_leaves_everything_beside_it_alone
+edge | edges and faces that finders pick can be worked on | kernel/tests/edges/basics.rs::edges_of_a_found_face_can_be_worked_on, NEW there: the edge between two found faces, and the shell of a found face
+stress/features | rounded and beveled blocks are sound, at six sizes | NEW stress/tests/sizes.rs::rounded_and_beveled_blocks..._sound_at_all_sizes
+stress/features | a filled inner rim is sound, at six sizes | NEW stress/tests/sizes.rs::a_filled_inner_rim..._sound_at_all_sizes
+stress/features | inner and outer rims rounded at once are sound, at six sizes | NEW stress/tests/sizes.rs::inner_and_outer_rims_rounded_at_once..._sound_at_all_sizes
+stress/features | rounded and beveled outer rims are sound, at six sizes | NEW stress/tests/sizes.rs::rounded_and_beveled_outer_rims..._sound_at_all_sizes
+stress/features | walls of 0.4 mm are sound, at six sizes | NEW stress/tests/sizes.rs::walls_of_0_4_mm..._sound_at_all_sizes
+stress/features | coplanar steps after offsets and moves are sound, at six sizes | NEW stress/tests/sizes.rs::flush_steps_that_grow_shrink_and_move..._sound_at_all_sizes
+stress/features | patterns, screw holes and sums of coplanar steps are sound, at six sizes | NEW stress/tests/sizes.rs::copies_screw_holes_and_sums_of_flush_steps..._sound_at_all_sizes
+stress/features | sweeps along paths are sound, at six sizes | NEW stress/tests/sizes.rs::sweeps_along_paths..._sound_at_all_sizes
+stress/features | bent and twisted bars, tapers and lofts are sound, at six sizes | NEW stress/tests/sizes.rs::bent_and_twisted_bars_tapers_and_lofts..._sound_at_all_sizes
+shell | a box is hollowed out | COVERED by K/tests/shells/hollows.rs::a_box_is_hollowed_out + ::walls_without_room_or_size_are_refused
+shell | round walls keep their thickness | COVERED by K/tests/shells/hollows.rs::round_walls_keep_their_thickness
+shell | a hollow ball keeps a thin wall | COVERED by K/tests/shells/hollows.rs::a_hollow_ball_keeps_a_thin_wall
+shell | an inner edge gets a round inside the wall | COVERED by K/tests/shells/hollows.rs::an_inner_edge_gets_a_round_inside_the_wall
+shell | walls thicker than a round still come out right | COVERED by K/tests/shells/hollows.rs::walls_thicker_than_a_round_still_come_out_right
+shell | offsets grow with rounds and shrink with corners | COVERED by K/tests/shells/offsets.rs::offsets_grow_with_rounds_and_shrink_with_corners
+shell | offsets of a step and a ring | COVERED by K/tests/shells/offsets.rs::a_step_grows_and_shrinks + ::a_hole_closes_and_a_part_vanishes
+shell | faces turn into plates | COVERED by K/tests/shells/plates.rs::faces_turn_into_plates
+shell | faces move and tilt | COVERED by K/tests/shells/offsets.rs::faces_move + ::a_hole_gets_wider_when_its_wall_moves + ::sides_tilt_around_the_neutral_plane + ::a_rod_tilts_to_a_cone + ::drafts_that_no_mold_has_are_refused
+shell | walls hold on parts of all sizes | COVERED by K/tests/shells/hollows.rs::walls_hold_on_parts_of_all_sizes + ::a_rounded_cup_with_a_hole_in_its_floor_gets_a_wall_as_thin_as_one_line
+shell | other faces move by a distance of their own | COVERED by K/tests/shells/offsets.rs::faces_move
+shell | a wall around a pipe from round to oval has no bubbles at its rim | NEW K/tests/shells/pipes.rs::a_wall_around_a_pipe_from_round_to_oval_has_no_bubbles_at_its_rim
+shell_tee | a tee shrinks | COVERED by K/tests/shells/tees.rs::a_tee_shrinks
+shell_tee | a tee grows | COVERED by K/tests/shells/tees.rs::a_tee_grows
+shell_tee | a tee of two equal rods moves both ways | COVERED by K/tests/shells/tees.rs::a_tee_of_two_equal_rods_moves_both_ways
+shell_tee | a pipe tee is open at its three ends | COVERED by K/tests/shells/tees.rs::a_pipe_tee_is_open_at_its_three_ends (bounds and euler in `piped`)
+shell_tee | a pipe tee with a rounded foot keeps an even wall | K/tests/shells/tees.rs::a_pipe_tee_with_a_rounded_foot_keeps_an_even_wall, NEW there: the part fits a file
+shell_tee | a thin pipe tee with a rounded foot keeps an even wall | K/tests/shells/tees.rs::a_pipe_tee_with_a_rounded_foot_keeps_an_even_wall, NEW there: the part fits a file
+shell_tee | a thick pipe tee with a rounded foot keeps an even wall | K/tests/shells/tees.rs::a_pipe_tee_with_a_rounded_foot_keeps_an_even_wall, NEW there: the part fits a file
+sweep | partial revolution has flat ends and the right share of the volume | COVERED by K/tests/engine/sweeps.rs::a_partial_revolution_has_flat_ends_and_the_right_share_of_the_volume
+sweep | extrusion keeps holes open | COVERED by K/tests/engine/sweeps.rs::an_extrusion_keeps_holes_open
+sweep | corners of holes on one line do not see through each other | COVERED by K/tests/engine/sweeps.rs::corners_of_holes_on_one_line_do_not_see_through_each_other
+sweep | loft between rectangles is a frustum | COVERED by K/tests/engine/sweeps.rs::a_loft_between_rectangles_is_a_frustum
+sweep | beveled plate | COVERED by K/tests/sweeps/paths.rs::a_bevel_runs_around_both_ends_of_a_plate (the refusal is SweepError::TooLarge)
+sweep | impossible sweeps are refused | COVERED by K/tests/engine/sweeps.rs::impossible_sweeps_are_refused (all 7, by kind)
+sweep | a blade that turns from section to section keeps its thickness | COVERED by K/tests/engine/sweeps.rs::a_blade_that_turns_from_section_to_section_keeps_its_thickness
+sweep | a thin strip turns around the axis | COVERED by K/tests/engine/sweeps.rs::a_thin_strip_turns_around_the_axis
+sweep | lines that join curves of a thin strip get the same facets | COVERED by K/tests/engine/sweeps.rs::lines_that_join_curves_of_a_thin_strip_get_the_same_facets
+sweep_bends | a bent path has an arc at every corner | COVERED by K/tests/sweeps/bends.rs::a_bent_path_has_an_arc_at_every_corner
+sweep_bends | a closed bent path is round everywhere | COVERED by K/tests/sweeps/bends.rs::a_closed_bent_path_is_round_everywhere
+sweep_bends | bends without room name the leg and what it needs | COVERED by K/tests/sweeps/bends.rs::bends_without_room_name_the_leg_and_what_it_needs (a leg that turns back is TurnsBack { along } and no longer BadPath, which says more)
+sweep_extrude | twist keeps the volume, scale and taper follow the frustum formula | COVERED by K/tests/sweeps/prisms.rs::twist_keeps_the_volume_and_scale_and_taper_follow_the_frustum_formula
+sweep_extrude | extrusion runs both ways, down and along a slant | COVERED by K/tests/sweeps/prisms.rs::a_prism_runs_both_ways_down_and_along_a_slant
+sweep_extrude | shaped extrusions refuse sizes without a solid | COVERED by K/tests/sweeps/prisms.rs::shaped_prisms_refuse_sizes_without_a_solid + ::an_outline_of_one_curve_is_cut_as_finely_as_one_of_quarters + ::a_turn_never_makes_a_prism_run_through_itself
+sweep_extrude | unlike outlines join without a twist | COVERED by K/tests/sweeps/lofts.rs::unlike_outlines_join_without_a_twist
+sweep_extrude | like outlines join without a twist from whichever corner they are drawn | K/tests/sweeps/lofts.rs::like_outlines_join_without_a_twist_from_whichever_corner_they_are_drawn, NEW there: a smooth change between two stops is straight to 1e-9
+sweep_extrude | revolution around a leaning axis equals an upright one | COVERED by K/tests/sweeps/prisms.rs::a_drawing_turns_around_a_leaning_axis_as_around_an_upright_one (the refused axis is another one that also leaves the plane, same kind)
+sweep_extrude | lofts join different outlines, end in tips and run smoothly | COVERED by K/tests/sweeps/lofts.rs::lofts_join_different_outlines_end_in_tips_and_run_smoothly + ::smooth_lofts_say_where_they_leave_their_sections
+sweep_extrude | a thin strip shrinks and joins sections as it does in a plain extrusion | COVERED by K/tests/sweeps/prisms.rs::a_thin_strip_shrinks_as_a_plain_prism_does + K/tests/sweeps/lofts.rs::a_thin_strip_joins_sections_as_it_does_in_a_plain_prism
+sweep_extrude | a hose joins a rounded rectangle with the hole around it, whichever is below | COVERED by K/tests/sweeps/lofts.rs::a_hose_joins_a_rounded_rectangle_with_the_hole_around_it_whichever_is_below
+sweep_guides | a profile fills the space between two guides that lean to one side | COVERED by K/tests/sweeps/guided.rs::a_profile_fills_the_space_between_two_guides_that_lean_to_one_side
+sweep_guides | four guides shape all sides of a bottle at once | COVERED by K/tests/sweeps/guided.rs::four_guides_shape_all_sides_of_a_bottle_at_once
+sweep_guides | guides work beside a bent path, a twist and outlines that change | COVERED by K/tests/sweeps/guided.rs::guides_work_beside_a_bent_path_a_twist_and_outlines_that_change
+sweep_guides | guides that miss or lie on the wrong side are refused | COVERED by K/tests/sweeps/guided.rs::guides_that_miss_or_lie_on_the_wrong_side_are_refused
+sweep_pipe | a tee has the volume of its bars and one open passage | COVERED by K/tests/sweeps/pipes.rs::a_tee_has_the_volume_of_its_bars_and_one_open_passage
+sweep_pipe | arms that end together meet in a ball | COVERED by K/tests/sweeps/pipes.rs::arms_that_end_together_meet_in_a_ball
+sweep_pipe | soft branches share their inlet | COVERED by K/tests/sweeps/pipes.rs::soft_branches_share_their_inlet
+sweep_pipe | a manifold has an opening for every arm | COVERED by K/tests/sweeps/pipes.rs::a_manifold_has_an_opening_for_every_arm
+sweep_pipe | arms that do not make one pipe are refused | COVERED by K/tests/sweeps/pipes.rs::arms_that_do_not_make_one_pipe_are_refused (all 8 refusals, by kind)
+sweep_pipe | the crotch of a tee is rounded and keeps its wall | COVERED by K/tests/sweeps/pipes.rs::the_crotch_of_a_tee_is_rounded_and_keeps_its_wall
+sweep_pipe | a rounded pipe with arms that end together is open and even | COVERED by K/tests/sweeps/pipes.rs::a_rounded_pipe_with_arms_that_end_together_is_open_and_even
+sweep_pipe | a round without a size or without room is refused | COVERED by K/tests/sweeps/pipes.rs::a_round_without_a_size_or_without_room_is_refused
+sweep_pipe | a crotch is rounded with a fillet, and with a blend where a fillet does not fit | COVERED by K/tests/sweeps/pipes.rs::a_crotch_is_rounded_with_a_fillet_and_with_a_blend_where_that_does_not_fit
+sweep_pipe | a fillet that cuts into its own round is not taken | K/src/pipe.rs::a_crotch_without_room_for_its_ball_gets_no_fillet, NEW there: closed, and the same round as along the edges picked by hand
+sweep_pipe | a crumb that a cut leaves goes, and a larger piece is refused | COVERED by K/src/pipe.rs::tests::a_crumb_that_a_cut_leaves_goes_and_a_larger_piece_is_refused
+sweep_until | a post ends in the next surface and becomes one piece with it | K/tests/sweeps/until.rs::a_post_ends_in_the_next_surface_and_becomes_one_piece_with_it, NEW there: the part fits a file
+sweep_until | the end of a prism takes the shape of the surface | COVERED by K/tests/sweeps/until.rs::the_end_of_a_prism_takes_the_shape_of_the_surface
+sweep_until | a prism without a single next surface is refused | COVERED by K/tests/sweeps/until.rs::a_prism_without_a_single_next_surface_is_refused + ::a_gap_that_closes_beside_a_wall_is_refused + ::a_surface_that_comes_down_to_the_drawing_or_covers_a_part_of_it_is_refused
+sweep_laws | a twist follows its own law along the path | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::a_twist_follows_its_own_law_along_the_path
+sweep_laws | sizes at stops give the volume of their curve | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::sizes_at_stops_give_the_volume_of_their_curve
+sweep_laws | a second path sets the width | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::a_second_path_sets_the_width
+sweep_laws | the width follows every corner and narrow bump of a second path | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::the_width_follows_every_corner_and_narrow_bump_of_a_second_path
+sweep_laws | a profile that is made larger keeps its curves within the tolerance | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::a_profile_that_is_made_larger_keeps_its_curves_within_the_tolerance
+sweep_laws | a twisted ring closes when its outline meets itself | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::a_twisted_ring_closes_when_its_outline_meets_itself
+sweep_laws | a twist goes on around a sharp corner | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::a_twist_goes_on_around_a_sharp_corner
+sweep_laws | eased stops leave straight collars | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::eased_stops_leave_straight_collars
+sweep_laws | stops beside a sharp corner are kept or refused | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::stops_beside_a_sharp_corner_are_kept_or_refused (note 1: ShortPiece.least is 20.02 and not 20.0, on purpose)
+sweep_laws | refusals of bends name the place and the radius that works | K/tests/sweeps/laws.rs::refusals_of_bends_name_the_place_and_the_radius_that_works (the radius is asked for exactly on this base)
+sweep_laws | even stops change at one rate from each to the next | COVERED by rust/crates/kernel/tests/sweeps/laws.rs::even_stops_change_at_one_rate_from_each_to_the_next
+sweep_path | pipes along bends have the volume that Pappus gives | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::pipes_along_bends_have_the_volume_that_pappus_gives
+sweep_path | sharp corners are mitered and closed paths have no ends | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::sharp_corners_are_mitered_and_closed_paths_have_no_ends
+sweep_path | sweeps along a helix, with a frame that points up or at a guide | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::frames_along_a_screw_line_point_up_at_a_guide_or_into_the_bend
+sweep_path | sweeps refuse tight bends, paths that turn back and open seams | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::tight_bends_paths_that_turn_back_and_open_seams_are_refused (TurnsBack { along: 9.0 } instead of BadPath, stricter)
+sweep_path | sweeps change their profile and twist on the way | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::sweeps_change_their_profile_and_twist_on_the_way (the lone stop is refused with Straight and not with the default smooth change. Same check_shares before the change is looked at, src/sweep/along.rs:115)
+sweep_path | a smooth sweep that swings past its outlines is refused at that place | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_smooth_sweep_that_swings_past_its_outlines_is_refused_at_that_place
+sweep_path | walls that turn stay within the tolerance | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_wall_of_wide_outlines_that_turn_stays_within_the_tolerance + a_tube_along_a_long_ellipse_stays_within_the_tolerance
+sweep_path | a part placed on a path stands along it | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_part_placed_on_a_path_stands_along_it
+sweep_path | a curved change of size stays within the tolerance | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_curved_change_of_size_stays_within_the_tolerance
+sweep_path | a twist beyond reason is refused | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_twist_beyond_reason_is_refused
+sweep_path | a twist while the size changes stays within the tolerance | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_twist_while_the_size_changes_stays_within_the_tolerance
+sweep_path | a growing sweep along a bend stays within the tolerance | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_growing_sweep_along_a_bend_stays_within_the_tolerance
+sweep_path | a twisted sweep along a bend stays within the tolerance | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_twisted_sweep_along_a_bend_stays_within_the_tolerance
+sweep_path | a growing and twisted sweep along a bend stays within the tolerance | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_growing_and_twisted_sweep_along_a_bend_stays_within_the_tolerance
+sweep_path | a drawing with a hole goes along a path that was drawn on a plane | COVERED by rust/crates/kernel/tests/sweeps/paths.rs::a_drawing_with_a_hole_goes_along_a_path_that_was_drawn_on_a_plane
+sweep_spring | a compression spring stands flat and has the volume of its coils | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::a_compression_spring_stands_flat_and_has_the_volume_of_its_coils
+sweep_spring | springs come in both hands, with flat wire and with the length that was asked for | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::springs_come_in_both_hands_with_flat_wire_and_with_the_length_that_was_asked_for
+sweep_spring | an extension spring hangs from two open loops | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::an_extension_spring_hangs_from_two_open_loops
+sweep_spring | the legs of a torsion spring leave where its turns end | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::the_legs_of_a_torsion_spring_leave_where_its_turns_end
+sweep_spring | a spring is never longer when its coils touch | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::a_spring_is_never_longer_when_its_coils_touch
+sweep_spring | coils that part within rounding of each other are still joined | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::coils_that_part_within_rounding_of_each_other_are_still_joined
+sweep_spring | springs that cannot be wound are refused | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::springs_that_cannot_be_wound_are_refused
+sweep_spring_shape | a cone narrows evenly and stands on closed ends | K/tests/sweeps/springs.rs, same name, NEW there: both ends lie on the x axis
+sweep_spring_shape | a cone with open ends is as long as the integral over its turns | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::a_cone_with_open_ends_is_as_long_as_the_integral_over_its_turns
+sweep_spring_shape | a volute winds a strip into itself | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::a_volute_winds_a_strip_into_itself
+sweep_spring_shape | a barrel and an hourglass have their size halfway up | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::a_barrel_and_an_hourglass_have_their_size_halfway_up
+sweep_spring_shape | shapes that cannot be wound are refused | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::shapes_that_cannot_be_wound_are_refused
+sweep_spring_shape | a ground spring gets no lower than its wire | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::a_ground_spring_gets_no_lower_than_its_wire
+sweep_spring_shape | turns of a cone keep apart where the spiral leans most | COVERED by rust/crates/kernel/tests/sweeps/springs.rs::turns_of_a_cone_keep_apart_where_the_spiral_leans_most
+sweep_wall | a tube has its wall square to a cone and around a bend | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_tube_has_its_wall_square_to_a_cone_and_around_a_bend
+sweep_wall | a tube ends flat, square to its path and with its whole wall | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_tube_ends_flat_square_to_its_path_and_with_its_whole_wall
+sweep_wall | a duct from round to rectangular around a bend keeps its wall | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_duct_from_round_to_rectangular_around_a_bend_keeps_its_wall
+sweep_wall | a twisted duct keeps its wall | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_twisted_duct_keeps_its_wall
+sweep_wall | walls go around corners, fill small rounds and close on themselves | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::walls_go_around_corners_fill_small_rounds_and_close_on_themselves
+sweep_wall | walls without room or without an outline of their own are refused | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::walls_without_room_or_without_an_outline_of_their_own_are_refused
+sweep_wall | a wall keeps the passage through a neck or is refused | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_wall_keeps_the_passage_through_a_neck_or_is_refused
+sweep_wall | a wall fills slots that are narrower than two walls | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_wall_fills_slots_that_are_narrower_than_two_walls
+sweep_wall | a duct from round to oval gets a round at its foot | K/tests/sweeps/walls.rs, same name, NEW there: both parts are closed
+sweep_wall | a wall that grows or shrinks around a sharp corner keeps its thickness | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_wall_that_grows_or_shrinks_around_a_sharp_corner_keeps_its_thickness
+sweep_wall | a wall that turns around a sharp corner is nowhere too thin | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_wall_that_turns_around_a_sharp_corner_is_nowhere_too_thin
+sweep_wall | a straight piece beside a cone keeps its wall even | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_straight_piece_beside_a_cone_keeps_its_wall_even
+sweep_wall | a round neck before a bend to an oval stays round | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_round_neck_before_a_bend_to_an_oval_stays_round
+sweep_wall | a straight piece between a sharp corner and a cone keeps its wall even | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_straight_piece_between_a_sharp_corner_and_a_cone_keeps_its_wall_even
+sweep_wall | a ring that starts to grow at its seam keeps its wall even | COVERED by rust/crates/kernel/tests/sweeps/walls.rs::a_ring_that_starts_to_grow_at_its_seam_keeps_its_wall_even
+thread | a threaded rod has the volume and the radii of its thread | COVERED by rust/crates/kernel/tests/sweeps/screws.rs::a_threaded_rod_has_the_volume_and_the_radii_of_its_thread
+thread | a printed bolt turns in its nut with the clearance on all sides | K/tests/sweeps/screws.rs, same name, NEW there: the nut is closed
+thread | ridges join a rod | K/tests/sweeps/screws.rs, same name, NEW there: the joined rod is closed
+thread | a ridge is as wide at its wall as asked | K/tests/sweeps/screws.rs, same name, NEW there: what shows is closed
+thread | threads refuse sizes that leave no core | COVERED by rust/crates/kernel/tests/sweeps/screws.rs::threads_refuse_sizes_that_leave_no_core
+path_corner | corners are rounded, beveled and opened up | COVERED by rust/crates/kernel/tests/engine/corners.rs::corners_are_rounded_beveled_and_opened_up
+path_corner | fillets touch arcs and splines on both sides | COVERED by rust/crates/kernel/tests/engine/corners.rs::rounds_touch_arcs_and_splines_on_both_sides
+path_corner | a size of zero changes nothing | K/tests/engine/corners.rs, same name, and NEW K/tests/drawings/offsets.rs::a_distance_of_zero_changes_nothing
+path_noisy | a scanned circle comes back round | only on try/curves: K/tests/sketches/scanned.rs, same name, with one row of noise. See PATCH, which takes eight
+path_noisy | a scanned outline keeps its shape and makes a clean solid | only on try/curves: K/tests/sketches/scanned.rs, same name, with one row of noise. See PATCH, which takes eight
+path_noisy | open rows of points keep their ends | only on try/curves: K/tests/sketches/scanned.rs, same name, with one row of noise. See PATCH, which takes eight
+path_noisy | a measured helix comes back in space | only on try/curves: K/tests/sketches/scanned.rs, same name, with one row of noise. See PATCH, which takes eight
+path_noisy | the curve stays as close as the noise allows | COVERED by rust/crates/kernel/tests/sketches/scanned.rs::the_curve_stays_as_close_as_the_noise_allows
+path_noisy | no random row strays further than its noise | only on try/curves: K/tests/sketches/scanned.rs, same name, with one row of noise. See PATCH, which takes eight
+path_noisy | the last points may lie close together | COVERED by rust/crates/kernel/tests/sketches/scanned.rs::the_last_points_may_lie_close_together
+path_noisy | a scanner that stands still changes nothing | COVERED by rust/crates/kernel/tests/sketches/scanned.rs::a_scanner_that_stands_still_changes_nothing
+path_noisy | points that cannot be smoothed are refused | COVERED by rust/crates/kernel/tests/sketches/scanned.rs::points_that_cannot_be_smoothed_are_refused
+path_pen | relative and polar pen moves | COVERED by rust/crates/kernel/tests/engine/pens.rs::relative_and_polar_pen_moves
+path_pen | arcs by height, bulge and ellipse | COVERED by rust/crates/kernel/tests/engine/pens.rs::arcs_by_height_bulge_and_ellipse
+path_pen | Bezier curves of any degree and smooth curves | COVERED by rust/crates/kernel/tests/engine/pens.rs::bezier_curves_of_any_degree_and_smooth_curves
+path_shapes | polygons, soft rectangles and single curves | COVERED by rust/crates/kernel/tests/engine/outlines.rs::polygons_soft_rectangles_and_single_curves
+path_shapes | loops from curves have to close | K/tests/engine/outlines.rs and NEW K/tests/drawings/offsets.rs::the_offset_of_a_spline_keeps_its_distance (Rust has no Curve::offset, so the whole outline moves)
+path_shapes | flat maps scale, turn, mirror and stretch about a point | COVERED by rust/crates/kernel/tests/engine/maps.rs::flat_maps_scale_turn_mirror_and_stretch_about_a_point
+path_shapes | smooth curves run through their points | COVERED by rust/crates/kernel/tests/drawings/smooth.rs::smooth_loops_run_through_their_points_without_a_corner + a_path_follows_a_function + a_smooth_path_turns_evenly_at_its_points
+path_shapes | a rectangle starts at the corner that it is given | COVERED by rust/crates/kernel/tests/engine/outlines.rs::a_rectangle_starts_at_the_corner_that_it_is_given
+path_shapes | a sector goes counterclockwise from one angle to the other | COVERED by rust/crates/kernel/tests/engine/outlines.rs::a_sector_goes_counterclockwise_from_one_angle_to_the_other
+path_text | outlines become SVG paths with y downward | COVERED by rust/crates/kernel/tests/sketches/texts.rs::outlines_become_svg_paths_with_y_downward
+path_text | points along a loop keep to its curves | NEW K/tests/drawings/loops.rs::points_along_a_loop_keep_to_its_curves
+path_text | loops meet where their edges do | COVERED by rust/crates/kernel/tests/sketches/texts.rs::loops_meet_where_their_edges_do
+path_text | a drawing can do with lines and arcs | NEW K/tests/drawings/offsets.rs::a_drawing_can_do_with_lines_and_arcs and ::a_thin_wall_stays_one_out_of_arcs_or_is_refused
+path | arc profiles have exact areas | COVERED by rust/crates/kernel/tests/engine/outlines.rs::arc_profiles_have_exact_areas
+path | tangent arc leaves along the line | COVERED by rust/crates/kernel/tests/engine/outlines.rs::a_tangent_arc_leaves_along_the_line
+sketch | sketch rules find a right triangle | COVERED by K/sketches/rules.rs::rules_find_a_right_triangle (the contradicting length is on a-b, not a-c; also checks how far off it is)
+sketch | sketch rules for lines, lengths and verticals | COVERED by K/sketches/rules.rs::rules_for_lines_lengths_and_verticals
+sketch | a point of another sketch is refused | COVERED by K/sketches/rules.rs::a_point_of_another_sketch_is_refused
+sketch_draft | walls that lean stand on the offset outline at every depth | COVERED by K/sweeps/punches.rs::walls_that_lean_stand_on_the_offset_outline_at_every_depth (4 of 4 drawings, 3 joins, same limits)
+sketch_draft | leaning walls end where rounded corners run out | COVERED by K/sweeps/punches.rs::leaning_walls_end_where_rounded_corners_run_out (rounds of 0.5 mm come from offsets there and back, and not from a fillet of the drawing: same outline)
+sketch_draft | the walls of a round hole make a cone | COVERED by K/sweeps/punches.rs::the_walls_of_a_round_hole_make_a_cone
+sketch_draft | holes that close or come apart on the way down are refused | COVERED by K/sweeps/punches.rs::holes_that_close_or_come_apart_on_the_way_down_are_refused (all 6 shapes, stricter on the neck)
+sketch_draft | a miter at its limit is the same at every distance | COVERED by K/sweeps/punches.rs::a_miter_at_its_limit_is_the_same_at_every_distance
+sketch_draft | creases that bend fast get levels even where the walls hardly lean | COVERED by K/sweeps/punches.rs::creases_that_bend_fast_get_levels_even_where_the_walls_hardly_lean
+sketch_draft | walls that hardly lean keep the depth of their hole | COVERED by K/sweeps/punches.rs::walls_that_hardly_lean_keep_the_depth_of_their_hole
+sketch_draft | a hole between two arcs keeps an inside | COVERED by K/sweeps/punches.rs::a_hole_between_two_arcs_keeps_an_inside
+sketch_draft | a wall does not jump to the far side of a circle | COVERED by K/sweeps/punches.rs::a_wall_does_not_jump_to_the_far_side_of_a_circle
+sketch_draft | holes that get wider stand on the outline offset outward | COVERED by K/sweeps/punches.rs::holes_that_get_wider_stand_on_the_outline_offset_outward
+sketch_draft | holes that get wider at arcs stand on the outline offset outward | COVERED by the same Rust test
+sketch_draft | walls of a hole that gets wider run out | COVERED by the same Rust test
+sketch_draft | holes that get wider around posts and beside bent curves | COVERED by K/sweeps/punches.rs::holes_get_wider_around_posts_and_beside_bent_curves
+sketch_draft | a slot for a dovetail gets wider down to the far side | COVERED by K/sweeps/punches.rs::a_slot_for_a_dovetail_gets_wider_down_to_the_far_side
+sketch_draft | posts that end above the floor are refused | COVERED by K/sweeps/punches.rs::posts_that_end_above_the_floor_are_refused (stricter on the fork)
+sketch_draft | a leaning hole through a part does not depend on how the part lies | COVERED by K/sweeps/punches.rs::a_leaning_hole_through_a_part_does_not_depend_on_how_the_part_lies
+sketch_loft | a rectangle becomes a circle evenly on all sides | COVERED by K/sweeps/lofts.rs::a_rectangle_becomes_a_circle_evenly_on_all_sides
+sketch_loft | holes and outlines go to the ones above them in any order | COVERED by K/sweeps/pairs.rs::holes_and_outlines_go_to_the_ones_above_them_in_any_order
+sketch_loft | outlines and holes stay in their places when their sizes change | COVERED by K/sweeps/pairs.rs::outlines_and_holes_stay_in_their_places_when_their_sizes_change
+sketch_loft | what lies in a hole stays in it | COVERED by K/sweeps/pairs.rs::what_lies_in_a_hole_stays_in_it
+sketch_loft | rings go to the ones that hold the same | COVERED by K/sweeps/pairs.rs::rings_go_to_the_ones_that_hold_the_same
+sketch_loft | bodies that change places are refused | COVERED by K/sweeps/pairs.rs::bodies_that_change_places_are_refused
+sketch_loft | a circle or an ellipse makes the same walls however it was drawn | COVERED by K/sweeps/lofts.rs::a_circle_or_an_ellipse_makes_the_same_walls_however_it_was_drawn
+sketch_loft | outlines turn to the start that fits | COVERED by K/sweeps/lofts.rs::outlines_turn_to_the_start_that_fits
+sketch_loft | a sheet that looks back joins from behind | COVERED by K/sweeps/lofts.rs::a_sheet_that_looks_back_joins_from_behind
+sketch_loft | sheets run smoothly through several outlines and end in tips | COVERED by K/sweeps/lofts.rs::sheets_run_smoothly_through_several_outlines_and_end_in_tips
+sketch_loft | a sheet twists, tapers and changes its size around its plane | COVERED by K/sweeps/prisms.rs::a_sheet_twists_tapers_and_changes_its_size_around_its_plane (names the refusal of the taper, Blood does not)
+sketch_loft | places pair up by the smallest sum of squares | COVERED by kernel/src/around/paired.rs::tests::places_pair_up_by_the_smallest_sum_of_squares
+sketch_loft | holes turn the same way as their outline | COVERED by K/sweeps/pairs.rs::holes_turn_the_same_way_as_their_outline
+sketch_loft | edges that fit badly join by the share of the way around | COVERED by K/sweeps/lofts.rs::edges_that_fit_badly_join_by_the_share_of_the_way_around
+sketch_loft | a loft cannot end on its own start | COVERED by K/sweeps/lofts.rs::a_loft_cannot_end_on_its_own_start
+sketch_loft | smooth walls between drawings are refused where they swell past them | COVERED by K/sweeps/lofts.rs::smooth_walls_between_drawings_are_refused_where_they_swell_past_them
+sketch_loft | holes in a sheet widen or narrow with the taper of its walls | COVERED by K/sweeps/prisms.rs::holes_in_a_sheet_widen_or_narrow_with_the_taper_of_its_walls
+sketch_shadow | a shadow takes in undercuts and leaves out what can be seen through | COVERED by K/sketches/shadows.rs::a_shadow_takes_in_undercuts_and_leaves_out_what_can_be_seen_through
+sketch_shadow | shadows of separate and overlapping bodies | COVERED by K/sketches/shadows.rs::shadows_of_separate_and_overlapping_bodies
+sketch_shadow | a cube on its corner has a regular hexagon as its shadow | COVERED by K/sketches/shadows.rs::a_cube_on_its_corner_has_a_regular_hexagon_as_its_shadow
+sketch_shadow | parts of a shadow that touch in a point hang together | COVERED by K/sketches/shadows.rs::parts_of_a_shadow_that_touch_in_a_point_hang_together
+sketch_shadow | a part fits straight into a pocket of its shadow | COVERED by K/sketches/shadows.rs::a_part_fits_straight_into_a_pocket_of_its_shadow
+sketch_shadow | parts that stand above each other a little apart keep their whole shadow | COVERED by K/sketches/shadows.rs::parts_that_stand_above_each_other_a_little_apart_keep_their_whole_shadow (Blood asks the private `mix_strands`, Rust `Drawing::filled`; both `Unclear`)
+sketch_shadow | the shadow of many equal parts is found at once | COVERED by K/sketches/shadows.rs::many_equal_parts_cast_one_shadow
+sketch_sheet | sheets become prisms and turned parts on any plane | COVERED by three tests together: K/engine/sheets.rs::sheets_become_prisms_and_turned_parts_on_any_plane (slant, full and quarter turn, CrossesAxis, Degenerate, OutOfReach), kernel/src/sheet/tests.rs::a_drawing_of_two_profiles_becomes_two_bodies (36 mm3, 2 shells, plane Xz), K/sweeps/lofts.rs::an_empty_place_beside_a_drawing_is_no_way_to_loft (Folded, where the first two and not the last two sheets share a plane: the same check in `Sheet::floors`). Volume of a frustum between sheets: K/sweeps/pairs.rs
+sketch_sheet | holes go through, stop at a depth or lean | COVERED by K/sweeps/punches.rs::holes_go_through_stop_at_a_depth_or_lean
+sketch_sheet | a flat face gives its outline back | only on try/curves: K/tests/sketches/sheets.rs::a_face_gives_its_outline_with_its_holes_back. See PATCH for a face along another axis and the ridge on it
+sketch_wire | flat wires in space become sheets with holes | COVERED by K/sketches/sheets.rs::flat_wires_in_space_become_sheets_with_holes (names the refusal of a wire there and back, Blood does not)
+sketch_wire | a drawing fits onto a face of any size | COVERED by K/sketches/sheets.rs::a_drawing_fits_onto_a_face_of_any_size
+blend | a blend around a post fills the volume of the formula | COVERED by K/fields/blend.rs::a_blend_around_a_post_fills_the_volume_of_the_formula
+blend | a blend around a turned post fills the volume of the formula | COVERED by the same Rust test
+blend | the filling follows the ball within 0.02 mm with cells of 0.3 mm | COVERED by K/fields/blend.rs::the_filling_follows_the_ball_within_a_fifteenth_of_a_cell
+blend | a small blend between crossing cylinders fills what the ball cannot reach | COVERED by K/fields/blend.rs::a_blend_between_crossing_cylinders_fills_what_the_ball_cannot_reach
+blend | a large blend between crossing cylinders fills what the ball cannot reach | COVERED by the same Rust test
+blend | a post with a blend prints without a problem | COVERED by bloodcad/tests/grid_checks.rs::a_post_with_a_blend_has_nothing_that_keeps_it_from_printing
+blend | a blend ends flush where both solids do | COVERED by kernel/src/field/blend/tests.rs::a_blend_ends_flush_where_both_solids_do (also counts the 4 lids)
+blend | blends meet in an inner corner without steps | COVERED by K/fields/blend.rs::blends_meet_in_an_inner_corner_without_steps
+blend | a gap that is too narrow for the ball fills up | COVERED by K/fields/blend.rs::a_gap_that_is_too_narrow_for_the_ball_fills_up
+blend | a solid from a field blends with an exact one | COVERED by K/fields/blend.rs::a_solid_from_a_field_blends_with_an_exact_one
+blend | a blend beside a leaning wall leaves no loose bits and keeps old cavities | COVERED by K/fields/blend.rs::a_blend_beside_a_leaning_wall_leaves_no_loose_bits_and_keeps_old_cavities
+blend | a cavity that a blend fills takes along what is loose in it | COVERED by kernel/src/field/blend/tests.rs::a_cavity_that_a_blend_fills_takes_along_what_is_loose_in_it
+blend | solids without a seam are refused or simply joined | COVERED by K/fields/blend.rs::solids_without_a_seam_are_refused_or_simply_joined
+rims | rounds on the rim of a slanted block ... | COVERED by S/rims.rs, same name (seed 1, 60 blocks, 0.7..1.3, off < 4e-3; at most 0 refusals, Blood 2)
+rims | rounds on the rim of a nearly upright block ... | COVERED by S/rims.rs, same name (seed 2, 0.98..1.02; at most 0 refusals, Blood 2)
+rims | rounds on the rim of a steep block ... | COVERED by S/rims.rs, same name (seed 3, 0.4..0.7; at most 1 refusal, Blood 6)
+corners | rounds of any size meet at the corners of a block | COVERED by S/edges.rs::rounds_of_any_size_meet_at_the_corners_of_a_block (seed 1, 0.2..5.0, 0 refused)
+corners | rounds of any size meet at the corners of a pocket | COVERED by S/edges.rs::rounds_of_any_size_meet_at_the_corners_of_a_pocket (seed 3, 0.5..3.0, 4)
+corners | rounds of one size meet where two bars cross | COVERED by S/edges.rs::rounds_meet_where_two_bars_cross (seed 4, 0.5..3.0, skew 40, 0)
+corners | rounds of any size meet where two bars cross | COVERED by the same Rust test (seed 5, 0.5..2.0, 2)
+corners | rounds of one size meet at the foot of a post | COVERED by S/edges.rs::rounds_meet_at_the_foot_of_a_post (seed 7, 0.5..2.0, 0)
+corners | rounds of any size meet at the foot of a post | COVERED by the same Rust test (seed 8, 0.5..2.0, 3)
+blends | blends of random turned solids stay closed and within their bounds | NEW S/fields.rs::blends_of_random_turned_solids_stay_closed_and_within_their_bounds
+blends | blends of more random turned solids stay closed and within their bounds | NEW S/fields.rs::blends_of_random_turned_solids_stay_closed_and_within_their_bounds
+blends | blends of random upright solids stay closed and within their bounds | NEW S/fields.rs::blends_of_random_upright_solids_stay_closed_and_within_their_bounds
+sweeps | random sweeps are right or refused with a place | COVERED by S/sweeps.rs::random_sweeps_are_right_or_refused_with_a_place (seeds 1..24, at least 14)
+sweeps | more random sweeps ... | COVERED by the same Rust test (25..48, 14)
+sweeps | even more random sweeps ... | COVERED by the same Rust test (49..72, 14)
+sweeps | random ducts have an even wall and one open passage | COVERED by S/sweeps.rs::random_ducts_have_an_even_wall_and_one_open_passage (1..16, 13)
+sweeps | random necks keep their passage or are refused | COVERED by S/sweeps.rs::random_necks_keep_their_passage_or_are_refused (1..60, 40)
+sweeps | necks that lost a side or a room stay right | COVERED by S/sweeps.rs::necks_that_lost_a_side_or_a_room_stay_right (the same 11 seeds, 6)
+sweeps | random bends that are too tight name a radius that works | COVERED by S/sweeps.rs::bends_that_are_too_tight_name_a_radius_that_works (1..24, 24)
+sweeps | sweeps that left points in one place stay right | COVERED by S/sweeps.rs::sweeps_that_were_wrong_or_refused_without_a_place_stay_right (187, 248, 855; least 0 in both)
+sweeps | a wall that was too thick beside a vanished round stays right | COVERED by the same Rust test (335; least 0 in both)
+sweeps | a wall stays even beside sharp corners of the path and of the outline | S/sweeps.rs; two of the six seeds are refused on purpose since 76e84e5b
+sweeps | a wall that bulges is not taken for one beside a corner | COVERED by S/sweeps.rs::the_judge_finds_a_wall_that_bulges_and_one_that_is_too_thin
+sweeps | sweeps that were refused without a place stay right | COVERED by S/sweeps.rs::sweeps_that_were_wrong_or_refused_without_a_place_stay_right (293, 423, 493; least 0 in both)
+sweeps | random springs are closed, as high as they say and as heavy as their wire | COVERED by S/sweeps.rs::random_springs_... (1..30, 27) and more_random_springs_... (31..60, 28), together 55 of 60 as in Blood
+sweeps | random pipes with branches have an opening for every arm and their whole wall | COVERED by S/sweeps.rs::random_pipes_have_an_opening_for_every_arm_and_their_whole_wall (1..24, 24)
+sweeps | a random pipe with rounded crotches has an opening for every arm | COVERED by S/sweeps.rs::random_pipes_with_round_crotches_have_an_opening_for_every_arm (3 and 4, both)
+sweeps | another random pipe with rounded crotches ... | COVERED by the same Rust test
+chains | a Boolean gives the same result when nothing is left out | S/chains.rs, same name, NEW in S/pairs.rs: 52 triangles for corner 380
+chains | pits one after the other in a round part ... | COVERED by S/cuts.rs::pits_one_after_the_other_in_a_round_part_come_out_the_same_when_nothing_is_left_out
+chains | a triangle whose corners all lie on one line ... | COVERED by S/chains.rs::a_triangle_whose_corners_all_lie_on_one_line_comes_out_as_when_nothing_is_left_out (same 5 seeds, steps 9, kept > 6)
+joint_lid | all tests | not wanted here: Rust has no joints yet, see functions that are missing
+
+
+8. PATCH FOR try/curves
+
+Applies to 3ca14f6e from the root of the repository.
+
+diff --git a/rust/crates/kernel/tests/sketches/scanned.rs b/rust/crates/kernel/tests/sketches/scanned.rs
+index 0ca09a91..8a922fc0 100644
+--- a/rust/crates/kernel/tests/sketches/scanned.rs
++++ b/rust/crates/kernel/tests/sketches/scanned.rs
+@@ -48,7 +48,13 @@ fn along(curves: &[Curve]) -> impl Iterator<Item = V2> {
+ 
+ #[test]
+ fn a_scanned_circle_comes_back_round() {
+-    let mut rolls = Rolls(5);
++    for seed in 0..8 {
++        a_scanned_circle_comes_back_round_with(seed);
++    }
++}
++
++fn a_scanned_circle_comes_back_round_with(seed: u64) {
++    let mut rolls = Rolls(seed * 911 + 5);
+     for (count, noise, most) in [(60, 0.05, 1.5), (400, 0.1, 0.8), (3000, 0.1, 0.4)] {
+         let points: Vec<V2> = (0..count)
+             .map(|i| toward(360.0 * f64::from(i) / f64::from(count)) * (20.0 + rolls.error(noise)))
+@@ -65,7 +71,13 @@ fn a_scanned_circle_comes_back_round() {
+ 
+ #[test]
+ fn a_scanned_outline_keeps_its_shape_and_makes_a_clean_solid() {
+-    let mut rolls = Rolls(3);
++    for seed in 0..8 {
++        a_scanned_outline_keeps_its_shape_and_makes_a_clean_solid_with(seed);
++    }
++}
++
++fn a_scanned_outline_keeps_its_shape_and_makes_a_clean_solid_with(seed: u64) {
++    let mut rolls = Rolls(seed * 77 + 3);
+     let truth = Loop::rounded_rectangle(60.0, 40.0, 8.0, RectanglePosition::default()).unwrap();
+     // 0.3 mm apart, with errors in all directions, so some points lie behind the one before
+     let mut points: Vec<V2> = Vec::new();
+@@ -106,7 +118,13 @@ fn wave(x: f64) -> f64 {
+ 
+ #[test]
+ fn open_rows_of_points_keep_their_ends() {
+-    let mut rolls = Rolls(11);
++    for seed in 0..8 {
++        open_rows_of_points_keep_their_ends_with(seed);
++    }
++}
++
++fn open_rows_of_points_keep_their_ends_with(seed: u64) {
++    let mut rolls = Rolls(seed * 1201 + 11);
+     let points: Vec<V2> = (1..=200)
+         .map(|i| {
+             let x = 0.2 * f64::from(i);
+@@ -144,7 +162,13 @@ fn open_rows_of_points_keep_their_ends() {
+ 
+ #[test]
+ fn a_measured_helix_comes_back_in_space() {
+-    let mut rolls = Rolls(7);
++    for seed in 0..8 {
++        a_measured_helix_comes_back_in_space_with(seed);
++    }
++}
++
++fn a_measured_helix_comes_back_in_space_with(seed: u64) {
++    let mut rolls = Rolls(seed * 313 + 7);
+     let points: Vec<V3> = (0..=300)
+         .map(|i| {
+             let (sin, cos) = sin_cos(0.04 * f64::from(i));
+@@ -221,7 +245,13 @@ fn the_curve_stays_as_close_as_the_noise_allows() {
+ 
+ #[test]
+ fn no_random_row_strays_further_than_its_noise() {
+-    let mut rolls = Rolls(1);
++    for seed in 0..8 {
++        no_random_row_strays_further_than_its_noise_with(seed);
++    }
++}
++
++fn no_random_row_strays_further_than_its_noise_with(seed: u64) {
++    let mut rolls = Rolls(seed * 509 + 1);
+     for count in 3..27 {
+         let size = pow(10.0, rolls.between(-1.0, 3.0));
+         let noise = (size * pow(10.0, rolls.between(-6.0, -1.5))).max(SPECK);
+diff --git a/rust/crates/kernel/tests/sketches/sheets.rs b/rust/crates/kernel/tests/sketches/sheets.rs
+index 1425ad50..414f054f 100644
+--- a/rust/crates/kernel/tests/sketches/sheets.rs
++++ b/rust/crates/kernel/tests/sketches/sheets.rs
+@@ -3,9 +3,9 @@
+ use std::f64::consts::PI;
+ 
+ use bloodcad_kernel::{
+-    Affine2, BoxPosition, Direction, Drawing, Loop, ORIGIN, Profile, PunchOptions,
+-    RectanglePosition, ShapeErrorKind, Solid, Tolerance, Triangle, TurnOptions, Wire, block, v2,
+-    v3,
++    Affine2, BoxPosition, CornerJoin, Direction, Drawing, Loop, ORIGIN, Plane, PlaneName, Profile,
++    PunchOptions, RectanglePosition, ShapeErrorKind, Solid, Tolerance, Triangle, TurnOptions, Wire,
++    block, v2, v3,
+ };
+ 
+ use crate::assert_near;
+@@ -132,3 +132,36 @@ fn a_drawing_moves_with_its_sheet() {
+     let w = &wide.wires()[0];
+     assert_near(w.length(), 4.0 * PI, 1e-9);
+ }
++
++#[test]
++fn a_ridge_stands_on_a_face_of_any_direction_inset_from_its_edges() {
++    let filled = |w, h, at| {
++        let l = Loop::rectangle(w, h, RectanglePosition::Center(at)).unwrap();
++        Drawing::from(Profile::new(l).unwrap())
++    };
++    let d = filled(8.0, 6.0, v2(0.0, 0.0))
++        .cut(&filled(2.0, 2.0, v2(1.0, 1.0)))
++        .unwrap();
++    let side = Plane::named(PlaneName::Zy, 3.0).unwrap();
++    let out = side.normal().vector();
++    let s = d.on(side).extrude(2.0, Tolerance::STANDARD).unwrap();
++    let outer: Vec<Triangle> = s
++        .triangles()
++        .filter(|&t| s.normal(t).unit().dot(out) > 0.999)
++        .collect();
++    let face = s.sheet(&s.choose_faces(&outer).unwrap()).unwrap();
++    assert_near(face.drawing().area(), 44.0, 1e-9);
++    assert_eq!(face.drawing().loops().count(), 2);
++    assert_near(face.plane().origin().dot(out), 5.0, 1e-9);
++    assert!(face.plane().normal().vector().dot(out) > 0.999999);
++    // material on the face, inset by 0.5 from all of its edges
++    let inset = face.drawing().offset(-0.5, CornerJoin::Round).unwrap();
++    let ridge = inset
++        .on(face.plane())
++        .extrude(1.0, Tolerance::STANDARD)
++        .unwrap();
++    let ridge = s.union(&ridge).unwrap();
++    let wanted = 88.0 + 7.0 * 5.0 - 9.0 + (4.0 - PI) * 0.25;
++    assert_near(ridge.volume(), wanted, 0.01);
++    assert_eq!(ridge.self_crossing(), Ok(None));
++}
