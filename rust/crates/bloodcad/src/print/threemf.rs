@@ -5,7 +5,7 @@ use std::io::{Cursor, Write as _};
 
 use bloodcad_kernel::{Bounds, V3, in_parallel};
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipWriter};
+use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use super::file::File;
 use super::material::Material;
@@ -406,11 +406,13 @@ impl<'a> Package<'a> {
     }
 }
 
-/// An archive without times, so that the same entries give the same bytes
+/// An archive without times and with one system named as its writer, whichever wrote it, so that
+/// the same entries give the same bytes
 fn zipped(entries: &[(&str, &str)]) -> zip::result::ZipResult<Vec<u8>> {
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
-        .last_modified_time(DateTime::default());
+        .last_modified_time(DateTime::default())
+        .system(System::Unix);
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, text) in entries {
         archive.start_file(*name, options)?;
@@ -462,4 +464,25 @@ fn push_body_name(out: &mut String, object: u32, id: &str, slot: &str) {
 
 fn transform(pose: Pose) -> String {
     pose.numbers().map(|n| trimmed(n, 12)).join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zipped;
+
+    /// Where the list at the end of an archive begins an entry
+    const LISTED: &[u8] = b"PK\x01\x02";
+
+    #[test]
+    fn an_archive_does_not_tell_which_system_wrote_it() {
+        let bytes = zipped(&[("a.txt", "one"), ("b/c.txt", "two")]).unwrap();
+        let writers: Vec<u8> = bytes
+            .windows(6)
+            .filter(|window| window.starts_with(LISTED))
+            .map(|window| window[5])
+            .collect();
+
+        // 3 stands for Unix, and Windows would write 0
+        assert_eq!(writers, [3, 3]);
+    }
 }

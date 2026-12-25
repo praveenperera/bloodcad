@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::disk::{There, hash, no_file, shown, there};
 use super::file::{File, is_plain_path};
-use super::held::Held;
+use super::held::{self, Held};
 use super::save::{RECORD, Record, STAGING, mixed};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::text::cut;
@@ -61,7 +61,7 @@ impl<'a> Reading<'a> {
     /// Never makes the folder, and gives nothing if it is not there. Refused when files of two
     /// designs can be in it
     pub(crate) fn of(folder: &'a Path) -> Result<Option<Self>> {
-        let opened = match fs::File::open(folder) {
+        let opened = match held::open(folder) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             opened => opened.map_err(|e| no_file(folder, "could not read it", &e))?,
         };

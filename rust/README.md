@@ -4,6 +4,10 @@ A geometry engine for parts that a 3D printer makes, a typed SDK on top of it, a
 compiler. A part is only written to a file after it was checked: closed, free of crossings, and with every size and
 gap that its model asks for.
 
+## Install
+
+[docs/install.md](docs/install.md) has one line that installs a release on Linux and macOS, and the way for Windows. There is no release yet.
+
 ## Build
 
 [rustup](https://rustup.rs) with the current stable Rust is all that you need.
@@ -41,5 +45,5 @@ bloodcad-stress -- skins all 1 1000`.
 | write a model in Rust | `cargo doc --open -p bloodcad`, the pages in `docs/`, and the models in `crates/models` |
 | judge a finished file | [crates/check/README.md](crates/check/README.md) |
 | compare the files of two engines | [crates/compare/README.md](crates/compare/README.md) |
-| change the engine | [DESIGN.md](DESIGN.md), which says what each crate holds |
+| change the engine, or make a release | [DESIGN.md](DESIGN.md), which says what each crate holds and how a release is made |
 | know what came from the engine in Blood | [PORTED.md](PORTED.md) and the pages that it links to |
