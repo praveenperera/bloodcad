@@ -48,7 +48,7 @@ const FAULTS: [Fault; 16] = [
         finder: PIECES,
         right: "change -= if self.near[other].leads(h) { c } else { -c };",
         wrong: "change += if self.near[other].leads(h) { c } else { -c };",
-        says: "left == right",
+        says: "has_even_lines",
     },
     Fault {
         name: "an edge goes on where it should end",

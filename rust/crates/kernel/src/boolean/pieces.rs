@@ -269,6 +269,11 @@ fn sum_of(seeds: std::ops::Range<u64>) -> Pieces {
                 continue;
             };
             // at once, as a surface with a piece too many can lead later steps around for hours
+            // a piece is turned only where rounding moved a point over a side, by less than a hair
+            assert!(
+                one.deep < 1e-8,
+                "a piece is turned: seed {seed}, {op:?}, {one:?}"
+            );
             let miss = [one.uncovered, one.miscounted];
             assert_eq!(
                 miss,
@@ -294,8 +299,6 @@ fn pieces_cover_a_cut_triangle_as_often_as_its_outline_does() {
     );
     let count = std::env::var("PIECES").map_or(75, |n| n.parse().unwrap());
     let all = sum_of(0..count);
-    // a piece is turned only where rounding moved a point over a side, by less than a hair
-    assert!(all.deep < 1e-8, "a piece is turned: {all:?}");
     assert_eq!(all.refused, 0, "{all:?}");
     assert!(
         all.pieces > 1000 && all.faces > 500 && all.holes > 20,
