@@ -6,7 +6,8 @@ gap that its model asks for.
 
 ## Install
 
-[docs/install.md](docs/install.md) has one line that installs a release on Linux and macOS, and the way for Windows. There is no release yet.
+[docs/install.md](docs/install.md) has one line for Linux and macOS, one for Windows, and the ways with Cargo and npm.
+There is no release yet.
 
 ## Build
 

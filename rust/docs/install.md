@@ -9,13 +9,21 @@ and nothing outside of it changes.
 | macOS 11 or newer | chips of Apple, Intel |
 | Windows 10 or newer | x86_64 |
 
-Until the first release is out, the installer says that it finds none. The [README](../README.md#build) says how to build the programs
-yourself, which is also the way for any other system.
+There are three ways to get them. Each gives the same command `feruscad`:
+
+| Way | Line | Needs |
+| --- | --- | --- |
+| a script | `curl ... \| sh` or `irm ... \| iex`, as below | nothing else |
+| [Cargo](#with-cargo) | `cargo install --locked feruscad-cli` or `cargo binstall feruscad-cli` | Rust |
+| [npm](#with-npm) | `npm i -g feruscad` or `npx feruscad` | Node 18 or newer |
+
+Until the first release is out, none of them finds anything. The [README](../README.md#build) says how to build the programs yourself,
+which is also the way for any other system.
 
 ## Linux and macOS
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/praveenperera/feruscad/master/rust/release/install.sh | sh
+curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh
 ```
 
 This takes the newest release into `~/.feruscad`. The [script](../release/install.sh) is short, so read it first if you like. It finds your
@@ -27,55 +35,46 @@ At the end it prints the line that makes your shell find the programs by their n
 Another version or folder goes at the end of the command:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/praveenperera/feruscad/master/rust/release/install.sh | sh -s -- --version 0.1.0 --to ~/tools/cad
+curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh -s -- --version 0.1.0 --to ~/tools/cad
 ```
 
 The folder has to be new or empty, or have an earlier version in it.
 
 ## Windows
 
-Paste this into PowerShell. It does the same by hand:
+Paste this into PowerShell:
 
 ```powershell
-& {
-    $program = "feruscad"
-    $repository = "https://github.com/praveenperera/feruscad"
-    $folder = "$HOME\.$program"
-
-    # the first thing that fails ends it
-    $ErrorActionPreference = "Stop"
-    $ProgressPreference = "SilentlyContinue"
-    $new = "$folder\.new"
-    if (Test-Path $new) { Remove-Item $new -Recurse -Force }
-    New-Item $new -ItemType Directory | Out-Null
-    try {
-        $from = "$repository/releases/latest/download"
-        Invoke-WebRequest "$from/SHA256SUMS" -OutFile "$new\SHA256SUMS" -UseBasicParsing
-        # a line has the checksum and the name of an archive
-        $pattern = "^([0-9a-f]{64})  ($program-[0-9A-Za-z.-]+-windows-x64\.zip)$"
-        $lines = @(Select-String -Path "$new\SHA256SUMS" -Pattern $pattern)
-        if ($lines.Count -eq 0) { throw "that release has nothing for Windows" }
-        if ($lines.Count -gt 1) { throw "that release has more than one archive for Windows" }
-        $wanted = $lines[0].Matches[0].Groups[1].Value
-        $name = $lines[0].Matches[0].Groups[2].Value
-        Invoke-WebRequest "$from/$name" -OutFile "$new\$name" -UseBasicParsing
-        if ((Get-FileHash "$new\$name" -Algorithm SHA256).Hash -ne $wanted) { throw "$name has another checksum. Nothing is installed" }
-        Expand-Archive "$new\$name" $new
-        $unpacked = "$new\$($name -replace '\.zip$')"
-        & "$unpacked\$program.exe" --version
-        if ($LASTEXITCODE -ne 0) { throw "$program does not run on this system. Nothing is installed" }
-        Move-Item "$unpacked\*" $folder -Force
-    } finally {
-        if (Test-Path $new) { Remove-Item $new -Recurse -Force }
-    }
-}
+irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1 | iex
 ```
 
-To call the programs by their names, add the folder to the search path of your account, and open a new window:
+The [script](../release/install.ps1) does the same as the one above, into `.feruscad` in your home, and keeps to the same rules. At the end it
+prints the line that adds the folder to the search path of your account. Another version or folder goes at the end of this one:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", "$HOME\.feruscad;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+& ([scriptblock]::Create((irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1))) -Version 0.1.0 -To C:\tools\cad
 ```
+
+## With Cargo
+
+```sh
+cargo binstall feruscad-cli          # takes the program out of the release
+cargo install --locked feruscad-cli  # builds it from its source
+```
+
+The first one needs [cargo-binstall](https://github.com/cargo-bins/cargo-binstall). The second one works on any system that Rust builds for.
+The compiler takes up to 6 GB for it, so add `-j 2` with little memory. The crates `feruscad-check` and `feruscad-view` have the programs that
+judge and draw finished files.
+
+## With npm
+
+```sh
+npm i -g feruscad
+npx feruscad check starter.fcad  # or without an install
+```
+
+npm takes the program for your system out of a package of its own, such as `@feruscad/linux-x64`. That is an optional dependency, so it is missing
+after an install with `--omit=optional`. No script runs at the install, so `--ignore-scripts`, `pnpm` and `bun` work too.
 
 ## Try it
 
@@ -89,11 +88,14 @@ feruscad export starter.fcad width=80mm --out box
 
 Look at `box/pictures/overview.png`, also open `box/viewer.html` in a browser, and then open `box/starter.3mf` in OrcaSlicer. [language.md](language.md) goes on from there.
 
-## Without the script
+## By hand
 
 Each [release](https://github.com/praveenperera/feruscad/releases) has an archive for each system, and `SHA256SUMS` with their checksums. Put
 both into one folder and compare them, on Linux with `sha256sum --check --ignore-missing SHA256SUMS`, and on macOS with
 `shasum -a 256 --check --ignore-missing SHA256SUMS`. Then unpack the archive wherever you want it.
+
+An archive has four programs: `feruscad`, and three more that judge, compare and draw finished files. The scripts put all of them into the folder.
+Cargo and npm only bring the first one.
 
 The programs are not signed. A browser marks what it downloads, and then macOS and Windows refuse to start them. After you compared the
 checksum, take the mark away with `xattr -dr com.apple.quarantine FOLDER` on macOS, or with `Unblock-File` for the archive on Windows before
@@ -103,8 +105,11 @@ A checksum that agrees tells that nothing broke on the way. It comes from the sa
 
 ## Update and remove
 
-Run the installer again for the newest release. The files that you put into the folder yourself stay there. To remove it all, delete the folder,
-and the line in the start file of your shell.
+Run the script again for the newest release. The files that you put into the folder yourself stay there. To remove it all, delete the folder,
+and the line in the start file of your shell or the folder in the search path of your account.
+
+`cargo install` and `cargo binstall` update it when they run again, and `cargo uninstall feruscad-cli` removes it. For npm these are
+`npm i -g feruscad@latest` and `npm rm -g feruscad`.
 
 On Windows an export also leaves an empty file in the temporary folder, whose name begins with `feruscad-` and ends with `.lock`. You can delete it
 while no export runs.

@@ -46,9 +46,31 @@ fn side_view() -> Result<Loop> {
 }
 ```
 
+## Install
+
+There is no release yet, so for now [build it](#build). From the first release on, each of these installs the command `feruscad`:
+
+```sh
+# Linux and macOS
+curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh
+
+# Windows, in PowerShell
+irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1 | iex
+
+# Cargo: builds it, or takes the finished program
+cargo install --locked feruscad-cli
+cargo binstall feruscad-cli
+
+# npm: installs it, or runs it without an install
+npm i -g feruscad
+npx feruscad
+```
+
+[rust/docs/install.md](rust/docs/install.md) has the supported systems, other versions and folders, and how to update or remove it.
+
 ## Build
 
-Build the CLI from `rust/` with stable Rust, or see [rust/docs/install.md](rust/docs/install.md) for install notes:
+Build the CLI from `rust/` with stable Rust:
 
 ```sh
 cd rust
@@ -87,6 +109,7 @@ Print checks and inspection test bed contact, first-layer stability, overhangs, 
 | Path | Contents |
 | --- | --- |
 | [rust/](rust/README.md) | Rust geometry kernel, typed `feruscad` SDK, `.fcad` language, CLI, proofs, and [rust/DESIGN.md](rust/DESIGN.md) |
+| [npm/](npm/README.md) | npm packages for the `feruscad` command, and the script that stages and publishes them |
 | [examples/](examples/README.md) | Runnable `.fcad` example models |
 | [editors/](editors/README.md) | Tree-sitter grammar, Zed extension, and TextMate grammar for `.fcad` |
 | [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md) | Agent skill for designing 3D-printed parts with FerusCAD |
