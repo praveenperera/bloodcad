@@ -8,9 +8,11 @@ use bloodcad_kernel::{
 mod printing {
     mod air;
     mod contact;
+    mod directions;
     mod edges;
     mod ledges;
     mod reach;
+    mod support;
 }
 
 /// From here a slicer supports what looks down

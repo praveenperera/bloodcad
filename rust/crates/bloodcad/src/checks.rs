@@ -75,7 +75,7 @@ fn count(n: usize) -> Quantity {
     Quantity::number(n as f64)
 }
 
-fn overhang_angle() -> OverhangAngle {
+pub(crate) fn overhang_angle() -> OverhangAngle {
     OverhangAngle::new(OVERHANG_DEGREES).expect("the angle is in range")
 }
 

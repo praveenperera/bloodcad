@@ -6,6 +6,7 @@
 mod air;
 mod bed;
 mod bridges;
+mod directions;
 mod grid;
 mod places;
 mod reach;
@@ -24,6 +25,10 @@ use crate::vector::{V2, V3, v2};
 
 pub use air::{AirStart, Growth};
 pub use bed::{BedFit, PrintRoom};
+pub use directions::{
+    BetterDirection, DirectionGain, DirectionRules, DirectionStep, DirectionTest, PrintDirection,
+    PrintDirections, PrintGoal,
+};
 pub use places::{HeldPoint, OverhangPlace, SMALL_OVERHANG};
 pub use reach::OverhangHold;
 
@@ -101,9 +106,13 @@ impl Solid {
     ///
     /// Short bridges count too, although they print without help
     pub fn overhang(&self, angle: OverhangAngle) -> f64 {
-        self.hanging(angle)
-            .into_iter()
-            .fold(0.0, |sum, t| sum + self.normal(t).len() / 2.0)
+        self.area_of(&self.hanging(angle))
+    }
+
+    fn area_of(&self, faces: &[Triangle]) -> f64 {
+        faces
+            .iter()
+            .fold(0.0, |sum, &t| sum + self.normal(t).len() / 2.0)
     }
 
     /// The faces that [`overhang`](Self::overhang) counts

@@ -7,8 +7,9 @@ use bloodcad_units::Quantity;
 use crate::answers::Answers;
 use crate::digest::Digest;
 use crate::name::Name;
+use crate::place::Direction;
 use crate::point::Point3;
-use crate::text::plain;
+use crate::text::{plain, way_id};
 
 /// What a check looks at
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,6 +53,9 @@ pub enum Subject {
     Overlap,
     /// A gap that the design asked for
     Clearance,
+    /// The way that a part slides to one side until it meets the other one, where the design asks
+    /// for the gap on it
+    SideGap,
     /// Whether a part lies on another one
     RestsOn,
     /// The way that a tail slides into its slot
@@ -90,6 +94,7 @@ impl Subject {
             Self::BodyWidth => "body-width",
             Self::Overlap => "overlap",
             Self::Clearance => "clearance",
+            Self::SideGap => "side-gap",
             Self::RestsOn => "rests-on",
             Self::Slide => "slide",
             Self::Fill => "fill",
@@ -130,6 +135,7 @@ impl Group {
             | Subject::BodyWidth
             | Subject::Overlap
             | Subject::Clearance
+            | Subject::SideGap
             | Subject::RestsOn
             | Subject::Slide
             | Subject::Fill => Self::Parts,
@@ -201,6 +207,12 @@ pub enum Detail {
     /// The second part goes this way before the gap is measured, as in `clearance:base+lid/0,0,2`.
     /// The numbers are in mm
     Pulled(Point3),
+    /// The direction in which a part rests or slides, as in `rests-on:lid+box/+x` or
+    /// `side-gap:box+lid/+x`
+    Way(Direction),
+    /// Both a move before the gap is measured and the direction to slide, as in
+    /// `side-gap:box+lid/0,0,2/+x`
+    PulledWay { pull: Point3, way: Direction },
 }
 
 impl fmt::Display for Detail {
@@ -211,6 +223,11 @@ impl fmt::Display for Detail {
             Self::Pulled(by) => {
                 let [x, y, z] = [by.x, by.y, by.z].map(|x| plain(x.in_mm()));
                 write!(f, "{x},{y},{z}")
+            }
+            Self::Way(way) => write!(f, "{}", way_id(way.0)),
+            Self::PulledWay { pull, way } => {
+                let [x, y, z] = [pull.x, pull.y, pull.z].map(|x| plain(x.in_mm()));
+                write!(f, "{x},{y},{z}/{}", way_id(way.0))
             }
         }
     }

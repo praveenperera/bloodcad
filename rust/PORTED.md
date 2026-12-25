@@ -79,9 +79,10 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `path_spline` | `path/spline.rs` | Ported |
 | `plane` | `plane.rs` | Ported. `Plane::facing` of the SDK turns a drawing in another way: its y goes up, and its x to the right on a level plane. In Blood a drawing for a lid lies a quarter off the ground, and no check sees that |
 | `primitive` | `primitive.rs` | Ported. An ellipsoid without an end is out of reach, and not too fine as in Blood. `box` is called `block`, since `box` is a reserved word |
-| `printing` | `printing.rs`, `printing/{places,bed}.rs`, `solid/bodies.rs`, `nearest.rs` | Changed: angles and layers are types that only hold good values, so a search cannot refuse them. `print_problems`, `support_volume` and `overhanging_faces` not yet |
+| `printing` | `printing.rs`, `printing/{places,bed,grid}.rs`, `solid/bodies.rs`, `nearest.rs` | Changed: angles and layers are types that only hold good values, so a search cannot refuse them. `support_volume` takes a piece of a face with one level below it whole, which is exact there. `print_problems` and `overhanging_faces` not yet |
 | `printing_air` | `printing/air.rs` | Ported |
 | `printing_crossing` | `tangle/line.rs` | Ported |
+| `printing_direction` | `printing/directions.rs`, `printing/directions/{better,choice,sides,steadiness,words}.rs` | Changed: the present way is kept beside the list, so it is never missing. The turn on the bed is part of `BedFit`. A part with no body on the bed has a margin of minus infinity and leans by -90 degrees, where Blood says plus infinity. Numbers without sense are refused as `BadNumber`. New: `better_print_direction` answers in a small part of the time whether another way is clearly better, from an estimate of the support |
 | `printing_overhang` | `printing/{grid,places,sets}.rs` | Ported |
 | `printing_reach` | `printing/{reach,bridges}.rs` | Ported |
 | `printing_unaided` | `printing/unaided.rs` | Ported |
@@ -102,7 +103,7 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. A text follows a line or a circle (`bend`), as in Blood |
 | `tolerance` | `tolerance.rs` | Ported |
 | `tree` | `tree.rs` | Changed: the row of boxes parts where its curve goes on to the next large cell, and not always in the middle. Boxes that lie apart come into different nodes, and a search finds the same |
-| `widest_ball` | `ball.rs` | Ported |
+| `widest_ball` | `ball.rs`, `ball/over.rs` | Ported. New: `ball_over` proves that no ball is wider than a limit. The check of a press fit asks it, as twelve places on each triangle miss half of the depth below a part that lies askew |
 
 `budget.rs`, `ids.rs`, `side.rs` and `threads.rs` have no file of their own in Blood. `package.blood` only
 describes the package, which `Cargo.toml` does here.
@@ -121,7 +122,6 @@ These files have no Rust code yet. They stand by what they are for.
 | --- | --- |
 | Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
-| Measuring and printing | `printing_direction` |
 
 ## What a part is told
 
@@ -133,6 +133,17 @@ These files of the package `kit` say how a part prints and what it is made of. T
 | `filament` (a body without one) | `part.rs` (`Body::new`, `Part::with_filament`) | Changed: a filament for a part whose bodies all have their own is taken and does nothing. Blood refuses it |
 | `filament` (`Body.painted`), `print/project` (`Body.painted`) | `part/paint.rs`, `print/paint.rs` | Changed: colors and filaments are compared where the body is made and not when it goes into a part, and a body that shows one color is a plain one. Under a relief, a filament whose faces are all gone goes with them, as there |
 | `split` (`prints`) | `part.rs` (`Part::with_prints`), `split/prints.rs` | Changed: more turns than pieces are refused. Blood leaves the rest out without a word |
+
+## How two parts fit
+
+What a design asks about two of its parts is in the package `kit`, and here in `require.rs` and `checks/fits.rs` of the crate `bloodcad`.
+
+| Blood | Rust | State |
+| --- | --- | --- |
+| `kit/sides`, `Sides` of `kit/design` | `Sides`, `PartFit::on_sides`, `checks/fits/sides.rs` | Changed: a side that nothing is proven about is `not_clear` instead of failed. Both do not pass. A part that is cut into pieces has a `side-gap` that is `not_supported` |
+| `PartName.body_at`, `Design.misnamed` of `kit/movement` | `FitSide`, `Part::body_at` in `require/side.rs`, `checks/fits/bodies.rs` | Changed: the point is looked up where it is written, and again by the design. A press fit takes only parts, so one between bodies cannot be written down. When rounding in a file moves the point out of the body, the answer is `not_clear`. An answer has the names of the parts, and tells the bodies in its text |
+| `Fit.Gap` below zero, of `kit/printer` | `PartFit::press_by`, `checks/fits/pressed.rs` | Changed: a class and an overlap are two calls, so a clearance has no number below zero. An overlap that is not larger than what it may be off is refused, as Blood passes parts 0.01 mm apart when it asks for an overlap of 0.01 mm. In a round hole the overlap is the one after printing, also when the model has a small gap, which Blood refuses unless the gap is larger than what it may be off. A model without any gap there is a press fit in both. That no place is deeper than the limit is proven, where Blood may find only half of the depth below a part that leans. When what two parts share cannot be computed, the answer is `not_clear`, where Blood takes them for 0 mm |
+| `Design.rests_on`, `RestOptions` of `kit/rests_on` | `PartFit::rests_on_with`, `RestOptions`, `checks/fits/rest.rs` | Same. A way that is not proven is `not_clear` instead of failed |
 
 ## A fault of Blood that Rust does not have
 

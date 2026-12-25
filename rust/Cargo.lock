@@ -235,6 +235,7 @@ dependencies = [
 name = "bloodcad-stress"
 version = "0.1.0"
 dependencies = [
+ "bloodcad",
  "bloodcad-check",
  "bloodcad-files",
  "bloodcad-kernel",

@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use bloodcad_kernel::trig::{sin, sin_cos};
 use bloodcad_kernel::{
-    Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, Drawing, FewerOptions,
-    FillRule, Font, FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap, Loop, Mesh,
-    ORIGIN, OverhangAngle, PatchOptions, Plane, PlaneName, Profile, RectanglePosition,
+    Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, DirectionRules, Drawing,
+    FewerOptions, FillRule, Font, FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap,
+    Loop, Mesh, ORIGIN, OverhangAngle, PatchOptions, Plane, PlaneName, Profile, RectanglePosition,
     RepairOptions, RoundOptions, Section, ShapeError, Skin, Solid, SurfaceOptions, Taper,
     TextOptions, TextureOptions, TextureSpan, Tolerance, V2, V3, WallSide, WallWay, Wire, cylinder,
     extrude, frame, loft, revolve, v2, v3,
@@ -638,6 +638,32 @@ const TASKS: &[Task] = &[
             let angle = OverhangAngle::new(45.0)?;
             Ok(Box::new(move || {
                 s.overhang_places(angle);
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "compare all ways up of a ball",
+        start: || {
+            let s = large_ball(200_000.0)?;
+            Ok(Box::new(move || {
+                s.print_directions(&DirectionRules::default())?;
+                Ok(())
+            }))
+        },
+    },
+    Task {
+        name: "find a better way up for a ball",
+        start: || {
+            let s = large_ball(200_000.0)?;
+            // it holds on wherever it lies, so all ways are measured
+            let rules = DirectionRules {
+                least_contact: 0.0,
+                least_lean: 0.0,
+                ..DirectionRules::default()
+            };
+            Ok(Box::new(move || {
+                s.better_print_direction(&rules, |_, area, _| Ok(Some(area)))?;
                 Ok(())
             }))
         },

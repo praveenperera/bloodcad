@@ -1,10 +1,11 @@
 //! The stretches of low edges that nothing holds from below or from the side
 
 use super::air::START_HEIGHT;
-use super::grid::{Facing, ON_BORDER, SupportGrid, WALL_TILT, height_on};
+use super::grid::{Facing, LOOK, ON_BORDER, SUPPORT_CELLS, SupportGrid, WALL_TILT, height_on};
 use super::places::SMALL_OVERHANG;
 use super::{LayerHeight, ON_BED, from_above};
 use crate::bounds::Bounds2;
+use crate::budget::Pace;
 use crate::curve::by_place;
 use crate::ids::{PointId, Table, Triangle};
 use crate::solid::Solid;
@@ -136,13 +137,17 @@ pub(super) struct Surroundings<'a> {
 }
 
 impl<'a> Surroundings<'a> {
-    pub(super) fn new(s: &'a Solid, up: &'a SupportGrid<'a>, layer: LayerHeight) -> Self {
-        Self {
+    pub(super) fn new<P: Pace>(
+        s: &'a Solid,
+        up: &'a SupportGrid<'a>,
+        layer: LayerHeight,
+    ) -> Result<Self, P::End> {
+        Ok(Self {
             s,
             up,
-            down: SupportGrid::new(s, Facing::Down),
+            down: SupportGrid::at_pace::<P>(s, Facing::Down, SUPPORT_CELLS)?,
             layer: layer.mm(),
-        }
+        })
     }
 
     fn is_inside(&self, at: V2, z: f64) -> bool {
@@ -151,40 +156,42 @@ impl<'a> Surroundings<'a> {
 
     /// Whether the layer that starts at a place grows out of something lower on one of its two
     /// sides. `side` is the way to one
-    fn holds_beside(&self, at: V3, side: V2) -> bool {
-        self.reaches_lower(at, side) || self.reaches_lower(at, side * -1.0)
+    fn holds_beside<P: Pace>(&self, at: V3, side: V2) -> Result<bool, P::End> {
+        Ok(self.reaches_lower::<P>(at, side)? || self.reaches_lower::<P>(at, side * -1.0)?)
     }
 
-    fn reaches_lower(&self, at: V3, side: V2) -> bool {
+    fn reaches_lower<P: Pace>(&self, at: V3, side: V2) -> Result<bool, P::End> {
         for i in 1..=SIDE_STEPS {
+            // both heights ask the faces above and those below
+            P::step(4 * LOOK)?;
             let there = v2(at.x, at.y) + side * (f64::from(i) * SIDE_STEP);
             // two edges of the same height do not hold each other
             if self.is_inside(there, at.z - START_HEIGHT) {
-                return true;
+                return Ok(true);
             }
             if !self.is_inside(there, at.z + self.layer) {
-                return false;
+                return Ok(false);
             }
         }
-        false
+        Ok(false)
     }
 
     /// The stretches of a way whose first layer joins nothing lower at its sides
-    fn unheld(&self, a: V3, b: V3) -> Vec<Stretch> {
+    fn unheld<P: Pace>(&self, a: V3, b: V3) -> Result<Vec<Stretch>, P::End> {
         let along = b - a;
         let flat = v2(along.x, along.y);
         let side = v2(along.y, -along.x) * (1.0 / flat.len());
         let count = (flat.len() / EDGE_STEP).ceil().max(1.0) as u64;
-        let is_held = |share: f64| self.holds_beside(a + along * share, side);
+        let is_held = |share: f64| self.holds_beside::<P>(a + along * share, side);
         // right at an end, the face that ends the way would count as beside it
         let inset = (END_INSET / flat.len()).min(0.25);
         let mut out = Vec::new();
         // where the stretch at hand began to be over air
-        let mut begun = if is_held(inset) { None } else { Some(0.0) };
+        let mut begun = if is_held(inset)? { None } else { Some(0.0) };
         let mut before = inset;
         for i in 1..=count {
             let at = (i as f64 / count as f64).min(1.0 - inset);
-            if is_held(at) == begun.is_none() {
+            if is_held(at)? == begun.is_none() {
                 before = at;
                 continue;
             }
@@ -192,7 +199,7 @@ impl<'a> Surroundings<'a> {
             let mut behind = at;
             for _ in 0..10 {
                 let half = (before + behind) / 2.0;
-                if is_held(half) == begun.is_none() {
+                if is_held(half)? == begun.is_none() {
                     before = half;
                 } else {
                     behind = half;
@@ -209,12 +216,16 @@ impl<'a> Surroundings<'a> {
             };
         }
         out.extend(begun.map(|from| Stretch { from, to: 1.0 }));
-        out
+        Ok(out)
     }
 
     /// Finds the stretches of an edge that nothing holds from below. Gives the lowest height at
     /// which something does
-    pub(super) fn bridges_along(&self, edge: LowEdge, out: &mut Vec<Bridge>) -> Option<f64> {
+    pub(super) fn bridges_along<P: Pace>(
+        &self,
+        edge: LowEdge,
+        out: &mut Vec<Bridge>,
+    ) -> Result<Option<f64>, P::End> {
         let Self { s, up, layer, .. } = *self;
         let [a, b] = edge.ends.map(|p| s.points()[p]);
         let along = b - a;
@@ -224,6 +235,7 @@ impl<'a> Surroundings<'a> {
         let mut borders: Vec<f64> = vec![0.0, 1.0];
         let way = Bounds2::around(from_above(a)).with(from_above(b));
         for l in up.cells_along(a, b).flat_map(|c| up.landings_in(c)) {
+            P::step(1)?;
             if !l.around.meets(way) {
                 continue;
             }
@@ -263,7 +275,7 @@ impl<'a> Surroundings<'a> {
         for h in held {
             if (h.from - done) * along.len() > ON_BORDER * 10.0 {
                 let (first, last) = (a + along * done, a + along * h.from);
-                for part in self.unheld(first, last) {
+                for part in self.unheld::<P>(first, last)? {
                     // an end that did not move stays exactly where it is
                     let start = if part.from == 0.0 {
                         done
@@ -292,6 +304,7 @@ impl<'a> Surroundings<'a> {
                         }
                         // between two borders the room is largest near an end. Both ends of a
                         // narrow gap count as covered by its sides
+                        P::step(3 * LOOK)?;
                         for at in [
                             from + 1e-6 * (to - from),
                             (from + to) / 2.0,
@@ -314,7 +327,7 @@ impl<'a> Surroundings<'a> {
             }
             done = done.max(h.to);
         }
-        lowest
+        Ok(lowest)
     }
 }
 

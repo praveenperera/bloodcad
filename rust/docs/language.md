@@ -500,6 +500,20 @@ Some shapes have no exact step. These work on a grid of cells:
 - `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
 - A part stands for its name in all of these. Give a rough `place:` where several places would be right
 
+A design also has to name how its parts meet, and `check` measures that in the finished object:
+
+- `cup.clearance(lid, gap: .Sliding, pulled: Z * 2mm)?` asks for the gap where the two are closest. A lid that lies on its box has none, so
+  `pulled` moves it first, far enough to clear its seat and short enough to stay in the gap
+- The closest place cannot tell whether the lid sits in the middle. `around: Z` also measures the way that it has to each of the four sides, and
+  `along: X` both ways along a direction. Every side has to keep the gap, and one without a wall to meet fails. On a slanted wall that way is longer
+  than the gap, and it may be told longer by what it takes the two to get 0.02 mm deep into each other
+- `lid.rests_on(cup)?` asks that the lid lies on the box, which no gap can tell. It may fall by 0.05 mm until the two meet, or by what `within`
+  says. A shelf that hangs on a hook leans on its bracket to the side too: `shelf.rests_on(bracket, down: X)?`
+- `block.press(pin)?` is for parts that go together with force. They overlap by what the printer needs, or by what `overlap: 0.05mm` says, and may
+  be off by `within`, 0.02 mm unless you say otherwise. In a `round_hole: true`, it is the overlap after the hole has printed too small
+- A part that prints in place, such as a hinge, has several bodies. `hinge.body_at((-20mm, 0mm, 2mm))?` names the one that has this point in it, and
+  goes where a part goes: `left.clearance(right, gap: 0.3mm)?`
+
 ## Plates
 
 A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.
@@ -520,6 +534,13 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - Pieces that print in one part need `pieces: 2` and a gap. `body_gap:` is the least one, a class such as `.Loose` or a length. Without it
   a sliding fit counts
 
+When a part would print clearly better another way up, a note in the report names the `print:` for it. The model can ask too:
+
+- `solid.print_directions(printer)?` compares ways to lay a part down. `.best` won, `.all` has every way, `.all[ways.present_at]` is how the part
+  lies now, and `.why` says what decided. `.is_worth_a_turn` tells whether `best` is clearly better than that
+- Each way has its `support`, `contact`, `height`, `lean` and more, and `lay` is the move for `print:`
+- `loads: [Z]` names where the part is pulled, and `goals: [.AlongLayers, .LeastSupport]` what counts first
+
 ## Filaments
 
 `filament(slot: 2, name: "blue", color: rgb(20, 40, 200))?` is what is loaded in a slot of the printer. A slot stands for one filament in all of a
@@ -530,7 +551,6 @@ without a filament takes the one of its part.
 Single faces can have a filament too. `solid.painted().with_color(white)?.with_face_color(faces().facing(Z), red)?` colors a shape, and
 `painted_body("tile", shape, [white_filament, red_filament])?` prints it. Each color needs the one filament with the same color, and the color of the
 whole shape is that of the inside. The slicer decides how deep the color of a face goes, so make letters a body of their own if that matters.
-
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of

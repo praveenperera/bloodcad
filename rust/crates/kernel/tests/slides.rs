@@ -3,7 +3,8 @@
 use std::f64::consts::SQRT_2;
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, Direction, ShapeErrorKind, Slide, SlideError, Solid, V3, block, v3,
+    Affine, BallOver, BoxPosition, Direction, PressedCorners, ShapeErrorKind, Slide, SlideError,
+    Solid, V3, block, v3,
 };
 
 /// A box between two places along each axis
@@ -157,6 +158,17 @@ fn told(shared: &Solid) -> f64 {
     shared.widest_ball(0.0, f64::INFINITY).unwrap().radius
 }
 
+/// Proves that the widest ball inside has this radius
+#[track_caller]
+fn assert_widest(shared: &Solid, radius: f64) {
+    let over = |r: f64| shared.ball_over(r, PressedCorners::Count).unwrap();
+    let found = over(radius - 1e-5);
+    assert!(matches!(found, BallOver::Found(_)), "{radius}: {found:?}");
+    let found = over(radius + 1e-5);
+    let is_proven = matches!(found, BallOver::Nowhere { most } if most < radius + 2e-5);
+    assert!(is_proven, "{radius}: {found:?}");
+}
+
 /// How much wider than the skin of two walls a ball is in the corner where they meet
 const TWO_WALLS: f64 = 2.0 * SQRT_2 / (1.0 + SQRT_2);
 
@@ -186,10 +198,8 @@ fn corners_between_pressed_walls_are_left_out() {
 }
 
 #[test]
-#[ignore = "the places on a large face are at most half of the way to its deep corner"]
 fn a_block_that_leans_is_told_as_deep_as_its_corner() {
     let ground = rest((-10.0, 10.0), (-10.0, 10.0), (-20.0, 0.0));
-    let mut off = Vec::new();
     for (x, y, deep) in [(0.75, 0.35, 0.05), (3.0, 2.0, 0.2)] {
         let lean = Affine::turn_x(x).then(Affine::turn_y(y));
         let block = rest((-5.0, 5.0), (-5.0, 5.0), (0.0, 5.0));
@@ -211,13 +221,11 @@ fn a_block_that_leans_is_told_as_deep_as_its_corner() {
         let set_down = lean.then(Affine::shift(v3(0.0, 0.0, -deep - low)));
         let block = block.moved(set_down).unwrap();
         let shared = shared_around(&ground, &block, set_down.point(inside), radius);
-        off.push((told(&shared) / radius, deep));
+        assert_widest(&shared, radius);
     }
-    assert!(off.iter().all(|x| x.0 > 0.99), "{off:?}");
 }
 
 #[test]
-#[ignore = "the places on a large face are at most three quarters of the way to its deep edge"]
 fn a_tapered_peg_is_told_as_deep_as_its_wide_end() {
     // it fits at the bottom and is 0.5 mm too wide on each side at the top
     let hole = rest((-20.0, 20.0), (-20.0, 20.0), (0.0, 5.0))
@@ -231,8 +239,7 @@ fn a_tapered_peg_is_told_as_deep_as_its_wide_end() {
     let radius = 0.5 / (0.1 + 1.01_f64.sqrt() + SQRT_2 / 2.0);
     let aside = 10.0 + radius / SQRT_2;
     let shared = shared_around(&hole, &peg, v3(aside, aside, 5.0 - radius), radius);
-    let found = told(&shared);
-    assert!(found > radius / TWO_WALLS, "{found} instead of {radius}");
+    assert_widest(&shared, radius);
 }
 
 #[test]
@@ -269,5 +276,33 @@ fn a_thin_wall_stops_a_thin_plate_between_two_looks() {
         let along = Direction::new(Affine::turn_z(20.0).vector(v3(1.0, 0.0, 0.0))).unwrap();
         let (travel, _) = stop(&turned(&part), &turned(&rail.union(&whole).unwrap()), along);
         assert_near(travel, way - plate, 0.02);
+    }
+}
+
+#[test]
+fn a_narrow_ledge_stops_a_lid_where_the_two_meet() {
+    // the lid covers so much of a ledge that is 3 mm wide, and the rest of it is in the air
+    let ledge = rest((0.0, 3.0), (0.0, 20.0), (0.0, 9.5));
+    let cup = rest((0.0, 40.0), (0.0, 30.0), (0.0, 20.0))
+        .cut(&rest((2.0, 38.0), (2.0, 28.0), (9.5, 30.0)))
+        .unwrap()
+        .cut(&rest((5.0, 35.0), (5.0, 25.0), (2.0, 30.0)))
+        .unwrap();
+    let down = Direction::Z.reversed();
+    for cover in [0.022, 0.03, 0.05, 0.08, 0.3, 1.0] {
+        // the search looks at places all along the way, and one of them may lie less behind where
+        // the two meet than the 0.02 mm that stop a part
+        for above in (0..200).map(|k| 2.4 + 0.0017 * f64::from(k)) {
+            let low = 9.5 + above;
+            let lid = rest((3.0 - cover, 23.0), (-1.0, 21.0), (low, low + 2.0));
+            let plug = rest((5.0 - cover, 34.0), (6.0, 24.0), (low, low + 2.0));
+            for (part, under) in [(&lid, &ledge), (&plug, &cup)] {
+                let (travel, place) = stop(part, under, down);
+                assert!(
+                    (travel - above).abs() <= 1e-3 && (place.z - 9.5).abs() <= 1e-3,
+                    "{cover} mm of it stop after {travel} of {above} mm, at {place:?}"
+                );
+            }
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use bloodcad_kernel::V3;
+use bloodcad_kernel::{Direction, V3};
 
 /// The most bytes of somebody else's text in a message
 const MOST_SHOWN: usize = 64;
@@ -73,4 +73,27 @@ pub(crate) fn point_text(p: V3) -> String {
 pub(crate) fn size_text(size: V3) -> String {
     let [x, y, z] = [size.x, size.y, size.z].map(plain);
     format!("{x} x {y} x {z} mm")
+}
+
+/// A direction for a person to read, such as +x for a world axis
+pub(crate) fn way_text(way: Direction) -> String {
+    let v = way.vector();
+    let along = [("x", v.x), ("y", v.y), ("z", v.z)];
+    match along.iter().find(|(_, share)| share.abs() > 1.0 - 1e-12) {
+        Some((name, share)) => format!("{}{name}", if *share > 0.0 { "+" } else { "-" }),
+        None => place_text(v),
+    }
+}
+
+/// The same without spaces or parentheses, for an answer ID
+pub(crate) fn way_id(way: Direction) -> String {
+    let v = way.vector();
+    let along = [("x", v.x), ("y", v.y), ("z", v.z)];
+    match along.iter().find(|(_, share)| share.abs() > 1.0 - 1e-12) {
+        Some((name, share)) => format!("{}{name}", if *share > 0.0 { "+" } else { "-" }),
+        None => {
+            let [x, y, z] = [v.x, v.y, v.z].map(|x| plain(settled(x)));
+            format!("{x},{y},{z}")
+        }
+    }
 }
