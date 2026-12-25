@@ -29,7 +29,12 @@ impl Search<'_, '_> {
     pub(super) fn add_cones(&mut self) {
         let t = self.t();
         for (id, f) in t.faces().numbered() {
-            let Surface::Cone { axis, hollow, .. } = f.surface() else {
+            let Surface::Cone {
+                axis,
+                degrees,
+                hollow,
+            } = f.surface()
+            else {
                 continue;
             };
             if !self.is_free(id) {
@@ -45,9 +50,9 @@ impl Search<'_, '_> {
             };
             let same: Vec<FaceId> = t.faces().ids().filter(is_same).collect();
             let faces = t.band_of(id, &same, axis);
-            let mut ends = self.rims.cone_ends(id, axis);
+            let mut ends = self.rims.cone_ends(id, axis, degrees);
             for &g in &faces {
-                let theirs = self.rims.cone_ends(g, axis);
+                let theirs = self.rims.cone_ends(g, axis, degrees);
                 if theirs.small.along < ends.small.along {
                     ends.small = theirs.small;
                 }

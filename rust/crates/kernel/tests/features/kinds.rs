@@ -144,10 +144,10 @@ fn a_cone_tells_how_much_of_a_turn_it_covers_and_its_pieces_count_once() {
             tip.clone(),
             "cone, 20 to 0 mm, 20 mm high, at (0, 0, 0) along z",
         ),
-        // the cut crosses the middle of a facet at the top, which lies 0.003 mm below the round
+        // the cut crosses the middle of a facet at the top, and the cone keeps its exact radius
         (
             whole.intersect(&corner).unwrap(),
-            "part of a cone, 20 to 9.993 mm, 90 degrees, 20 mm high, at (0, 0, 0) along z",
+            "part of a cone, 20 to 10 mm, 90 degrees, 20 mm high, at (0, 0, 0) along z",
         ),
         (
             tip.intersect(&corner).unwrap(),
@@ -156,7 +156,7 @@ fn a_cone_tells_how_much_of_a_turn_it_covers_and_its_pieces_count_once() {
         // half of 5 mm at the radius 10 of the foot is 14.5 degrees, twice on both sides
         (
             whole.cut(&slit).unwrap(),
-            "part of a cone, 20 to 9.99 mm, 302 degrees, 20 mm high, at (0, 0, 0) along z",
+            "part of a cone, 20 to 10 mm, 302 degrees, 20 mm high, at (0, 0, 0) along z",
         ),
     ] {
         assert_eq!(told(&s), [line]);

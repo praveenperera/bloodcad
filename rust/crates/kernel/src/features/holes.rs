@@ -147,7 +147,7 @@ impl Search<'_, '_> {
                     return plain;
                 }
                 // it can lead into the wall of the hole, or out of it
-                let ConeEnds { small, large } = self.rims.cone_ends(next, axis);
+                let ConeEnds { small, large } = self.rims.cone_ends(next, axis, degrees);
                 let narrows = (small.along - large.along) * axis.direction.vector().dot(way) > 0.0;
                 if narrows != (at == End::High) {
                     return self.countersink(w, next, degrees, at);

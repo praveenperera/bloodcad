@@ -158,6 +158,9 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
   taken as before
 - **A window with even sides keeps its size when a wall is cut into.** Blood goes by the middles of the walls, which a cut moves, so a
   coarse hole of 8 mm came out as 7.97 mm, or as a window with uneven sides
+- **A cut cone keeps its exact end radii.** Blood measures the small end from border points, so a cut through the middle of a facet pulls
+  the radius in by the chord sag (9.993 mm for a 10 mm end) and widens a conical chamfer that was cut across. Rust computes the radii from
+  the reach along the axis and the slope of the cone
 - **An opening whose walls a bar parts is listed once**, not once from each side
 - **A turned neighbor is measured.** Blood takes the distance from a rounded edge to a neighbor of the kind `Turned` as endless, so any
   such face passes. Rust measures its height over that surface

@@ -9,7 +9,7 @@ use crate::plane::{Axis, Direction};
 use crate::surface::Surface;
 use crate::surface::beside::AxisView;
 use crate::topology::{Edge, EdgeId, EdgeKind, Face, FaceId, Topology, VertexId, angle_between};
-use crate::trig::{atan2, cos, sin};
+use crate::trig::{atan2, cos, sin, tan};
 use crate::vector::{V3, v3};
 
 use super::NEAR;
@@ -512,33 +512,23 @@ impl<'t, 's> Rims<'t, 's> {
     }
 
     /// The outward and inward ends of a cone: the radius and the place along its axis
-    pub(super) fn cone_ends(&self, f: FaceId, axis: Axis) -> ConeEnds {
-        let mut small = AcrossAxis {
-            out: f64::INFINITY,
-            along: 0.0,
-        };
-        let mut large = AcrossAxis {
-            out: 0.0,
-            along: 0.0,
-        };
-        for &p in self.of(f).iter().flat_map(|r| self.edge(r).points()) {
-            let AxisView { out, along, .. } = axis.view(p);
-            if out < small.out {
-                small = AcrossAxis { out, along };
+    ///
+    /// Computed from the reach along the axis and the exact slope, so a Boolean split along a
+    /// circular chord cannot pull the small radius inward by the chord sag
+    pub(super) fn cone_ends(&self, f: FaceId, axis: Axis, degrees: f64) -> ConeEnds {
+        let Reach { low, high } = self.t.reach_along(&[f], axis);
+        let slope = tan(degrees * PI / 180.0);
+        let at = |along: f64| {
+            let along = along.max(0.0);
+            AcrossAxis {
+                out: along * slope,
+                along,
             }
-            if out > large.out {
-                large = AcrossAxis { out, along };
-            }
+        };
+        ConeEnds {
+            small: at(low),
+            large: at(high),
         }
-        // a whole cone has no rim at its tip
-        let tip = self.t.reach_along(&[f], axis).low;
-        if tip < 1e-3 && small.along > 1e-3 {
-            small = AcrossAxis {
-                out: 0.0,
-                along: 0.0,
-            };
-        }
-        ConeEnds { small, large }
     }
 
     /// Whether the surface of one of some faces goes on in another one
