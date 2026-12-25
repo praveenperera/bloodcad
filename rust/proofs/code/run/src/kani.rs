@@ -10,13 +10,14 @@ use color_eyre::eyre::{Result, bail};
 use crate::is_wanted;
 use crate::tools::{Said, said, target};
 
-/// The crates that have proofs, and their folders
-const CRATES: [(&str, &str); 5] = [
-    ("bloodcad-units", "units"),
-    ("bloodcad-kernel", "kernel"),
-    ("bloodcad-check", "check"),
-    ("bloodcad-files", "files"),
-    ("bloodcad", "bloodcad"),
+/// The crates that have proofs, and their folders. The last one is no member of the workspace
+const CRATES: [(&str, &str); 6] = [
+    ("bloodcad-units", "crates/units"),
+    ("bloodcad-kernel", "crates/kernel"),
+    ("bloodcad-check", "crates/check"),
+    ("bloodcad-files", "crates/files"),
+    ("bloodcad", "crates/bloodcad"),
+    ("bloodcad-proofs-real", "proofs/language/units/real"),
 ];
 
 /// What Kani says about one proof
@@ -41,11 +42,14 @@ impl Answer {
 
 /// Kani on some proofs of one crate
 pub fn kani(root: &Path, package: &str, proofs: &[String], built: &str) -> Result<Said> {
+    let Some((_, folder)) = CRATES.iter().find(|(name, _)| *name == package) else {
+        bail!("no folder is known for the proofs of {package}");
+    };
     let mut command = Command::new("cargo");
     command
-        .current_dir(root)
+        .current_dir(root.join(folder))
         .env("CARGO_TARGET_DIR", target(built))
-        .args(["kani", "-p", package, "-Z", "stubbing"]);
+        .args(["kani", "-Z", "stubbing"]);
     for proof in proofs {
         command.args(["--harness", proof]);
     }
@@ -109,7 +113,7 @@ fn proofs_in(folder: &Path) -> Result<Vec<String>> {
 pub fn run(root: &Path, names: &[String]) -> Result<usize> {
     let (mut count, mut bad) = (0, 0);
     for (package, folder) in CRATES {
-        let mut wanted = proofs_in(&root.join("crates").join(folder).join("src"))?;
+        let mut wanted = proofs_in(&root.join(folder).join("src"))?;
         wanted.retain(|n| is_wanted(n, names));
         if wanted.is_empty() {
             continue;

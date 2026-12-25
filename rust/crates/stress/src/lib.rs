@@ -25,6 +25,7 @@ pub mod laid;
 pub mod machined;
 pub mod mechanisms;
 pub mod pictures;
+pub mod repeated;
 pub mod shells;
 pub mod shown;
 pub mod skins;

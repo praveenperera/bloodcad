@@ -301,13 +301,14 @@ impl Checker<'_> {
             };
             let code = self.reals(a, b).map(|(a, b)| {
                 Code::new(move |machine: &mut Machine| {
-                    let (a, b) = (a.run(machine)?.get(), b.run(machine)?.get());
+                    let (one, other) = (a.run(machine)?, b.run(machine)?);
+                    let (a, b) = (one.get(), other.get());
                     let value = match operator {
                         Binary::Add => a + b,
                         Binary::Subtract => a - b,
                         Binary::Multiply => a * b,
                         Binary::Divide => a / b,
-                        _ => a.rem_euclid(b),
+                        _ => return one.remainder(other, span),
                     };
                     Real::new(value, span)
                 })

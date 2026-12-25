@@ -10,6 +10,7 @@ mod free;
 mod laid;
 mod parts;
 mod pictures;
+mod repeated;
 mod shells;
 mod sizes;
 mod skins;
@@ -46,6 +47,7 @@ pub use free::digest_free;
 pub use laid::digest_laid;
 pub use parts::digest_parts;
 pub use pictures::digest_picture;
+pub use repeated::digest_repeated;
 pub use shells::{digest_any_shells, digest_mixed, digest_shells};
 pub use sizes::digest_sizes;
 pub use skins::{
