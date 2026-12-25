@@ -100,6 +100,8 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
   bar of 160 mm, or refuses the very distance that a refusal named
 - **A sweep that swells past its outlines says where on its path.** Blood names the place on a straight upright surface that it bends
   afterwards, which the caller never sees
+- **Two equal round stops in a smooth sweep are not refused as too fine.** Rounding when turning one circle onto the other left a
+  tiny gap that divided the bend of the other stops into millions of twist steps; Blood has this fault too
 - More refusals carry a place, such as a guide that misses an outline
 
 ## Trimmed bodies

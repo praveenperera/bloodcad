@@ -199,6 +199,28 @@ fn the_skin_of_a_sweep_changes_from_stop_to_stop() {
             SurfaceSweepError::Sweep(SweepError::Mismatch)
         );
     }
+
+    // two equal circles before a smaller one swell past their radius, and rounding from turning
+    // the second circle onto the first must not look like a tight twist
+    let collar = stops(&[(circle(9.0), 0.0), (circle(9.0), 0.4), (circle(4.0), 1.0)]);
+    let err = FreeSurface::sweep_between(&collar, &line, &plain()).unwrap_err();
+    assert!(matches!(
+        err,
+        SurfaceSweepError::Surface(e) if matches!(e.kind, FreeformErrorKind::Bulges { by } if by > 0.1 && by < 2.0)
+    ));
+    let skin = FreeSurface::sweep_between(&collar, &line, &options(2.0)).unwrap();
+    let solid = sweep_between(
+        &collar,
+        &line,
+        SweepChange::Smooth { bulge: 2.0 },
+        &plain().solid(),
+    )
+    .unwrap();
+    assert_near(
+        solid_of(&skin).volume(),
+        solid.volume(),
+        0.005 * solid.volume(),
+    );
 }
 
 #[test]
