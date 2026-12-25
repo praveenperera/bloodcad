@@ -99,6 +99,8 @@ fn gap_above(p: V3, t: [V3; 3], way: V3, level: f64) -> f64 {
 /// The surface under a texture or a grip
 pub(in super::super) struct Rim {
     points: Vec<V3>,
+    /// Whether a point of the part lies on the surface
+    near: Table<PointId, bool>,
     /// For each face of the part, whether it has an edge in common with the surface
     beside: Table<FaceNumber, bool>,
 }
@@ -156,7 +158,19 @@ impl Rim {
             .filter(|(_, is_near)| **is_near)
             .map(|(p, _)| part.points()[p])
             .collect();
-        Self { points, beside }
+        Self {
+            points,
+            near,
+            beside,
+        }
+    }
+
+    pub(in super::super) fn is_beside(&self, face: FaceNumber) -> bool {
+        self.beside[face]
+    }
+
+    pub(in super::super) fn is_on_rim(&self, point: PointId) -> bool {
+        self.near[point]
     }
 
     /// Whether the part ends with a triangle: close to an open edge, and looking the way that the

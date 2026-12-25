@@ -3,14 +3,14 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use bloodcad::Budget;
+use bloodcad::{Budget, InputValue};
 use bloodcad_units::{Dimension, ParseError, Quantity};
 
 use super::{Checker, Faults, Told, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::ReadFile;
 use crate::kinds::{AnyCode, Code, Kind, Text, Variant};
-use crate::machine::{Limits, Machine, Real, Stop};
+use crate::machine::{Limits, Machine, Ran, Real, Stop};
 use crate::nearest::nearest;
 use crate::place::{Places, Variable, framed};
 use crate::source::Span;
@@ -112,9 +112,9 @@ impl ProgramInput {
         }
     }
 
-    /// Reads the text of a caller by the declared type and range. Gives the value, and the one text that stands for it, so that
-    /// `6cm` and `60mm` are the same size
-    pub(crate) fn parse(&self, text: &str) -> Result<(AnyCode, String), Box<Diagnostic>> {
+    /// Reads the text of a caller by the declared type and range. Gives the value, and what the report keeps of it, where `6cm`
+    /// and `60mm` are the same size
+    pub(crate) fn parse(&self, text: &str) -> Result<(AnyCode, InputValue), Box<Diagnostic>> {
         let name = &self.name;
         let bad = |expected: String, hint: String| {
             let message = format!("{name}={text} is no {}", self.ty);
@@ -170,8 +170,8 @@ impl ProgramInput {
                     return Err(outside(low, high));
                 }
                 // a bare zero has the dimension of the input, and a zero has no sign
-                let same = Quantity::new(value.get(), *dimension).to_string();
-                Ok((Kind::any(Code::constant(value)), same))
+                let same = Quantity::new(value.get(), *dimension);
+                Ok((Kind::any(Code::constant(value)), InputValue::Quantity(same)))
             }
             InputKind::Whole(low, high) => {
                 let value: i64 = text.trim().parse().map_err(|_| {
@@ -183,16 +183,21 @@ impl ProgramInput {
                 if !(*low..=*high).contains(&value) {
                     return Err(outside(low.to_string(), high.to_string()));
                 }
-                Ok((Kind::any(Code::constant(value)), value.to_string()))
+                Ok((Kind::any(Code::constant(value)), InputValue::Count(value)))
             }
-            InputKind::Truth => match text.trim() {
-                "true" | "on" | "yes" => Ok((Kind::any(Code::constant(true)), "true".into())),
-                "false" | "off" | "no" => Ok((Kind::any(Code::constant(false)), "false".into())),
-                _ => Err(bad(
-                    "true or false".into(),
-                    format!("write {name}=true or {name}=false"),
-                )),
-            },
+            InputKind::Truth => {
+                let is_on = match text.trim() {
+                    "true" | "on" | "yes" => true,
+                    "false" | "off" | "no" => false,
+                    _ => {
+                        return Err(bad(
+                            "true or false".into(),
+                            format!("write {name}=true or {name}=false"),
+                        ));
+                    }
+                };
+                Ok((Kind::any(Code::constant(is_on)), InputValue::Switch(is_on)))
+            }
             InputKind::Text(low, high) => {
                 let count = text.chars().count();
                 if !(*low..=*high).contains(&count) {
@@ -202,7 +207,7 @@ impl ProgramInput {
                 }
                 let (letters, span) = (text.to_string(), self.span);
                 let code = Code::new(move |machine| Text::new(machine, &letters, span));
-                Ok((Kind::any(code), text.into()))
+                Ok((Kind::any(code), InputValue::Text(text.into())))
             }
             InputKind::Choice(names) => {
                 let text = text.trim().trim_start_matches('.');
@@ -210,7 +215,7 @@ impl ProgramInput {
                 let found =
                     exact.or_else(|| names.iter().find(|(own, _)| own.eq_ignore_ascii_case(text)));
                 found
-                    .map(|(own, code)| (code.clone(), own.to_string()))
+                    .map(|(own, code)| (code.clone(), InputValue::Choice(own.to_string())))
                     .ok_or_else(|| {
                         let all = names
                             .iter()
@@ -453,8 +458,15 @@ impl Checker<'_> {
                 value = Some(code.run(&mut machine));
                 Ok(())
             });
-        for warning in machine.unanswered() {
-            let _ = self.tell(warning);
+        let ran = match &value {
+            Some(Ok(_)) => Ran::Through,
+            _ => Ran::UpToAnError,
+        };
+        for problem in machine.unanswered(ran) {
+            if problem.is_error() {
+                return Err(self.tell(problem));
+            }
+            let _ = self.tell(problem);
         }
         // the caller reads the declarations before any run, so nobody would see the line
         if let Some((place, _)) = machine.into_log().first() {

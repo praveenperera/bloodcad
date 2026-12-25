@@ -17,6 +17,7 @@ use super::shape::SPECK;
 use super::words::{BadFact, Parsed, Words};
 use crate::point::{Bounds, Point};
 use crate::text::brief;
+use crate::trig::sin_cos;
 
 /// All places, lines and ways of all lines together
 const MOST_SPOTS: usize = 3_000_000;
@@ -814,7 +815,7 @@ impl Words<'_> {
         if (c.is_flat || end.is_some()) && c.ranges.is_empty() {
             return Err(self.bad_at(at, "this needs `from` and `to`"));
         }
-        let (s, k) = (c.turned.unwrap_or(0.0) * PI / 180.0).sin_cos();
+        let (s, k) = sin_cos(c.turned.unwrap_or(0.0) * PI / 180.0);
         for (f, _) in &mut lines {
             *f = Frame {
                 u: f.u * k + f.v * s,

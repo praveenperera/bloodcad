@@ -141,6 +141,14 @@ impl Plane {
         Self(kernel::Plane::named(name, 0.0).expect("the ground is a plane"))
     }
 
+    /// The same at a height, as for the drawings of a [`loft`](crate::Solid::loft) that rises
+    pub fn level(height: Length) -> Result<Self> {
+        let name = kernel::PlaneName::Xy;
+        kernel::Plane::named(name, height.in_mm())
+            .step("plane")
+            .map(Self)
+    }
+
     /// A plane through a point that faces a direction
     ///
     /// The y of a drawing on it goes up, as on a wall, or as near to it as the plane allows. A level

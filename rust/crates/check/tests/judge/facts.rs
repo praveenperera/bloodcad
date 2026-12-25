@@ -102,10 +102,7 @@ fn a_wrong_fact_tells_what_is_there_instead() {
                 "wall 4 at 0 0 1.5",
                 "the wall is 3 mm at 0, 0, 1.5, from 0, 0, 0 to 0, 0, 3",
             ),
-            (
-                "wall min 3.5",
-                "a wall is only 3 mm thick at 0.267, -0.156, 1.5",
-            ),
+            ("wall min 3.5", "a wall is only 3 mm thick at 4, 0, 1.5"),
             (
                 "face at 0 0 4 facing z",
                 "no surface at 0, 0, 4. The nearest is 1 mm away, at 0, 0, 3",

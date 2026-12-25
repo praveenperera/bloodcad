@@ -149,7 +149,7 @@ impl<Q: Typed> From<Q> for Quantity {
 
 /// As a literal that [`Quantity::parse`] reads back, as in `2.5mm`
 ///
-/// Every value comes back as the same one
+/// Every finite value whose dimension has a unit comes back as the same one
 ///
 /// A dimension without a unit in the table prints its stored unit. A precision, as in `{:.2}`, rounds and drops zeros at the end
 impl fmt::Display for Quantity {

@@ -2,7 +2,9 @@
 
 use std::time::{Duration, Instant};
 
+use bloodcad::Printer;
 use bloodcad_lang::source::Source;
+use bloodcad_lang::{Job, Limits, run};
 
 use crate::model::{around, errors, run_with};
 
@@ -242,4 +244,37 @@ fn a_record_holds_as_many_values_as_a_tuple() {
         fields("b", 60)
     );
     assert_eq!(codes(cases), Vec::<String>::new());
+}
+
+#[test]
+fn many_requirements_take_no_longer_than_the_model_that_makes_them() {
+    let source = Source::new(
+        "example.bcad",
+        "//! An example
+
+fn build() -> Result<Design> {
+    let own = part(\"own\", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
+    let all = for i in 1..=60000 { volume_at_most(own, i * 1mm3)? }
+    design(parts: [own], requirements: for i in 0..59999 { all[i] })
+}
+",
+    );
+    let outcome = run(&Job {
+        source: &source,
+        sizes: &[],
+        printer: Printer::unmeasured(),
+        limits: Limits {
+            time: Duration::from_secs(10),
+            ..Limits::default()
+        },
+        read: &|_| unreachable!("the model names no file"),
+    });
+    let codes: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+    println!("60,000 requirements: {:?}", outcome.run_time);
+    assert_eq!(codes, ["lost_requirement"]);
+    assert!(
+        outcome.run_time < Duration::from_secs(10),
+        "{:?}",
+        outcome.run_time
+    );
 }

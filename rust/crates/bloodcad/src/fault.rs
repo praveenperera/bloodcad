@@ -154,6 +154,8 @@ codes! {
     Busy = "busy",
     /// A face or an edge was picked on another solid
     WrongSolid = "wrong_solid",
+    /// A point of a sketch was used in another sketch
+    WrongSketch = "wrong_sketch",
     /// No face, edge or corner fits the description
     NotFound = "not_found",
     /// More than one fits where one was asked for, or several are equally near
@@ -265,7 +267,7 @@ codes! {
     TooClose = "too_close",
     /// A mate joins two things that no mate can join
     BadMate = "bad_mate",
-    /// Mates want different places for one part, so nothing satisfies them all
+    /// Mates or rules want different places for one thing, so nothing satisfies them all
     Conflict = "conflict",
     /// Parts hang together, and nothing joins them to a part that stands still
     Loose = "loose",

@@ -283,7 +283,7 @@ impl Tool {
                 face,
                 normal: normal.unit(),
             };
-            if is_end(seen) || !self.goes_on(corners) {
+            if !self.goes_on(corners) || is_end(seen) {
                 continue;
             }
             strange += normal.len() / 2.0;

@@ -40,7 +40,7 @@ anything but the three axioms of Lean, and `sorry` is an error.
 | Products of dimensions form a commutative group, and a quotient takes back what a product did | `times_assoc`, `times_comm`, `times_none`, `times_inverse`, `over_undoes` |
 | Powers and roots follow their laws, and a dimension has one root at most | `power_add`, `power_mul`, `times_power`, `root_iff`, `root_unique`, `root_times` |
 | Brackets and the order of factors never change a type | `brackets_do_not_matter` |
-| No product or quotient turns an angle into a number or the other way round | `no_angle_from_none`, `angle_stays`, `angle_of_root` |
+| Products and quotients of values without an angle never have one. One angle, or a power of it, stays in the type beside such values, so `2mm * 90deg` is no `Length`. Only another angle takes it away, as in `30deg / 10deg` | `no_angle_from_none`, `angle_stays`, `angle_of_root` |
 | With the limit of 12, the checker agrees with the plain powers where it takes an expression, and refuses just when a step leaves the limit | `checked_iff`, `taken_alike`, `cube_is` |
 | Brackets can decide whether an expression is taken: `a * b / b` with `a: Length^12` is refused, `a * (b / b)` is not | `brackets_can_decide` |
 | With `*` and `/` alone that takes five values or more, as up to four with named types are always taken. A power such as `volume.squared()` counts as its factors | `four_fit`, `five_need_not_fit` |
@@ -79,7 +79,7 @@ None is open. Five are mended, and their tests keep it so:
 | Fault | Cure | Test |
 | --- | --- | --- |
 | Two values without names changed places when the type of the first parameter was wider: `tube(at, 3mm, 5mm)` with `inner: Option<Length>, outer: Length` made the 3 mm the outer one. A bare zero for `gap: Option<Length>, count: Int` went to `count` in the same way | a value without a name is taken only where exactly one parameter could take it | `two_lengths_do_not_change_places_without_a_word` |
-| `DrillHead.Counterbore(3mm, 4mm)` took its radius and its depth without names, and the other way round made another hole | the same, also for the first value | `the_step_for_a_screw_asks_for_names`, `no_call_takes_values_that_could_change_places_without_a_name` |
+| `DrillHead.Counterbore(3mm, 4mm)` took its radius and its depth without names, and the other way round made another hole | the same, also for the first value | `the_step_for_a_screw_asks_for_names`, `no_order_of_values_gives_another_call_without_a_word`, `no_call_takes_values_that_could_change_places_without_a_name` |
 | A literal was rounded two or three times, so `3in` was not `76.2mm`, and a range that ended at `3in` refused `76.2mm` | it is rounded once | `a_literal_is_the_nearest_number_to_what_it_says`, `the_end_of_a_range_is_in_it_in_every_unit` |
 | A zero with a sign printed as `0mm` and equaled it, but `atan2` gave -180 where 0 gives 180 degrees | no number of a model is a zero with a sign | `a_zero_has_no_sign` |
 | `a % b` gave `b` for a tiny negative `a` | it gives 0 | `a_rest_is_smaller_than_its_divisor` |
@@ -89,7 +89,8 @@ None is open. Five are mended, and their tests keep it so:
 - **Sound zeros that are refused.** `(0, 0) + (5mm, 5mm)`, `Some(0).or(5mm)`, `[0].concat([5mm])`, `-0` as a length, and a
   loop that starts with `sum = 0` and adds lengths. Each is told, with a place
 - **The first branch decides.** `if a { Some(1) } else { Some(0.5) }` is refused, and with its branches swapped it is taken
-- **`clamp`** takes its two ends in order without names, and with the larger one first it gives that one without a word
+- **Lists made in a call.** The checker finds out what a `for` holds after it has found its place. So `call(1, for i in 0..3 { 1mm * i })` may ask for a
+  name though only one parameter could take that list
 - **Small numbers.** Below about 2.5e-324 of the stored unit, half of the smallest number, a size is 0 without a word, as in `1e-400mm`. Texts and `dbg` show six places,
   so 1e-7 mm shows as 0
 - **Printing.** That every value with a unit reads back as itself is tested with random numbers, not proven. `dbg` and text show six
@@ -109,8 +110,9 @@ None is open. Five are mended, and their tests keep it so:
 | Test | Compares |
 | --- | --- |
 | `the_checker_takes_the_pairs_of_the_rules_and_no_others` | 64 places of the language, such as `+`, `<`, `min`, `atan2`, branches, lists, options, calls, records and loops, with all pairs of 20 types and a bare zero. That is 17,964 cases. The 2,994 that the rules take are also written with the type that they give, and with a wrong one |
-| `no_call_takes_values_that_could_change_places_without_a_name` | every call of the SDK with values that fit each other's places. 67 ask for a name, and the rest are on a list with a reason |
-| `a_bare_zero_…`, `no_step_gives_…`, `whole_numbers_…`, `brackets_decide_…` | the real interpreter with values that somebody wrote down |
+| `no_call_takes_values_that_could_change_places_without_a_name` | every call of the SDK with values that fit each other's places. More than 80 ask for a name, and the rest are on a list with a reason |
+| `no_order_of_values_gives_another_call_without_a_word` | 3,000 made-up calls of functions, records and cases, with 22 types and 42 values, in every order. No two orders that the checker takes give a parameter another value, and it takes just those that the rule in `src/orders.rs` takes. The checker of before the cure swaps values in 14 of them |
+| `a_bare_zero_…`, `no_step_gives_…`, `the_ends_of_a_clamp_…`, `whole_numbers_…`, `brackets_decide_…` | the real interpreter with values that somebody wrote down |
 | `the_compiler_takes_right_pairs_and_no_others` in `crates/units/tests/pairs.rs` | every sign between all 121 pairs of types of Rust, as the compiler sees it. It takes no wrong one, and lacks none whose result has a type |
 | `every_unit_has_the_size_…`, `a_literal_is_the_nearest_…` in `crates/units/tests/sizes.rs` | all 33 units with their definitions, and 20,000 literals of each but the radian with the nearest number |
 | `a_count_is_scaled_…`, `the_ends_of_the_numbers_…` there | 50,000 inches and feet from an `f64` between 2^-7 and 2^9 and back, ties, the largest and the smallest numbers, and texts with 700,000 places and more |
@@ -139,10 +141,11 @@ cargo test --manifest-path proofs/language/units/Cargo.toml
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- kani
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults lean
-cd proofs/language/units/lean && lake build
+(cd proofs/language/units/lean && lake build)
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults tests
 ```
 
 The first one builds the crate of the language, which takes some minutes and about 7 GB.
 `cargo run --manifest-path proofs/language/units/Cargo.toml -- pairs` prints how many pairs each place takes, and `ask FILE` what the
-language says to some lines.
+language says to some lines. `orders 25000 8 100` makes 25,000 calls in each of
+8 threads, which takes about a minute with `--release`.

@@ -1,5 +1,7 @@
 //! Shapes for the tests
 
+pub(crate) mod dents;
+
 use crate::mesh::Mesh;
 use crate::point::Point;
 
@@ -58,4 +60,33 @@ pub(crate) fn in_file(p: Point) -> Point {
         f64::from(p.y as f32),
         f64::from(p.z as f32),
     )
+}
+
+/// A body of rings of flat faces, as a finished ball is
+pub(crate) fn globe(rings: usize, around: usize, size: Point) -> Vec<[Point; 3]> {
+    let at = |i: usize, k: usize| {
+        let (up, turn) = (
+            std::f64::consts::PI * i as f64 / rings as f64,
+            2.0 * std::f64::consts::PI * (k % around) as f64 / around as f64,
+        );
+        let wide = if i == 0 || i == rings { 0.0 } else { up.sin() };
+        Point::new(
+            size.x * wide * turn.cos(),
+            size.y * wide * turn.sin(),
+            -size.z * up.cos(),
+        )
+    };
+    let mut out = Vec::new();
+    for i in 0..rings {
+        for k in 0..around {
+            let [a, b, c, d] = [at(i, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k)];
+            if i > 0 {
+                out.push([a, b, c]);
+            }
+            if i + 1 < rings {
+                out.push([a, c, d]);
+            }
+        }
+    }
+    out
 }

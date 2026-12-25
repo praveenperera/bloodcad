@@ -71,7 +71,7 @@ impl Tolerance {
     };
 
     /// `chord` is the largest gap between curve and facet in mm, `degrees` the largest turn per
-    /// facet of a circle
+    /// facet of a circle. A surface that curves both ways can be off by twice the chord
     ///
     /// An ellipse gets as many facets as a circle of its longer radius. It keeps the chord, and
     /// turns faster at its two tips

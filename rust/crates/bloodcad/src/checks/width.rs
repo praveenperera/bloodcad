@@ -149,23 +149,24 @@ impl Filed<'_> {
     /// It looks at them as they were made. Rounded points turn flat faces a little, and then they
     /// are in one plane no more
     pub(super) fn check_widths(&self, answers: &mut Vec<Answer>) {
-        let bodies = &self.piece.bodies;
+        let asked = self.piece.options.least_width.map(|x| x.in_mm());
+        // an asked limit is about the walls as modeled, not the narrower first layer; without one,
+        // the slicer's line width judges what actually prints
+        let bodies = match (asked, &self.piece.before) {
+            (Some(_), Some(before)) => &before.bodies,
+            _ => &self.piece.bodies,
+        };
         let is_only = bodies.len() == 1;
         answers.extend(bodies.iter().map(|b| Answer {
             detail: (!is_only).then(|| Detail::Body(b.name().clone())),
-            ..self.check_width(b, is_only)
+            ..self.check_width(b, asked, is_only)
         }));
     }
 
-    fn check_width(&self, lying: &Body, is_only: bool) -> Answer {
-        let asked = self.piece.options.least_width.map(|x| x.in_mm());
-        // a limit is about the wall, and a relief makes its first layer narrower on purpose. Without a
-        // limit the line of a slicer decides, which leaves out a first layer too narrow for it
-        let step = self.piece.before.as_ref();
-        let taken = step.map_or(0.0, |b| 2.0 * b.width.in_mm());
+    fn check_width(&self, lying: &Body, asked: Option<f64>, is_only: bool) -> Answer {
         let least = asked.map_or(Least::STANDARD, |x| Least {
             above: x,
-            on_bed: (x - taken).max(0.0),
+            on_bed: x,
         });
         let parts = [&self.piece.name];
         let limits = |x: f64| Some(Limits::AtLeast(mm(x)));

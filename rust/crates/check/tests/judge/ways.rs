@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use crate::asking::{cup, expect_right, expect_told, expect_wrong, lathe, shifted, told, wrongs};
 use crate::dice::Dice;
-use crate::shapes::{P, Shape, all, block, moved};
+use crate::shapes::{P, Shape, all, block, faces, moved, post};
 
 const CUBE: [f64; 3] = [10.0; 3];
 
@@ -47,7 +47,7 @@ volume 3300 to 4300",
             ),
             (
                 "free pin slide 0 0 -2",
-                "pin slide 0, 0, -2: pin runs into cup after 0.519 mm, at 3.742, -0.618, 2.995",
+                "pin slide 0, 0, -2: pin runs into cup after 0.517 mm, at 3.742, -0.618, 2.995",
             ),
             (
                 "free pin turn 360 around z 0 0 min 0.3",
@@ -230,7 +230,7 @@ fn a_turn_tells_how_close_it_comes_to_a_thin_nose() {
     );
     // a gap that is too small by a hair counts too
     let parts = [("arm", arm(1.099)), ("floor", floor_with_nose(91.7))];
-    let said = "arm and floor are 0.099 mm apart after 91.";
+    let said = "arm and floor are 0.1 mm apart after 91.";
     expect_told(
         &parts,
         "free arm turn 180 around z 0 0 min 0.1",
@@ -488,4 +488,134 @@ fn a_blade_on_its_way_meets_what_it_meets_at_fixed_places() {
         }
     }
     assert!(hits > 20 && misses > 10, "{hits} and {misses}");
+}
+
+#[test]
+fn posts_with_one_outline_do_not_go_into_each_other_unseen() {
+    // the lower edge of the upper post touches after 1 mm. Then both share a wedge of 45 degrees at one side, and the ball
+    // in it is 2 - sqrt(2) times as wide as it is deep. One of 0.02 mm fits at 0.0341 mm
+    for wide in [0.1, 0.2, 0.4, 3.0, 20.0] {
+        let parts = [
+            ("lower", post(wide, 0.0, false, 5.0)),
+            ("upper", post(wide, 6.0, true, 10.0 + 2.0 * wide)),
+        ];
+        expect_right(
+            &parts,
+            "free upper slide 0 0 -1
+free upper slide 0 0 -1.0165
+stopped upper slide 0 0 -1.0342 after 1.017",
+        );
+        for deep in [1.0342, 1.04, 1.044, 1.1] {
+            let slide = format!("upper slide 0 0 -{deep}");
+            let all = told(&parts, &format!("free {slide}"));
+            assert!(
+                all.contains(&format!("FAIL    1 free {slide}")),
+                "{wide}: {all}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_gem_in_a_plate_up_to_its_sharp_edge_is_not_a_touch() {
+    // four edges around, a tip above and one below. All of the lower half is in the plate. The plate's top cuts the lower
+    // faces right below the edges, where the upper faces leave no room for a ball that touches both
+    let around = [
+        [5.0, 0.0, 0.0],
+        [0.0, 5.0, 0.0],
+        [-5.0, 0.0, 0.0],
+        [0.0, -5.0, 0.0],
+    ];
+    let gem: Shape = (0..4)
+        .flat_map(|k| {
+            let (a, b) = (around[k], around[(k + 1) % 4]);
+            [[a, b, [0.0, 0.0, 2.0]], [b, a, [0.0, 0.0, -2.0]]]
+        })
+        .collect();
+    let plate = |top: f64| block([90.0, 80.0, 30.0], [-20.0, -25.0, top - 30.0]);
+    for (top, others) in [
+        (0.0, 0),
+        (0.00001, 0),
+        (0.0001, 0),
+        (0.0002, 0),
+        (0.01, 0),
+        // others of the same part only stand on the plate with their tips, and come first
+        (0.0, 3),
+        (0.0001, 3),
+    ] {
+        let standing = (1..=others).map(|k| shifted(&gem, [12.0 * f64::from(k), 0.0, 2.0 + top]));
+        let gems: Vec<Shape> = standing.chain([gem.clone()]).collect();
+        let parts = [("gem", all(&gems)), ("plate", plate(top))];
+        for line in [
+            "free gem slide 3 0 0",
+            "free gem slide 0 0 1.9",
+            "gap gem plate 0",
+        ] {
+            let all = told(&parts, line);
+            assert!(all.contains(&format!("FAIL    1 {line}")), "{top}: {all}");
+        }
+    }
+    expect_right(
+        &[("gem", gem), ("plate", plate(-2.0))],
+        "free gem slide 3 0 0
+free gem slide 0 0 1.9
+gap gem plate 0",
+    );
+}
+
+/// A leg of 1 by 1 mm that ends in a ridge of 90 degrees along y, 0.5 mm high
+fn ridged_leg(at: P) -> Shape {
+    let leg = block([1.0, 1.0, 5.5], [0.0, 0.0, 0.5]);
+    let ridge = faces(
+        &[
+            [0.0, 0.0, 0.5],
+            [1.0, 0.0, 0.5],
+            [0.5, 0.0, 0.0],
+            [0.0, 1.0, 0.5],
+            [1.0, 1.0, 0.5],
+            [0.5, 1.0, 0.0],
+        ],
+        &[
+            [0, 2, 1],
+            [3, 4, 5],
+            [0, 3, 5],
+            [0, 5, 2],
+            [1, 2, 5],
+            [1, 5, 4],
+        ],
+    );
+    // without the lid between them, which are the first two faces of a box
+    shifted(&all(&[leg[2..].to_vec(), ridge]), at)
+}
+
+#[test]
+fn a_touch_at_more_places_than_a_look_follows_is_not_told_as_free() {
+    // the ridge of each leg goes 0.0115 mm into the table. The ball in it is 2 (sqrt(2) - 1) times as
+    // wide, 0.0095 mm. That is a touch, but the faces beside one line of it do not show it
+    let table = block([200.0, 40.0, 5.0], [-10.0, -5.0, -5.0]);
+    let words = |posts: usize, line: &str| {
+        let legs =
+            (0..posts).map(|k| ridged_leg([2.0 * (k % 90) as f64, 2.0 * (k / 90) as f64, 1.0]));
+        let legs = all(&legs.collect::<Vec<_>>());
+        told(&[("table", table.clone()), ("legs", legs)], line)
+    };
+    let lines = "free legs slide 0 0 -1.0115
+stopped legs slide 0 0 -1.0115";
+    let few = words(4, lines);
+    assert!(few.contains("ok      1 free"), "{few}");
+    assert!(few.contains("nothing stops it"), "{few}");
+    let many = words(1100, lines);
+    assert!(many.contains("????    1 free"), "{many}");
+    assert!(many.contains("????    2 stopped"), "{many}");
+    assert!(many.contains("so many places"), "{many}");
+    // an overlap is one however many places there are
+    let deep = words(1100, "free legs slide 0 0 -1.03");
+    assert!(deep.contains("FAIL    1 free"), "{deep}");
+    // at rest a ball far below 0.01 mm counts, so nobody can say that a few only touch. Many are not even looked at
+    let gap = "gap legs table 0 when legs slide 0 0 -1.0115";
+    for (posts, is_too_many) in [(4, false), (1100, true)] {
+        let told = words(posts, gap);
+        assert!(told.contains("????    1 gap"), "{told}");
+        assert_eq!(told.contains("so many places"), is_too_many, "{told}");
+    }
 }

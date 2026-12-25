@@ -15,16 +15,6 @@ pub(super) enum Finding {
     Untold(String),
 }
 
-impl Finding {
-    pub(super) fn of(is_right: bool, said: String) -> Self {
-        if is_right {
-            Self::Right(said)
-        } else {
-            Self::Wrong(said)
-        }
-    }
-}
-
 /// The answer to a fact
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Verdict {
@@ -56,6 +46,14 @@ impl Found {
 
     pub(super) fn wrong(said: impl Into<String>) -> Self {
         Self::verdict(false, said)
+    }
+
+    pub(super) fn untold(said: impl Into<String>) -> Self {
+        Self {
+            verdict: Verdict::Untold,
+            said: said.into(),
+            notes: Vec::new(),
+        }
     }
 
     pub(super) fn verdict(holds: bool, said: impl Into<String>) -> Self {

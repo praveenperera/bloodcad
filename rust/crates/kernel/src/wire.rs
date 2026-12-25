@@ -133,13 +133,10 @@ impl Wire {
     pub(crate) fn chained(
         curves: impl IntoIterator<Item = SpaceCurve>,
     ) -> Result<Self, ShapeError> {
-        let mut chain: Vec<SpaceCurve> = Vec::new();
-        for c in curves {
-            let next = match chain.last() {
-                Some(last) => c.started_at(last.to_point()),
-                None => c,
-            };
-            chain.push(next);
+        // a list that is handed over is changed in place, without a second one
+        let mut chain: Vec<SpaceCurve> = curves.into_iter().collect();
+        for i in 1..chain.len() {
+            chain[i] = chain[i].started_at(chain[i - 1].to_point());
         }
         Self::checked(chain)
     }
@@ -358,27 +355,52 @@ impl Wire {
     /// The first wire keeps its way and others are turned round where needed. Where several wires
     /// could go on, the earliest one does, so wires that are in order stay so. Ends may be 0.00002 mm
     /// apart
-    pub fn joined(wires: &[Self]) -> Result<Self, ShapeError> {
-        let [first, rest @ ..] = wires else {
+    pub fn joined<'a>(wires: impl IntoIterator<Item = &'a Self>) -> Result<Self, ShapeError> {
+        let mut left: Vec<&Self> = wires.into_iter().collect();
+        if left.is_empty() {
             return Err(Nothing.into());
-        };
-        // wires after the first one, and those before it from its start backward
-        let mut after = vec![first.clone()];
-        let mut before: Vec<Self> = Vec::new();
-        let mut left: Vec<&Self> = rest.iter().collect();
+        }
+        let count = left.iter().map(|w| w.curves.len()).sum();
+        let first = left.remove(0);
+        // wires after the first one, and those before it from its start backward. Only the result is a
+        // copy of their curves, as all of them together can fill the memory
+        let mut after = vec![(first, Way::Onward)];
+        let mut before: Vec<(&Self, Way)> = Vec::new();
+        let (mut start, mut end) = (first.first_place(), first.last_place());
         while !left.is_empty() {
-            let end = after[after.len() - 1].last_place();
-            let start = before.last().unwrap_or(first).first_place();
-            if let Some(w) = next_wire(&mut left, end) {
-                after.push(w);
-            } else if let Some(w) = next_wire(&mut left, start) {
-                before.push(w.reversed());
+            if let Some((w, way)) = next_wire(&mut left, end) {
+                after.push((w, way));
+                end = w.far_place(way);
+            } else if let Some((w, way)) = next_wire(&mut left, start) {
+                before.push((w, way));
+                start = w.far_place(way);
             } else {
                 return Err(Apart.at(end));
             }
         }
-        let curves = before.iter().rev().chain(&after).flat_map(|w| &w.curves);
-        Self::chained(curves.copied())
+        let mut curves = Vec::with_capacity(count);
+        for (w, way) in before.into_iter().rev() {
+            match way {
+                Way::Onward => curves.extend(w.curves.iter().rev().map(|c| c.reversed())),
+                // turned round twice, as that shows in the last digits of the angles of an arc
+                Way::Backward => curves.extend(w.curves.iter().map(|c| c.reversed().reversed())),
+            }
+        }
+        for (w, way) in after {
+            match way {
+                Way::Onward => curves.extend_from_slice(&w.curves),
+                Way::Backward => curves.extend(w.curves.iter().rev().map(|c| c.reversed())),
+            }
+        }
+        Self::chained(curves)
+    }
+
+    /// Where the wire ends when it is run through this way
+    fn far_place(&self, way: Way) -> V3 {
+        match way {
+            Way::Onward => self.last_place(),
+            Way::Backward => self.first_place(),
+        }
     }
 
     /// The curves in order
@@ -501,19 +523,29 @@ impl Wire {
     }
 }
 
-/// Takes the first of the wires that are left with an end at the place, turned so that it starts
+/// Which way a wire is run through
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// From its start to its end
+    Onward,
+    /// From its end to its start
+    Backward,
+}
+
+/// Takes the first of the wires that are left with an end at the place, and the way in which it starts
 /// there
-fn next_wire(left: &mut Vec<&Wire>, at: V3) -> Option<Wire> {
+fn next_wire<'a>(left: &mut Vec<&'a Wire>, at: V3) -> Option<(&'a Wire, Way)> {
     let is_near = |p: V3| (p - at).len() <= MEET;
     let k = left
         .iter()
         .position(|w| is_near(w.first_place()) || is_near(w.last_place()))?;
     let w = left.remove(k);
-    Some(if is_near(w.first_place()) {
-        w.clone()
+    let way = if is_near(w.first_place()) {
+        Way::Onward
     } else {
-        w.reversed()
-    })
+        Way::Backward
+    };
+    Some((w, way))
 }
 
 /// `count` cubics that touch the Bezier curve of any degree at their ends, and how far they leave

@@ -8,7 +8,7 @@ use std::time::Instant;
 use color_eyre::Result;
 use color_eyre::eyre::{WrapErr, ensure, eyre};
 
-use crate::{Folders, TIES, lean, tie};
+use crate::{Folders, TIES, heard, lean, tie, words_of};
 
 /// What has to find a mistake
 #[derive(Clone, Copy)]
@@ -35,14 +35,20 @@ struct Fault {
 const PIECES: Finder = Finder::Tie(0);
 const EDITS: Finder = Finder::Tie(1);
 
-const FAULTS: [Fault; 14] = [
+/// The most memory of a test with a mistake in it, in KB
+const MEMORY: &str = "4000000";
+
+/// The most time that it computes for, in seconds
+const TIME: &str = "300";
+
+const FAULTS: [Fault; 18] = [
     Fault {
         name: "a crossing counts the wrong way for the triangle above it",
         file: "boolean/cross.rs",
         finder: PIECES,
         right: "change -= if self.near[other].leads(h) { c } else { -c };",
         wrong: "change += if self.near[other].leads(h) { c } else { -c };",
-        says: "left == right",
+        says: "has_even_lines",
     },
     Fault {
         name: "an edge goes on where it should end",
@@ -75,6 +81,40 @@ const FAULTS: [Fault; 14] = [
         right: "const BLOCKED: f64 = -1.0;",
         wrong: "const BLOCKED: f64 = 1.9;",
         says: "a piece is turned",
+    },
+    Fault {
+        name: "a piece is there twice",
+        file: "boolean/seams.rs",
+        finder: PIECES,
+        right: "clipper.clip(weave, SCANNED)?;",
+        wrong: "clipper.clip(weave, SCANNED)?;\n        let last = weave.corners.last().copied();\n        weave.corners.extend(last);",
+        says: "too many or too few pieces",
+    },
+    Fault {
+        name: "a hole is left out of its outline",
+        file: "clip.rs",
+        finder: PIECES,
+        right: "                self.bridge(corner, hole);\n",
+        wrong: "",
+        says: "too many or too few pieces",
+    },
+    // the number stays the same here, so that only the comparison with the outline can tell
+    Fault {
+        name: "a piece is there instead of another",
+        file: "boolean/seams.rs",
+        finder: PIECES,
+        right: "clipper.clip(weave, SCANNED)?;",
+        wrong: "clipper.clip(weave, SCANNED)?;\n        let last = weave.corners.len() - 1;\n        if n > 3 {\n            weave.corners[last] = weave.corners[last - 1];\n        }",
+        says: "pieces miss their outline",
+    },
+    // and these two cancel each other, so that only the number can tell
+    Fault {
+        name: "two pieces lie back to back for nothing",
+        file: "boolean/seams.rs",
+        finder: PIECES,
+        right: "clipper.clip(weave, SCANNED)?;",
+        wrong: "clipper.clip(weave, SCANNED)?;\n        if let Some(&[a, b, c]) = weave.corners.last() {\n            weave.corners.extend([[a, b, c], [a, c, b]]);\n        }",
+        says: "too many or too few pieces",
     },
     Fault {
         name: "a swapped edge gets the neighbors of the other side",
@@ -201,12 +241,26 @@ impl Copy {
                 Ok((is_good, format!("{said}\n{broken}")))
             }
             Finder::Tie(which) => {
-                let mut cargo = Command::new("cargo");
-                // a surface that a mistake opened can lead a walk around a point in circles
-                cargo
-                    .env("CARGO_TARGET_DIR", &self.built)
-                    .env("CARGO_PROFILE_DEV_DEBUG", "0");
-                tie(&mut cargo, &self.rust, TIES[which])
+                let words = words_of(TIES[which]);
+                let cargo = |program: &str| {
+                    let mut cargo = Command::new(program);
+                    cargo
+                        .current_dir(&self.rust)
+                        .env("CARGO_TARGET_DIR", &self.built)
+                        .env("CARGO_PROFILE_DEV_DEBUG", "0");
+                    cargo
+                };
+                let mut build = cargo("cargo");
+                let (is_built, said) = heard(build.args(&words[..4]).arg("--no-run"))?;
+                ensure!(is_built, "the copy cannot be built:\n{said}");
+                // a surface that a mistake opened can lead a walk around a point in circles, so the
+                // test gets no more than this. The compiler needs more memory, and has done its part
+                let limits = "ulimit -v $0 && ulimit -t $1 && shift && exec cargo \"$@\"";
+                let mut run = cargo("sh");
+                tie(
+                    run.args(["-c", limits, MEMORY, TIME]).args(words),
+                    &self.rust,
+                )
             }
         }
     }

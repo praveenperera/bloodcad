@@ -6,10 +6,11 @@ use super::rings::twist_steps;
 use super::shaped::MatchedRings;
 use super::smooth::SmoothWalls;
 use crate::affine::Affine;
+use crate::budget::Limit;
 use crate::bulge::{LOFT_BULGE, LoftReach, Ring};
 use crate::error::ShapeErrorKind::TooFine;
 use crate::region::Region;
-use crate::tolerance::{MOST_POINTS, Tolerance, whole_steps};
+use crate::tolerance::{MOST_POINTS, SPECK, Tolerance, whole_steps};
 use crate::vector::{V3, v3};
 
 /// How a profile changes between two stops of `sweep_between`
@@ -141,8 +142,9 @@ impl SweepOutline {
             // where outlines turn against each other from stop to stop, only the way between those
             // two needs more rings
             let high: Vec<V3> = w[1].iter().map(|p| v3(p.x, p.y, length * h)).collect();
-            // the change is faster at some place than on average
-            let speed = if far > 0.0 { own.rate * h / far } else { 1.0 };
+            // the change is faster at some place than on average. Between equal outlines there is only
+            // the rounding of the last digits, and as an average it would make any change look sudden
+            let speed = if far > SPECK { own.rate * h / far } else { 1.0 };
             let steps = whole_steps(twist_steps(&outline, &w[0], &high, tolerance, speed));
             if steps > MOST_POINTS {
                 return Err(TooFine.into());
@@ -164,9 +166,9 @@ impl SweepOutline {
     }
 
     /// Where smooth walls swing past the outlines of the stops by more than allowed
-    pub(super) fn swing_past(&self, allowed: f64) -> Option<SwingPast> {
+    pub(super) fn swing_past(&self, allowed: f64) -> Result<Option<SwingPast>, Limit> {
         let Course::Smooth(_) = self.course else {
-            return None;
+            return Ok(None);
         };
         // the height tells the share of the way, and rises evenly
         let rings: Vec<Vec<V3>> = self
@@ -187,12 +189,12 @@ impl SweepOutline {
         let walls = SmoothWalls::at_stops(rings.clone(), self.way.clone());
         for k in 0..rings.len() - 1 {
             let poles = walls.poles(k);
-            reach.look(poles.each_ref().map(Vec::as_slice), false, allowed);
+            reach.look(poles.each_ref().map(Vec::as_slice), false, allowed)?;
         }
-        reach.beyond(allowed).map(|worst| SwingPast {
+        Ok(reach.beyond(allowed).map(|worst| SwingPast {
             share: worst.at.z.clamp(0.0, 1.0),
             by: worst.by,
-        })
+        }))
     }
 
     /// The outline at a share of the way

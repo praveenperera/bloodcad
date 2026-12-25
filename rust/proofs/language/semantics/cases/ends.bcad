@@ -1,0 +1,133 @@
+//# case blend
+//# expect design
+//! Two boxes with a round seam
+
+fn build() -> Result<Design> {
+    let foot = box(width: 12mm, depth: 12mm, height: 4mm, center: (0mm, 0mm, 2mm))?
+    let post = cylinder(radius: 3mm, height: 10mm, at: (0mm, 0mm, 0mm))?
+    design(parts: [part("post", foot.blend(post, radius: 1.5mm)?)?])
+}
+
+//# case lattice
+//# expect design
+//! A block with a lattice inside
+
+fn build() -> Result<Design> {
+    let block = box(width: 12mm, depth: 12mm, height: 12mm, center: (0mm, 0mm, 6mm))?
+    let inside = lattice(.Gyroid, period: 8mm, wall: 1mm)?
+    design(parts: [part("block", block.infilled(inside, wall: 1.2mm, cell: 0.5mm)?)?])
+}
+
+//# case grid
+//# expect design
+//! A ball out of distances
+
+fn build() -> Result<Design> {
+    let ball = implicit_sphere(radius: 6mm)?.to_solid(cell: 0.6mm)?
+    design(parts: [part("ball", ball)?])
+}
+
+//# case rounds
+//# expect design
+//! A plate with a post, rounds and a chamfer
+
+fn build() -> Result<Design> {
+    let plate = box(width: 30mm, depth: 20mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?
+    let post = cylinder(radius: 4mm, height: 12mm, at: (0mm, 0mm, 0mm))?.named("post")?
+    let part = plate.join(post)?.fillet(edges().straight().along(Z), radius: 3mm)?
+    let part = part.fillet(edges().round().concave().with_radius(4mm), radius: 2mm)?
+    let part = part.chamfer(edges().beside(faces().named("post")).beside(faces().facing(Z)).convex(), size: 1mm)?
+    design(parts: [part("post", part)?])
+}
+
+//# case room-for-a-round
+//# expect design
+//! The largest round that fits
+
+fn build() -> Result<Design> {
+    let plate = box(width: 30mm, depth: 20mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?
+    match plate.fillet_room(edges().along(Z), most: 30mm)? {
+        .Limited(radius, ..) => design(parts: [part("plate", plate.fillet(edges().along(Z), radius: radius / 2)?)?])
+        .Enough => Err(fault("a round of 30 mm does not fit"))
+    }
+}
+
+//# case walls
+//# expect design
+//! A box with a wall, a larger and a thicker one
+
+fn build() -> Result<Design> {
+    let block = box(width: 20mm, depth: 16mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let open = block.shell(open: faces().facing(Z), wall: 2mm)?
+    let grown = block.offset(0.5mm)?.moved((30mm, 0mm, 0.5mm))?
+    let long = block.move_faces(faces().facing(Z), distance: 5mm)?.moved((60mm, 0mm, 0mm))?
+    let any = any_shell(block, open: faces().facing(Z), wall: 2mm)?.solid.moved((90mm, 0mm, 0mm))?
+    design(parts: [part("open", open)?, part("grown", grown)?, part("long", long)?, part("any", any)?])
+}
+
+//# case holes
+//# expect design
+//! Holes that are found, filled and drilled again
+
+fn build() -> Result<Design> {
+    let plate = box(width: 40mm, depth: 20mm, height: 6mm, center: (0mm, 0mm, 3mm))?
+    let drill = cylinder(radius: 2mm, height: 10mm, at: (0mm, 0mm, -2mm))?
+    let drilled = plate.cut_all([drill.moved((-10mm, 0mm, 0mm))?, drill.moved((10mm, 0mm, 0mm))?])?
+    let holes = drilled.find_features(features().holes().through().with_radius(2mm))?
+    ensure(holes.len() == 2, "a hole is gone")?
+    design(parts: [part("plate", drilled.without_faces(faces().cylinder().with_radius(2mm))?)?])
+}
+
+//# case loft
+//# expect design
+//! A neck on a foot
+
+fn build() -> Result<Design> {
+    let foot = rounded_rectangle(width: 22mm, height: 16mm, radius: 5mm)?.on(GROUND)
+    let neck = circle(radius: 5mm)?.on(plane(at: (0mm, 0mm, 25mm), facing: Z)?)
+    design(parts: [part("bottle", loft([foot, neck], start: .Along(Z), end: .Along(Z))?.filled()?)?])
+}
+
+//# case lighter
+//# expect design
+//! A ball with fewer triangles
+
+fn build() -> Result<Design> {
+    let ball = sphere(radius: 8mm, center: (0mm, 0mm, 8mm))?
+    design(parts: [part("ball", ball.with_fewer_triangles(within: 0.1mm)?.solid)?])
+}
+
+//# case gears
+//# expect design
+//! Two gears
+
+fn build() -> Result<Design> {
+    let small = gear(teeth: 18, module: 1.5mm, backlash: 0.2mm, thickness: 5mm, bore: 4mm)?
+    let large = small.mate(teeth: 20)?
+    let place = small.mesh(large)?.place
+    design(parts: [part("small", small.solid())?, part("large", large.solid().moved(place)?)?])
+}
+
+//# case frame
+//# expect design
+//! Bars from point to point
+
+fn build() -> Result<Design> {
+    let top = (0mm, 0mm, 20mm)
+    let feet = [(10mm, 0mm, 0mm), (-10mm, 8mm, 0mm), (-10mm, -8mm, 0mm)]
+    let bars = for foot in feet { bar(foot, top, radius: 1.5mm) }
+    design(parts: [part("frame", frame(bars)?)?])
+}
+
+//# case repair
+//# expect design
+//! A block from a file
+
+/// A block that lacks a triangle
+input scan: File = "cases/open.stl"
+
+fn build() -> Result<Design> {
+    let mesh = scan.read_stl(unit: .Millimeter)?.parts()[0]
+    let cells = mesh.voxel_repaired(cell: 0.5mm)?
+    design(parts: [part("block", mesh.repaired(close_holes: 20mm)?.solid)?, part("cells", cells.moved((20mm, 0mm, 0mm))?)?])
+}

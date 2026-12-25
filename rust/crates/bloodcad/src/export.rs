@@ -178,7 +178,7 @@ impl Verified {
         files.push(order.file()?);
         // it lists all others, so it comes last. Pictures follow it, since one that is not written
         // would make it wrong
-        files.push(report::file(self.design(), report, &project, &files)?);
+        files.push(report::file(self, report, &project, &files)?);
         Ok(files)
     }
 
@@ -209,7 +209,15 @@ impl Piece {
             [_] => self.options.pieces.try_into().ok(),
             _ => None,
         };
-        let mesh = Mesh::of(b.solid().kernel()).map_err(|e| {
+        let solid = b.solid().kernel();
+        let made = match b.by_filament() {
+            Some(sorted) => print::Body::painted(b.name().into(), solid, &sorted, pieces),
+            None => Mesh::of(solid).map(|mesh| {
+                let material = b.filament().map(Into::into);
+                print::Body::new(b.name().into(), mesh, material, pieces)
+            }),
+        };
+        made.map_err(|e| {
             if e.code == FaultCode::OverBudget {
                 return e;
             }
@@ -219,9 +227,7 @@ impl Piece {
             );
             let subject = format!("part {}, body {}", self.name, b.name());
             Fault::new(e.code, subject, reason)
-        })?;
-        let material = b.filament().map(Into::into);
-        Ok(print::Body::new(b.name().into(), mesh, material, pieces))
+        })
     }
 
     /// Its bodies as one part of a project

@@ -183,6 +183,7 @@ fn flush_faces_stay_with_the_first_solid_even_if_only_a_move_of_the_second_one_l
     let c = case(Family::Corner, 380);
     let s = c.p.cut(&c.q).unwrap();
     assert!((s.volume() - 3.0).abs() < 1e-4, "{}", s.volume());
+    assert_eq!(s.triangle_count(), 52);
     let v = judged(Family::Corner, 380);
     assert_eq!((v.too_thin, v.misnamed), (0, 0));
 }

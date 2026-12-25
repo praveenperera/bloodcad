@@ -155,8 +155,7 @@ theorem brackets_do_not_matter (s t : Tree)
 /-- An angle, and what has no angle in it -/
 def angle : Dim := ⟨0, 0, 0, 0, 1⟩
 
-/-- **An angle never turns into a number on the way.** Values without an angle give one without, by any products and quotients, so
-`2mm * 90deg` is no length -/
+/-- **No angle comes from values without one**, by any products and quotients -/
 theorem no_angle_from_none (t : Tree) (above : ∀ d ∈ t.parts.1, d.angle = 0) (below : ∀ d ∈ t.parts.2, d.angle = 0) :
     t.type.angle = 0 := by
   have none_of (ds : List Dim) (h : ∀ d ∈ ds, d.angle = 0) : (all ds).angle = 0 := by
@@ -167,7 +166,7 @@ theorem no_angle_from_none (t : Tree) (above : ∀ d ∈ t.parts.1, d.angle = 0)
       have := h d (by simp); have := ih fun e he => h e (by simp [he]); omega
   rw [type_is]; simp only [Dim.over, none_of _ above, none_of _ below]; omega
 
-/-- A power of an angle beside anything without one is free of angles only for the power zero -/
+/-- **An angle stays beside values without one.** Only its power zero is free of angles, so `2mm * 90deg` is no length -/
 theorem angle_stays (d : Dim) (n : Int) (plain : d.angle = 0) : (d.times (angle.power n)).angle = 0 ↔ n = 0 := by
   simp only [Dim.times, Dim.power, angle, plain]; omega
 

@@ -5,6 +5,7 @@ mod edges {
     mod chosen;
     mod corners;
     mod crossings;
+    mod ends;
     mod faces;
     mod foot;
     mod openings;

@@ -1,0 +1,80 @@
+//# case tuple
+//# expect error lost_requirement 5:11
+//! A model
+
+fn lid() -> Result<(Part, Requirement)> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    (own, volume_at_most(own, 1cm3)?)
+}
+
+fn build() -> Result<Design> {
+    let (own, _) = lid()?
+    design(parts: [own])
+}
+
+//# case underscore-in-a-loop
+//# expect error lost_requirement 6:15
+//! A model
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=2 {
+        let own = part("lid-{i}", box(width: 20mm, depth: 20mm, height: 10mm, center: (i * 30mm, 0mm, 5mm))?)?
+        (own, volume_at_most(own, 1cm3)?)
+    }
+    design(parts: for (own, _) in all { own })
+}
+
+//# case underscore-in-one-loop-and-a-name-in-another
+//# expect error lost_requirement 6:15
+//! A model
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=2 {
+        let own = part("lid-{i}", box(width: 20mm, depth: 20mm, height: 10mm, center: (i * 30mm, 0mm, 5mm))?)?
+        (own, volume_at_most(own, i * 3cm3)?)
+    }
+    let limits = for (_, limit) in all { limit }
+    design(parts: for (own, _) in all { own }, requirements: [limits[1]])
+}
+
+//# case failed-lid-behind-an-underscore
+//# expect error lost_requirement 8:41
+//# expect dbg match side.limit { Some(_) => "limited", None => "free" } = limited
+//# expect dbg match side.limit { Some(_) => "limited", None => "free" } = limited
+//! A model
+
+struct Side { part: Part, limit: Option<Requirement> }
+
+fn build() -> Result<Design> {
+    let lid = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let tray = part("tray", box(width: 20mm, depth: 20mm, height: 10mm, center: (30mm, 0mm, 5mm))?)?
+    let sides = [Side(part: lid, limit: volume_at_most(lid, 1cm3)?), Side(part: tray, limit: volume_at_most(tray, 9cm3)?)]
+    for side in sides { dbg(match side.limit { Some(_) => "limited", None => "free" }) }
+    design(parts: for side in sides { side.part }, requirements: [sides[1].limit.ok_or("none")?])
+}
+
+//# case a-check-that-another-loop-passes-over
+//# expect error unanswered_check 6:15
+//! A model
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=2 {
+        let own = part("lid-{i}", box(width: 20mm, depth: 20mm, height: 10mm, center: (i * 30mm, 0mm, 5mm))?)?
+        (own, ensure(i > 1, "the lid is too thin"))
+    }
+    let checks = for (_, check) in all { check }
+    checks[1]?
+    design(parts: for (own, _) in all { own })
+}
+
+//# case all-checks-passed-over
+//# expect error unanswered_check 6:15
+//! A model
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=2 {
+        let own = part("lid-{i}", box(width: 20mm, depth: 20mm, height: 10mm, center: (i * 30mm, 0mm, 5mm))?)?
+        (own, ensure(i > 1, "the lid is too thin"))
+    }
+    design(parts: for (own, _) in all { own })
+}

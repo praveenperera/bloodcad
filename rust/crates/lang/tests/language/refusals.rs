@@ -103,6 +103,14 @@ const REFUSALS: &[Refusal] = &[
         hint: "write `circle(radius: width)?`",
     },
     Refusal {
+        lines: "let line = wire([(0mm, 0mm, 0mm), (0mm, 0mm, 9mm)])?\nlet _height = line.at(0.5).z",
+        code: "ignored_failure",
+        at: "line.at(0.5)",
+        found: "Result<Point3>",
+        expected: "Point3",
+        hint: "write `line.at(0.5)?`",
+    },
+    Refusal {
         lines: "let _half = widht / 2",
         code: "unknown_name",
         at: "widht",
@@ -296,7 +304,7 @@ fn refused_size(size: &str) -> (String, String, String, String) {
     let source = Source::new(
         "example.bcad",
         around(
-            "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {printer.gap(fit)}\") }\nlet _all = all()",
+            "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Around\ninput turns: Number = 2.5 in 1..=9\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {turns} {printer.gap(fit)}\") }\nlet _all = all()",
         ),
     );
     let outcome = run_with(&source, &[size]);
@@ -352,6 +360,20 @@ fn sizes_are_read_by_their_type_and_range() {
             "Angle",
             "Length",
             "write width=20mm",
+        ),
+        (
+            "turns=",
+            "unreadable_size",
+            "",
+            "Number, as in 2.5",
+            "expected a number. Write turns=2.5",
+        ),
+        (
+            "width=wide",
+            "unreadable_size",
+            "wide",
+            "Length, as in 20mm",
+            "expected a number. Write width=20mm",
         ),
         ("widht=30mm", "unknown_size", "", "", "write width=30mm"),
         (
@@ -442,6 +464,12 @@ fn a_run_ends_when_its_time_is_over() {
         limits,
     );
     assert_eq!(problems[0].code_text(), "too_many_steps");
+    let hint = problems[0].hint.as_deref().unwrap_or_default();
+    assert!(
+        hint.starts_with("give the run more time")
+            && hint.ends_with("make the ranges of the loops around this place smaller"),
+        "{hint}"
+    );
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 
@@ -1110,6 +1138,25 @@ fn inner(one: Length) -> Text {
             "0",
             "write `gap: 0`",
         ),
+        // other calls have these names too, for values of other types
+        (
+            "fn row(one: Seat, two: Seat) -> Result<Mate> { distance(one, two, gap: 1mm) }",
+            "1mm",
+            "one, two",
+            "write `stays: one, moves: two`",
+        ),
+        (
+            "fn row(one: Seat, two: Seat) -> Result<Mate> { angle(one, two, angle: 9deg) }",
+            "1mm",
+            "one, two",
+            "write `stays: one, moves: two`",
+        ),
+        (
+            "fn row(one: FaceFinder, two: FaceFinder) -> FaceFinder { beside(one, two) }",
+            "1mm",
+            "one, two",
+            "write `finder: one, face: two`",
+        ),
         (
             "struct Tube { at: Point2, inner: Option<Length>, outer: Length }",
             "Tube((0mm, 0mm), 3mm, 5mm)",
@@ -1361,5 +1408,162 @@ fn a_failure_that_an_arm_leaves_out_is_refused() {
         "enum Meant { A(n: Int, _v: Result<Int>), B }\nfn w(own: Meant) -> Int { match own { .A(n, ..) => n, .B => 2 } }",
     ] {
         assert_eq!(told_by(&format!("{STEP}{meant}")), [], "{meant}");
+    }
+}
+
+#[test]
+fn a_change_that_would_stay_in_a_loop_is_refused() {
+    let plate = "let plate = box(width: 40mm, depth: 40mm, height: 8mm, center: (0mm, 0mm, 4mm))?
+let post = cylinder(radius: 2mm, height: 20mm, at: (0mm, 0mm, -1mm))?";
+    let refused = |lines: &str, hint: &str| {
+        let found = told_by(&format!("{plate}\n{lines}\ndbg(plate.volume())"));
+        let expected = ("lost_change".into(), "plate".into(), hint.into());
+        assert_eq!(found, [expected], "{lines}");
+    };
+    let with_head = "hand it from round to round: `for x in [0mm, 9mm] with plate = plate { .. }`, with the new one in the last line";
+    refused(
+        "for x in [0mm, 9mm] { let plate = plate.cut(post.moved((x, 0mm, 0mm))?)? }",
+        with_head,
+    );
+    // also behind a condition, and with other names in between
+    refused(
+        "for x in [0mm, 9mm] {
+    let hole = post.moved((x, 0mm, 0mm))?
+    if x > 1mm { let plate = plate.cut(hole)? }
+}",
+        with_head,
+    );
+    // the second of two changes
+    refused(
+        "for x in [0mm, 9mm] {
+    let plate = plate.cut(post.moved((x, 0mm, 0mm))?)?
+    let plate = plate.cut(post)?
+}",
+        with_head,
+    );
+    refused(
+        "for i in 0..3 if i != 1 { let (plate, _) = (plate.cut(post)?, i) }",
+        "hand it from round to round: `for i in 0..3 if i != 1 with plate = plate { .. }`, with the new one in the last line",
+    );
+    refused(
+        "let _long = for x in [1mm, 2mm] with sum = 0mm {
+    let plate = plate.cut(post)?
+    sum + x
+}",
+        "a loop hands one value on, so give it both as one: `with both = (.., plate)`, and take them apart in its body",
+    );
+    let warned = |lines: &str| {
+        let source = Source::new(
+            "example.bcad",
+            around(&format!(
+                "{plate}\n{lines}\ndbg((plate.volume(), post.volume()))"
+            )),
+        );
+        let problems = run_with(&source, &[]).checked.problems;
+        problems
+            .iter()
+            .map(|own| (own.code_text().to_string(), own.is_error()))
+            .collect::<Vec<_>>()
+    };
+    // one that the round reads, that no value outside has, or that is thrown away by its name
+    for lines in [
+        "for x in [0mm, 9mm] { let plate = plate.cut(post)?\ndbg((x, plate.volume())) }",
+        "let _whole = for x in [0mm, 9mm] with plate = plate { let plate = plate.cut(post)?\ndbg(x)\nplate }",
+        "for x in [0mm, 9mm] { let _plate = (plate.cut(post)?, x) }",
+    ] {
+        assert_eq!(warned(lines), [], "{lines}");
+    }
+    // the name of the round itself, and one that is no change of anything outside
+    for lines in [
+        "for plate in [1mm, 2mm] { let plate = plate * 2 }",
+        "for x in [1mm, 2mm] { let half = x / 2 }",
+        // what stands before the rounds runs once
+        "for x in { let plate = 2mm\n[0mm, 1mm] } { dbg(x) }",
+        "let _sum = for x in [0mm, 1mm] with sum = { let plate = 2mm\n0mm } { sum + x }",
+    ] {
+        assert_eq!(
+            warned(lines),
+            [("unused_binding".to_string(), false)],
+            "{lines}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_says_what_its_value_starts_with() {
+    let found = told_by("let plate = 3mm\nlet _sum = for x in [1mm] with plate { plate + x }");
+    let hint = "write `with plate = plate` to start with the `plate` from outside of the loop";
+    assert_eq!(
+        found,
+        [("unexpected_token".into(), "{".into(), hint.into())]
+    );
+}
+
+#[test]
+fn a_part_is_no_design_yet() {
+    for (gives, hint) in [
+        (
+            "part(\"plate\", solid)?",
+            "put it in a design: `design(parts: [ .. ])`",
+        ),
+        (
+            "part(\"plate\", solid)",
+            "put it in a design: `design(parts: [ .. ])`",
+        ),
+        (
+            "[part(\"plate\", solid)?]",
+            "put them in a design: `design(parts: list)`",
+        ),
+        (
+            "solid",
+            "make a part of it, in a design: `design(parts: [part(\"name\", solid)?])`",
+        ),
+    ] {
+        let source = Source::new(
+            "example.bcad",
+            format!(
+                "fn build() -> Result<Design> {{
+    let solid = box(width: 4mm, depth: 4mm, height: 8mm, center: (0mm, 0mm, 4mm))?
+    {gives}
+}}
+"
+            ),
+        );
+        let outcome = run_with(&source, &[]);
+        let [problem] = errors(&outcome)[..] else {
+            panic!("{gives}: {:#?}", outcome.checked.problems);
+        };
+        assert_eq!(
+            (problem.code_text(), problem.hint.as_deref()),
+            ("type_mismatch", Some(hint)),
+            "{gives}"
+        );
+    }
+}
+
+#[test]
+fn a_step_takes_the_description_and_not_its_answer() {
+    let block = "let block = box(width: 4mm, depth: 4mm, height: 8mm, center: (0mm, 0mm, 4mm))?";
+    for (call, hint) in [
+        (
+            "block.fillet(block.edges(edges().along(Z)), radius: 1mm)?",
+            "the step asks the solid itself: write `edges().along(Z)` alone",
+        ),
+        (
+            "fillet(block, block.edges(edges().along(Z))?, radius: 1mm)?",
+            "the step asks the solid itself: write `edges().along(Z)` alone",
+        ),
+        (
+            "block.shell(open: block.faces(faces().facing(Z))?, wall: 1mm)?",
+            "the step asks the solid itself: write `faces().facing(Z)` alone",
+        ),
+    ] {
+        let found = told_by(&format!("{block}\nlet _made = {call}"));
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+        assert_eq!(
+            (&*found[0].0, &*found[0].2),
+            ("type_mismatch", hint),
+            "{call}"
+        );
     }
 }

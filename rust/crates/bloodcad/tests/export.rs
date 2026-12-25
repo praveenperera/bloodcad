@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use bloodcad::{
-    Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
-    FaultCode, Filament, FilesIn, Fit, Joint, Length, Loop, Mass, Move, Part, Plane, Point2,
-    Point3, Printer, Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
-    write_obj, write_stl_text,
+    Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export,
+    FaceName, Fault, FaultCode, Filament, FilesIn, Fit, Input, InputFile, InputValue, Joint,
+    Length, Loop, Mass, Move, Part, Plane, Point2, Point3, Printer, Project, Relief, Requirement,
+    Seam, Solid, StepFile, Supports, Verified, degrees, mm, write_obj, write_stl_text,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
@@ -23,6 +23,10 @@ use tempfile::TempDir;
 fn block(size: [f64; 3], corner: [f64; 3]) -> Solid {
     let [x, y, z] = [0, 1, 2].map(|i| mm(corner[i] + size[i] / 2.0));
     Solid::block(mm(size[0]), mm(size[1]), mm(size[2]), (x, y, z)).unwrap()
+}
+
+fn width(x: f64) -> InputValue {
+    InputValue::Quantity(mm(x).into())
 }
 
 fn design(parts: Vec<Part>) -> Design {
@@ -511,7 +515,7 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
         ];
         let made = Design::new(&printer, vec![sign], vec![], rules).unwrap();
         let made = made.with_name("holder").unwrap();
-        made.with_inputs(vec![("width".into(), "50 mm".into())])
+        made.with_inputs(vec![Input::new("width", width(50.0))])
     };
     // it asks for the second plate, and the first one is empty
     let sign = mixed().parts()[2].clone();
@@ -530,7 +534,7 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
         ("/design", "holder".into()),
         ("/digest", digest.into()),
         ("/inputs/0/name", "width".into()),
-        ("/inputs/0/value", "50 mm".into()),
+        ("/inputs/0/value", "50mm".into()),
         ("/printer/values/6/name", "fits_mm.loose".into()),
         ("/printer/values/6/mm", 0.35.into()),
         ("/printer/values/6/from", "profile".into()),
@@ -570,6 +574,150 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
     );
     let exceptions = report["exceptions"].as_array().unwrap();
     assert!(exceptions.contains(&"size:sign".into()));
+}
+
+#[test]
+fn the_report_says_how_each_part_prints_and_how_thin_it_is() {
+    let base = TempDir::new().unwrap();
+    let sign = mixed().parts()[2].clone();
+    let sign = Part::of_bodies("sign", sign.bodies()).unwrap();
+    let sign = sign
+        .with_supports(Supports::FromBed)
+        .with_brim(Brim::Width(mm(4.0)))
+        .unwrap()
+        .with_relief(Relief::By(mm(0.25)))
+        .unwrap();
+    let auto = cube("two", 10.0).with_supports(Supports::Off);
+    let auto = auto.with_brim(Brim::Auto).unwrap();
+    let made = verified(design(vec![sign, cube("one", 10.0), auto]));
+    made.export(base.path()).unwrap();
+    let report = json(&base.path().join("report.json"));
+    let part = |id: &str| {
+        let all = report["parts"].as_array().unwrap();
+        all.iter().find(|p| p["id"] == id).unwrap().clone()
+    };
+    let asked = |id: &str| {
+        let own = part(id);
+        let keys = [
+            "slots",
+            "first_layer_relief_mm",
+            "supports",
+            "brim",
+            "brim_mm",
+        ];
+        Value::from(keys.map(|key| own[key].clone()).to_vec())
+    };
+    assert_eq!(
+        asked("sign"),
+        serde_json::json!([[1, 3], 0.25, "from-bed", "width", 4.0])
+    );
+    assert_eq!(
+        asked("one"),
+        serde_json::json!([[1], null, null, null, null])
+    );
+    assert_eq!(
+        asked("two"),
+        serde_json::json!([[1], null, "off", "auto", null])
+    );
+
+    // the bar lies in the plate, and nothing of that counts as a wall
+    let walls = &part("sign")["walls"];
+    assert_eq!(walls["is_known"], true);
+    assert_eq!(walls["thinnest"]["size_mm"], 4.0);
+    assert_eq!(walls["thinnest"]["at_mm"][2], 2.0);
+    for coord in walls["thinnest"]["at_mm"].as_array().unwrap() {
+        let value = coord.as_f64().unwrap();
+        assert!(
+            value != 0.0 || !value.is_sign_negative(),
+            "negative zero in at_mm: {walls}"
+        );
+    }
+    assert_eq!(
+        (&walls["reason"], &walls["sharp_edge_at_mm"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let told = made.pieces()[0].to_string();
+    let words = "sign: 50 x 20 x 4 mm, 3993.1 mm3, plate 1, filament 1 and 3, first layer 0.25 mm \
+                 narrower on each side, supports from the bed, brim 4 mm wide, without the narrower \
+                 first layer, thinnest wall 4 mm at (";
+    assert!(told.starts_with(words), "{told}");
+}
+
+#[test]
+fn the_report_has_each_input_with_its_unit_and_the_hash_of_each_file() {
+    let base = TempDir::new().unwrap();
+    let list = |held: &[u8]| InputValue::File(InputFile::new("data/list.txt", held));
+    let inputs = |held: &[u8]| {
+        vec![
+            Input::new("width", width(80.0)),
+            Input::new("lean", InputValue::Quantity(degrees(12.5).into())).as_default(),
+            Input::new("holes", InputValue::Count(3)),
+            Input::new("big", InputValue::Count(9_007_199_254_740_993)),
+            Input::new("lid", InputValue::Switch(false)),
+            Input::new("fit", InputValue::Choice("loose".into())),
+            Input::new("name", InputValue::Text("80 mm".into())),
+            Input::new("list", list(held)),
+        ]
+    };
+    let report = |held: &[u8]| {
+        let made = design(vec![cube("one", 10.0)]).with_inputs(inputs(held));
+        verified(made).export(base.path()).unwrap();
+        json(&base.path().join("report.json"))
+    };
+    let of = |name: &str, kind: &str, value: &str| {
+        serde_json::json!({
+            "name": name, "kind": kind, "value": value, "number": null, "file": null, "is_default": false
+        })
+    };
+    let with = |mut own: Value, key: &str, value: Value| {
+        own[key] = value;
+        own
+    };
+    let mut lean = of("lean", "quantity", "12.5deg");
+    lean["number"] = serde_json::json!({ "value": 12.5, "unit": "deg" });
+    let first = report(b"a\nb\n");
+    let wanted = [
+        with(
+            of("width", "quantity", "80mm"),
+            "number",
+            serde_json::json!({ "value": 80.0, "unit": "mm" }),
+        ),
+        with(lean, "is_default", true.into()),
+        with(
+            of("holes", "count", "3"),
+            "number",
+            serde_json::json!({ "value": 3, "unit": "1" }),
+        ),
+        // whole numbers above 2^53 stay exact in JSON instead of rounding through f64
+        with(
+            of("big", "count", "9007199254740993"),
+            "number",
+            serde_json::json!({ "value": 9_007_199_254_740_993_i64, "unit": "1" }),
+        ),
+        of("lid", "switch", "false"),
+        of("fit", "choice", "loose"),
+        // letters that look like a size are no size
+        of("name", "text", "80 mm"),
+        with(
+            of("list", "file", "data/list.txt"),
+            "file",
+            serde_json::json!({
+                "sha256": "911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2",
+                "bytes": 4
+            }),
+        ),
+    ];
+    assert_eq!(first["inputs"], Value::from(wanted.to_vec()));
+
+    // other letters give the same shape, but not the same report
+    let second = report(b"a\nc\n");
+    assert_eq!(second["parts"], first["parts"]);
+    assert_ne!(
+        second["inputs"][7]["file"]["sha256"],
+        first["inputs"][7]["file"]["sha256"]
+    );
+    assert_ne!(second["digest"], first["digest"]);
 }
 
 #[test]
@@ -851,7 +999,7 @@ fn a_folder_that_is_not_of_this_design_is_stale() {
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::OfThis(files.clone()));
     let larger = design(vec![cube("one", 10.5)]);
     assert_eq!(larger.files_in(out).unwrap(), stale(&files));
-    let inputs = vec![("width".into(), "10 mm".into())];
+    let inputs = vec![Input::new("width", width(10.0))];
     let with_inputs = ten.clone().with_inputs(inputs);
     assert_eq!(with_inputs.files_in(out).unwrap(), stale(&files));
 
@@ -979,6 +1127,60 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
     assert!(!none.exists());
     fs::write(&none, "a file").unwrap();
     assert_eq!(ten.files_in(&none).unwrap_err().code, FaultCode::File);
+}
+
+#[test]
+fn a_part_lies_on_its_named_face_in_the_file() {
+    let folder = TempDir::new().unwrap();
+    let block = block([10.0, 20.0, 30.0], [5.0, 6.0, 7.0]);
+    let block = block.named("block").unwrap();
+    let part = Part::new("part", &block).unwrap();
+    let part = part.with_bed(&FaceName::feature("block").side(1, 4));
+    let made = export(vec![part.unwrap()], folder.path()).unwrap();
+    assert!(made.files.iter().any(|f| f.ends_with("parts/part.stl")));
+    // the wall towards +x is down, and the finished object stands as it was modeled
+    for (file, size, low) in [
+        ("parts/part.stl", [30.0, 20.0, 10.0], 0.0),
+        ("assembled/part.stl", [10.0, 20.0, 30.0], 7.0),
+    ] {
+        let bodies = read(&folder.path().join(file));
+        let bounds = bodies[0].mesh.bounds();
+        let far = point(size);
+        let high = Point::new(
+            bounds.low.x + far.x,
+            bounds.low.y + far.y,
+            bounds.low.z + far.z,
+        );
+        assert!((bounds.low.z - low).abs() < 1e-4, "{file}: {bounds:?}");
+        assert!(near(high, bounds.high), "{file}: {bounds:?}");
+        assert!((sound(&bodies[0]).volume() - 6000.0).abs() < 0.01);
+    }
+}
+
+#[test]
+fn a_piece_of_a_split_part_has_its_own_turn_in_the_file() {
+    let folder = TempDir::new().unwrap();
+    let solid = block([100.0, 20.0, 10.0], [0.0, 0.0, 0.0]);
+    let middle = Plane::facing((mm(50.0), mm(0.0), mm(0.0)), Direction::X).unwrap();
+    let seams = vec![Seam::new(middle, Joint::Flat).unwrap()];
+    let bar = Part::split("bar", &solid, seams).unwrap();
+    let turn = Move::turn(degrees(90.0), Direction::X);
+    let bar = bar.with_print(turn).unwrap();
+    let bar = bar.with_prints(vec![Move::NONE]).unwrap();
+    export(vec![bar], folder.path()).unwrap();
+    for (file, size) in [
+        ("parts/bar-1.stl", [50.0, 20.0, 10.0]),
+        ("parts/bar-2.stl", [50.0, 10.0, 20.0]),
+        ("assembled/bar-1.stl", [50.0, 20.0, 10.0]),
+        ("assembled/bar-2.stl", [50.0, 20.0, 10.0]),
+    ] {
+        let body = &read(&folder.path().join(file))[0];
+        let Bounds { low, high } = body.mesh.bounds();
+        let found = Point::new(high.x - low.x, high.y - low.y, high.z - low.z);
+        assert!(near(found, point(size)), "{file}: {found:?}");
+        assert!(low.z.abs() < 1e-4, "{file}: {low:?}");
+        assert!((sound(body).volume() - 10_000.0).abs() < 0.01);
+    }
 }
 
 /// The triangles of a file by the bits of their corners, each from its lowest corner on

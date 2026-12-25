@@ -116,7 +116,10 @@ impl Wire {
 
     /// One wire from several that meet end to end, in any order
     pub fn joined(wires: &[Self]) -> Result<Self> {
-        Self::made(kernel::Wire::joined(&inner(wires)), "joined wires")
+        Self::made(
+            kernel::Wire::joined(wires.iter().map(|w| &w.0)),
+            "joined wires",
+        )
     }
 
     /// Moves, turns, mirrors or stretches it
@@ -166,6 +169,7 @@ pub(crate) fn in_mm(points: &[Point3]) -> Vec<V3> {
     points.iter().map(|&p| p.into()).collect()
 }
 
-pub(crate) fn inner(wires: &[Wire]) -> Vec<kernel::Wire> {
+/// Copies of the wires, for options of the kernel that keep theirs
+pub(crate) fn copied(wires: &[Wire]) -> Vec<kernel::Wire> {
     wires.iter().map(|w| w.0.clone()).collect()
 }

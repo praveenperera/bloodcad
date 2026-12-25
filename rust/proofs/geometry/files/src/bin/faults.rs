@@ -84,10 +84,10 @@ const FAULTS: &[Fault] = &[
         says: "Failed Checks: assertion failed: (is - was).abs() <= half",
     },
     Fault {
-        name: "the export cuts numbers off",
-        file: "crates/bloodcad/src/print/mesh.rs",
-        right: "let round = |x: f64| f64::from(x as f32) + 0.0;",
-        wrong: "let round = |x: f64| f64::from(((x * 128.0).trunc() / 128.0) as f32) + 0.0;",
+        name: "files round points in meters",
+        file: "crates/kernel/src/in_file/joined.rs",
+        right: ".map(point_in_file).collect();",
+        wrong: ".map(|p| point_in_file(p * 0.001) * 1000.0).collect();",
         finder: Finder::Here("numbers", "a_file_holds_the_points_that_the_proof_is_about"),
         says: "at 0 mm",
     },
@@ -100,10 +100,10 @@ const FAULTS: &[Fault] = &[
         says: "left: true\n right: false",
     },
     Fault {
-        name: "gaps are measured on other points than the file has",
+        name: "gaps are measured on points that nobody rounded",
         file: JUDGE,
-        right: ".map(|x| f64::from(x as f32));",
-        wrong: ".map(|x| f64::from((x as f32).next_up()));",
+        right: "let lying = Triangles::new(made.points, made.triangles)?.to_solid()?;",
+        wrong: "let (lying, _) = (Solid::clone(&piece.lying), (made, Triangles::new));",
         finder: Finder::Sdk("what_is_measured_has_the_points_of_the_file"),
         says: "at 0 mm",
     },
@@ -259,4 +259,29 @@ fn main() -> io::Result<ExitCode> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::FAULTS;
+
+    /// Planting them takes minutes, so most runs leave it out. This tells at once that the code has
+    /// moved on and a mistake has to follow it
+    #[test]
+    fn every_mistake_still_has_one_place_in_the_code() {
+        let rust = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let lost: Vec<String> = FAULTS
+            .iter()
+            .filter_map(|f| {
+                let text = fs::read_to_string(rust.join(f.file)).expect(f.file);
+                let times = text.matches(f.right).count();
+                (times != 1).then(|| format!("{}: {times} times", f.name))
+            })
+            .collect();
+        assert_eq!(lost, [""; 0]);
+        assert_eq!(FAULTS.len(), 10);
+    }
 }

@@ -1,12 +1,12 @@
 //! Springs that are pushed together
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 use super::coil::{Change, CoilStretch, coil_curves, end_height, touching_pitch};
 use super::{Spring, SpringWire, WireSize, handed};
-use crate::sweep::{SweepError, in_hundredths};
+use crate::sweep::SweepError;
 use crate::tolerance::{REACH, SPECK, Tolerance};
-use crate::trig::sin_cos;
+use crate::trig::{atan2, sin_cos};
 use crate::wire::{Hand, Wire};
 
 /// How far the coils of a closed end are apart, as a share of the height of the wire. They have to
@@ -205,8 +205,8 @@ impl<'a> Coils<'a> {
         let touching = self.touching(nested);
         if pitch <= touching + SPECK {
             return Err(SweepError::CoilsTouch {
-                pitch: in_hundredths(pitch),
-                least: in_hundredths(touching) + 0.01,
+                pitch,
+                least: self.least_pitch(nested) + 0.01,
             });
         }
         Ok(Rise {
@@ -330,12 +330,11 @@ impl<'a> Coils<'a> {
         if step == 0.0 {
             return touching_pitch(height, self.narrow);
         }
-        let gap = |x: f64| turn_gap(self.narrow / 2.0, step.abs(), x);
         match self.spec.wire {
-            // the wires touch where their middles are one diameter apart
-            SpringWire::Round(d) => turn_peak(|x| (d * d - gap(x)) / (x * x)).max(0.0).sqrt(),
+            SpringWire::Round(d) => round_pitch(d, self.narrow / 2.0, step.abs()),
             // a strip lies on its neighbor as soon as it reaches over the edge of it
             SpringWire::Flat { .. } => {
+                let gap = |x: f64| turn_gap(self.narrow / 2.0, step.abs(), x);
                 if turn_peak(|x| -gap(x)) <= -width * width {
                     0.0
                 } else {
@@ -344,6 +343,40 @@ impl<'a> Coils<'a> {
             }
         }
     }
+
+    /// The least pitch at which the wire has room beside its neighbor
+    ///
+    /// `touching` takes the neighbor for a straight wire. In a coil that is hardly wider than its wire
+    /// the neighbor bends closer than that
+    fn least_pitch(&self, step: f64) -> f64 {
+        let radius = self.narrow / 2.0;
+        let least = match self.spec.wire {
+            SpringWire::Round(d) => round_pitch(d, radius, step.abs()),
+            SpringWire::Flat { width, height } if step == 0.0 => {
+                flat_pitch(height, radius, radius - width / 2.0)
+            }
+            SpringWire::Flat { .. } => 0.0,
+        };
+        least.max(self.touching(step))
+    }
+}
+
+/// The pitch at which the turns of round wire touch, as their middles are one diameter apart there
+fn round_pitch(diameter: f64, radius: f64, step: f64) -> f64 {
+    let gap = |x: f64| turn_gap(radius, step, x);
+    let square = turn_peak(|x| (diameter * diameter - gap(x)) / (x * x));
+    square.max(0.0).sqrt()
+}
+
+/// The pitch at which the turns of a strip touch, which they do at its inner edge
+fn flat_pitch(height: f64, radius: f64, inner: f64) -> f64 {
+    // the strip leans, so the ends of its height lie on both sides of the place it belongs to. On the
+    // inside they are further around the axis, and the turn goes on climbing over that way
+    (0..60).fold(height, |pitch, _| {
+        let lean = atan2(pitch, TAU * radius);
+        let (sin, cos) = sin_cos(lean);
+        height * cos + pitch / PI * atan2(height / 2.0 * sin, inner)
+    })
 }
 
 /// Square of the distance, seen from above, between the inner end of a spiral and its place `x` turns

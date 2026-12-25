@@ -66,6 +66,7 @@ pub struct Verified {
     pub(crate) set: PieceSet,
     /// Why there can be no files, for a design that somebody made an exception for
     pub(crate) plates: Result<Plates>,
+    pieces: Vec<PrintedPiece>,
     report: Report,
 }
 
@@ -82,8 +83,8 @@ impl Verified {
 
     /// Everything that prints, in the order of the parts. A split part has one entry for each piece
     /// and each loose pin
-    pub fn pieces(&self) -> Vec<PrintedPiece> {
-        self.set.printed(self.plates.as_ref().ok())
+    pub fn pieces(&self) -> &[PrintedPiece] {
+        &self.pieces
     }
 }
 
@@ -98,15 +99,14 @@ pub struct Refused {
     /// Those of [`Exceptions::Named`] that no answer has the name of. All answers may hold beside
     /// them
     pub unknown: Vec<String>,
-    set: PieceSet,
-    plates: Option<Plates>,
+    pieces: Vec<PrintedPiece>,
 }
 
 impl Refused {
     /// Everything that would print, as [`Verified::pieces`] lists it. A part that cannot be laid on
     /// the bed or cut is missing, and an answer says why
-    pub fn pieces(&self) -> Vec<PrintedPiece> {
-        self.set.printed(self.plates.as_ref())
+    pub fn pieces(&self) -> &[PrintedPiece] {
+        &self.pieces
     }
 
     /// All that stands in the way
@@ -161,19 +161,20 @@ impl Design {
                 Vec::new()
             }
         };
+        let pieces = set.printed(plates.as_ref().ok());
         if !unknown.is_empty() || report.open().next().is_some() {
             Err(Box::new(Refused {
                 design: self,
                 report,
                 unknown,
-                set,
-                plates: plates.ok(),
+                pieces,
             }))
         } else {
             Ok(Verified {
                 design: self,
                 set,
                 plates,
+                pieces,
                 report,
             })
         }

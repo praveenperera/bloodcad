@@ -247,6 +247,7 @@ fn a_gap_is_kept_for_the_time_that_is_told() {
             match look(&a, &b, way.place(at)) {
                 Meeting::Clear => {}
                 Meeting::Close(x) => assert!(x.far >= least - 2.0 * SHORT, "{} {least}", x.far),
+                Meeting::Unsure(x) => panic!("nobody can tell at {:?}", x.at),
                 Meeting::Overlap(p) => panic!("they meet at {p:?}"),
             }
         }
@@ -381,10 +382,8 @@ fn a_look_finds_a_ball_that_is_wider_by_a_third() {
     }
 }
 
-/// `STRIDE` says that none of 0.01 mm fits where a look finds none. That is not so: a look tries only a few places along each
-/// line in which two faces cross, and the ball can lie between them
+/// The ball lies between the stops along the line in which two faces cross, when they are a quarter of it apart
 #[test]
-#[ignore = "a look misses this ball, whose width is 0.011 mm"]
 fn a_look_finds_every_ball_that_it_asks_for() {
     let at = |p: [[f64; 3]; 4]| wedge(p.map(|[x, y, z]| Point::new(x, y, z)));
     let a = at([
@@ -410,10 +409,9 @@ fn a_look_finds_every_ball_that_it_asks_for() {
     assert!(matches!(found, Meeting::Overlap(_)), "{found:?}");
 }
 
-/// The top of the plate lies right above the sharp edge of the gem. The lower faces of the gem then hide every place that a
-/// look tries, so that parts count as touching that are 2 mm deep in each other
+/// The top of the plate lies right above the sharp edge of the gem. The lower faces of the gem then hide every stop beside a
+/// line, and only the search from the line itself finds the overlap
 #[test]
-#[ignore = "a look takes this overlap of 2 mm for a touch"]
 fn a_gem_that_is_deep_in_a_plate_is_no_touch() {
     let p = Point::new;
     let edge = [
@@ -431,5 +429,110 @@ fn a_gem_that_is_deep_in_a_plate_is_no_touch() {
         let plate = solid(&brick([-20.0, -25.0, -30.0], [70.0, 55.0, high]));
         let found = look(&gem, &plate, Place::AS_IT_IS);
         assert!(matches!(found, Meeting::Overlap(_)), "{high}: {found:?}");
+    }
+}
+
+/// Ties the new unified search (`shared.rs`, `tree.rs::leaving`) and updated `STRIDE` / `UNSEEN` constants to `Movement.lean`
+/// and `Look.lean`
+#[test]
+fn a_look_finds_every_ball_of_bite_without_dents() {
+    assert_eq!(PROMISED, 0.02);
+    assert!((UNSEEN - 0.01 / 0.9).abs() < 1e-15, "UNSEEN {UNSEEN}");
+    assert!(
+        (STRIDE - 2.0 * (PROMISED - UNSEEN)).abs() < 1e-15 && STRIDE <= 0.02,
+        "STRIDE {STRIDE}"
+    );
+    // 1. dentless pairs with a ball of diameter 0.0102 mm (just above BITE = 0.01 mm) are all found
+    let mut r = Dice(37);
+    let mut seen = 0;
+    while seen < 600 {
+        let long = 10.0_f64.powf(r.between(0.0, 2.0));
+        let body = |r: &mut Dice| {
+            wedge(std::array::from_fn(|_| {
+                let p = point(r, 1.0);
+                Point::new(p.x * long, p.y * 10.0, p.z * 10.0)
+            }))
+        };
+        let (a, b) = (body(&mut r), body(&mut r));
+        if largest_ball(&sides(&a)) < 0.1 || largest_ball(&sides(&b)) < 0.1 {
+            continue;
+        }
+        let Some(up) = height_for(&a, &b, 0.0051) else {
+            continue;
+        };
+        let raised = Place {
+            at: Point::new(0.0, 0.0, up),
+            ..Place::AS_IT_IS
+        };
+        let found = look(&solid(&b), &solid(&a), raised);
+        assert!(
+            matches!(found, Meeting::Overlap(_)),
+            "dentless pair with bite ball missed: {a:?} {b:?} up {up}: {found:?}"
+        );
+        seen += 1;
+    }
+}
+
+/// Ties `Tree::leaving` and `Triangle::nearest` separating planes to `Look.lean`
+#[test]
+fn tree_leaving_and_nearest_separate_as_in_the_proofs() {
+    use crate::shared::ON;
+    let mut r = Dice(43);
+    // `Tree::leaving` satisfies `way_out` / `exit_exists` on dentless bodies
+    let mut exits = 0;
+    while exits < 1_000 {
+        let body = wedge(std::array::from_fn(|_| point(&mut r, 10.0)));
+        if largest_ball(&sides(&body)) < 0.2 {
+            continue;
+        }
+        let s = solid(&body);
+        let p = (body[0][0] + body[0][1] + body[0][2] + body[1][2]) * 0.25;
+        if !s.tree.has_inside(p) {
+            continue;
+        }
+        let q = point(&mut r, 30.0);
+        if s.tree.has_inside(q) {
+            continue;
+        }
+        let face = s
+            .tree
+            .leaving(p, q, ON)
+            .expect("leaving: no face found from inside to outside");
+        let n = face.unit_normal().expect("face has area");
+        let level = n.dot(face.at[0] - p);
+        let steep = n.dot(q - p);
+        assert!(
+            level >= -ON && steep > level + ON,
+            "leaving: face did not separate inside from outside: {level} {steep}"
+        );
+        exits += 1;
+    }
+    // `nearest_separates`: the plane through `t.nearest(p)` keeps all of `t` on its far side
+    for _ in 0..2_000 {
+        let t = Triangle::new(
+            [
+                point(&mut r, 10.0),
+                point(&mut r, 10.0),
+                point(&mut r, 10.0),
+            ],
+            [0, 1, 2],
+        );
+        let p = point(&mut r, 10.0);
+        let x = t.nearest(p);
+        let v = x - p;
+        if v.len() <= 1e-9 {
+            continue;
+        }
+        let v2 = v.dot(v);
+        for c in t.at {
+            assert!(
+                v.dot(c - p) >= v2 - 1e-10,
+                "corner crossed separating plane"
+            );
+        }
+        let u = r.between(0.0, 1.0);
+        let w = r.between(0.0, 1.0 - u);
+        let y = (t.at[0] * u).along(t.at[1], w).along(t.at[2], 1.0 - u - w);
+        assert!(v.dot(y - p) >= v2 - 1e-10, "point crossed separating plane");
     }
 }

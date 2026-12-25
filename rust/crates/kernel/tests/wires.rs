@@ -164,6 +164,62 @@ fn wires_join_in_any_order() {
 }
 
 #[test]
+fn joined_wires_keep_every_curve_to_the_last_digit() {
+    // a chain of arcs and lines, of which each piece comes either way around, from its middle on
+    let leave = Direction::new(v3(0.3, 1.0, 0.2)).unwrap();
+    let bend = |from: V3, to: V3| Wire::tangent_arc(from, leave, to).unwrap();
+    let p = [0.0, 3.1, 7.3, 9.7, 14.9].map(|x| v3(x, 0.7 * x, 0.1 * x * x));
+    let chain = [
+        bend(p[0], p[1]),
+        bend(p[1], p[2]),
+        bend(p[2], p[3]),
+        bend(p[3], p[4]),
+    ];
+    for turned in 0..16 {
+        let given = |k: usize| {
+            if turned >> k & 1 == 1 {
+                chain[k].reversed()
+            } else {
+                chain[k].clone()
+            }
+        };
+        let [a, b, c, d] = [0, 1, 2, 3].map(given);
+        let made = Wire::joined(&[c.clone(), a.clone(), d.clone(), b.clone()]).unwrap();
+        // what stands before the first wire is turned round to be found from its start, and back
+        let is_onward = turned >> 2 & 1 == 0;
+        let ends = if is_onward {
+            [p[2], p[3]]
+        } else {
+            [p[3], p[2]]
+        };
+        let near = |w: &Wire, at: V3| {
+            if w.first_place() == at {
+                w.clone()
+            } else {
+                w.reversed()
+            }
+        };
+        let expected = if is_onward {
+            [
+                near(&a, p[1]).reversed(),
+                near(&b, ends[0]).reversed(),
+                c.clone(),
+                near(&d, ends[1]),
+            ]
+        } else {
+            [
+                near(&d, ends[0]).reversed(),
+                c.clone(),
+                near(&b, ends[1]),
+                near(&a, p[1]),
+            ]
+        };
+        let expected: Vec<_> = expected.iter().flat_map(|w| w.curves().to_vec()).collect();
+        assert_eq!(made.curves(), expected, "{turned}");
+    }
+}
+
+#[test]
 fn smooth_wires_have_no_corner_at_their_points() {
     let points = [
         ORIGIN,

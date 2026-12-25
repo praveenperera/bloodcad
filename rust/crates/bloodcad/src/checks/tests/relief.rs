@@ -384,15 +384,109 @@ fn a_wall_that_stands_on_the_bed_is_measured_after_the_relief() {
     assert_is(&told, Subject::BodyWidth, Warned, 0.4);
     let fine = look(Subject::BodyWidth, wall(0.9));
     assert_eq!(outcome(&fine), Some(Passed));
-    // a limit is about the wall, and the relief has its share
+    // an explicit limit checks the unrelieved wall
     let limited = |least: f64| {
         let own = wall(0.7).with_least_width(mm(least)).unwrap();
         look(Subject::BodyWidth, own)
     };
     assert_eq!(outcome(&limited(0.7)), Some(Passed));
     assert_eq!(outcome(&limited(0.75)), Some(Failed));
-    // nothing is left of a limit as small as the step
     assert_eq!(outcome(&limited(0.2)), Some(Passed));
+}
+
+#[test]
+fn an_inlaid_or_flush_body_in_a_relieved_part_keeps_its_wall_limit() {
+    let white = Filament::new(1, "White", crate::Color::rgb(255, 255, 255)).unwrap();
+    let black = Filament::new(2, "Black", crate::Color::rgb(30, 30, 30)).unwrap();
+    let widths = |part: Part| -> Vec<Verdict> {
+        of(Subject::BodyWidth, answers(vec![part]))
+            .into_iter()
+            .map(|a| a.verdict)
+            .collect()
+    };
+
+    // an inlaid bar is untouched by the relief and must still fail least_width
+    let inlaid = |wide: f64, tall: f64| {
+        let bar = span((5.0, 25.0), (5.0, 5.0 + wide), (0.0, tall));
+        let host = without(&span((0.0, 30.0), (0.0, 20.0), (0.0, tall)), &bar);
+        vec![
+            Body::new("plate", &sdk(&host), &white).unwrap(),
+            Body::new("bar", &sdk(&bar), &black).unwrap(),
+        ]
+    };
+    let narrow = Part::of_bodies("thing", inlaid(0.45, 4.0))
+        .unwrap()
+        .with_least_width(mm(0.7))
+        .unwrap()
+        .with_relief(Relief::ByPrinter)
+        .unwrap();
+    assert_eq!(widths(narrow), [Verdict::Holds, Verdict::Fails]);
+
+    let hair = Part::of_bodies("thing", inlaid(0.1, 10.0))
+        .unwrap()
+        .with_least_width(mm(0.8))
+        .unwrap()
+        .with_relief(Relief::By(mm(0.5)))
+        .unwrap();
+    assert_eq!(widths(hair), [Verdict::Holds, Verdict::Fails]);
+
+    // a one-layer trim strip flush on one outer side loses only one side to the relief
+    let host = span((0.0, 20.0), (0.0, 20.0), (0.0, 5.0));
+    let strip = span((20.0, 20.66), (0.0, 20.0), (0.0, LAYER));
+    let trim = Part::of_bodies(
+        "thing",
+        vec![
+            Body::new("plate", &sdk(&host), &white).unwrap(),
+            Body::new("trim", &sdk(&strip), &black).unwrap(),
+        ],
+    )
+    .unwrap()
+    .with_least_width(mm(0.8))
+    .unwrap()
+    .with_relief(Relief::ByPrinter)
+    .unwrap();
+    assert_eq!(widths(trim), [Verdict::Holds, Verdict::Fails]);
+}
+
+#[test]
+fn a_relieved_wall_beside_a_bevel_holds_with_a_tall_first_layer() {
+    let wall_beside_bevel = |wide: f64| {
+        let bevel = prism(
+            &[
+                (0.0, 0.0),
+                (8.0, 0.0),
+                (10.0, 1.0),
+                (10.0, 10.0),
+                (0.0, 10.0),
+            ],
+            30.0,
+        )
+        .moved(Affine::turn_x(90.0))
+        .unwrap()
+        .moved(Affine::shift(v3(29.5, 20.0, 0.0)))
+        .unwrap();
+        joined(&span((0.0, 30.0), (0.0, wide), (0.0, 10.0)), &bevel)
+    };
+    let printer = Printer::parse(
+        "{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"relief_mm\": 0.15, \"height_mm\": 0.3}}",
+    )
+    .unwrap();
+    let check = |wide: f64| -> Vec<Verdict> {
+        let part = thing(&wall_beside_bevel(wide))
+            .with_least_width(mm(0.8))
+            .unwrap()
+            .with_relief(Relief::ByPrinter)
+            .unwrap();
+        of(
+            Subject::BodyWidth,
+            answers_with(&printer, vec![part], vec![]),
+        )
+        .into_iter()
+        .map(|a| a.verdict)
+        .collect()
+    };
+    assert_eq!(check(0.9), [Verdict::Holds]);
+    assert_eq!(check(0.7), [Verdict::Fails]);
 }
 
 /// Two walls beside each other in one part, with a class or a length for the gap between them

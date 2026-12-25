@@ -2,9 +2,9 @@
 
 use bloodcad::{
     Area, Body, Clearance, Color, Density, Design, Direction, Dovetails, Drawing, Exceptions,
-    FaultCode, FaultPlace, Filament, Fit, Font, Joint, Length, Loop, Mass, Move, Part, PartFit,
-    Path, Pins, Plane, Point2, Point3, Printer, Requirement, Result, RoundLetters, Seam, Solid,
-    Subject, TextAlign, TextOptions, Verdict, Volume, degrees, mm, polar,
+    FaultCode, FaultPlace, Filament, Fit, Font, Input, InputValue, Joint, Length, Loop, Mass, Move,
+    Part, PartFit, Path, Pins, Plane, Point2, Point3, Printer, Requirement, Result, RoundLetters,
+    Seam, Solid, Subject, TextAlign, TextOptions, Verdict, Volume, degrees, mm, polar,
 };
 
 fn block(x: f64, y: f64, z: f64) -> Solid {
@@ -152,7 +152,7 @@ fn any_change_gives_another_digest() {
     assert_eq!(first, design(60.0, &printer).digest());
     assert_eq!(first.to_string().len(), 64);
     let measured = printer.clone().with_gap(Fit::Loose, mm(0.35)).unwrap();
-    let inputs = vec![("width".into(), "60mm".into())];
+    let inputs = vec![Input::new("width", InputValue::Text("60mm".into()))];
     let others = [
         design(60.000_001, &printer),
         design(60.0, &measured),

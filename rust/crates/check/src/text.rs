@@ -5,7 +5,7 @@ use crate::point::Point;
 /// A number with so many digits after the point. One that is just between two goes away from zero, as people round
 pub fn fixed(x: f64, digits: usize) -> String {
     // only a number that ends here in binary can be just between, and then it has one digit more, which is a 5
-    let is_between = (x * 2.0_f64.powi(digits as i32 + 1)).fract() == 0.0
+    let is_between = (0..=digits).fold(x, |x, _| 2.0 * x).fract() == 0.0
         && format!("{x:.*}", digits + 1).ends_with('5');
     let x = match is_between {
         true if x > 0.0 => x.next_up(),

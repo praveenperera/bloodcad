@@ -1,10 +1,16 @@
 //! What the digest of a design covers, and that it stays the same while the design does
 
 use bloodcad::{
-    Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, Filament, Fit,
-    Joint, Length, Mass, Move, Part, PartFit, Pins, Plane, Point2, Point3, Printer, Relief,
-    Requirement, Seam, Solid, Supports, Volume, degrees, mm,
+    Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, FaceName, Filament,
+    Fit, Input, InputFile, InputValue, Joint, Length, Mass, Move, Painted, Part, PartFit, Pins,
+    Plane, Point2, Point3, Printer, Relief, Requirement, Seam, Solid, Supports, Volume, degrees,
+    mm,
 };
+
+/// An input as a text that somebody typed
+fn typed(name: &str, text: &str) -> Input {
+    Input::new(name, InputValue::Text(text.into()))
+}
 
 fn block(x: f64) -> Solid {
     Solid::block(mm(x), mm(20.0), mm(10.0), Point3::ORIGIN).unwrap()
@@ -60,6 +66,8 @@ fn with_ink(slot: u32, name: &str, blue: u8) -> Design {
 fn different() -> Vec<Design> {
     let plain = || with_base(base());
     let turn = |angle| Move::turn(degrees(angle), Direction::X);
+    let face = FaceName::feature("block");
+    let named = || Part::new("base", &block(30.0).named("block").unwrap()).unwrap();
     let clearance = |gap| PartFit::clearance(&base(), &lid(), gap).unwrap();
     let exact = |gap| PartFit::clearance(&base(), &lid(), Clearance::new(mm(gap)).unwrap());
     let within = |most| Clearance::new(mm(most)).unwrap();
@@ -85,19 +93,46 @@ fn different() -> Vec<Design> {
         let bodies = bodies.map(|(solid, name)| Body::new(name, &solid, &ink).unwrap());
         with_base(Part::of_bodies("base", bodies.collect()).unwrap())
     };
+    let prints = |turns: Vec<Move>| {
+        let cut = Plane::facing(Point3::new(mm(15.0), mm(0.0), mm(0.0)), Direction::X).unwrap();
+        let seams = vec![Seam::new(cut, Joint::Flat).unwrap()];
+        let part = Part::split("base", &block(30.0), seams).unwrap();
+        with_base(part.with_prints(turns).unwrap())
+    };
+    let (top, bottom) = (&face.end(), &face.start());
+    let ink = |slot: u32| Filament::new(slot, "PETG", Color::rgb(1, 2, slot as u8)).unwrap();
+    let painted = |faces: &[&FaceName], inks: &[Filament]| {
+        let solid = block(30.0).named("block").unwrap();
+        let paint = |shape: Painted, face: &&FaceName| {
+            let faces = solid.named_faces(face).unwrap();
+            shape.with_face_color(faces, inks[1].color()).unwrap()
+        };
+        let whole = solid.painted().with_color(inks[0].color());
+        let shape = faces.iter().fold(whole, paint);
+        let body = Body::painted("base", &shape, inks).unwrap();
+        with_base(Part::of_bodies("base", vec![body]).unwrap())
+    };
     vec![
         plain(),
         plain().with_name("shelf").unwrap(),
-        plain().with_inputs(vec![("wide".into(), "30mm".into())]),
-        plain().with_inputs(vec![("wide".into(), "31mm".into())]),
-        plain().with_inputs(vec![("wide3".into(), "0mm".into())]),
+        plain().with_inputs(vec![typed("wide", "30mm")]),
+        plain().with_inputs(vec![typed("wide", "31mm")]),
+        plain().with_inputs(vec![typed("wide3", "0mm")]),
         with_base(Part::new("base", &block(30.000_001)).unwrap()),
         with_base(Part::new("foot", &block(30.0)).unwrap()),
         bodies(["one", "two"]),
         bodies(["one", "too"]),
+        // the filaments of faces
+        painted(&[top], &[ink(1), ink(2)]),
+        painted(&[top], &[ink(1), ink(3)]),
+        painted(&[top, bottom], &[ink(1), ink(2)]),
+        painted(&[bottom], &[ink(1), ink(2)]),
         // each option of a part
         with_base(base().with_print(turn(90.0)).unwrap()),
         with_base(base().with_print(turn(180.0)).unwrap()),
+        with_base(named().with_bed(&face.side(0, 4)).unwrap()),
+        // this is the turn from above, and it follows the shape
+        with_base(named().with_bed(&face.end()).unwrap()),
         with_base(base().with_place(turn(90.0)).unwrap()),
         with_base(base().with_plate(1).unwrap()),
         with_base(base().with_plate(2).unwrap()),
@@ -129,6 +164,10 @@ fn different() -> Vec<Design> {
         with_ink(2, "Red", 3),
         with_ink(1, "Rust", 3),
         with_ink(1, "Red", 4),
+        // turns of single pieces
+        prints(vec![Move::NONE]),
+        prints(vec![turn(90.0)]),
+        prints(vec![Move::NONE, turn(90.0)]),
         // seams
         with_joint(Joint::Flat, 15.0),
         with_joint(Joint::Flat, 14.0),
@@ -238,9 +277,30 @@ fn the_digest_of_a_design_stays_the_same_in_later_versions() {
     ];
     let design = Design::new(&Printer::unmeasured(), vec![bar, foot], fits, rules).unwrap();
     let design = design.with_name("shelf").unwrap();
-    let design = design.with_inputs(vec![("wide".into(), "160mm".into())]);
+    let design = design.with_inputs(vec![typed("wide", "160mm")]);
     assert_eq!(
         design.digest().to_string(),
         "6d519aa800c2aaf14ca041589044263f318a0a8cb1ed63a03d5e51229425fae8"
     );
+}
+
+#[test]
+fn an_input_of_any_kind_has_the_digest_of_its_text() {
+    let digest = |input: Input| with_base(base()).with_inputs(vec![input]).digest();
+    let scan = |held: &[u8]| InputValue::File(InputFile::new("scan.stl", held));
+    let hash = "scan.stl sha256:911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2";
+    for (value, text) in [
+        (InputValue::Quantity(mm(80.0).into()), "80mm"),
+        (InputValue::Quantity(degrees(12.5).into()), "12.5deg"),
+        (InputValue::Count(12), "12"),
+        (InputValue::Switch(true), "true"),
+        (InputValue::Choice("loose".into()), "loose"),
+        (scan(b"a\nb\n"), hash),
+    ] {
+        let own = Input::new("one", value);
+        assert_eq!(digest(own.clone()), digest(typed("one", text)), "{text}");
+        assert_eq!(digest(own.clone().as_default()), digest(own));
+    }
+    let other = Input::new("one", scan(b"a\nc\n"));
+    assert_ne!(digest(other), digest(typed("one", hash)));
 }
