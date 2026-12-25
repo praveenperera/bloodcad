@@ -1,0 +1,322 @@
+WALL MIN MM: THE THINNEST WALL OF A PART
+
+SHA to merge: e868fb07ac68d944fbdd01bea158e21d1c8e1352 (branch cloud/wall-min, the commit below this one)
+It has the newest origin/try/check (be56fba5) and origin/master (7cc5c5d2) in it.
+
+RESULT
+`wall min MM` no longer passes a part with a thinner wall that it did not look at. It searches faces, edges and corners exactly.
+Grooves of 53 degrees that end 0.05 or 0.3 mm from the other side, pockets that stand corner to corner, and the shapes of row-of-pins,
+ring-of-blocks and boss-on-the-underside are now told with place and thickness. A search that ran out of work, a surface that is
+not closed, a box without a surface and solids that touch end as `????`, which never counts as passed.
+
+FILE BY FILE
+- docs/facts.md: new section "What a wall is"
+- src/facts/thin.rs: the search: order, bound, budget, threads, result type `Searched`
+- src/facts/thin/surface.rs: which edges and corners are dents or curves, and what lies beside them
+- src/facts/thin/look.rs: the ways between two faces, face and edge, face and corner, two edges, edge and corner, two corners
+- src/facts/thin/plate.rs, line.rs: the common piece of two faces, or of an edge and a face, cut by half planes
+- src/facts/thin/outline.rs, further.rs: tips and blunt ends, and whether a thinner way lies further on
+- src/facts/thin/tests.rs: 8 tests of the inside
+- src/facts/shape.rs: `wall_below` with its 30,000 places is gone
+- src/facts.rs, facts/found.rs: the answers, with a verdict for "not known". facts/skins.rs: two things are visible to the neighbor
+- tests/judge/thin.rs (25 tests), tests/judge/thin_dice.rs (3 random ones, 1000 shapes each in a usual run). tests/judge/facts.rs: see decisions
+- rust/proofs/geometry/files: two open proofs about `wall min` are no longer ignored, README says so, lock file brought up to date
+  (it lacked `libm` of the judge)
+Nothing was written into shared.rs, pocket.rs, overlap.rs, tree.rs, meet.rs, ride.rs, test_support, ways.rs, README.md or PORTED.md.
+For PORTED.md: `facts_ray.blood` (`wall_below`, `thinnest`) -> `src/facts/thin.rs`, `src/facts/thin/`. Changed: exact search over faces,
+edges and corners, and no answer when it did not finish. Blood looks from 30,000 places and passes over a far side that leans by more
+than 45 degrees.
+
+DECISIONS
+- A way counts when it comes out at most 40 degrees off straight. Edges that turn by up to 50 degrees belong to a curve in flat
+  pieces, larger ones are ends. This leaves out bevels of 45 degrees and the land beside a countersink of 90 degrees, and keeps a pin of
+  8 pieces
+- Tip: a way does not count when one further on is thinner by at least 1 mm in 10 mm. A wall that narrows more slowly counts down to its
+  end. A blunt end counts with its thickness, one below 0.02 mm counts as sharp
+- A step below a twentieth of the thickness or below 0.02 mm is no wall of its own. Curves in flat pieces leave such steps
+- Where a wall runs out in a curve, up to 1% below MM may pass. docs/facts.md says so
+- Solids of one part that touch: `????`, as a way through the joint is not followed
+- The budget is counted in work (1,500,000,000 steps), so the answer is the same on each machine and with any number of threads
+- The three parts of the reference are only made by Blood (`bloodcad-compare make`), which cannot run here. Their shapes are rebuilt in
+  tests/judge/thin.rs. The files themselves were not asked
+- One old test names another place: the cup in tests/judge/facts.rs is still 3 mm thick, told at 4, 0, 1.5 in place of 0.267, -0.156, 1.5.
+  Its wall is equally thick all over, so both places are right. The answer and the thickness are the same
+
+FAULTS FOUND
+- rust/crates/check/src/facts/shape.rs:214-410 (as of 5bec32d9) and check/facts_ray.blood:221 and :273: `wall_below` gives nothing for a far
+  side beyond 45 degrees and the caller takes this for "thick"; no look from edges and corners; 30,000 places on a part of any size
+- The same code told tips as walls (0 to 0.02 mm at thread run-outs, rims and pointed ends), see the list of changed answers
+- rust/crates/cli/tests/command.rs:904 fails for root, who may write into a folder that is read-only. It passes for any other user.
+  Not touched
+
+PLANTED MISTAKES
+Each was put into the search alone, and the tests of the judge about walls ran. All 34 were noticed. 1 to 33 ran on 4b818f30, the two commits after it
+change one line of the search (the star) and the sizes in some tests, and those that depend on them (26, 27, 30, 33, 34) ran again. Number of failed tests, and which:
+  1. a way may come out 60 degrees off: 2, a_countersink_and_a_bevel_make_no_wall, what_a_slot_leaves_of_two_faces_is_still_a_wall
+  2. a way may come out at most 25 degrees off: 1, a_blunt_tip_is_as_thick_as_its_end
+  3. two dents are not looked at: 7, a_ring_of_blocks_is_thin_where_two_of_them_overlap, a_row_of_pins_that_grow_together_is_thin_between_them, pockets_corner_to_corner_leave_a_thin_wall ...
+  4. a dent and a deepest corner are not: 1, hollows_beside_each_other
+  5. two deepest corners are not: 2, a_box_takes_a_wall_from_either_side, a_place_that_is_thin_only_at_a_corner_is_found
+  6. a face and a corner are not: 4, a_box_takes_a_wall_from_either_side, a_low_peak_is_as_thick_as_it_is_high, a_place_that_is_thin_only_at_a_corner_is_found ...
+  7. a face and an edge are not: 7, a_box_takes_the_walls_that_begin_in_it, a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall, the_place_is_in_the_middle_of_the_wall ...
+  8. two ridges are not: 1, two_low_ridges_that_cross_are_as_thick_as_they_are_apart
+  9. a face in between ends no way: 1, what_a_slot_leaves_of_two_faces_is_still_a_wall
+  10. what is left beside a face in between is dropped: 1, what_a_slot_leaves_of_two_faces_is_still_a_wall
+  11. the same along an edge: 1, what_a_slot_leaves_of_two_faces_is_still_a_wall
+  12. cells farther than half the limit are left out: 22, an_open_surface_is_not_known, work_that_runs_out_is_never_a_yes, a_blunt_tip_is_as_thick_as_its_end ...
+  13. work that ran out counts as all looked at: 1, work_that_runs_out_is_never_a_yes
+  14. an open surface counts as thick: 1, an_open_surface_is_not_known
+  15. solids that touch count as thick: 1, walls_that_go_through_a_joint_are_not_known
+  16. a box without surface counts as thick: 2, a_box_without_surface_is_not_known, what_finds_nothing_to_measure_does_not_hold
+  17. each wedge is a tip, also a slow one: 2, sides_that_run_together_slowly_are_a_wall_down_to_nothing, what_a_slot_leaves_of_two_faces_is_still_a_wall
+  18. a wedge of 1 in 3 is still a wall: 5, a_box_takes_the_walls_that_begin_in_it, a_low_peak_is_as_thick_as_it_is_high, a_rounded_edge_is_no_wall_and_a_round_nose_is_as_thick_as_it_is ...
+  19. a blunt end is no wall: 3, a_blunt_tip_is_as_thick_as_its_end, a_wall_that_narrows_is_as_thin_as_its_thin_end, what_a_slot_leaves_of_two_faces_is_still_a_wall
+  20. tips count: 6, a_box_takes_the_walls_that_begin_in_it, a_countersink_and_a_bevel_make_no_wall, a_low_peak_is_as_thick_as_it_is_high ...
+  21. a third of the thickness is still a step: 1, a_low_step_is_no_wall_and_a_rib_is_one
+  22. steps are walls: 1, a_low_step_is_no_wall_and_a_rib_is_one
+  23. the place is on the surface: 4, a_blunt_tip_is_as_thick_as_its_end, a_wall_that_narrows_is_as_thin_as_its_thin_end, the_place_is_in_the_middle_of_the_wall ...
+  24. only the first thin wall counts: 2, work_that_runs_out_is_never_a_yes, plates_with_bores_and_pockets
+  25. a walk that comes around goes on: 1, a_walk_around_low_triangles_ends_where_it_began
+  26. a place beside a side can be out of the piece: 1, thin_places_are_inside_of_their_piece
+  27. no side of a sharp piece is an end: 1, thin_places_are_inside_of_their_piece
+  28. a way may go out where it goes in: 1, hollows_beside_each_other
+  29. a box takes only the first end of a way: 1, a_box_takes_a_wall_from_either_side
+  30. the same between two edges of about one direction: 1, the_air_over_a_shallow_valley_is_no_wall
+  31. an edge that only comes near to a face counts as over it: 1, where_a_low_step_changes_its_side_nothing_is_thin
+  32. walls behind a corner of a curve are left out: 1, a_low_peak_is_as_thick_as_it_is_high
+  33. a flat corner takes a way from either side: 1, the_air_over_a_shallow_valley_is_no_wall
+  34. the peak of a star is a pit: 1, a_low_star_is_as_thick_as_it_is_high
+The last tests were written because about ten of these were not noticed at first. Two of those tests found real faults, which are repaired: a way
+within one very low triangle told 0.0001 mm, and the peak of a low star was taken for a pit and passed over. One guard is not on the list, as no
+input was found that shows it: `has_inside` between two corners (look.rs, `corner_to_corner`)
+
+COST (release, 4 cores, idle, the whole program with reading the file)
+- 108 parts of rust/models, `wall min 1.2`: old 0.075 s, new 0.053 s on average, so 0.022 s less. The most that one costs more: 0.19 s
+  (planetary-gearbox, 0.74 -> 0.93)
+- Files of 1,000,001 triangles: 2.0 to 2.9 s. A lattice of 1,227,137: 5.6 s at 0.4 mm, 7.3 s at 1.2, 11.8 s at 3
+- vent-grille (222,369 triangles) is not in the average, as the old search takes minutes there. The new one: 1.3 to 1.8 s
+
+LISTS OF FACTS WITH `wall min`, old and new: no answer changes
+- verify/ladder/lines/hose-elbow.txt (2.3): all 30 hold with both
+- verify/ladder/lines/sensor-housing.txt (1.85): all 35 hold with both
+- docs/facts.md, the starter at width=100mm (1.9): all 12 hold with both
+- crates/cli/tests/kits.rs (1.58, 1.98, 0.77): hold with the new one
+
+PARTS WITH ANOTHER ANSWER, old against new at the limits 0.4 0.8 1 1.2 1.6 2 3 5
+The tables were made at 4b818f30. After the last change of the search all 1213 files were asked again at 0.4, 1 and 3: the same answers.
+Thickness and place in the lists from FAIL to ok are those that the old search told, and from ok to FAIL those of the new one. The files of rust/models, 108 parts, from FAIL to ok:
+  bassinet/basket: 0.979 at -126.227, 34.897, 53.614, limits 1 1.2
+  blower/cover: 0.001 at 21.557, 9.302, 6.6, limits 0.4 0.8 1 1.2 1.6
+  bracket/bracket: 4.002 at 39.998, 2.001, 7.598, limits 5
+  crank-slider/base: 0.6 at 71.447, 8.3, 10.3, limits 0.8 1 1.2 1.6 2 3
+  crank-slider/slider: 2.301 at 59.078, 9.999, 1.151, limits 3 5
+  fish-jar/jar: 0.018 at 37.134, 11.046, 40.049, limits 0.4 0.8 1
+  gear-pair/large: 2.478 at 17.194, 3.015, 0.744, limits 3 5
+  gear-pair/small: 2.583 at -3.052, 18.535, 4.209, limits 3
+  printed-chain/part: 2.607 at -26.558, -7.563, 0.922, limits 3
+  printed-hinge/part: 1.5 at 4.243, -4.303, 5.095, limits 1.6 2
+  screw/nut: 0.005 at -5.609, 2.634, 9.598, limits 0.4 0.8 1 1.2
+  screw/screw: 0.016 at -4.839, -0.253, 37.793, limits 0.4 0.8 1
+  tool-grip/grip.pad: 0 at -11, -0.98, 34.003, limits 0.4 0.8 1
+  twisted-impeller/part: 0.007 at 23.914, 17.956, 20.998, limits 0.4 0.8 1 1.2
+  worm-box/bottom: 0.005 at -17.346, -21.341, 13.045, limits 0.4 0.8 1 1.2 1.6
+  worm-box/top: 0.005 at -17.346, 21.341, 13.045, limits 0.4 0.8 1 1.2 1.6
+  worm-box/wheel: 2.452 at 12.999, -21.248, 15.773, limits 3
+Why the new answer is right:
+- blower, fish-jar, screw, nut, tool-grip, twisted-impeller, worm-box top and bottom: pointed ends and run-outs of a thread, thinner down to nothing
+- bassinet: the rounded rim. bracket, crank-slider, printed-hinge, printed-chain: beside a bevel or corner of 45 degrees
+- gear-pair, worm-box wheel: the edge between the end and the flank of a tooth
+Told with another thickness, still FAIL (the old place is a tip):
+  label-engraved: 0.009 at 13.753, 2.459, 2.141 -> 0.049 at 0.827, 0.909, 1.6
+vent-grille: new ok at 1, 1.946 mm at 5. The old one was stopped after minutes
+
+121 parts of kits at other sizes, from FAIL to ok (basket: rounded rim, channel: run-out of 45 degrees):
+  bassinet-inside-length-160/basket: 0.982 at -80.973, 36.193, 53.61, limits 1 1.2
+  bassinet-inside-length-252/basket: 0.979 at -126.827, 34.897, 53.614, limits 1 1.2
+  bassinet-rim-width-148/basket: 0.995 at 126.226, 38.877, 53.595, limits 1 1.2
+  bassinet-rim-width-215/basket: 0.995 at -126.374, 70.433, 53.595, limits 1 1.2
+  channel-tails-on/channel-1: 2.003 at 555.025, -104.542, 1.002, limits 3
+  channel-tails-on/channel-2: 2.059 at 531.318, 100.013, 1.03, limits 3
+Told with another thickness, still FAIL:
+  channel-3: 3.902 at 560.809, 101.602, 8.049 -> 3.99 at 491.999, 303.34, 10.124
+  plate: 0.007 at -27.846, 3.956, 2.347 -> 0.062 at 29.456, -2.441, 1.6
+
+913 random solids of bloodcad-stress. From ok to FAIL, 23, which the old one passed wrongly:
+  machined-drilled-11: 0.9 at -20.018, -0.002, 0.455, limits 1
+  machined-milled-7: 0.673 at -22.433, -2.837, 5, limits 0.8 1 1.2 1.6 2
+  mixed-6-or: 1.362 at -1.064, 0.254, 2.243, limits 1.6
+  nearly-flush-2-or: 1 at 2.5, 3, 2, limits 1.2 1.6 2
+  scale-6-or: 0.864 at 0.498, -2.987, -0.281, limits 1
+  shell-random-1-2-offset: 3.818 at 1.948, -4.253, 3.651, limits 5
+  touching-4-or: 1.591 at 2, -1.205, 0, limits 1.6 2
+  corner-13-cut: 0 at 0, 0.523, 0, limits 0.4 0.8 1
+  curved-24-or: 0.088 at 3.42, -0.663, 0.027, limits 0.4 0.8 1 1.2 1.6
+  machined-drilled-17: 1.15 at 9.999, 9.988, 0.578, limits 1.2
+  machined-milled-34: 0.499 at -42.809, -33.95, 33.333, limits 0.8 1 1.2 1.6 2
+  machined-milled-47: 0.167 at -21.222, 21.787, 53.998, limits 0.4 0.8 1 1.2 1.6 2 3
+  machined-turned-21: 2.989 at 29.728, -1.048, -0.896, limits 3
+  mixed-20-or: 2.604 at 2.263, 0.145, 1.533, limits 3
+  mixed-22-or: 2.265 at -0.233, 5.191, -1.153, limits 3
+  mixed-9-cut: 2.992 at -4.382, -0.105, 1.193, limits 3
+  nearly-flush-12-or: 0 at 4, 2, 5, limits 0.4 0.8 1 1.2 1.6 2
+  scale-13-and: 0.999 at -4.296, 1.798, 2.282, limits 1
+  scale-19-or: 0.632 at 9.882, -2.197, 8.404, limits 0.8 1 1.2 1.6 2 3 5
+  shell-random-16-2-offset: 4.671 at 2.446, -2.685, -3.081, limits 5
+  shell-random-23-1-offset: 4.142 at -3.628, 1.129, 0.727, limits 5
+  thin-9-cut: 0.607 at 0.874, -3.851, 1.238, limits 0.8 1 1.2
+  touching-10-or: 0.661 at 2, 1.67, -0.37, limits 0.8 1 1.2 1.6 2
+Checked by a script without the judge: 21 of these places lie in the material, with the surface on two opposite sides (160 to 180 degrees
+apart), each within half of the thickness told. The two of 0 mm are edges that touch.
+From FAIL to ok, 107. These are pointed ends, corners, lands beside 45 degrees, ways along a face and slivers of rounding:
+  curved-1-or: 4 at -4.824, 9.29, 17, limits 5
+  curved-2-cut: 0 at -3.314, -0.344, 0.344, limits 0.4 0.8 1 1.2 1.6 2
+  curved-3-and: 2.632 at -2.5, 0.814, 3.684, limits 3
+  machined-drilled-10: 0.001 at 20.273, -9.705, 6.954, limits 0.4 0.8 1 1.2
+  machined-drilled-12: 0.003 at -50.082, -3.789, -7.51, limits 0.4
+  machined-drilled-15: 0.6 at 7.508, -5.3, -10, limits 0.8 1 1.2 1.6 2 3
+  machined-drilled-5: 0 at 4.975, 35.426, -16.106, limits 0.4 0.8
+  machined-milled-8: 0 at -6, -9.498, 10.371, limits 0.4 0.8 1 1.2 1.6 2
+  machined-mixed-10: 1.287 at -19.941, 5.641, 11.72, limits 1.6 2 3
+  machined-mixed-11: 0.035 at -9.513, 2.788, 6.812, limits 0.4 0.8
+  machined-mixed-15: 0.002 at 1.75, -0.001, -0.371, limits 0.4 0.8 1 1.2
+  machined-mixed-16: 0 at 13.249, -3.972, -20, limits 0.4 0.8 1 1.2 1.6 2
+  machined-mixed-5: 0.006 at 3.755, 45.972, -12.481, limits 0.4 0.8
+  mixed-1-and: 1.64 at 1.427, 3.5, 1.043, limits 2
+  mixed-1-cut: 0 at 2.926, 3.152, -0.089, limits 0.4 0.8 1 1.2 1.6 2
+  mixed-4-cut: 0.001 at -2.344, -3.279, -1.97, limits 0.4 0.8 1 1.2
+  mixed-5-and: 0 at -2.442, -2.072, 1.188, limits 0.4
+  mixed-6-and: 0 at -1.137, -0.348, 2.243, limits 0.4 0.8 1 1.2
+  scale-2-cut: 0.03 at -110.806, 96.939, 97.657, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-4-cut: 0.017 at -5.669, 12.911, 7.008, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-5-and: 0.001 at 15.024, -22.375, -15.943, limits 0.4 0.8 1 1.2 1.6 2 3
+  scale-5-cut: 0.006 at 32.761, -28.314, -31.562, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-6-and: 0 at 0.843, -3.221, -0.331, limits 0.4
+  shell-domes-1-0-wall2.4407: 0.71 at -15.079, -22.992, 31.256, limits 0.8 1 1.2 1.6 2
+  shell-domes-8-0-wall2.1463: 0.042 at 42.489, -26.731, 10.361, limits 0.4 0.8 1 1.2 1.6 2
+  shell-handles-3-0-offset: 0 at -0.917, -1.79, 94.477, limits 0.4 0.8 1 1.2 1.6 2 3
+  shell-random-1-1-offset: 0.18 at 2.142, 3.895, 0.474, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  shell-random-2-2-offset: 0.002 at -3.068, 0.337, -0.839, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  shell-random-5-0-wall0.9259: 0 at -1.437, 1.504, 1.783, limits 0.4 0.8
+  shell-random-5-2-offset: 0.013 at 2.254, -1.774, 3.483, limits 0.4
+  shell-steps-1-0-wall2.4407: 0.005 at 83.585, -8.855, 53.877, limits 0.4 0.8 1 1.2 1.6 2
+  shell-steps-4-0-wall2.7633: 0.002 at 75.66, -0.245, 52.59, limits 0.4 0.8 1 1.2 1.6 2
+  shell-steps-5-0-wall2.4551: 0.002 at 47.724, -24.523, 35.444, limits 0.4 0.8 1 1.2 1.6 2
+  shell-steps-8-0-wall2.1463: 0 at 48.882, 15.03, 38.594, limits 0.4 0.8 1 1.2 1.6 2
+  shell-vases-2-0-wall2.4481: 0.001 at -32.96, -21.375, 126.541, limits 0.4 0.8 1 1.2 1.6 2
+  shell-vases-4-0-wall2.7633: 0.001 at -47.869, 7.108, 99.177, limits 0.4 0.8 1 1.2 1.6 2
+  shell-vases-5-0-wall2.4551: 0.003 at 30.442, -7.212, 59.932, limits 0.4 0.8 1 1.2 1.6 2
+  thin-1-cut: 2.383 at 0.632, -3.671, 0.761, limits 3
+  thin-6-cut: 0 at 1.652, -0.462, 2.243, limits 0.4 0.8 1 1.2 1.6
+  curved-10-cut: 0 at 13.435, 19.928, 14.224, limits 0.4 0.8 1 1.2 1.6 2
+  curved-20-cut: 0 at -15.832, -12.891, 10.825, limits 0.4 0.8 1 1.2 1.6 2 3
+  curved-22-or: 4 at 11.472, 8.457, -7.967, limits 5
+  curved-9-or: 4 at -3.645, 1.531, 2, limits 5
+  machined-drilled-20: 0.001 at -8.746, -11.184, 0, limits 0.4 0.8 1 1.2
+  machined-drilled-31: 1.574 at 0.071, -4.716, 7.933, limits 1.6 2
+  machined-drilled-33: 0.003 at 20.901, 11.783, 11.72, limits 0.4 0.8
+  machined-drilled-35: 0.015 at 19.659, 9.349, 0.007, limits 0.4
+  machined-drilled-36: 0.003 at -9.665, -11.895, 0.001, limits 0.4 0.8 1 1.2
+  machined-drilled-39: 0.475 at -0.031, -3.836, 11.933, limits 0.8 1 1.2 1.6 2
+  machined-drilled-40: 4.021 at -13.164, 33.613, -41.785, limits 5
+  machined-drilled-43: 1.045 at -9.918, -3.36, 5.909, limits 1.2 1.6 2
+  machined-drilled-44: 0.012 at 0.457, -1.599, 0.006, limits 0.4 0.8 1 1.2 1.6 2
+  machined-milled-20: 0.002 at -3.999, -12.075, 3.801, limits 0.4 0.8 1 1.2 1.6
+  machined-milled-38: 0.002 at 29.999, -4.667, -0.941, limits 0.4 0.8
+  machined-milled-41: 0.003 at -19.528, -13.947, 6.4, limits 0.4 0.8 1 1.2 1.6
+  machined-milled-43: 0.005 at -7.123, 6.463, 7.84, limits 0.4
+  machined-milled-48: 0.972 at 16.969, -4.474, 16.486, limits 1 1.2 1.6 2 3
+  machined-mixed-17: 1.1 at 2.106, -8.659, 7.45, limits 1.2 1.6 2 3 5
+  machined-mixed-20: 0.004 at -11.54, -9.204, 0.002, limits 0.4 0.8
+  machined-mixed-22: 0.003 at -20.901, -11.783, 0.333, limits 0.4 0.8 1 1.2 1.6 2
+  machined-mixed-41: 0.015 at -20.878, 11.81, 9.914, limits 0.4
+  machined-mixed-43: 0.005 at -8.965, -2.074, 5.905, limits 0.4 0.8
+  machined-mixed-48: 0 at 13.249, -10.478, -20, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  machined-turned-22: 0 at -8.063, 4.917, 0, limits 0.4 0.8 1 1.2 1.6
+  machined-turned-28: 3.078 at 7.064, 5.539, 8.686, limits 5
+  machined-turned-31: 0.355 at -8.972, 0.907, 4.046, limits 0.4
+  machined-turned-37: 4.645 at 6.99, 4.823, 7.998, limits 5
+  machined-turned-39: 4.083 at 7.059, -11.707, 5.041, limits 5
+  machined-turned-47: 0.001 at -0.51, 3.967, 17.999, limits 0.4
+  mixed-12-cut: 0 at -0.846, 1.11, 1.484, limits 0.4 0.8
+  mixed-14-and: 0 at 0, 2.212, 0.93, limits 0.4 0.8 1 1.2
+  mixed-16-and: 0.55 at -2.725, -1.577, 0.032, limits 0.8 1 1.2
+  mixed-17-and: 2.295 at -0.78, -2.455, -2.384, limits 3
+  mixed-19-cut: 0 at -0.764, -3, 1.721, limits 0.4 0.8 1 1.2 1.6 2 3
+  mixed-20-and: 0 at -2.384, 1.846, -0.239, limits 0.4 0.8 1 1.2 1.6
+  mixed-20-cut: 2.519 at -0.488, 2.031, 1.211, limits 3
+  mixed-22-and: 0 at 0.19, 4.312, -0.622, limits 0.4 0.8 1 1.2
+  mixed-22-cut: 1.097 at -3.178, 6.512, -0.821, limits 1.2 1.6
+  mixed-23-and: 1.628 at 0.628, -1.978, 2.004, limits 2
+  mixed-24-and: 0.001 at -2.99, -1.74, 1.582, limits 0.4 0.8 1 1.2 1.6 2 3
+  mixed-9-and: 0 at -3.04, -1.375, -0.257, limits 0.4 0.8 1 1.2 1.6
+  nearly-flush-12-cut: 1 at 3.667, 2, 1.5, limits 1.2 1.6 2
+  scale-10-cut: 0.253 at -3141.038, -3893.424, -3278.057, limits 0.4 0.8 1 1.2 1.6
+  scale-11-and: 0 at -204.398, 214.167, 67.415, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-12-cut: 0.014 at -22.108, -32.396, -71.628, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-14-and: 0.023 at 928.697, -4424.952, 3927.306, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-15-and: 0.002 at 56.235, -155.191, 92.93, limits 0.4 0.8 1 1.2
+  scale-16-and: 0 at 125.559, 58.665, 45.544, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-18-cut: 0.055 at 25.837, -154.613, 503.382, limits 0.4
+  scale-19-cut: 0 at 0.495, 12.077, 13.143, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-22-cut: 0.001 at 664.373, -144.516, 264.976, limits 0.4 0.8 1 1.2 1.6 2
+  scale-24-and: 0.001 at -66.027, -64.332, 18.266, limits 0.4 0.8 1 1.2 1.6 2 3 5
+  scale-9-cut: 0.042 at -734.054, 528.537, 2.245, limits 0.4
+  shell-domes-21-0-wall2.8136: 0.009 at 18.605, -26.912, 9.777, limits 0.4 0.8 1 1.2 1.6 2
+  shell-random-10-2-offset: 0 at -2.146, -0.809, 4.716, limits 0.4 0.8 1 1.2 1.6 2 3
+  shell-random-13-2-offset: 2.409 at 7.447, 3.787, 1.253, limits 3 5
+  shell-random-16-0-wall1.4043: 0 at 3.663, -1.112, 0.64, limits 0.4 0.8 1 1.2
+  shell-random-18-2-offset: 0 at 2.221, -3.367, -3.443, limits 0.4 0.8 1 1.2 1.6 2
+  shell-random-19-2-offset: 0 at 2.301, -5.656, -0.481, limits 0.4 0.8 1 1.2 1.6 2 3
+  shell-random-20-2-offset: 0 at -4.902, -1.682, -0.35, limits 0.4 0.8 1 1.2
+  shell-random-22-2-offset: 0.011 at 4.226, -0.539, -2.623, limits 0.4 0.8
+  shell-steps-18-0-wall2.3712: 0.001 at -29.079, 10.591, 24.074, limits 0.4 0.8 1 1.2 1.6 2
+  shell-steps-23-0-wall2.1167: 0.01 at 13.52, -14.542, 28.482, limits 0.4 0.8 1 1.2 1.6 2
+  shell-vases-21-0-wall2.8136: 0.002 at 33.249, -18.749, 115.107, limits 0.4 0.8 1 1.2 1.6 2
+  thin-11-cut: 0.781 at -1.396, 3.357, 2.232, limits 0.8 1 1.2 1.6 2
+  thin-20-cut: 0.633 at -2.714, -0.886, 0.218, limits 0.8 1 1.2 1.6
+  thin-21-cut: 0.005 at 1.378, -3.571, -1.352, limits 0.4
+Told with another thickness, still FAIL, 26 (the old place is a tip):
+  machined-mixed-3: 0.221 at 11.35, 1.36, 2.487 -> 0.337 at 8.783, 1.418, 2.489
+  machined-turned-16: 0.893 at -27.648, -8.332, -7.857 -> 0.97 at -32.558, -8.732, -8.593
+  machined-turned-5: 3.077 at 7.065, 5.538, 7.776 -> 4 at 9.68, 1.107, 2
+  mixed-2-and: 0 at -1.817, -0.775, 3.092 -> 0.096 at -1.505, -0.653, 2.723
+  mixed-2-cut: 0 at 0.394, -1.66, 3.91 -> 0.036 at -0.726, -1.339, 3.892
+  mixed-3-and: 2.269 at -1.926, 2.373, 0.773 -> 2.943 at -2.032, 0.879, 0.002
+  mixed-8-and: 0 at -5.32, 4.126, -0.553 -> 0.207 at -3.889, 5.147, -1.045
+  scale-1-cut: 0.004 at -13.206, -14.98, -10.619 -> 0.187 at -14.029, -16.341, -10.527
+  scale-6-cut: 0 at -0.089, -0.911, 0.116 -> 0.153 at 0.168, -0.598, 0.063
+  thin-4-cut: 0.001 at 2.382, 1.035, -2.539 -> 0.023 at 4.432, 4.739, -5.931
+  machined-drilled-22: 0.003 at -20.901, -11.783, 2.9 -> 0.133 at 21.358, 10.78, 1.5
+  machined-drilled-41: 0.001 at -20.904, 11.78, 1.399 -> 0.4 at -23.8, 0.007, 10
+  machined-milled-25: 0.003 at 23.432, -12.045, 12.933 -> 0.354 at 22.884, -7.504, 12
+  machined-mixed-28: 0.001 at 69.588, -23.171, -14.828 -> 0.15 at 40.029, -5.584, -8.875
+  mixed-10-and: 2.364 at 1.347, -1.738, 1.588 -> 2.979 at 0.146, -1.016, -1.851
+  mixed-11-and: 0.637 at 3.426, -1.339, 0.141 -> 0.674 at 3.348, -1.143, 0.003
+  mixed-13-cut: 0.001 at -2.083, 2.751, 1.015 -> 0.177 at -2.325, 3.05, 1.382
+  mixed-13-or: 3.103 at 1.468, 3.568, -0.759 -> 3.648 at 0.74, 4.092, -0.613
+  mixed-17-cut: 0 at -1.966, 2.495, -2.556 -> 0.195 at -1.707, -3.217, -1.687
+  mixed-21-and: 2.665 at 1.694, -0.86, -2.807 -> 2.889 at 2.612, -1.823, -0.339
+  mixed-24-cut: 0.004 at -5.061, 1.584, -2.771 -> 0.38 at -5.472, 1.839, -2.665
+  scale-17-cut: 0.001 at 72.734, -21.78, 38.089 -> 0.394 at 82.474, -16.794, -13.162
+  scale-21-and: 0.057 at 11.007, 13.847, 2.168 -> 0.155 at 10.937, 13.828, 2.263
+  scale-23-cut: 0.002 at -49.91, 14.654, 40.18 -> 0.064 at -49.288, 14.165, 40.934
+  thin-13-and: 0 at -4.549, -3.599, 1.962 -> 0.021 at -2.363, 4.092, 1.973
+  thin-13-cut: 0 at -3.241, 4.601, 1.999 -> 0.054 at 4.207, -3.104, 2.026
+114 random shells whose wall is known from how they were made: 113 told exactly. shell-random-3-0 has a flap of 0.001 mm at 0.802, 3.027, 0.872,
+0.06 mm long, and is told with 0 mm. The flap is in the file
+
+WHAT WAS RUN (on the SHA above, Rust 1.101.0)
+- cargo fmt --check, cargo clippy --locked --workspace --all-targets -- -D warnings: clean
+- bloodcad-check: 59 + 136 + 1 passed. bloodcad-compare: 44 passed. None failed or ignored
+- bloodcad-cli: 80 passed, 1 failed, see command.rs above; as another user that test passes (kits 27, ladder 1, reference 11 among them)
+- proofs/geometry/files, tests/walls.rs: 4 passed, 4 ignored (open questions of the SDK, as before)
+- The random tests with GARBLED=40000: 30,000 plates and hollows at any angle against the exact distance, 3 passed, 280 s
+
+NOT RUN
+- Tests of the kernel, lang, models, stress and the SDK on this machine: they are not changed, GitHub runs them
+- Anything that needs Blood: scripts/test.sh, scripts/test-guide.sh, the files of rust/reference/cases.json
+- tests/survey.rs of the proofs with a list of files
+
+OPEN
+- A wall that goes through a joint of touching solids is `????` and has to be asked for each solid
+- A flap thinner than 0.02 mm that is no step (shell-random-3-0) is told as a wall, on purpose: better one no too many
