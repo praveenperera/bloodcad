@@ -6,6 +6,7 @@
 use super::foot::{Foot, polar};
 use super::ring_fit::{RingFit, WAY_POINTS};
 use super::{GearGeometry, GearKind};
+use crate::tolerance::SPECK;
 use crate::trig::{acos, atan, atan2, cos, tan};
 use crate::vector::{V2, v2};
 
@@ -183,12 +184,15 @@ impl GearGeometry {
                 let middle = polar(self.root - round, angle);
                 let flank = polar(self.flank_radius(), self.half_angle(self.flank_end));
                 let (way, last) = (p - middle, polar(self.root, angle));
-                let corner =
-                    if (last - middle).cross(way) >= 0.0 && way.cross(flank - middle) >= 0.0 {
-                        round - way.len()
-                    } else {
-                        self.way_gap(p, p - flank)
-                    };
+                // a corner without a rounding has no arc, and the errors of these places no direction
+                let is_beside_arc = round > SPECK
+                    && (last - middle).cross(way) >= 0.0
+                    && way.cross(flank - middle) >= 0.0;
+                let corner = if is_beside_arc {
+                    round - way.len()
+                } else {
+                    self.way_gap(p, p - flank)
+                };
                 if around > angle {
                     corner
                 } else {
