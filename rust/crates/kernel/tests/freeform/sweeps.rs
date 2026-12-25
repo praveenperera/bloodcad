@@ -3,10 +3,10 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Direction, FreeSurface, FreeformErrorKind, Hand, Loop, ORIGIN, Profile, SizeStop, Solid,
-    SurfaceSweepError, SurfaceSweepOptions, SweepChange, SweepError, SweepFrame, SweepGuides,
-    SweepSize, SweepStop, SweepTwist, Tolerance, TurnOptions, WallSide, Wire, sweep, sweep_between,
-    trig::sin_cos_degrees, v2, v3,
+    Direction, FreeSurface, FreeformErrorKind, Hand, Loop, ORIGIN, Profile, ShapeErrorKind,
+    SizeStop, Solid, SurfaceSweepError, SurfaceSweepOptions, SweepChange, SweepError, SweepFrame,
+    SweepGuides, SweepSize, SweepStop, SweepTwist, Tolerance, TurnOptions, WallSide, Wire, sweep,
+    sweep_between, trig::sin_cos_degrees, v2, v3,
 };
 
 use super::{assert_near, assert_sound};
@@ -370,13 +370,22 @@ fn near_end_jumps_short_end_curves_and_tiny_corners_are_handled_honestly() {
             },
         ],
     ] {
-        for size in [SweepSize::Stops(stops.clone()), SweepSize::EvenStops(stops)] {
-            let options = SurfaceSweepOptions { size, ..plain() };
-            assert_eq!(
-                refused(&circle(5.0), &path, &options),
-                SurfaceSweepError::Sweep(SweepError::BadPath)
-            );
-        }
+        let even = SurfaceSweepOptions {
+            size: SweepSize::EvenStops(stops.clone()),
+            ..plain()
+        };
+        assert_eq!(
+            refused(&circle(5.0), &path, &even),
+            SurfaceSweepError::Sweep(SweepError::BadPath)
+        );
+        let smooth = SurfaceSweepOptions {
+            size: SweepSize::Stops(stops),
+            ..plain()
+        };
+        assert_eq!(
+            refused(&circle(5.0), &path, &smooth),
+            SurfaceSweepError::Sweep(SweepError::Shape(ShapeErrorKind::TooFine.into()))
+        );
     }
 
     // a long smooth wire with a tiny valid curve at its start or end keeps its full length
