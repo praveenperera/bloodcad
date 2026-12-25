@@ -108,7 +108,8 @@ All of them are repaired since.
 - **Readers.** Whole archives, XML, JSON, STEP and the text form of STL
 - **Other searches of the tree.** `collect_few`, which gives up after some steps, `collect_unless` when it skips nodes,
   and `any_meeting` with `any_meeting_unless`, which look for pairs, have no model
-- **`Draft::part_fans`** in `solid.rs`, which Booleans use, has no model
+- **`Draft::part_fans`** in `solid.rs`, which Booleans use, has no model here. `one_fan_each` in
+  [`geometry/solids`](../geometry/solids/README.md) is about what it does to the numbers, and not about its walk
 
 ## 5. Ties and tests
 
