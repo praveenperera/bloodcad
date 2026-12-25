@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256};
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{ReadFile as ParseFile, raised_problem};
-use crate::kinds::{AnyCode, Variant};
+use crate::kinds::{AnyCode, Shared, Variant};
 use crate::machine::{Limits, Machine, Raised, Stop};
 use crate::nearest::nearest;
 use crate::place::{Step, Variable};
@@ -127,12 +127,13 @@ pub fn run(job: &Job<'_>) -> Outcome {
         let start = Instant::now();
         match sizes(&program, job) {
             Ok((values, texts)) => {
-                let (made, log) = build(&program, job, values);
+                let (made, unanswered, log) = build(&program, job, values);
                 outcome.log = log;
                 match made {
                     Ok(design) => outcome.design = Some(design.with_inputs(texts)),
                     Err(problem) => outcome.checked.problems.push(problem),
                 }
+                outcome.checked.problems.extend(unanswered);
             }
             Err(problems) => outcome.checked.problems.extend(problems),
         }
@@ -285,7 +286,7 @@ fn build(
     program: &Program,
     job: &Job<'_>,
     values: Vec<(Variable, AnyCode)>,
-) -> (Result<Design, Diagnostic>, Log) {
+) -> (Result<Design, Diagnostic>, Vec<Diagnostic>, Log) {
     let printer = Some(job.printer.clone());
     let mut machine = Machine::new(job.limits, &program.outermost, printer);
     let budget = Budget::new()
@@ -307,7 +308,7 @@ fn build(
         (Some(Ok(design)), Ok(())) => Ok(design),
         (None, Ok(())) => unreachable!("the budget runs its work"),
     };
-    (design, machine.into_log())
+    (design, machine.unanswered(), machine.into_log())
 }
 
 fn steps(
@@ -318,7 +319,7 @@ fn steps(
     let ended = |stop: Box<Stop>| {
         Box::new(match *stop {
             Stop::Halt(problem) => problem,
-            Stop::Fail(raised) => raised_problem(&raised),
+            Stop::Fail(raised) => told(raised),
         })
     };
     // a value of another kind than its input stays out, and whoever reads the input then ends the run
@@ -331,14 +332,23 @@ fn steps(
     }
     let made = program.build.run(machine).map_err(ended)?;
     if made.tag == Variant::OK {
-        let design: Design = made.only().map_err(ended)?;
+        let design: Shared<Design> = made.only().map_err(ended)?;
+        // with nobody else who has it, it is moved out and not copied
+        drop(made);
+        let design = design.into_inner();
         return match machine.asks.lost(&design) {
             Some(problem) => Err(Box::new(problem)),
             None => Ok(design),
         };
     }
     // nobody in the file calls `build`
-    let raised: Raised = made.only().map_err(ended)?;
-    let calls = raised.calls[..raised.calls.len().saturating_sub(1)].into();
-    Err(Box::new(raised_problem(&Raised { calls, ..raised })))
+    let mut raised: Raised = made.only().map_err(ended)?;
+    raised.calls = raised.calls[..raised.calls.len().saturating_sub(1)].into();
+    Err(Box::new(told(raised)))
+}
+
+/// The failure that ended the run. The caller hears of it, so it needs no other answer
+fn told(raised: Raised) -> Diagnostic {
+    raised.mark_answered();
+    raised_problem(&raised)
 }

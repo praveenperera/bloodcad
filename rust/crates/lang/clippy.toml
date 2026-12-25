@@ -1,2 +1,0 @@
-# this crate still uses the functions that ../../clippy.toml bans. Without a file here it would get the
-# ban. Take this one away once all of them come from bloodcad_trig

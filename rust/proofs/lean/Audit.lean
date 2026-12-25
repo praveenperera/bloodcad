@@ -13,6 +13,7 @@ run_cmd do
   let env ← getEnv
   let known := [``propext, ``Classical.choice, ``Quot.sound]
   let mut count : Nat := 0
+  let mut written : Nat := 0
   for (name, info) in env.constants.toList do
     let some at_ := env.getModuleIdxFor? name | continue
     if !(`Proofs).isPrefixOf env.header.moduleNames[at_.toNat]! then continue
@@ -20,6 +21,9 @@ run_cmd do
     if let ConstantInfo.opaqueInfo _ := info then throwError "{name} is opaque"
     let more := (← collectAxioms name).filter (!known.contains ·)
     if !more.isEmpty then throwError "{name} rests on {more.toList}"
-    if let ConstantInfo.thmInfo _ := info then count := count + 1
-  if count < 200 then throwError "only {count} theorems were looked at"
-  logInfo m!"{count} theorems rest on nothing but {known}"
+    if let ConstantInfo.thmInfo _ := info then
+      count := count + 1
+      -- what Lean makes by itself, such as the equations of a formula, has no place in a file
+      if (← findDeclarationRanges? name).isSome && !env.isProjectionFn name then written := written + 1
+  if written < 200 then throwError "only {written} written theorems were looked at"
+  logInfo m!"{written} written theorems, and with those Lean makes of the formulas {count}, rest on nothing but {known}"

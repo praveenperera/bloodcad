@@ -88,10 +88,8 @@ fn names_stay_through_offsets_drafts_and_stretches() {
     let plate = block.thicken(&top, 2.0, STANDARD).unwrap();
     for made in [grown, shrunk, plate] {
         let gone = made.named_surface(&end).unwrap_err();
-        assert!(
-            !matches!(gone.kind, FaceNameErrorKind::Joined { .. }),
-            "{gone}"
-        );
+        assert!(matches!(gone.kind, FaceNameErrorKind::Gone), "{gone}");
+        assert_eq!(gone.name, end);
     }
     // the inside of a wall around a solid lies where the solid was, as after a cut
     let wall = block.shell_around(&top, 2.0, STANDARD).unwrap();

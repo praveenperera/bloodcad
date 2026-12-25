@@ -133,6 +133,22 @@ const RUNNING: &[Refusal] = &[
         hint: "places count from 0. Go over all elements with `for x in list { .. }`",
     },
     Refusal {
+        lines: "let _size = clamp(5mm, 3mm, 1mm)",
+        code: "nothing_between",
+        at: "clamp(5mm, 3mm, 1mm)",
+        found: "1mm",
+        expected: "a `high` of 3mm or more",
+        hint: "`low` comes first. Where the sizes can cross, say which one counts, as in `min(max(x, low), high)`",
+    },
+    Refusal {
+        lines: "let _count = 5.clamp(low: 3, high: 1)",
+        code: "nothing_between",
+        at: "5.clamp(low: 3, high: 1)",
+        found: "1",
+        expected: "a `high` of 3 or more",
+        hint: "`low` comes first. Where the sizes can cross, say which one counts, as in `min(max(x, low), high)`",
+    },
+    Refusal {
         lines: "let _more = for i in 0..3000000 with _more = 0 { i }",
         code: "too_many_steps",
         at: "for i in 0..3000000 with _more = 0 { i }",
@@ -592,6 +608,16 @@ fn a_default_is_computed_and_a_range_is_one_that_a_caller_can_use() {
             "11",
             "move the default into the range",
         ),
+        (
+            "Length = dbg(5mm) in 1mm..=9mm",
+            "dbg(5mm)",
+            "print the input in `build`",
+        ),
+        (
+            "Length = 5mm in { dbg(\"low\"); 1mm }..=9mm",
+            "dbg(\"low\")",
+            "print the input in `build`",
+        ),
     ] {
         let found = told_by(&input(rest));
         assert_eq!(found.len(), 1, "{rest}: {found:?}");
@@ -690,6 +716,78 @@ fn the_ends_of_a_range_are_sizes_that_a_caller_can_write() {
             assert_eq!(errors(&outcome).len(), 0, "{edge} of {lines}");
         }
     }
+}
+
+#[test]
+fn the_end_of_a_range_is_the_same_size_in_every_unit() {
+    let of = |high: &str, given: &str| {
+        let lines = format!("/// It\ninput it: Length = 5mm in 1mm..={high}");
+        let source = Source::new("example.bcad", around(&lines));
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        let codes = errors(&outcome).into_iter();
+        codes
+            .map(|error| error.code_text().to_string())
+            .collect::<Vec<_>>()
+    };
+    for (one, other) in [
+        ("1.005m", "1005mm"),
+        ("3in", "76.2mm"),
+        ("12in", "1ft"),
+        ("3ft", "0.9144m"),
+    ] {
+        assert_eq!(of(one, other), [""; 0], "{other} up to {one}");
+        assert_eq!(of(other, one), [""; 0], "{one} up to {other}");
+    }
+    // one digit further is outside
+    assert_eq!(of("3in", "76.20000000000002mm"), ["size_out_of_range"]);
+}
+
+/// These sizes are whole grams, and a mass is stored in tonnes and printed in kilograms
+#[test]
+fn a_mass_at_the_end_of_its_range_is_inside() {
+    let outside = |range: &str, given: &str| {
+        let lines = format!("/// It\ninput it: Mass = {range}");
+        let source = Source::new("example.bcad", around(&lines));
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        let expected = errors(&outcome).into_iter();
+        expected
+            .map(|error| error.expected.clone().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    let above = "21519g in 21518g..=21521g";
+    let below = "-21519g in -21521g..=-21518g";
+    for given in ["21518g", "21.518kg", "21521g", "21.521kg"] {
+        assert_eq!(outside(above, given), [""; 0], "{given}");
+        assert_eq!(outside(below, &format!("-{given}")), [""; 0], "-{given}");
+    }
+    // the ends are shown as they were written
+    for given in ["21517.99999999999g", "21521.00000000001g"] {
+        assert_eq!(outside(above, given), ["21.518kg to 21.521kg"], "{given}");
+        let given = format!("-{given}");
+        assert_eq!(
+            outside(below, &given),
+            ["-21.521kg to -21.518kg"],
+            "{given}"
+        );
+    }
+}
+
+#[test]
+fn a_size_of_minus_zero_is_the_size_zero() {
+    let source = Source::new(
+        "example.bcad",
+        around("/// It\ninput it: Length = 5mm in -5mm..=5mm"),
+    );
+    let digest = |given: &str| {
+        let outcome = run_with(&source, &[&format!("it={given}")]);
+        assert_eq!(errors(&outcome).len(), 0, "{given}");
+        outcome.design.expect("a design").digest().to_string()
+    };
+    let zero = digest("0mm");
+    for given in ["-0mm", "-0.0in", "-0", "0", "-1e-400mm"] {
+        assert_eq!(digest(given), zero, "{given}");
+    }
+    assert_ne!(digest("1mm"), zero);
 }
 
 #[test]
@@ -858,8 +956,8 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
             format!(
                 "enum E {{ Plain, Held(made: Result<Solid>) }}\nlet e: E = .Held(made: {hollow})\nlet _w = match e {{ .Plain => 1, .Held => 2 }}"
             ),
-            "made",
-            "`_made`",
+            "Held",
+            "`.Held(_made)` says that a failure does not matter",
         ),
     ] {
         let found = told_by(&lines);
@@ -900,6 +998,39 @@ fn a_failure_with_a_name_that_nothing_reads_is_refused() {
     ] {
         assert_eq!(told_by(meant), [], "{meant}");
     }
+}
+
+#[test]
+fn a_question_mark_that_does_not_belong_is_marked_itself() {
+    for (own, message) in [
+        ("1?", "this cannot fail"),
+        (
+            "[1mm].first()?",
+            "`?` hands on a fault, and a missing value is none",
+        ),
+    ] {
+        for around in ["dbg({})", "dbg(({}))", "dbg((({})))", "dbg([({})])"] {
+            let lines = around.replace("{}", own);
+            is_marked(&lines, message);
+        }
+    }
+    for own in ["whole()?", "(whole()?)", "((whole()? ))"] {
+        let lines = format!(
+            "fn whole() -> Result<Int> {{ Ok(1) }}\nfn one() -> Int {{ {own} }}\nlet _a = one()"
+        );
+        is_marked(&lines, "`one` cannot hand on a fault");
+    }
+}
+
+/// Looks for one error, on the only `?` of these lines
+fn is_marked(lines: &str, message: &str) {
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    let found = errors(&outcome);
+    assert_eq!(found.len(), 1, "{lines}: {found:?}");
+    assert_eq!(found[0].code_text(), "bad_question_mark", "{lines}");
+    assert_eq!(source.slice(found[0].span), "?", "{lines}");
+    assert_eq!(found[0].message, message, "{lines}");
 }
 
 #[test]
@@ -999,6 +1130,79 @@ fn inner(one: Length) -> Text {
         assert!(help.contains(names), "{call}: {help}");
     }
 
+    // a variable goes by its name, and the value beside it could be meant for that parameter
+    let sizes = "fn sizes(width: Length, height: Length, count: Int) -> Text { \"{width} {height} {count}\" }
+fn shares(share: Number, count: Int) -> Text { \"{share} {count}\" }
+struct Plate { width: Length, height: Option<Length> }";
+    for (call, at, names) in [
+        (
+            "div(7, count)",
+            "7, count",
+            "write `count: 7, by: count`, or `by: 7, count: count` if that is meant",
+        ),
+        (
+            "div(by, 7)",
+            "by, 7",
+            "write `count: by, by: 7`, or `by: by, count: 7` if that is meant",
+        ),
+        (
+            "clamp(9mm, high, low)",
+            "9mm, high, low",
+            "or `x: 9mm, high: high, low: low` if that is meant",
+        ),
+        (
+            "9mm.clamp(high, 1mm)",
+            "high, 1mm",
+            "write `low: high, high: 1mm`, or `high: high, low: 1mm`",
+        ),
+        (
+            "pow(exponent, 3)",
+            "exponent, 3",
+            "write `x: exponent, exponent: 3`",
+        ),
+        (
+            "sizes(3mm, width, 2)",
+            "3mm, width",
+            "write `width: 3mm, height: width`, or `height: 3mm, width: width` if that is meant",
+        ),
+        (
+            "3mm.sizes(count, 0)",
+            "count, 0",
+            "or `count: count, height: 0` if that is meant",
+        ),
+        (
+            "shares(2, share)",
+            "2, share",
+            "write `share: 2, count: share`",
+        ),
+        (
+            "Plate(3mm, width)",
+            "3mm, width",
+            "write `width: 3mm, height: width`",
+        ),
+        (
+            "Plate(height, 3mm)",
+            "height, 3mm",
+            "write `width: height, height: 3mm`",
+        ),
+    ] {
+        let found = told_by(&format!(
+            "{sizes}
+fn example_of(count: Int, by: Int, exponent: Number, low: Length, high: Length, width: Length, height: Length, share: Number) -> Result<()> {{
+    dbg((count, by, exponent, low, high, width, height, share))
+    let _made = {call}
+}}"
+        ));
+        assert_eq!(found.len(), 1, "{call}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("unnamed_argument", at),
+            "{help}"
+        );
+        assert!(help.contains(names), "{call}: {help}");
+    }
+
     // in a case of the SDK too, whose type comes from the call around it
     for (head, names) in [
         ("4mm, 3mm", "write `radius: 4mm, depth: 3mm`"),
@@ -1012,5 +1216,150 @@ let _drilled = plate.drill(at: (10mm, 0mm, 8mm), way: -Z, radius: 2mm, head: .Co
         let (code, place, help) = &found[0];
         assert_eq!((code.as_str(), place.as_str()), ("unnamed_argument", head));
         assert!(help.contains(names), "{head}: {help}");
+    }
+}
+
+/// `_` names nothing, neither a value that the model threw away nor one that the checker keeps for its own steps
+#[test]
+fn a_value_that_is_thrown_away_cannot_be_read() {
+    for lines in [
+        "dbg(match Some(3) { Some(_) => _, None => 0 })",
+        "dbg(match Some(Some(3)) { Some(Some(_)) => _, _ => 0 })",
+        "dbg(match Some(Some(3)) { Some(Some(1)) => 1, _ => _ })",
+        "dbg(match Some(3) { Some(n) => n + _, None => 0 })",
+        "dbg(for v in [7] { dbg(v)\n_ })",
+        "dbg(for _i in 0..3 { _ })",
+        "dbg(for _i in 0..3 with _ = 7 { _ })",
+        "let (_, b) = (1, 2)\ndbg(b)\ndbg(_)",
+        "let _ = 3\ndbg(_)",
+        "dbg(\"{_}\")",
+        "dbg(_)\nlet _ = 3",
+        "dbg(Some(_))",
+        "dbg([1, _])",
+        "fn size(_: Length) -> Length { _ }\nlet _a = size(2mm)",
+        "enum Rim { Round(radius: Length) }\nfn size(rim: Rim) -> Length { match rim { .Round(_) => _ } }\nlet _a = size(.Round(2mm))",
+    ] {
+        let source = Source::new("example.bcad", around(lines));
+        let outcome = run_with(&source, &[]);
+        let found = errors(&outcome);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        assert_eq!(found[0].code_text(), "unknown_name", "{lines}");
+        assert_eq!(source.slice(found[0].span), "_", "{lines}");
+        assert_eq!(found[0].message, "`_` has no value", "{lines}");
+        assert_eq!(
+            found[0].hint.as_deref(),
+            Some("`_` throws a value away, give it a name to use it"),
+            "{lines}"
+        );
+    }
+    // also at the outermost level, and beside a mistake that breaks a piece of the text
+    let broken = "//! Example\n\nlet _ = 3\nlet twice = _ * 2\nlet wide = = 2\n";
+    let source = Source::new("example.bcad", broken);
+    let found = run_with(&source, &[]);
+    assert!(
+        errors(&found)
+            .iter()
+            .any(|own| own.message == "`_` has no value"),
+        "{:?}",
+        errors(&found)
+    );
+}
+
+#[test]
+fn what_other_lines_read_needs_a_name() {
+    for lines in [
+        "fn _(a: Int) -> Int { a }",
+        "/// Outside\ninput _: Length = 5mm in 1mm..=10mm",
+        "struct Rim { _: Length }",
+        "enum Rim { Round(_: Length) }",
+    ] {
+        let source = Source::new("example.bcad", around(lines));
+        let outcome = run_with(&source, &[]);
+        let found = errors(&outcome);
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        assert_eq!(found[0].code_text(), "unexpected_token", "{lines}");
+        assert_eq!(source.slice(found[0].span), "_", "{lines}");
+        assert_eq!(found[0].message, "`_` is no name", "{lines}");
+    }
+}
+
+#[test]
+fn a_name_that_begins_with_a_line_may_be_read_or_not() {
+    let lines = "let _made = 3\nlet _left = 4\nlet (_, _b) = (1, 2)\ndbg(_made)\ndbg(for _n in 0..2 { _n + _b })\ndbg(match Some(5) { Some(_n) => _n, None => 0 })";
+    let source = Source::new("example.bcad", around(lines));
+    let outcome = run_with(&source, &[]);
+    assert_eq!(outcome.checked.problems, [], "{lines}");
+    let printed: Vec<&str> = outcome.log.iter().map(|(_, text)| &**text).collect();
+    assert_eq!(
+        printed,
+        [
+            "_made = 3",
+            "for _n in 0..2 { _n + _b } = [2, 3]",
+            "match Some(5) { Some(_n) => _n, None => 0 } = 5",
+        ]
+    );
+}
+
+/// What an arm leaves out is no less gone than what it takes with `_`
+#[test]
+fn a_failure_that_an_arm_leaves_out_is_refused() {
+    const STEP: &str = "fn step(i: Int) -> Result<Int> { ensure(i > 0, \"no\")?\ni }\nenum One { A(v: Result<Int>), B }\nenum Two { A(n: Int, v: Result<Int>), B }\nenum Many { A(all: List<Result<Int>>), B }\nfn one(own: One) -> Result<Int> { match own { .A(v) => v?, .B => 0 } }\nfn two(own: Two) -> Result<Int> { match own { .A(n, v) => v? + n, .B => 0 } }\n";
+    for (lines, at, hint) in [
+        (
+            "let _a = match Some(step(0)) { Some => 2, None => 1 }",
+            "Some",
+            "name it before: `Some(Err(_)) => ..` says what to do then. `Some(_value)` says that a failure does not matter",
+        ),
+        (
+            "let _a = match Some(step(0)) { None | Some => 1 }",
+            "Some",
+            "`Some(Err(_)) => ..`",
+        ),
+        (
+            "fn w(own: One) -> Int { match own { .A => 1, .B => 2 } }",
+            "A",
+            "`.A(Err(_)) => ..` says what to do then. `.A(_v)`",
+        ),
+        (
+            "fn w(own: One) -> Int { match own { .A(..) => 1, .B => 2 } }",
+            "A",
+            "`.A(_v)`",
+        ),
+        (
+            "fn w(own: Two) -> Int { match own { .A(n, ..) => n, .B => 2 } }",
+            "A",
+            "`.A(v: Err(_), ..) => ..` says what to do then. `.A(v: _v, ..)`",
+        ),
+        (
+            "fn w(own: Option<One>) -> Int { match own { Some(.A) => 1, _other => 2 } }",
+            "A",
+            "`Some(.A(Err(_))) => ..`",
+        ),
+        (
+            "fn w(own: Many) -> Int { match own { .A => 1, .B => 2 } }",
+            "A",
+            "look at each step in it. `.A(_all)`",
+        ),
+    ] {
+        let found = told_by(&format!("{STEP}{lines}"));
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        let (code, place, help) = &found[0];
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("must_be_used", at),
+            "{lines}"
+        );
+        assert!(help.contains(hint), "{lines}: {help}");
+    }
+    for meant in [
+        "let _a = match Some(step(0)) { Some(Err(_)) => 0, Some => 2, None => 1 }",
+        "let _a = match Some(step(0)) { Some(_value) => 2, None => 1 }",
+        "let _a = match step(0) { Err(_) => 1, Ok => 2 }",
+        "let _a = match step(0) { Err => 1, Ok => 2 }",
+        "let _a = match Some(2) { Some => 1, None => 0 }",
+        "fn w(own: Two) -> Int { match own { .A(n, v: _v, ..) => n, .B => 2 } }",
+        "enum Meant { A(n: Int, _v: Result<Int>), B }\nfn w(own: Meant) -> Int { match own { .A(n, ..) => n, .B => 2 } }",
+    ] {
+        assert_eq!(told_by(&format!("{STEP}{meant}")), [], "{meant}");
     }
 }

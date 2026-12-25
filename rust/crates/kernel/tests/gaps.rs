@@ -1,8 +1,8 @@
 //! How far solids are from each other, and whether they share material
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, Closest, Direction, Meeting, ORIGIN, RoundOptions, ShapeErrorKind, Solid,
-    V3, block, cylinder, v3,
+    Affine, BoxPosition, Closest, Direction, InspectErrorKind, Meeting, ORIGIN, RoundOptions,
+    ShapeErrorKind, Solid, V3, block, cylinder, v3,
 };
 
 fn cube(size: f64, x: f64, y: f64, z: f64) -> Solid {
@@ -107,4 +107,47 @@ fn the_closest_points_lie_on_faces_edges_and_corners() {
         second,
     } = a.closest_points(&cube(2.0, 1.0, 1.0, 1.0)).unwrap();
     assert_eq!((distance, first), (0.0, second));
+}
+
+#[test]
+fn the_nearest_place_of_a_surface_is_found_from_both_sides() {
+    let a = cube(2.0, 0.0, 0.0, 0.0);
+    let near = a.nearby();
+    for (p, wanted) in [
+        (v3(4.0, 0.5, 0.5), v3(1.0, 0.5, 0.5)),
+        (v3(0.9, 0.0, 0.0), v3(1.0, 0.0, 0.0)),
+    ] {
+        assert_at(a.nearest(p).unwrap(), wanted);
+        assert_eq!(near.nearest(p), a.nearest(p).unwrap());
+        assert_near(a.distance_to(p), (p - wanted).len(), 1e-12);
+    }
+    let away = a.closest_points(&cube(2.0, 5.0, 0.0, 0.0)).unwrap();
+    assert_near(away.distance, 3.0, 1e-12);
+    for bad in [f64::NAN, f64::INFINITY, 2e6] {
+        let refused = a.nearest(v3(bad, 0.0, 0.0)).unwrap_err();
+        assert_eq!(refused.kind, InspectErrorKind::BadNumber);
+    }
+}
+
+#[test]
+fn a_prepared_solid_gives_the_same_distances() {
+    let hole = RoundOptions {
+        at: v3(1.0, 0.0, -5.0),
+        ..RoundOptions::default()
+    };
+    let plate = block(v3(10.0, 8.0, 6.0), BoxPosition::Center(v3(0.0, 0.0, 3.0))).unwrap();
+    let s = plate.cut(&cylinder(2.0, 20.0, hole).unwrap()).unwrap();
+    let near = s.nearby();
+    // on the wall of the hole, in the hole, in the material, on a face, and far away
+    for (p, wanted) in [
+        (v3(3.0, 0.0, 3.0), 0.0),
+        (v3(1.0, 0.0, 3.0), 2.0),
+        (v3(-3.0, 0.0, 3.0), 2.0),
+        (v3(-4.0, 3.0, 6.0), 0.0),
+        (v3(-4.0, 3.0, 106.0), 100.0),
+    ] {
+        let found = p.distance_to(near.nearest(p));
+        assert_near(found, s.distance_to(p), 1e-12);
+        assert_near(found, wanted, 0.02);
+    }
 }

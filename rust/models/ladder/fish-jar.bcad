@@ -1,0 +1,56 @@
+//! A jar for fish food with a raised fish on its round belly, and a lid with a double thread
+
+/// The drawing of the fish, on a page of 24 x 16 mm
+input drawing: File = "given/fish.svg"
+
+/// How far the fish stands out
+input raise: Length = 1mm in 0.6mm..=1.5mm
+
+/// The belly is an arc of 66.25 mm around this distance from the axis, at a height of 35 mm
+let belly = 66.25mm
+let center = 38mm - belly
+
+fn build() -> Result<Design> {
+    let outside = path(from: (0mm, 0mm))?
+        .line((28mm, 0mm))?
+        .arc(through: (38mm, 35mm), to: (28mm, 70mm))?
+        .line((22mm, 70mm))?
+        .line((22mm, 88mm))?
+        .line((0mm, 88mm))?
+        .close()?
+        .revolve(around: Z, on: FRONT)?
+    // the middle of the page, and not that of the fish, lies on the widest place
+    let fish = read_svg(drawing)?.drawing()?.moved((-12mm, 8mm))?
+    let jar = outside.raised(fish, on: outside.skin_at(at: (38mm, 0mm, 35mm), up: Z)?, height: raise)?
+
+    // the inside is an arc 3 mm below the belly, from the floor up to where the slant of 45 degrees meets it
+    let inner = belly - 3mm
+    let sum = 85mm - 35mm - center
+    let out = (sum + (2 * inner.squared() - sum.squared()).sqrt()) / 2
+    let inside = path(from: (0mm, 4mm))?
+        .line((center + (inner.squared() - 31mm.squared()).sqrt(), 4mm))?
+        .arc(through: (35mm, 35mm), to: (center + out, 85mm - center - out))?
+        .line((19mm, 66mm))?
+        .line((19mm, 90mm))?
+        .line((0mm, 90mm))?
+        .close()?
+        .revolve(around: Z, on: FRONT)?
+    let jar = jar.cut(inside)?.join_all(ridges(22mm, low: 75.6mm, inward: false)?)?
+
+    let top = (0mm, 0mm, 69mm)
+    let dome = cylinder(radius: 28mm, height: 40mm, at: (0mm, 0mm, 70.4mm))?.common(sphere(radius: 35mm, center: top)?)?
+    let room = cylinder(radius: 23.5mm, height: 40mm, at: top)?.common(sphere(radius: 31mm, center: top)?)?
+    let grooves = for i in 0..18 { cylinder(radius: 2.5mm, height: 17mm, at: (29.5mm, 0mm, 69mm))?.moved(turn(20deg * i, around: Z))? }
+    let lid = dome.join(sphere(radius: 7mm, center: (0mm, 0mm, 108mm))?)?.cut(room)?.cut_all(grooves)?
+    let lid = lid.join_all(ridges(23.5mm, low: 73.6mm, inward: true)?)?
+
+    let jar = part("jar", jar)?
+    let lid = part("lid", lid, supports: .Everywhere)?
+    design(parts: [jar, lid], fits: [clearance(jar, lid, gap: 0.2mm)?])
+}
+
+/// Two ridges on opposite sides, one turn each, 1.2 mm tall, 3.2 mm wide at the wall and 0.8 mm at the crest
+fn ridges(wall: Length, low: Length, inward: Bool) -> Result<List<Solid>> {
+    let ridge = thread_ridge(radius: wall, pitch: 8mm, height: 8mm, depth: 1.2mm, half_width: 1.6mm, crest: 0.4mm, inward: inward)?.moved((0mm, 0mm, low))?
+    Ok([ridge, ridge.moved(turn(180deg, around: Z))?])
+}

@@ -3,7 +3,7 @@
 use std::f64::consts::{PI, SQRT_2};
 
 use bloodcad_kernel::trig::sin;
-use bloodcad_kernel::{BoxPosition, block as solid_block, v3};
+use bloodcad_kernel::{BoxPosition, V3, block as solid_block, v3};
 
 use crate::mesh::Bend;
 use crate::paint::SPOT;
@@ -11,7 +11,7 @@ use crate::part::Paint;
 use crate::test_support::{
     Heap, at, ball, block, circle, corners_of, drawn, hollow, is_near, is_red,
 };
-use crate::{Cut, Look, Mesh, MeshError, Part, Sheet, SheetError, View};
+use crate::{Bed, Cut, Look, Mesh, MeshError, Part, Sheet, SheetError, View};
 
 fn refused(h: &Heap) -> MeshError {
     Part::new("part", h.mesh().unwrap()).unwrap_err()
@@ -197,6 +197,11 @@ fn overhangs_are_marked_by_their_angle_but_not_on_the_bed() {
             "{limit}"
         );
     }
+    // another limit takes the marks of the first one away
+    let steep = |limit| wedge.part("wedge").with_overhangs(limit).unwrap();
+    let again = steep(40.0).with_overhangs(45.0).unwrap();
+    assert_eq!(again.paint, steep(45.0).paint);
+    assert_ne!(again.paint, steep(40.0).paint);
     for limit in [-0.1, 90.1, f64::NAN] {
         let refused = wedge.part("wedge").with_overhangs(limit).unwrap_err();
         assert_eq!(refused, SheetError::BadAngle);
@@ -251,6 +256,24 @@ fn triangles_that_cannot_be_drawn_are_refused() {
 }
 
 #[test]
+fn a_triangle_that_is_left_out_does_not_make_the_part_larger() {
+    let cube = block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+        .mesh()
+        .unwrap();
+    let mut facets: Vec<[V3; 3]> = cube.triangles().collect();
+    // two corners in one place, far away and below the bed
+    let far = at(500.0, 0.0, -50.0);
+    facets.insert(5, [far, far, at(500.0, 0.0, -40.0)]);
+    let mesh = Mesh::of_facets(&facets).unwrap();
+    assert_eq!((mesh.triangle_count(), mesh.points.len()), (12, 8));
+    assert_eq!(mesh.bounds(), cube.bounds());
+    assert!(is_near(mesh.volume(), 1000.0, 1e-9));
+    let sheet = Sheet::new("cube", vec![Part::new("cube", mesh).unwrap()]);
+    let sheet = sheet.on_bed(Bed::new(256.0, 256.0).unwrap());
+    assert_eq!(sheet.draw().unwrap().problems, [""; 0]);
+}
+
+#[test]
 fn a_solid_keeps_its_size() {
     let solid = solid_block(v3(4.0, 5.0, 6.0), BoxPosition::Center(v3(0.0, 0.0, 0.0))).unwrap();
     let mesh = Mesh::of_solid(&solid).unwrap();
@@ -296,4 +319,27 @@ fn a_part_in_a_color_of_its_own_has_it_where_the_light_falls_straight() {
         drawn(&cube, &[View::Top]).color_at(0, middles[0]),
         shaded(blue, bright)
     );
+}
+
+#[test]
+fn a_step_around_the_first_layer_is_no_overhang() {
+    let span = |low: V3, high: V3| solid_block(high - low, BoxPosition::Corner(low)).unwrap();
+    // a plate with a recess whose ceiling of 60 mm² is 2 mm above the bed
+    let whole = span(at(0.0, 0.0, 0.0), at(20.0, 10.0, 5.0));
+    let whole = whole.cut(&span(at(5.0, 2.0, -1.0), at(15.0, 8.0, 2.0)));
+    let whole = whole.unwrap();
+    // without 1 mm on every side, up to 1 mm above the bed
+    let ring = span(at(-1.0, -1.0, -1.0), at(21.0, 11.0, 1.0));
+    let ring = ring.cut(&span(at(1.0, 1.0, -2.0), at(19.0, 9.0, 2.0)));
+    let own = Mesh::of_solid(&whole.cut(&ring.unwrap()).unwrap()).unwrap();
+    let whole = Mesh::of_solid(&whole).unwrap();
+    let part = || Part::new("plate", own.clone()).unwrap();
+
+    let plain = part().with_overhangs(45.0).unwrap();
+    assert!(is_near(plain.overhang.unwrap().area, 60.0 + 56.0, 1e-9));
+    let known = part().with_overhangs_of(45.0, &whole).unwrap();
+    assert!(is_near(known.overhang.unwrap().area, 60.0, 1e-9));
+    assert!(is_near(known.painted(Paint::Overhang), 60.0, 1e-9));
+    let refused = part().with_overhangs_of(91.0, &whole);
+    assert_eq!(refused.unwrap_err(), SheetError::BadAngle);
 }

@@ -2,6 +2,7 @@
 
 use std::f64::consts::PI;
 
+use super::round_to_oval;
 use crate::chosen::ChosenFaces;
 use crate::error::ShapeErrorKind;
 use crate::mesh::Mesh;
@@ -102,7 +103,7 @@ fn an_exact_result_that_no_file_can_hold_gives_way_to_the_grid() {
     // two blocks that touch along an edge
     let b = stood(2.0, 3.0, 4.0, ORIGIN);
     let pair = b.union(&stood(2.0, 3.0, 4.0, v3(2.0, 3.0, 0.0))).unwrap();
-    assert!(b.fits_file() && !pair.fits_file());
+    assert!(b.keeps_every_triangle_in_file() && !pair.keeps_every_triangle_in_file());
     assert!(b.if_built(Ok(pair.clone())).unwrap().is_none());
     // the grid has the same trouble with such a part
     assert!(pair.if_built(Ok(pair.clone())).unwrap().is_some());
@@ -128,6 +129,12 @@ fn pieces_that_take_minutes_to_join_are_refused_where_there_is_another_way() {
         grown(&s, 2.4).unwrap_err(),
         OffsetError::NoExactWall(refused)
     );
+    let to_oval = round_to_oval(22.0, Tolerance::new(0.05, 10.0).unwrap());
+    let e = grown(&to_oval, 2.4).unwrap_err();
+    let OffsetError::NoExactWall(refused) = &e else {
+        panic!("{e:?}");
+    };
+    assert_eq!(refused.instead, GridWall::Offset(2.4));
     // the limit changes nothing for others
     let b = stood(10.0, 10.0, 10.0, ORIGIN);
     let want = b.offset(1.0, STANDARD).unwrap().volume();
