@@ -9,7 +9,6 @@ use super::super::{Outcome, about, mm, unclear};
 use super::bodies::Both;
 use super::{Wanted, cannot_compare, slid};
 use crate::checks::file::Filed;
-use crate::point::Point3;
 use crate::printer::Printer;
 use crate::report::{Answer, Detail, Limits, Subject, Verdict};
 use crate::require::{FitRule, PartFit, Sides};
@@ -62,6 +61,7 @@ pub(super) fn check(
 
 /// A clearance that asks about sides
 struct Asked<'a> {
+    fit: &'a PartFit,
     both: Both<'a>,
     /// The second part, with the move that comes before the measure
     pulled: Solid,
@@ -88,6 +88,7 @@ impl<'a> Asked<'a> {
         let unlike = |e| Box::new(cannot_compare(Subject::SideGap, parts, e));
         let [_, second] = both.solids();
         Ok(Self {
+            fit,
             pulled: second.moved(Affine::shift(wanted.pull)).map_err(unlike)?,
             ways: sides.ways().map_err(unlike)?,
             both,
@@ -115,7 +116,7 @@ impl<'a> Asked<'a> {
             Ok(play) => play,
             Err(MotionError::Shape(e)) => {
                 return Answer {
-                    detail: Some(self.detail(way)),
+                    detail: self.detail(way),
                     ..cannot_compare(Subject::SideGap, parts, e)
                 };
             }
@@ -153,20 +154,14 @@ impl<'a> Asked<'a> {
         }
     }
 
-    fn detail(&self, way: Direction) -> Detail {
-        let way = crate::place::Direction(way);
-        let pull = Point3::from(self.wanted.pull);
-        if pull == Point3::ORIGIN {
-            Detail::Way(way)
-        } else {
-            Detail::PulledWay { pull, way }
-        }
+    fn detail(&self, way: Direction) -> Option<Detail> {
+        self.fit.detail_with_way(Some(crate::place::Direction(way)))
     }
 
     fn within_limits(&self, way: Direction, answer: Answer) -> Answer {
         let Wanted { least, most, .. } = self.wanted;
         Answer {
-            detail: Some(self.detail(way)),
+            detail: self.detail(way),
             limits: Some(Limits::Between(mm(least), mm(most))),
             ..answer
         }

@@ -688,13 +688,182 @@ fn told_as_it_is(at: usize, meddle: Meddle<'_>, leftovers: Leftovers) -> bool {
             let said = &fault.reason;
             let is_quiet = said.contains("so no file was changed");
             assert_eq!(is_quiet, changed.is_empty(), "{at} {changed:?}: {said}");
+            let (new_list, gone_list) = heading_lists(said);
             for path in now.keys() {
-                let is_named = said.contains(&out.join(path).display().to_string());
+                let shown = out.join(path).display().to_string();
+                let is_named = said.contains(&shown);
                 assert_eq!(is_named, changed.contains(path), "{at} {path}: {said}");
+                let is_new = now[path].is_some() && now[path] != before[path];
+                let is_gone = now[path].is_none() && before[path].is_some();
+                assert_eq!(new_list.contains(&shown), is_new, "{at} new {path}: {said}");
+                assert_eq!(
+                    gone_list.contains(&shown),
+                    is_gone,
+                    "{at} gone {path}: {said}"
+                );
             }
         }
     }
     ended.is_ok()
+}
+
+/// Splits the "these have the new version:" and "these are gone:" clauses out of a fault reason
+fn heading_lists(said: &str) -> (&str, &str) {
+    let slice = |head: &str, stops: &[&str]| {
+        let Some((_, rest)) = said.split_once(head) else {
+            return "";
+        };
+        let end = stops
+            .iter()
+            .filter_map(|stop| rest.find(stop))
+            .min()
+            .unwrap_or(rest.len());
+        &rest[..end]
+    };
+    let new_list = slice(
+        "these have the new version: ",
+        &[", and these are gone: ", ". "],
+    );
+    let gone_list = slice("these are gone: ", &[". "]);
+    (new_list, gone_list)
+}
+
+/// Refuses removing `blocked` for the first `times` attempts
+struct FailRemove<'a> {
+    blocked: &'a str,
+    times: usize,
+    seen: Cell<usize>,
+}
+
+impl Disk for FailRemove<'_> {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        Host.make_dirs(path)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        Host.write(path, bytes)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.copy(from, to)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.rename(from, to)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        if path.file_name().and_then(|n| n.to_str()) == Some(self.blocked) {
+            let count = self.seen.replace(self.seen.get() + 1);
+            if count < self.times {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+        }
+        Host.remove(path)
+    }
+
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        Host.remove_all(path)
+    }
+}
+
+#[test]
+fn a_failed_fresh_start_reconciles_spare_pictures_across_both_tries() {
+    // 1. Existing spare picture overwritten on try 1, deleted on try 2, then try 2 fails:
+    //    must be reported only under "these are gone:", never under "these have the new version:"
+    {
+        let base = TempDir::new().unwrap();
+        let out = base.path();
+        save(
+            out,
+            &[
+                file("a.stl", "old"),
+                file("gone.stl", "old"),
+                file("pictures/old.png", "old").spare(),
+            ],
+            KEEP,
+        )
+        .unwrap();
+        let disk = FailRemove {
+            blocked: "gone.stl",
+            times: 2,
+            seen: Cell::new(0),
+        };
+        let fault = save_on(
+            &disk,
+            out,
+            &[
+                file("a.stl", "new"),
+                file("pictures/old.png", "new").spare(),
+            ],
+            Leftovers::Remove,
+        )
+        .unwrap_err();
+        let (new_list, gone_list) = heading_lists(&fault.reason);
+        let a = out.join("a.stl").display().to_string();
+        let pic = out.join("pictures/old.png").display().to_string();
+        assert!(new_list.contains(&a), "{}", fault.reason);
+        assert!(!new_list.contains(&pic), "{}", fault.reason);
+        assert!(gone_list.contains(&pic), "{}", fault.reason);
+        assert!(!gone_list.contains(&a), "{}", fault.reason);
+    }
+
+    // 2. Brand-new spare picture created on try 1, deleted on try 2, then try 2 succeeds:
+    //    must not appear in Saved::removed or Saved::written, only in Saved::skipped
+    {
+        let base = TempDir::new().unwrap();
+        let out = base.path();
+        save(out, &[file("a.stl", "old"), file("gone.stl", "old")], KEEP).unwrap();
+        let disk = FailRemove {
+            blocked: "gone.stl",
+            times: 1,
+            seen: Cell::new(0),
+        };
+        let saved = save_on(
+            &disk,
+            out,
+            &[
+                file("a.stl", "new"),
+                file("pictures/new.png", "new").spare(),
+            ],
+            Leftovers::Remove,
+        )
+        .unwrap();
+        assert_eq!(saved.written, ["a.stl"]);
+        assert_eq!(saved.removed, ["gone.stl"]);
+        assert_eq!(saved.skipped.len(), 1);
+        assert_eq!(saved.skipped[0].path, "pictures/new.png");
+    }
+
+    // 3. Brand-new spare picture created on try 1, deleted on try 2, then try 2 also fails:
+    //    folder has no change for that picture, so it appears under neither heading
+    {
+        let base = TempDir::new().unwrap();
+        let out = base.path();
+        save(out, &[file("a.stl", "old"), file("gone.stl", "old")], KEEP).unwrap();
+        let disk = FailRemove {
+            blocked: "gone.stl",
+            times: 2,
+            seen: Cell::new(0),
+        };
+        let fault = save_on(
+            &disk,
+            out,
+            &[
+                file("a.stl", "new"),
+                file("pictures/new.png", "new").spare(),
+            ],
+            Leftovers::Remove,
+        )
+        .unwrap_err();
+        let (new_list, gone_list) = heading_lists(&fault.reason);
+        let a = out.join("a.stl").display().to_string();
+        let pic = out.join("pictures/new.png").display().to_string();
+        assert!(new_list.contains(&a), "{}", fault.reason);
+        assert!(!new_list.contains(&pic), "{}", fault.reason);
+        assert!(!gone_list.contains(&pic), "{}", fault.reason);
+        assert!(!fault.reason.contains(&pic), "{}", fault.reason);
+    }
 }
 
 #[test]

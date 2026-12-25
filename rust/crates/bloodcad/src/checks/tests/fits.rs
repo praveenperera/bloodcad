@@ -1132,7 +1132,7 @@ fn the_gap_between_two_bodies_of_one_part_is_measured() {
     for (wanted, came) in [(0.3, Passed), (0.4, Failed)] {
         let told = of(Subject::Clearance, judge(ask(wanted))).remove(0);
         assert_is(&told, Subject::Clearance, came, 0.3);
-        assert_eq!(told.id(), "clearance:hinge+hinge");
+        assert_eq!(told.id(), "clearance:hinge+hinge/-10,5,2+10,5,2");
         assert_says(&told, names);
     }
     // the bodies have sides like whole parts

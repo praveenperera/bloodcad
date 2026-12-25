@@ -204,20 +204,29 @@ pub enum Detail {
     Body(Name),
     /// It is about two of the bodies, as in `overlap:sign/plate+letters`
     Bodies([Name; 2]),
-    /// The second part goes this way before the gap is measured, as in `clearance:base+lid/0,0,2`.
-    /// The numbers are in mm
-    Pulled(Point3),
-    /// The direction in which a part rests or slides, as in `rests-on:lid+box/+x` or
-    /// `side-gap:box+lid/+x`
-    Way(Direction),
-    /// Both a move before the gap is measured and the direction to slide, as in
+    /// Which bodies, move or direction a fit asks about, as in `clearance:base+lid/0,0,2`,
+    /// `clearance:hinge+hinge/-5,0,2+5,0,2`, `rests-on:lid+box/+x` or
     /// `side-gap:box+lid/0,0,2/+x`
-    PulledWay {
-        /// The move before the gap is measured, in mm
-        pull: Point3,
-        /// The direction to slide
-        way: Direction,
+    Fit {
+        /// The point inside each body that the fit names, or none for a whole part
+        sides: [Option<Point3>; 2],
+        /// The move of the second part before the gap is measured, in mm
+        pull: Option<Point3>,
+        /// The direction in which a part rests or slides
+        way: Option<Direction>,
     },
+}
+
+impl Detail {
+    /// None when a fit has whole parts, no move and the usual direction
+    pub(crate) fn fit(
+        sides: [Option<Point3>; 2],
+        pull: Option<Point3>,
+        way: Option<Direction>,
+    ) -> Option<Self> {
+        let has_any = sides.iter().any(Option::is_some) || pull.is_some() || way.is_some();
+        has_any.then_some(Self::Fit { sides, pull, way })
+    }
 }
 
 impl fmt::Display for Detail {
@@ -225,14 +234,23 @@ impl fmt::Display for Detail {
         match self {
             Self::Body(name) => write!(f, "{name}"),
             Self::Bodies([one, other]) => write!(f, "{one}+{other}"),
-            Self::Pulled(by) => {
-                let [x, y, z] = [by.x, by.y, by.z].map(|x| plain(x.in_mm()));
-                write!(f, "{x},{y},{z}")
-            }
-            Self::Way(way) => write!(f, "{}", way_id(way.0)),
-            Self::PulledWay { pull, way } => {
-                let [x, y, z] = [pull.x, pull.y, pull.z].map(|x| plain(x.in_mm()));
-                write!(f, "{x},{y},{z}/{}", way_id(way.0))
+            Self::Fit { sides, pull, way } => {
+                let spot = |by: Point3| {
+                    let [x, y, z] = [by.x, by.y, by.z].map(|x| plain(x.in_mm()));
+                    format!("{x},{y},{z}")
+                };
+                let mut parts = Vec::new();
+                if sides[0].is_some() || sides[1].is_some() {
+                    let [one, other] = sides.map(|side| side.map(spot).unwrap_or_default());
+                    parts.push(format!("{one}+{other}"));
+                }
+                if let Some(by) = pull {
+                    parts.push(spot(*by));
+                }
+                if let Some(way) = way {
+                    parts.push(way_id(way.0));
+                }
+                write!(f, "{}", parts.join("/"))
             }
         }
     }

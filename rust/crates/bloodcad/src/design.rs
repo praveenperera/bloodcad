@@ -10,7 +10,7 @@ use crate::name::Name;
 use crate::part::{Body, Part};
 use crate::print::is_free_name;
 use crate::printer::Printer;
-use crate::require::{PartFit, Requirement};
+use crate::require::{FitSide, PartFit, Requirement};
 
 /// Named parts of a finished object, for one printer
 ///
@@ -77,11 +77,12 @@ impl Design {
                 return Err(fault.hint(format!("the parts are {}", listed(&parts))));
             }
         }
+        let mut resolved = Vec::with_capacity(fits.len());
         for fit in &fits {
-            fit.is_about(&parts)?;
+            resolved.push(fit.is_about(&parts)?);
             fit.limits(printer)?;
         }
-        check_questions(&fits, &requirements)?;
+        check_questions(&fits, &resolved, &requirements)?;
         Ok(Self {
             name: Name::new("design")?,
             printer: printer.clone(),
@@ -215,9 +216,16 @@ fn piece_owners(name: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Requires that no two answers will be about the same thing. An exception for one of them would also
-/// be for the other, and of two limits of one kind only the tighter one says anything
-fn check_questions(fits: &[PartFit], requirements: &[Requirement]) -> Result<()> {
-    let of_fits = fits.iter().map(PartFit::question);
+/// be for the other, and one answer cannot carry two limits
+fn check_questions(
+    fits: &[PartFit],
+    resolved: &[[FitSide; 2]],
+    requirements: &[Requirement],
+) -> Result<()> {
+    let of_fits = fits
+        .iter()
+        .zip(resolved)
+        .map(|(fit, sides)| fit.question(sides));
     let of_parts = requirements.iter().map(Requirement::question);
     let mut asked = HashSet::new();
     for question in of_fits.chain(of_parts) {
@@ -227,7 +235,7 @@ fn check_questions(fits: &[PartFit], requirements: &[Requirement]) -> Result<()>
                 question.to_string(),
                 "the design asks for this twice, and one answer cannot have two limits",
             );
-            return Err(fault.hint("keep the tighter limit"));
+            return Err(fault.hint("keep one of the two"));
         }
     }
     Ok(())
