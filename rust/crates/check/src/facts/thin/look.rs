@@ -645,9 +645,9 @@ pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64,
             let inside = (ASIDE / 2.0 * size * through)
                 .min(ASIDE * wide)
                 .min((AT_ONCE / 2.0 * slope.at(low)).max(least));
-            // straight in from the side can be out of the piece again at a sharp corner, and toward its middle never is
-            let deep = (near[0] - middle[0]) * out[0] + (near[1] - middle[1]) * out[1];
-            let near = mixed(near, middle, (inside / deep.max(inside)).min(1.0));
+            // at a sharp corner that can lead out of the piece again
+            let inside = inside.min(0.5 * room_behind(piece, near, out));
+            let near = [near[0] - inside * out[0], near[1] - inside * out[1]];
             Some((slope.at(low), near, rim))
         })
         .collect();
@@ -658,4 +658,18 @@ pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64,
 /// The thinnest place last, to be taken first
 fn in_order(places: &mut [(f64, Flat, Rim)]) {
     places.sort_by(|a, b| b.0.total_cmp(&a.0));
+}
+
+/// How far a piece goes on from a place of it, against a way out
+fn room_behind(piece: &Piece, at: Flat, out: Flat) -> f64 {
+    piece
+        .sides()
+        .filter_map(|(a, b, _)| {
+            let side = [b[0] - a[0], b[1] - a[1]];
+            // both as many times the length of the side
+            let beside = side[0] * (at[1] - a[1]) - side[1] * (at[0] - a[0]);
+            let toward = side[0] * out[1] - side[1] * out[0];
+            (toward > 0.0).then(|| (beside / toward).max(0.0))
+        })
+        .fold(f64::INFINITY, f64::min)
 }
