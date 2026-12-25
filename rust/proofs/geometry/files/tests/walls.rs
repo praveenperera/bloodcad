@@ -226,7 +226,6 @@ fn a_wall_beside_a_dovetail_stands_on_a_thin_foot() {
 }
 
 #[test]
-#[ignore = "open: a relieved part lowers the width limit for every body on the bed, even an untouched inlay over its full height"]
 fn an_inlaid_body_in_a_relieved_part_still_keeps_its_wall_limit() {
     let narrow = Part::of_bodies("thing", inlaid(0.45, 4.0))
         .unwrap()
@@ -257,7 +256,6 @@ fn an_inlaid_body_in_a_relieved_part_still_keeps_its_wall_limit() {
 }
 
 #[test]
-#[ignore = "open: with a first layer above 0.2 mm and a leaning face inside it, the middle cut uses the upper width limit on the relieved layer"]
 fn a_wall_in_a_relieved_first_layer_above_0_2_mm_holds_beside_a_bevel() {
     let relieved = part(&wall_beside_shallow_bevel(0.9))
         .with_least_width(mm(0.8))
