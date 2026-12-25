@@ -7,7 +7,7 @@ use bloodcad::{
 
 use super::{Describe, Gap, clearance, corner};
 use crate::asks::About;
-use crate::host::{Opaque, Registry};
+use crate::host::Registry;
 
 /// A part, or a piece or a loose pin of a split one, with the part
 #[derive(Clone)]
@@ -30,8 +30,6 @@ impl Describe for Item {
         format!("PartItem({})", self.item)
     }
 }
-
-impl Opaque for Item {}
 
 /// What a fit is about: an object that prints, or one body of a part, with the part, as a run follows each fit by the parts that it is about
 #[derive(Clone)]
@@ -74,8 +72,6 @@ impl Describe for Side {
         }
     }
 }
-
-impl Opaque for Side {}
 
 pub(super) fn register(all: &mut Registry) {
     all.widening(|part: Part| Side::from(part));
