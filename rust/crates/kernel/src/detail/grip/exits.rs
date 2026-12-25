@@ -8,10 +8,11 @@ use std::cell::Cell;
 
 use super::super::error::{DetailError, DetailErrorKind};
 use super::super::texture::Rim;
-use super::super::tool::{Facing, Tool};
+use super::super::tool::{Facing, LEAST_AREA, Tool};
 use crate::bounds::Bounds;
 use crate::budget::{Limit, step};
-use crate::ids::{Id, Triangle};
+use crate::faces::FaceNumber;
+use crate::ids::{Id, Table, Triangle};
 use crate::skin::Span;
 use crate::skin::turned::{Turned, on_right, triangle_middle};
 use crate::solid::Solid;
@@ -32,8 +33,30 @@ const LEAST_RISE_INWARD: f64 = 0.1;
 /// of the bowl in front of it
 const LEAST_RISE_ACROSS: f64 = 0.9;
 
+/// How far below its own rim on the gripped surface an inward-leaning face has to dip to count as a
+/// hollow, in mm. A coped or notched end reaches its lowest point on the outer rim
+const HOLLOW_DROP: f64 = 5e-3;
+
 /// How far past an end the way on is looked at, in mm
 const PAST: f64 = 10.0 * SPECK;
+
+/// Which ends of a band may leave the part
+#[derive(Clone, Copy)]
+pub(super) struct OpenEnds {
+    pub(super) low: bool,
+    pub(super) high: bool,
+}
+
+/// What a triangle in the way of an open grip belongs to
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// A valid end of the part on an open side of the band
+    Exit,
+    /// An outward-facing step or neck past the end that is lower than the grooves are deep
+    Step,
+    /// A hole, a hollow, a wall breakthrough, or a closed end that ran off the part
+    OffFace,
+}
 
 /// The ends of the part that a band runs over
 pub(super) struct Exits<'a> {
@@ -41,7 +64,10 @@ pub(super) struct Exits<'a> {
     shape: &'a Turned,
     /// From one end of the band to the other along the curve
     band: Span,
+    open: OpenEnds,
     rim: Rim,
+    /// For each face of the part, the span along `shape.up` of all its points and of its rim points
+    face_span: Table<FaceNumber, [Span; 2]>,
     tree: BoxTree,
 }
 
@@ -59,18 +85,35 @@ impl<'a> Exits<'a> {
         part: &'a Solid,
         shape: &'a Turned,
         band: Span,
+        open: OpenEnds,
         is_surface: impl Fn([V3; 3]) -> bool,
     ) -> Self {
+        let rim = Rim::new(part, is_surface);
+        let mut face_span = Table::filled(part.face_count(), [Span::EMPTY; 2]);
+        for t in part.triangles() {
+            let face = part.faces().of[t];
+            let spans = &mut face_span[face];
+            for h in t.sides() {
+                let id = part.corners()[h];
+                let z = part.points()[id].dot(shape.up);
+                spans[0] = spans[0].join(Span::at(z));
+                if rim.is_on_rim(id) {
+                    spans[1] = spans[1].join(Span::at(z));
+                }
+            }
+        }
         Self {
             part,
             shape,
             band,
-            rim: Rim::new(part, is_surface),
+            open,
+            rim,
+            face_span,
             tree: part.tree(SPECK),
         }
     }
 
-    /// Refuses grooves that meet more of the part than its surface and its ends
+    /// Refuses grooves that meet more of the part than its surface and its open ends
     pub(super) fn check(
         &self,
         tool: &Tool,
@@ -78,14 +121,39 @@ impl<'a> Exits<'a> {
         is_surface: impl Fn([V3; 3]) -> bool,
     ) -> Result<(), DetailError> {
         let spent = Cell::new(None);
-        tool.check_way(self.part, is_surface, |seen| {
-            self.ends_part(seen).unwrap_or_else(|limit| {
+        let off_face_area = Cell::new(0.0_f64);
+        let step_area = Cell::new(0.0_f64);
+        let way = tool.check_way(self.part, is_surface, |seen| {
+            let verdict = self.classify(seen).unwrap_or_else(|limit| {
                 spent.set(Some(limit));
-                true
-            })
-        })?;
+                Verdict::Exit
+            });
+            let [a, b, c] = seen.corners;
+            let area = (b - a).cross(c - a).len() / 2.0;
+            match verdict {
+                Verdict::Exit => true,
+                Verdict::Step => {
+                    step_area.set(step_area.get() + area);
+                    false
+                }
+                Verdict::OffFace => {
+                    off_face_area.set(off_face_area.get() + area);
+                    false
+                }
+            }
+        });
         if let Some(limit) = spent.get() {
             return Err(limit.into());
+        }
+        if let Err(e) = way {
+            // a narrower neck past an open shoulder blocks the grooves rather than piercing a wall
+            if off_face_area.get() <= LEAST_AREA && step_area.get() > LEAST_AREA {
+                return Err(DetailError {
+                    kind: DetailErrorKind::Blocked,
+                    ..e
+                });
+            }
+            return Err(e);
         }
         // whatever else happens to a thin wall, no groove makes a hole or cuts anything loose
         if made.euler() != self.part.euler() || made.shell_count() != self.part.shell_count() {
@@ -95,9 +163,8 @@ impl<'a> Exits<'a> {
         Ok(())
     }
 
-    /// Whether the part ends with a triangle: it looks the way that the grooves go, and nothing of
-    /// the part comes after it up to the end of the band
-    fn ends_part(&self, seen: Facing) -> Result<bool, Limit> {
+    /// Whether the part ends with a triangle on an open side of the band, or what else it hits
+    fn classify(&self, seen: Facing) -> Result<Verdict, Limit> {
         let middle = triangle_middle(seen.corners);
         let at = self.shape.seen(middle);
         let here = self.shape.spot(self.shape.nearest(at).s);
@@ -113,17 +180,73 @@ impl<'a> Exits<'a> {
         } else {
             LEAST_RISE_INWARD
         };
-        for (past, left) in [(way, self.band.high - s), (way * -1.0, s - self.band.low)] {
+        let ends = [
+            (self.open.high, way, self.band.high - s),
+            (self.open.low, way * -1.0, s - self.band.low),
+        ];
+        for (is_open, past, left) in ends {
             let rise = seen.normal.dot(past);
             if rise < least {
                 continue;
             }
-            if !looks_out && rise < LEAST_RISE_ACROSS && self.rim.is_hollow(seen.corners) {
-                return Ok(false);
+            if !is_open {
+                return Ok(Verdict::OffFace);
             }
-            return self.is_free(middle, past, left);
+            if !looks_out && rise < LEAST_RISE_ACROSS && self.is_hollow_end(seen, past) {
+                return Ok(Verdict::OffFace);
+            }
+            return Ok(if self.is_free(middle, past, left)? {
+                Verdict::Exit
+            } else {
+                Verdict::OffFace
+            });
         }
-        Ok(false)
+        Ok(if looks_out {
+            Verdict::Step
+        } else {
+            Verdict::OffFace
+        })
+    }
+
+    /// Whether an inward-leaning face is the inside of a hollow rather than an open end cut, such
+    /// as a coped tube or a V-notch
+    fn is_hollow_end(&self, seen: Facing, past: V3) -> bool {
+        if !self.rim.is_hollow(seen.corners) {
+            return false;
+        }
+        if !self.rim.is_beside(seen.face) {
+            return true;
+        }
+        self.dips_below_rim(seen.face, past)
+    }
+
+    /// Whether a face bordering the gripped surface goes strictly below its own rim on that
+    /// surface along the exit direction
+    fn dips_below_rim(&self, face: FaceNumber, past: V3) -> bool {
+        let along = past.dot(self.shape.up);
+        if along > LEAST_RISE_INWARD {
+            let [all, rim] = self.face_span[face];
+            return all.low < rim.low - HOLLOW_DROP;
+        }
+        if along < -LEAST_RISE_INWARD {
+            let [all, rim] = self.face_span[face];
+            return all.high > rim.high + HOLLOW_DROP;
+        }
+        let (mut low_all, mut low_rim) = (f64::INFINITY, f64::INFINITY);
+        for t in self.part.triangles() {
+            if self.part.faces().of[t] != face {
+                continue;
+            }
+            for h in t.sides() {
+                let id = self.part.corners()[h];
+                let level = self.part.points()[id].dot(past);
+                low_all = low_all.min(level);
+                if self.rim.is_on_rim(id) {
+                    low_rim = low_rim.min(level);
+                }
+            }
+        }
+        low_all < low_rim - HOLLOW_DROP
     }
 
     /// Whether the way from a place on the part into a direction meets nothing of it

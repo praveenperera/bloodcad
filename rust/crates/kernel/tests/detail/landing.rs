@@ -310,3 +310,19 @@ fn a_surface_that_winds_over_itself_takes_only_what_lands_on_its_top() {
         assert_eq!(inlay.bodies().unwrap().len(), 1);
     }
 }
+
+#[test]
+fn a_raised_drawing_that_goes_through_a_roof_reports_the_roof() {
+    let part = bracket();
+    let e = part
+        .raised_along(
+            &[bar_at(4.0, 4.0, (2.0, 0.0))],
+            level(10.0),
+            17.0,
+            MOST_STRETCH,
+            PLAIN,
+        )
+        .unwrap_err();
+    assert_eq!(e.kind, OffFace);
+    assert_near(e.spot().unwrap().z, 16.0, 0.01);
+}

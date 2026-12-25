@@ -105,6 +105,10 @@ fn lines_that_follow_a_face() {
 fn drawings_that_fall_past_overhangs_holes_and_other_floors() {
     // the others meet a hole, a second floor or a step, which has to be refused
     assert_eq!(solids(SkinRun::Landing, 1..41), 13);
+    // 2190 has a hole corner just inside a circle; 3040 samples a shared edge of the inlay top
+    for seed in [2190, 3040] {
+        assert_eq!(SkinRun::Landing.judge(seed).faults, [""; 0], "{seed}");
+    }
 }
 
 #[test]

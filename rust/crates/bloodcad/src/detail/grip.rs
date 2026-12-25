@@ -139,7 +139,8 @@ impl Solid {
     /// up direction of the skin has to run along the axis
     pub fn gripped(&self, on: &Skin, grip: Grip) -> Result<Gripped> {
         grip.check_ends()?;
-        let made = Step::Grip.at_depth(grip.depth, |mm| {
+        let all_open = grip.low == GripEnd::Open && grip.high == GripEnd::Open;
+        let made = Step::Grip { all_open }.at_depth(grip.depth, |mm| {
             self.0.gripped(&on.0, grip.options(mm), Tolerance::STANDARD)
         })?;
         Ok(Gripped {
