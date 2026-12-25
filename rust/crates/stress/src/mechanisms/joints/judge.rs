@@ -21,6 +21,10 @@ const SLACK: f64 = 1e-3;
 /// the ball that it looks for fits only a little later
 const LATER: f64 = 0.15;
 
+/// The share of the gap of a thread that the judge proves for the whole way in. It looks for all of the
+/// gap at places along that way
+const THREAD_PROVEN: f64 = 0.5;
+
 /// How far around the place of a contact that is told the judge has to find it, in degrees or mm
 const AROUND: f64 = 0.5;
 
@@ -111,8 +115,15 @@ impl Way<'_> {
 
     /// The whole way is free, with this gap
     fn is_free(&self, v: &mut MechanismVerdict, gap: f64) {
+        let least = (gap - SLACK).max(0.0);
         match self.over(self.t.from, self.t.to) {
-            Ok((parts, way)) => parts.are_free(v, &[&way], (gap - SLACK).max(0.0)),
+            // the flanks of a thread stay beside each other for several turns, and the judge has to
+            // look at the more places the closer they are to what it proves
+            Ok((parts, way)) if self.t.moves.len() > 1 && least > 0.0 => {
+                parts.clone().keep_at_places(v, &way, least);
+                parts.are_free(v, &[&way], THREAD_PROVEN * gap);
+            }
+            Ok((parts, way)) => parts.are_free(v, &[&way], least),
             Err(e) => v.check(false, || e.to_string()),
         }
     }

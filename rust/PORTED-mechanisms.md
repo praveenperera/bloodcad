@@ -280,7 +280,9 @@ changed, and no shape did:
 
 `stress mechanisms` judges the results of this engine. The first run looks at shapes: clean files on the bed, no roof without support, gaps, places
 and the way in by drawings of its own. The second one (`checked-hinges` and so on) judges what `check` says with `bloodcad-check`, which proves
-whole ways and shares no code with the engine: ways in, travel, holds and refusals.
+whole ways and shares no code with the engine: ways in, travel, holds and refusals. For lids that screw on, `bloodcad-check` proves the whole
+way in with half of the clearance and measures the full clearance at 101 places along that way; between those places, only the engine's own
+proof covers the full clearance.
 
 ### Limits
 

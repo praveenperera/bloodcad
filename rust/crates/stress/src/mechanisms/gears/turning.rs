@@ -38,6 +38,9 @@ pub(in super::super) struct Placed(Vec<(String, Vec<[Point; 3]>)>);
 /// Into how many pieces a way is split that is too long to be proven at once
 const PIECES: u32 = 24;
 
+/// At how many steps along a way a gap is measured where a proof of it takes too long
+const PLACES: u32 = 100;
+
 impl Placed {
     pub(in super::super) fn of(parts: &[(&str, &Solid)]) -> Self {
         let corners = |s: &Solid| {
@@ -69,6 +72,24 @@ impl Placed {
             Ok(judged) => v.check(judged.holds(), || judged.told),
             Err(e) => v.check(false, || e),
         }
+    }
+
+    /// Whether the parts are this many mm apart at places all along a way. It says nothing about what
+    /// is between two of them
+    pub(in super::super) fn keep_at_places(self, v: &mut MechanismVerdict, way: &Move, least: f64) {
+        const STEP: f64 = 1e-6;
+        let places: String = (0..=PLACES)
+            .map(|k| {
+                // stay inside [0, 1], and the judge refuses a start that is no move
+                let at = f64::from(k) / f64::from(PLACES) * (1.0 - STEP);
+                let start = match k {
+                    0 => String::new(),
+                    _ => format!(" when {}", way.written(at)),
+                };
+                format!("free {} min {least}{start}\n", way.written(STEP))
+            })
+            .collect();
+        self.hold(v, &places);
     }
 
     /// Whether the parts stay clear of each other on their whole way, by this many mm
