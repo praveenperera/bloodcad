@@ -550,6 +550,7 @@ mod tests {
     use super::*;
     use crate::test_support::dents::{Deep, wrong};
     use crate::test_support::{brick, mesh};
+    use crate::trig::tan;
 
     /// A ball of 0.01 mm in both, by the steps that a look takes, with as many tries as it needs
     fn end(a: &Tree, b: &Tree, skips_known_rooms: bool) -> Shared {
@@ -618,6 +619,81 @@ mod tests {
                 assert_eq!(search.along_lines(), is_shared, "{deep}");
             }
         }
+    }
+
+    /// Two solids that share one place and have no surface anywhere, as no real ones do
+    struct Fog;
+
+    impl Both for Fog {
+        fn around(&self) -> Bounds {
+            Bounds::NOTHING
+                .with(Point::new(-1.0, -1.0, -1.0))
+                .with(Point::new(9.0, 9.0, 9.0))
+        }
+
+        fn has(&self, p: Point) -> bool {
+            p == Point::ORIGIN
+        }
+
+        fn is_clear(&self, _: Point, _: f64) -> bool {
+            true
+        }
+
+        fn near(&self, _: Point, _: f64, _: impl FnMut(Triangle)) {}
+
+        fn leaving(&self, _: Point, _: Point, _: impl FnMut(Triangle)) {}
+    }
+
+    #[test]
+    fn a_place_around_which_nothing_stops_the_ball_and_it_does_not_fit_is_not_known() {
+        let mut search = Search::new(Fog, 0.005, usize::MAX);
+        assert!(!search.follow(Point::ORIGIN));
+        assert_eq!(search.end(), Shared::Untold);
+    }
+
+    /// An outline in x and z with its corners against the clock, 10 mm long in y. All of it can be seen from its first corner
+    fn bar(outline: &[[f64; 2]]) -> Tree {
+        let at = |k: usize, y: f64| {
+            let [x, z] = outline[k % outline.len()];
+            Point::new(x, y, z)
+        };
+        let ends = (2..outline.len()).flat_map(|k| {
+            [
+                [at(0, 0.0), at(k - 1, 0.0), at(k, 0.0)],
+                [at(0, 10.0), at(k, 10.0), at(k - 1, 10.0)],
+            ]
+        });
+        let sides = (0..outline.len()).flat_map(|k| {
+            let (near, far) = ([at(k, 0.0), at(k + 1, 0.0)], [at(k, 10.0), at(k + 1, 10.0)]);
+            [[near[0], far[0], near[1]], [far[0], far[1], near[1]]]
+        });
+        Tree::new(&mesh(&ends.chain(sides).collect::<Vec<_>>()))
+    }
+
+    #[test]
+    fn a_face_that_has_the_place_on_its_other_side_stops_the_ball_too() {
+        // a pillar below a roof of 0.9 mm that goes out over the side
+        let (left, right, under) = (-3.0, 1.0, -10.0);
+        let arch = bar(&[
+            [right, 0.0],
+            [20.0, 0.0],
+            [20.0, 0.9],
+            [left, 0.9],
+            [left, under],
+            [right, under],
+        ]);
+        // a wedge from the middle of the pillar goes out through its side and up into the roof, where it is wider than the
+        // ball of 1 mm. The ball would come out below the roof, and no other face stops it
+        let end = |degrees: f64| {
+            let (up, over) = (tan(degrees.to_radians()), 13.0);
+            [-0.5 + over, -4.0 + over * up]
+        };
+        let wedge = bar(&[[-0.5, -4.0], end(39.0), end(51.0)]);
+        let mut search = Search::new(Placed::new(&arch, Place::AS_IT_IS, &wedge), 0.5, 1);
+        assert!(!search.follow(Point::new(-0.5, 5.0, -4.0)));
+        assert!(search.tried >= 2, "{}", search.tried);
+        assert_eq!(search.pockets.len(), 1);
+        assert_eq!(search.end(), Shared::Nothing);
     }
 
     #[test]
