@@ -3,6 +3,7 @@
 use crate::ids::Table;
 use crate::plane::{Axis, Direction};
 use crate::surface::Surface;
+use crate::tolerance::Tolerance;
 use crate::topology::{EdgeKind, FaceId};
 use crate::vector::V3;
 
@@ -49,14 +50,18 @@ impl Search<'_, '_> {
         let ConeEnds { small, large } = self.rims.cone_ends(f, axis, degrees);
         let (across, up) = (large.out - small.out, large.along - small.along);
         let width = (across * across + up * up).sqrt();
+        // a conical strip narrower than chord sag cannot be told from facet mismatch on a rim
+        if width < Tolerance::STANDARD.chord || up <= 0.0 {
+            return None;
+        }
         let (mut at_small, mut at_large) = (None, None);
         for r in sharp {
             let path = self.rims.edge(r).points();
-            let out = axis.view(path[path.len() / 2]).out;
-            if out - small.out < 0.2 * across {
+            let along = axis.view(path[path.len() / 2]).along;
+            if along - small.along < 0.2 * up {
                 at_small = Some(r.convex);
             }
-            if large.out - out < 0.2 * across {
+            if large.along - along < 0.2 * up {
                 at_large = Some(r.convex);
             }
         }
