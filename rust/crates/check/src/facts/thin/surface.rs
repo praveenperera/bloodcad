@@ -343,13 +343,10 @@ impl<'a> Surface<'a> {
 
     /// The same for an edge, whose own direction does not count
     pub(super) fn is_nearest_edge(&self, s: Side, way: Point) -> bool {
-        // the way leads out of the material at a dent and into it at a curve
-        let sign = if self.has_dent(s) { 1.0 } else { -1.0 };
-        self.way_out(s).is_some_and(|out| out.dot(way) * sign > 0.0)
-            && [s, self.across(s)].iter().all(|&s| {
-                self.way_to_face(s)
-                    .is_some_and(|(into, _)| into.dot(way) >= -EVEN)
-            })
+        [s, self.across(s)].iter().all(|&s| {
+            self.way_to_face(s)
+                .is_some_and(|(into, _)| into.dot(way) >= -EVEN)
+        })
     }
 
     /// About where out is at an edge, not of length 1

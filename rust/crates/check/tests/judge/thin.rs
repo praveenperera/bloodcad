@@ -667,6 +667,11 @@ fn a_box_takes_a_wall_from_either_side() {
         assert_eq!(thinnest_in(&shape, line).map(|(t, _)| t), Some(0.6));
     }
     assert_eq!(thinnest_in(&shape, "wall min 1 from 5 5 5 to 8 8 8"), None);
+    // the point of a hollow, whose way leads to the upper face outside of the box
+    let hollow = gem([10.0, 10.0, 15.0], [2.0, 2.0, 4.6]);
+    let shape = all(&[block([20.0, 20.0, 20.0], [0.0; 3]), inside_out(&hollow)]);
+    let found = thinnest_in(&shape, "wall min 1 from 9 9 19 to 11 11 19.8");
+    assert_eq!(found.map(|(t, _)| t), Some(0.4));
 }
 
 #[test]

@@ -177,6 +177,10 @@ fn thin_places_are_inside_of_their_piece() {
         let [x, y] = [0, 1].map(|_| dice.between(-0.8, 0.8));
         let below = Point::new(0.0, 0.0, -10.0_f64.powf(dice.between(-1.0, 1.5)));
         let slope = Slope::new(&plate, below, -Point::new(x, y, 1.0).unit());
+        // also where a way on leads right into the sharp corner
+        let on = Point::new(x, y * dice.between(0.0, 0.01), 1.0).unit();
+        let deep = Slope::new(&plate, Point::new(0.0, 0.0, -30.0), -on);
+        assert!(!thin_places(&plate.whole(), &deep, 1e-6).is_empty());
         // only what is above the lower face, and with the sharp corner cut off
         let [a, b] = [0.1, 0.4].map(|most| dice.between(0.0, most) * long);
         let cut = Half::left([0.5 * (a + b), a - b], [a, 0.0]);
@@ -193,11 +197,6 @@ fn thin_places_are_inside_of_their_piece() {
             continue;
         };
         seen += 1;
-        for piece in [&piece, &plate.whole()] {
-            let is_thick = piece.corners().all(|c| slope.at(c) > SHARP);
-            let has_place = !thin_places(piece, &slope, 1e-6).is_empty();
-            assert!(has_place || !is_thick, "{piece:?} {slope:?}");
-        }
         let places = thin_places(&piece, &slope, 1e-6);
         for (_, at, _) in places {
             let room = piece.sides().map(|(a, b, _)| Half::left(a, b).of(at));
