@@ -1,6 +1,7 @@
 PARITY OF TESTS FOR DESIGNS, CHECKS BEFORE PRINTING, AND EXPORTS
 
-SHA to merge: ea92feb3d9872987391e6aeab92460833fa660b4 (branch cloud/tests-printing, the commit below this one)
+SHA to merge: ea92feb3d9872987391e6aeab92460833fa660b4 (the newest commit of branch cloud/tests-printing)
+Master has it already: 596dbb8d merged this SHA
 It has only tests: nothing in the SDK, the kernel or the language changed, no digest either
 
 
@@ -225,20 +226,20 @@ The scripts
 
   cargo fmt --check                                                         clean
   cargo clippy --locked --workspace --all-targets -- -D warnings            clean
-  cargo test -p bloodcad           465 passed, 0 failed, 4 ignored (2 new, 2 from before)
-  cargo test -p bloodcad-models     10 passed, 0 failed, 0 ignored
-  cargo test -p bloodcad-cli        38 passed, 0 failed, 0 ignored
-  Both new ignored tests were run with --include-ignored and fail as section 1 says
+  the five commands of .github/workflows/rust.yml, except the one for musl:
+    all crates but stress, lang and cli   2670 passed, 0 failed, 16 ignored
+    lang and cli                           221 passed, 0 failed,  0 ignored
+    stress                                 193 passed, 0 failed,  2 ignored
+  Of the ignored ones 2 are new. Both were run with --ignored and fail as section 1 says. The others were there before
 
 As root, save.rs a_failed_or_interrupted_save_loses_nothing and command.rs
 the_formatter_replaces_a_file_whole_or_not_at_all fail, since root may write everywhere. They were there before and pass
 for an ordinary user, which is how the numbers above came about
 
-The numbers are from the newest master, merged in. After the full run came only the two tests of the bassinet, and with them
-reference.rs was run whole again: 9 passed
+The numbers are for the SHA above, which had all of master at that time
 
-Not run: the tests of trig, units, kernel, files, check, view, compare, lang and stress, since nothing in them changed.
-OrcaSlicer. The checks of GitHub start with the push of this commit, so their result is not in here
+Not run: OrcaSlicer, and trig and units for the target x86_64-unknown-linux-musl. GitHub has no run for this branch, as
+ede8d11e on master took unfinished branches out of the workflow. That is why all crates were tested by hand here
 
 
 7. STILL OPEN
