@@ -219,7 +219,7 @@ fn what_the_judge_does_not_know_never_passes() {
     assert_eq!(looked, 6 * 6 * 7 + 6 * 6 * 6 + 5 * 4);
 }
 
-/// Gaps, fits and overlaps are measured on `lying`, which rounds its points on its own
+/// Gaps, fits and overlaps are measured on `lying`, which never sees a file
 #[test]
 fn what_is_measured_has_the_points_of_the_file() {
     for far in [0.0, 200.0, 2000.0, 90_000.0] {

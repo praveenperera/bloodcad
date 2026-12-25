@@ -103,7 +103,8 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
 everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
 read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` or a `File` names a file, seen
-from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds.
+from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds,
+and `report.json` has its SHA-256 beside the other inputs with their units.
 
 ## Values and types
 
@@ -133,12 +134,16 @@ Types are written at the borders of functions and on inputs. Inside, they follow
 - a variable that is named like the parameter: `circle(radius)`. It goes there wherever it stands, so a value beside it needs its name where it could
   be meant for the same parameter: with `let count = 2`, `div(7, count)` is refused, and `div(count: 7, by: count)` or `7.div(count)` is right
 - a value that only one parameter of the call could take: `drawing.extrude(5mm)`. An `Option<Length>` takes a length too, a `Number` a whole number,
-  a `Drawing` a `Loop`, and a bare `0` can be any quantity
-- the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`
+  a `Drawing` a `Loop`, and a bare `0` can be any quantity. A list that a `for` makes inside the call may be asked for its name without need
+- the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`, and those of the language
+  itself, such as `clamp(x, 1mm, 9mm)`
 
 So two lengths cannot be swapped without a word: in another order, the values give the same call, or an error that says which names to write. The
 sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be meant as the diameter. `bloodcad calls circle`
-shows the names. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
+shows the names, and says which of them are always written and where values without names go in their order. Some calls share a name, such as
+`cylinder(radius: 4mm, height: 9mm, at: (0mm, 0mm, 0mm))` for a solid and `faces().cylinder()` for its faces. The one is meant that takes all of the
+values. If two of them do, it is the one whose first value has just the type of its parameter, and without such a one the call is refused with both.
+Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
 ## Drawings and solids
@@ -160,28 +165,40 @@ shows the names. Arguments of type `Option<T>` may be left out, and take a plain
 A call that can fail gives a `Result`. `?` takes the value out, or ends the function with the `Fault`. Leaving a `Result` unused is an error,
 also when it has a name that nothing reads or lies in a list or record. The same holds for a parameter
 that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. That goes by
-the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name that
-begins with `_` says that a failure does not matter.
+the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name such
+as `_other` says that a failure does not matter. `_` alone means "not here", and a name with `_` in front means "I know, and I do not want it".
 
 To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused for a list or an `Option` whose values can hold a failure, a fit
 or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that
 failure: `Err(_) => ..` says that it is meant. What an arm leaves out, as in `Some => ..` or `.Slot(size, ..)`, counts as
-a `_` at the name of its case. A fit or a requirement cannot be left out either: `.Held(light: _light, ..)` gives it up.
+a `_` at the name of its case.
 
 The checker promises that every name, field and parameter that can hold a failure is read in some line, by more than a count. It does not see
 whether that line runs: the `?` may stand in a branch that is not taken or in a loop without rounds, and `all[1]?` says nothing of a failed
 `all[0]`. So a run ends with a warning, `unanswered_failure`, for each place whose step failed and had no answer. The files are written all the same.
-An answer is a `?` that ends the run or whose function has a caller that answers, a `match` that comes to its `Err`, or a name with `_` in front.
-`dbg` is none. So no failure passes without a word.
+An answer is a `?` that ends the run or whose function has a caller that answers, a `match` that comes to its `Err`, or a name such as `_other`.
+`dbg` is none, and neither is `_` alone, which only leaves the value out of this line. So no failure passes without a word.
+
+A failed check is more than that. `ensure`, and any other step whose `Result` holds no value, has nothing else to tell than that the model is
+wrong. If no line that ran answered it, the run ends with the error `unanswered_check` and no design comes out. A name such as `_fits` says that
+it does not matter, and `_` alone does not. A function that would give a value stays a warning, as a model may try several ways and need one.
+
+A function that ends with a failure gives nothing else to its caller. So all fits, requirements and failures that it made on the way are
+forgotten, and the caller answers the one that comes out: `match lid(1mm) { Ok(own) => own, Err(_) => lid(2mm)? }`.
 
 The same rules hold for a fit and a requirement, and for a list or a record with one in it: only a design that has it is checked for it. What the
 checker cannot see, such as one element of a list that is left out, ends the run with `lost_requirement`. So the design that `build` returns
 has every fit and requirement that the model made about its parts, each with all that it asks for: a loose limit does not stand for a strict one.
-A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name with `_` in front
-gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. A `_` alone for all other
-cases of a `match` gives up nothing. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
-A part is known by its name and its solids there. So a requirement that was made before the solid changed is about another part, and the run does not
-tell that it stayed behind. Finish the part first, and ask for its limits then.
+A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name such as `_limit`
+gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. `_` alone gives up none
+of them, and neither does what a pattern leaves out: it says that this line does not need the value, and the design still has to get it from
+another one. A fit or a requirement about a part whose name is not in the design may stay behind, as a part that is not
+made needs no limit. One about an earlier shape of a part, as in a search over sizes, may stay behind too if the design has one of the same sort
+for the last shape: from the same call, such as `volume_at_most`, for the part of the same name, or for a fit for both names,
+where `rests_on(a, b)` does not stand in for `rests_on(b, a)`. Without one it is lost. So finish the part first, and ask for its limits then. A search in which only some of the sizes ask for a second sort is refused if the size
+that it takes did not ask for it: ask after the search, or give it a name such as `_limit`. The numbers of the two are not compared.
+A `match` that takes a whole case with a name such as `_other` does not read what is in it: the field of a case that can hold a requirement still
+has to be read somewhere.
 
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together, and `return Err(fault("why"))` ends a function early, as the last line of an `if`. A value that may be missing, an
@@ -263,7 +280,7 @@ fn build() -> Result<Design> {
     // the uprights of the plate, the foot of the post, and its rim
     let part = part.fillet(edges().straight().along(Z), radius: 5mm)?
     let part = part.fillet(edges().round().concave().with_radius(6mm), radius: 3mm)?
-    let part = part.chamfer(edges().beside(faces().named("post")).beside(faces().facing(Z)).convex(), size: 1mm)?
+    let part = part.chamfer(edges().beside(faces().named("post")).beside(faces().flat().facing(Z)).convex(), size: 1mm)?
     design(parts: [part("post", part)?])
 }
 ```
@@ -281,10 +298,10 @@ fn build() -> Result<Design> {
 
 ## Walls, plates and offsets
 
-- `solid.shell(open: faces().facing(Z), wall: 2mm)?` hollows a part out. The outside keeps its size, and the faces that you name stay open.
+- `solid.shell(open: faces().flat().facing(Z), wall: 2mm)?` hollows a part out. The outside keeps its size, and the faces that you name stay open.
   `solid.hollow(wall: 2mm)?` leaves the space closed. `solid.shell_around(open: .., wall: 2mm)?` puts the wall outside and takes the part away
 - `solid.offset(0.2mm)?` grows the whole part, as for the room around it, and shrinks it for a distance below zero.
-  `solid.move_faces(faces().facing(Z), distance: 5mm)?` moves some faces and keeps edges sharp, and `solid.thicken(face, thickness: 3mm)?` is
+  `solid.move_faces(faces().flat().facing(Z), distance: 5mm)?` moves some faces and keeps edges sharp, and `solid.thicken(face, thickness: 3mm)?` is
   a plate over them
 - A wall that would be uneven is refused with its place. `any_shell`, `any_hollow`, `any_shell_around` and `any_offset` try the exact way and
   then a grid: `.solid` is the part, and `.way` says how far off it is
@@ -319,7 +336,7 @@ fn build() -> Result<Design> {
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
   enters, or as deep as `depth: 6mm`. `.Counterbore(radius: 4mm, depth: 3mm)` is the step for a cap screw
 - `part.pocket(face, drawing, depth: 3mm)?` and `part.boss(face, drawing, height: 6mm)?` put the origin of the drawing into the middle of the face
-- `part.push_faces(faces().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
+- `part.push_faces(faces().flat().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
   `part.move_feature(hole, by: (5mm, 0mm, 0mm))?`, `part.resize_feature(hole, radius: 2.5mm)?` and
   `part.change_edge(round, finish: .Chamfer(2mm))?` change what `find_feature` has found, also in a part from a file
 - A feature belongs to the solid that it was found on, so find it again after each step
@@ -488,6 +505,8 @@ Some shapes have no exact step. These work on a grid of cells:
 ## Plates
 
 A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.
+`bed: "plate".end()` lays the flat face with that name on the bed, whichever way it looks, and still does when sizes change. Nothing of the part may
+reach below the face, and each piece of a `split` part needs some of it. A name for a face alone is `bed: feature("rest")`. A part takes `print` or `bed`, not both.
 Parts keep 5 mm between the boxes around them. Some can lie closer, such as frames whose arms reach beside each other:
 `part("left", frame, plate: 2, spot: (-9mm, 20mm))?` puts the origin of the part, after its `print` turn, at that place, counted from the middle of
 the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
@@ -498,9 +517,21 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - `part("lid", lid, print: turn(180deg, around: X), brim: .Width(5mm))?` turns it on the bed and asks for a brim. `supports:` and limits such as
   `most_overhang:` go there too. A `split` and a `part_of_bodies` take the same
 - `relief: .ByPrinter` narrows the first layer by what the printer spreads it, `printer.first_layer_spread()`, and `.By(0.2mm)` by so much. Fits,
-  contact and files are those of the narrower part, and a place without room for it is refused. Leave it out if the slicer does the same
+  contact and files are those of the narrower part, and a place without room for it is refused. The new faces of a painted body have the
+  filament of its inside. Leave it out if the slicer does the same
 - Pieces that print in one part need `pieces: 2` and a gap. `body_gap:` is the least one, a class such as `.Loose` or a length. Without it
   a sliding fit counts
+
+## Filaments
+
+`filament(slot: 2, name: "blue", color: rgb(20, 40, 200))?` is what is loaded in a slot of the printer. A slot stands for one filament in all of a
+design. `part("lid", solid, filament: blue)?` prints in it, and one without a filament in slot 1.
+`part_of_bodies("sign", [body("plate", plate)?, body("letters", letters, blue)?], filament: white)?` prints several bodies as one object. A body
+without a filament takes the one of its part.
+
+Single faces can have a filament too. `solid.painted().with_color(white)?.with_face_color(faces().facing(Z), red)?` colors a shape, and
+`painted_body("tile", shape, [white_filament, red_filament])?` prints it. Each color needs the one filament with the same color, and the color of the
+whole shape is that of the inside. The slicer decides how deep the color of a face goes, so make letters a body of their own if that matters.
 
 ## Text and long parts
 
@@ -508,6 +539,8 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
   the part, and engraved ones end a little outside of its face. `font.has("é")?` tells whether it has a letter for a character
 - `split("rail", solid, seams: solid.seams(along: X, pieces: 3, joint)?)?` cuts a part that is longer than the bed. A `joint` is `.Pins()`,
   `.Dovetails(slide: Z)` or `.Flat`, and `printer.pieces_for(length, joint)` counts the pieces
+- `split("rail", solid, seams, prints: [turn(90deg, around: X)])?` gives the first piece a turn of its own. `prints` goes by the numbers of the
+  pieces, each turn counts in place of `print` or `bed`, and the pieces after the last one keep those. More turns than pieces are refused
 - `solid.cut_all(tools)?` and `join_all(solids)?` take a list in one step, which is faster for many small ones
 
 ## Control
@@ -516,8 +549,8 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
   on one line need a comma between them
 - `for i in 0..7 { hole(i)? }` gives the list of its values. `for x in xs if x > 0mm { x }` leaves some out
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
-  gives the last `body`. A later `let` may use a name again
-- `_` alone throws a value away: it is no name, so nothing can read it. `_made` is a name like any other, which may be read or not, and
+  gives the last `body`. A `let body = ..` in the loop that nothing there reads would leave the `body` outside as it is, so it is refused. A later `let` may use a name again
+- `_` alone leaves a value out where it stands: it is no name, so nothing can read it, and no function, field or input can be called that. `_made` is a name like any other, which may be read or not, and
   nobody is told if it is not
 - Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
   needs its type: `let start: (Int, Length) = (0, 0mm)`
@@ -547,6 +580,8 @@ Numbers
 - `==` compares numbers, quantities, `Bool`, `Text`, and enums whose cases hold no values
 - `dbg` and texts show a number with six places after its point at most, and calculate with all of them: `0.1 + 0.2` shows as `0.3`, but is not
   equal to it, and `0.0000001` shows as `0`. Print `x * 1000000` to see more
+- `dbg` shows a bare `0` as what it stands for, such as `0mm3` where a `Volume` is wanted, and as `0` where nothing gives it a unit. A plain value
+  that goes to an `Option` shows without `Some(..)`, as the place wraps it after that
 
 Order and names
 
@@ -575,8 +610,10 @@ Ends and patterns
 ## Limits
 
 A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
-`too_many_steps`, `list_too_long` or `text_too_long`. A second name for a large value, or a list that holds it 300 times, takes no more memory than the
-value itself. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
+`too_many_steps`, `list_too_long` or `text_too_long`. A step that failed, and whose `Fault` the model holds, counts as one element of a list. There are 2,000,000 steps. Each round of a loop and each call takes one, also a call of
+a function of the model. So a value that is the same in every round is worked out once, in a `let` above the loop. A second name for a large value,
+or a list that holds it 300 times, takes no more memory than the value itself. The memory is looked at between the steps, so a run can stand
+above its limit by what its last step makes. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
 and a list count as one more than what they hold, an enum as one more than
 its largest case holds. Functions call each other at most 50 deep, and brackets, blocks and calls lie in each other about 80 deep,
 where a block counts twice. A `match` is refused when its cases are too many to look through. The clock, the network

@@ -6,13 +6,19 @@ use rustc_hash::FxHashSet;
 
 use super::asked::Travel;
 use crate::mesh::{Triangle, edges_apart};
-use crate::overlap::{SPOTS, corner_spots};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
+use crate::shared::{APART, Contact, IN, Placed, Search, Shared};
 use crate::tree::{Inside, Tree};
 
 /// Two parts overlap when a ball with this diameter fits into both, in mm. Less is a touch
 const BITE: f64 = 0.01;
+
+/// The widest ball that a movement takes as unseen by a look, in mm
+///
+/// Between parts without dents a look finds each one of [`BITE`]. A little wider ones are found at the stops along the line
+/// that two faces share alone, unless a third face is in the way. So this leaves some room beside dents
+pub(super) const UNSEEN: f64 = BITE / (1.0 - APART);
 
 /// To find out whether a ball fits into two solids takes as long as to compare so many pairs of faces
 const BALL_WORK: u64 = 10;
@@ -29,8 +35,14 @@ pub(super) struct Apart {
 pub(super) enum Meeting {
     Clear,
     Close(Apart),
+    /// They touch, at so many places that nobody knows whether they overlap at one of them
+    Unsure(Apart),
     Overlap(Point),
 }
+
+/// How many places of one look are followed to the largest ball near them. A finished ring on its thread needs several
+/// hundred
+const MOST_TRIES: usize = 1000;
 
 impl Travel {
     /// Where everything is after a share of the way
@@ -110,11 +122,6 @@ impl Triangle {
             own,
             other,
         })
-    }
-
-    /// The place in the middle and a little below it, in the material
-    fn below(&self, depth: f64) -> Point {
-        ((self.at[0] + self.at[1] + self.at[2]) * (1.0 / 3.0)).along(self.normal(), -depth)
     }
 }
 
@@ -279,14 +286,15 @@ impl<'a> Moved<'a> {
         best
     }
 
-    /// Whether two solids share more than a touch, and where. Their surfaces meet
-    fn bites(&mut self, b: &Tree) -> Option<Point> {
-        let radius = BITE / 2.0;
+    /// Whether two solids share more than a touch, and where. Their surfaces meet, and `firsts` has the largest face of
+    /// each surface
+    fn bites(&mut self, b: &Tree, firsts: &[Triangle]) -> Shared {
         let (mut seen, mut others) = (FxHashSet::default(), FxHashSet::default());
         let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+        let mut search = Search::new(self.with(b), BITE / 2.0, MOST_TRIES);
         let mut stack = vec![(0, 0)];
         while let Some((i, j)) = stack.pop() {
-            let other = b.cells[j].bounds;
+            let other = b.cells[j].bounds.grown(IN);
             if !self.bounds(i).meets(other) {
                 continue;
             }
@@ -312,8 +320,14 @@ impl<'a> Moved<'a> {
             for &k in self.leaf(i) {
                 for &l in &b.order[b.cells[j].range()] {
                     let (s, t) = (self.triangle(k as usize), b.triangles[l as usize]);
-                    if !s.bounds.meets(t.bounds) {
+                    if !s.bounds.grown(IN).meets(t.bounds) {
                         continue;
+                    }
+                    self.work += 1;
+                    match search.beside(&s, &t) {
+                        Contact::Ball => return search.end(),
+                        Contact::Nothing => continue,
+                        Contact::Touch => {}
                     }
                     if seen.insert(k) {
                         ours.push(s);
@@ -321,48 +335,23 @@ impl<'a> Moved<'a> {
                     if others.insert(l) {
                         theirs.push(t);
                     }
-                    self.work += 1;
-                    // only a place to look, as a ball has to fit there
-                    if s.crossing_with(&t, s.grain(&t), 0.0).is_none() {
-                        continue;
-                    }
-                    let spots = corner_spots(&s, &t, radius);
-                    if let Some(p) = spots.into_iter().find(|&p| self.tries_ball(b, p, radius)) {
-                        return Some(p);
-                    }
                 }
             }
         }
-        // faces that lie in each other cross nowhere. A ball right below one of them tells
-        ours.into_iter().chain(theirs).find_map(|t| {
-            let n = t.unit_normal()?;
-            SPOTS
-                .iter()
-                .map(|w| {
-                    (t.at[0] * w[0])
-                        .along(t.at[1], w[1])
-                        .along(t.at[2], w[2])
-                        .along(n, -radius)
-                })
-                .find(|&p| self.tries_ball(b, p, radius))
-        })
+        // check whole bodies before touching pockets so >MOST_TRIES touch pockets cannot starve a submerged body
+        let _ = firsts.iter().any(|t| search.within(t) || search.below(t))
+            || search.along_lines()
+            || ours.iter().chain(&theirs).any(|t| search.below(t));
+        self.work += BALL_WORK * search.tried;
+        search.end()
     }
 
-    /// The same as `holds_ball` and counted as work
-    fn tries_ball(&mut self, b: &Tree, p: Point, radius: f64) -> bool {
-        self.work += BALL_WORK;
-        self.holds_ball(b, p, radius)
-    }
-
-    /// Whether a ball fits into both, but for a hundredth of its radius
-    fn holds_ball(&self, b: &Tree, p: Point, radius: f64) -> bool {
-        let clear = 0.99 * 0.99 * radius * radius;
-        // moving the place back to the tree is the same as moving the tree
-        let q = self.back.point(p);
-        b.has_inside(p)
-            && self.tree.has_inside(q)
-            && self.tree.distance2(q, clear) >= clear
-            && b.distance2(p, clear) >= clear
+    /// Both solids where they are now
+    fn with<'b>(&self, b: &'b Tree) -> Placed<'b>
+    where
+        'a: 'b,
+    {
+        Placed::new(self.tree, self.place, b)
     }
 
     /// How it lies to another solid. `limit` is the largest distance that matters, and a touch is a distance of 0. `ours`
@@ -382,23 +371,17 @@ impl<'a> Moved<'a> {
         let place = self.place;
         let moved = |t: &Triangle| Triangle::new(t.at.map(|p| place.point(p)), t.ids);
         if let Some(x) = near.filter(|x| x.far <= 1e-6) {
-            if let Some(p) = self.bites(b) {
-                return Meeting::Overlap(p);
-            }
-            // one body touches, and another one may still lie inside
-            let deep: Vec<Point> = theirs
+            let firsts: Vec<Triangle> = theirs
                 .iter()
                 .copied()
                 .chain(ours.iter().map(moved))
-                .map(|t| t.below(BITE / 2.0))
                 .collect();
-            let inside = deep
-                .into_iter()
-                .find(|&p| self.holds_ball(b, p, BITE / 2.0));
-            return inside.map_or(
-                Meeting::Close(Apart { far: 0.0, at: x.at }),
-                Meeting::Overlap,
-            );
+            let touch = Apart { far: 0.0, at: x.at };
+            return match self.bites(b, &firsts) {
+                Shared::Ball(p) => Meeting::Overlap(p),
+                Shared::Nothing => Meeting::Close(touch),
+                Shared::Untold => Meeting::Unsure(touch),
+            };
         }
         // one inside of the other has no surface near it
         if let Some(p) = ours
@@ -418,6 +401,10 @@ impl<'a> Moved<'a> {
         near.map_or(Meeting::Clear, Meeting::Close)
     }
 }
+
+#[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
+mod tests;
 
 #[cfg(test)]
 mod proven;

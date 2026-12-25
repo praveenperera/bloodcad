@@ -185,12 +185,12 @@ impl Shown<'_> {
             }
             Judged::Verified(verified) => {
                 parts_text(out, verified.design());
-                pieces_text(out, verified.design(), &verified.pieces());
+                pieces_text(out, verified.design(), verified.pieces());
                 let _ = writeln!(out, "{}", verified.report());
             }
             Judged::Refused(refused) => {
                 parts_text(out, &refused.design);
-                pieces_text(out, &refused.design, &refused.pieces());
+                pieces_text(out, &refused.design, refused.pieces());
                 let _ = writeln!(out, "{}", refused.report);
                 open_text(out, &refused.report);
             }
@@ -295,12 +295,12 @@ impl Shown<'_> {
             }
             Judged::Refused(refused) => (
                 parts_json(&refused.design),
-                pieces_json(&refused.pieces()),
+                pieces_json(refused.pieces()),
                 report_json(&refused.report),
             ),
             Judged::Verified(verified) => (
                 parts_json(verified.design()),
-                pieces_json(&verified.pieces()),
+                pieces_json(verified.pieces()),
                 report_json(verified.report()),
             ),
         };
@@ -599,18 +599,27 @@ fn parts_json(design: &bloodcad::Design) -> Json {
         let bodies = bodies.iter().map(|body| {
             let solid: &Solid = body.solid();
             let bounds = solid.bounds();
-            Json::Object(vec![
+            let mut told = vec![
                 ("name", body.name().as_str().into()),
                 (
                     "filament",
                     Json::text_or_null(body.filament().map(|own| own.name())),
                 ),
+            ];
+            // those of its faces too, if they have others than the inside
+            let all = body.filaments();
+            if all.len() > 1 {
+                let names = all.iter().map(|own| own.name().into());
+                told.push(("filaments", Json::List(names.collect())));
+            }
+            told.extend([
                 ("low_mm", point(bounds.low())),
                 ("high_mm", point(bounds.high())),
                 ("volume_mm3", Json::Number(solid.volume().in_mm3())),
                 ("area_mm2", Json::Number(solid.area().in_mm2())),
                 ("triangles", solid.triangle_count().into()),
-            ])
+            ]);
+            Json::Object(told)
         });
         Json::Object(vec![
             ("name", part.name().as_str().into()),

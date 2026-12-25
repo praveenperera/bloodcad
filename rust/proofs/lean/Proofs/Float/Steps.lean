@@ -20,6 +20,13 @@ def twoSum (R : Rat → Option Rat) (a b : Rat) : Option (Rat × Rat) := do
   let y ← R (left + right)
   return (x, y)
 
+/-- `Double::of`, the fast two-sum of `crates/check/src/double.rs` -/
+def fastTwoSum (R : Rat → Option Rat) (a b : Rat) : Option (Rat × Rat) := do
+  let x ← R (a + b)
+  let v ← R (x - a)
+  let y ← R (b - v)
+  return (x, y)
+
 /-- One half of a number, as `two_product` splits it: the upper bits and the lower ones -/
 def halves (R : Rat → Option Rat) (a : Rat) : Option (Rat × Rat) := do
   let c ← R (134217729 * a)
@@ -158,6 +165,21 @@ theorem run_sum {R : Rat → Option Rat} {e : Int} (go : Turns R e r top) {a b c
   rw [go _ (by omega) (by omega), whole]
   rfl
 
+theorem run_fast_sum {R : Rat → Option Rat} {e : Int} (go : Turns R e r top) {a b c : Int} (fa : F a) (fb : F b)
+    (ord : b.natAbs ≤ a.natAbs) (la : (a.natAbs : Int) ≤ c) (lb : (b.natAbs : Int) ≤ c) (room : 100 * c ≤ top) :
+    fastTwoSum R (a * two e) (b * two e) = some (r (a + b) * two e, (a + b - r (a + b) : Int) * two e) := by
+  have whole := n.fast_two_sum fa fb ord (by omega)
+  have range := n.sum_range la lb room
+  simp only at whole range
+  obtain ⟨r1, r2, _, _, r5, _⟩ := range
+  simp only [fastTwoSum, Option.bind_eq_bind, cast_add]
+  rw [go _ (by omega) (by omega)]
+  simp only [Option.bind_some, cast_sub]
+  rw [go _ (by omega) (by omega)]
+  simp only [Option.bind_some, cast_sub]
+  rw [go _ (by omega) (by omega), whole]
+  rfl
+
 theorem sum_is {a b : Int} (fa : F a) (fb : F b) (l : -top ≤ a + b) (u : a + b ≤ top) :
     Sum (a * two least) (b * two least) (r (a + b) * two least) ((a + b - r (a + b) : Int) * two least) := by
   obtain ⟨t, t1, t2, t3, t4⟩ := n.below l u
@@ -199,6 +221,26 @@ theorem two_sum {R : Rat → Option Rat} (h : Rounding R) {a b : Rat} (ha : Fl a
   have la := int_of_in la
   have lb := int_of_in lb
   refine ⟨_, _, run_sum n go fa fb la lb room, ?_, sum_is n fa fb (by omega) (by omega)⟩
+  rw [cast_add]; exact go _ (by omega) (by omega)
+
+/-- **`Double::of` loses nothing when `|b| ≤ |a|`**, for any two floats up to `2 ^ 1000`, also the smallest ones -/
+theorem fast_two_sum {R : Rat → Option Rat} (h : Rounding R) {a b : Rat} (ha : Fl a) (hb : Fl b)
+    (ord : b.abs ≤ a.abs) (la : In (two 1000) a) (lb : In (two 1000) b) :
+    ∃ x y, fastTwoSum R a b = some (x, y) ∧ R (a + b) = some x ∧ Sum a b x y := by
+  obtain ⟨A, fa, rfl⟩ := fl_whole.mp ha
+  obtain ⟨B, fb, rfl⟩ := fl_whole.mp hb
+  obtain ⟨r, n, go⟩ := h.turns (e := least) (Int.le_refl _) (by decide)
+  obtain ⟨K, hK⟩ : ∃ K : Nat, K = (1000 - least).toNat := ⟨_, rfl⟩
+  have TK : (1023 - least).toNat = K + 23 := by simp only [least] at *; omega
+  have room : 100 * (2 : Int) ^ K ≤ 2 ^ (1023 - least).toNat := by
+    rw [TK, Int.pow_add]; have := pow_pos K; omega
+  generalize (2 : Int) ^ (1023 - least).toNat = top at *
+  have e1000 : (1000 : Int) = least + K := by simp only [least] at *; omega
+  rw [e1000] at la lb
+  have la := int_of_in la
+  have lb := int_of_in lb
+  have ord' : B.natAbs ≤ A.natAbs := abs_int_le.mp ord
+  refine ⟨_, _, run_fast_sum n go fa fb ord' la lb room, ?_, sum_is n fa fb (by omega) (by omega)⟩
   rw [cast_add]; exact go _ (by omega) (by omega)
 
 end Proofs.Float

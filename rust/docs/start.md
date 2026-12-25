@@ -1,10 +1,12 @@
 # Your first part
 
-From an empty machine to a file that your slicer opens. You need a computer with Linux, since nobody has tested the others, and a terminal.
+From an empty machine to a file that your slicer opens. You need a computer with Linux or macOS, and a terminal. For Windows,
+[install.md](install.md#windows) has the lines that install a release.
 
 ## Install
 
-The command `bloodcad` is built from its source. You do this once:
+[install.md](install.md) installs a finished release. Until the first one is out, the command `bloodcad` is built from its source.
+You do this once:
 
 1. Install Rust with [rustup](https://rustup.rs), and `git` if you do not have it
 2. Type:

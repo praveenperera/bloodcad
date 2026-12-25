@@ -5,13 +5,14 @@ use std::collections::{HashMap, HashSet};
 use super::check_depth;
 use super::error::{DetailError, DetailErrorKind};
 use super::landing::{Landed, Landing};
-use super::tool::{Floor, LEAST_AREA, REACH_OUT, Tool};
+use super::tool::{Floor, LEAST_AREA, Largest, REACH_OUT, Tool};
 use crate::affine::Affine;
 use crate::error::ShapeError;
 use crate::ids::{Id, PointId, Table};
 use crate::plane::Plane;
 use crate::profile::Profile;
 use crate::skin::Span;
+use crate::skin::turned::triangle_middle;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::sweep::Soup;
@@ -317,7 +318,8 @@ impl Landed {
 
 impl Tool {
     /// Refuses a tool that shares more or less with the part than what lies up to `depth` below the
-    /// patches, such as less where a cavity is in its way
+    /// patches, such as less where a cavity is in its way or more where a raised bar runs through a
+    /// roof
     fn check_below(
         &self,
         part: &Solid,
@@ -329,10 +331,51 @@ impl Tool {
         let shadows = areas.iter().map(|a| a.patch.shadow(n) * depth);
         let whole = shadows.fold(0.0, |sum, own| sum + own);
         let slack: f64 = areas.iter().map(|a| a.patch.slack(depth)).sum();
-        let off = (self.shared(part)?.volume() - whole).abs();
-        if off > LEAST_AREA + ROUNDING * whole + slack {
-            return Err(DetailErrorKind::OffFace.at(self.spot_outside(&self.lows, part)));
+        let shared = self.shared(part)?;
+        let diff = shared.volume() - whole;
+        if diff.abs() > LEAST_AREA + ROUNDING * whole + slack {
+            let place = self.spot_wrong(&shared, part, n, diff > 0.0);
+            return Err(DetailErrorKind::OffFace.at(place));
         }
         Ok(())
+    }
+
+    /// Where the tool meets unwanted material or misses the part in `check_below`
+    fn spot_wrong(&self, shared: &Solid, part: &Solid, n: V3, has_extra: bool) -> V3 {
+        if !has_extra
+            && let Some(place) = self
+                .solid
+                .cut(part)
+                .ok()
+                .and_then(|rest| rest.spot_on(&self.lows))
+        {
+            return place;
+        }
+        // an underside of a roof or the ceiling of a cavity faces against the landing normal, while
+        // every landing surface faces along it
+        let mut underside = Largest::default();
+        let mut highest = (f64::NEG_INFINITY, None);
+        for t in shared.triangles() {
+            if shared.faces().of[t].index() >= part.face_count() {
+                continue;
+            }
+            let normal = shared.normal(t);
+            let corners = shared.triangle(t);
+            if normal.dot(n) < -SPECK * normal.len() {
+                underside.look(normal.len(), corners);
+            }
+            let middle = triangle_middle(corners);
+            let z = middle.dot(n);
+            if z > highest.0 {
+                highest = (z, Some(middle));
+            }
+        }
+        if let Some(place) = underside.middle {
+            return place;
+        }
+        if has_extra && let Some(place) = highest.1 {
+            return place;
+        }
+        self.spot_outside(&self.lows, part)
     }
 }

@@ -247,7 +247,7 @@ is the number that a fan gets -/
 def parted {F : Type} (fan : Nat → F) (is_new : F → Prop) [DecidablePred is_new] (fresh : F → Nat) (corner : Nat → Nat) (h : Nat) : Nat :=
   if is_new (fan h) then fresh (fan h) else corner h
 
-/-- **After `Draft::part_fans` each point belongs to one fan**, also where two surfaces meet in a point or along an edge. It takes that new numbers were free and differ, and that
+/-- **After `Draft::part_fans`, which a Boolean calls before it cleans anything, each point belongs to one fan**, also where two surfaces meet in a point or along an edge. It takes that new numbers were free and differ, and that
 the fans without a new triangle, which come from solids, had points of their own already -/
 theorem one_fan_each {F : Type} (fan : Nat → F) (is_new : F → Prop) [DecidablePred is_new] (fresh : F → Nat) (corner : Nat → Nat) (many : Nat)
     (known : ∀ h, corner h < many) (free : ∀ f, many ≤ fresh f) (differ : ∀ f g, fresh f = fresh g → f = g)

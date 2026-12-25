@@ -280,6 +280,7 @@ fn cut(at: &[Point; 3], id: u32, f: &Triangle, pieces: &mut Vec<Piece>) {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod tests {
     use super::*;
     use crate::test_support::{brick, mesh};

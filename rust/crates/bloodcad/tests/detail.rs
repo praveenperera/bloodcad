@@ -290,4 +290,16 @@ fn a_drawing_lands_below_its_plane_and_a_plane_in_the_material_is_refused() {
     }
     let under = part.raised_along(&dot, plane(-1.0), mm(1.0));
     fault(under, FaultCode::OffFace);
+
+    // a bar raised all the way through the roof reports the roof, not its foot on the floor
+    let through = fault(
+        part.raised_along(&dot, plane(10.0), mm(17.0)),
+        FaultCode::Blocked,
+    );
+    assert!(matches!(
+        through.place,
+        Some(FaultPlace::Space(p)) if (p.z - mm(16.0)).abs() < mm(0.05)
+    ));
+    let most = what_works(&through, 17.0);
+    assert!((most - mm(11.99)).abs() < mm(0.02), "{through}");
 }

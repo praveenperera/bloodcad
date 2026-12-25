@@ -20,7 +20,8 @@ pub struct ThreadSize {
     /// The gap between a printed rod and its hole, from crest to groove on each side
     ///
     /// The rod gives up half of it and the cutter adds the other half, so that both fit when given
-    /// the same value. Between the flanks of an ISO thread the gap is half as wide
+    /// the same value. Between the flanks of an ISO thread the gap is half as wide. Facets do not
+    /// take any of it
     pub clearance: Length,
 }
 

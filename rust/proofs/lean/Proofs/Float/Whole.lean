@@ -273,6 +273,28 @@ theorem Near.two_sum {a b : Int} (ha : F a) (hb : F b) (room : 8 * ((a.natAbs : 
   · rw [show x - v = -(v - x) by omega]; exact f1.neg
   · rw [show a - (x - v) = -(x - a - v) by omega]; exact f2.neg
 
+/-- `Double::of` (Dekker's fast two-sum) gives the rounded sum and just what rounding left over when `|b| ≤ |a|` -/
+theorem Near.fast_two_sum {a b : Int} (ha : F a) (hb : F b) (ord : b.natAbs ≤ a.natAbs)
+    (room : 8 * ((a.natAbs : Int) + b.natAbs) ≤ top) :
+    let x := r (a + b)
+    r (b - r (x - a)) = a + b - x := by
+  intro x
+  have l : -top ≤ a + b := by omega
+  have u : a + b ≤ top := by omega
+  have rest := n.rest l u ha hb
+  have ob := n.off_right l u ha
+  simp only [far] at ob
+  obtain ⟨i, ga, sa⟩ := ha.strict
+  obtain ⟨j, gb, sb⟩ := hb.strict
+  have f : F (x - a) := by
+    by_cases h : j ≤ i
+    · exact n.less l u ga gb h sb
+    · have dib := Int.dvd_trans (pow_dvd (show i ≤ j by omega)) gb.1
+      exact n.less l u ga ⟨dib, by omega, by omega⟩ (Nat.le_refl i) (by omega)
+  have e : r (x - a) = x - a := n.exact (by omega) (by omega) f
+  rw [e, show b - (x - a) = a + b - x by omega]
+  exact n.exact (by omega) (by omega) rest
+
 end
 /-- Finds the grid that a number just fits into -/
 theorem fits (x : Int) (pos : 0 ≤ x) : ∀ k : Nat, x ≤ 2 ^ 53 * 2 ^ k →

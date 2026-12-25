@@ -279,6 +279,10 @@ impl Checker<'_> {
                     call(".or(..)")
                 )),
             ),
+            (Type::Result(_) | Type::List(_), _) if self.asked_alone(from, expected).is_some() => (
+                ErrorCode::TypeMismatch,
+                self.asked_alone(from, expected),
+            ),
             (_, _) if choice_hint(found, expected).is_some() => (
                 ErrorCode::TypeMismatch,
                 choice_hint(found, expected).map(String::from),
@@ -321,6 +325,31 @@ impl Checker<'_> {
         .mismatch(expected.to_string(), found.to_string());
         problem.hint = hint;
         self.tell(problem)
+    }
+
+    /// What to write for `a.edges(edges().convex())` where a step asks the solid itself, and takes the description alone
+    fn asked_alone(&self, from: &Expr, expected: &Type) -> Option<String> {
+        let from = match &from.kind {
+            ExprKind::Try { value, .. } => value,
+            _ => from,
+        };
+        let ExprKind::Method {
+            name, arguments, ..
+        } = &from.kind
+        else {
+            return None;
+        };
+        let takes = match expected {
+            Type::Geometry(KindId::EdgeChoice) => "edges",
+            Type::Geometry(KindId::FaceChoice) => "faces",
+            _ => return None,
+        };
+        let [described] = &arguments[..] else {
+            return None;
+        };
+        let written = self.slice(described.value.span);
+        (&*name.text == takes && written.len() <= 40 && !written.contains('\n'))
+            .then(|| format!("the step asks the solid itself: write `{written}` alone"))
     }
 }
 
@@ -380,6 +409,9 @@ fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
     if let Type::Option(inner) = expected {
         return choice_hint(found, inner);
     }
+    if let (Type::Result(found), Type::Result(expected)) = (found, expected) {
+        return choice_hint(found, expected);
+    }
     let Type::Geometry(expected) = expected else {
         return None;
     };
@@ -390,6 +422,11 @@ fn choice_hint(found: &Type, expected: &Type) -> Option<&'static str> {
     let listed = |kind: KindId| *found == Type::Geometry(kind).list();
     Some(match *expected {
         KindId::Solid | KindId::Wire => return shape_hint(found, &Type::Geometry(*expected)),
+        KindId::Design if of(KindId::Part) => "put it in a design: `design(parts: [ .. ])`",
+        KindId::Design if listed(KindId::Part) => "put them in a design: `design(parts: list)`",
+        KindId::Design if of(KindId::Solid) => {
+            "make a part of it, in a design: `design(parts: [part(\"name\", solid)?])`"
+        }
         KindId::ToothLean if *found == Type::Quantity(Dimension::ANGLE) => {
             "write `.Helical(20deg, .Right)` or `.Herringbone(20deg, .Right)`"
         }

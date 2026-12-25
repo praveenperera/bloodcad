@@ -1,0 +1,12 @@
+//# case designs-in-a-list mb=300 peak=800
+//# expect design
+//! Each round keeps a copy of a large design, and pays one step and one element for it
+
+fn build() -> Result<Design> {
+    let own = part("a", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
+    let needs = for _i in 0..100000 { volume_at_most(own, 1cm3)? }
+    let large = design(parts: [own], requirements: needs)?
+    let all = for _i in 0..300 { large }
+    ensure(all.len() == 300, "some are missing")?
+    all.first().ok_or("none")?
+}

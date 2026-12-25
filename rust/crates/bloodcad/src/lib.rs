@@ -45,6 +45,7 @@ mod hull;
 mod implicit;
 mod import;
 mod inexact;
+mod input;
 mod joint;
 mod json;
 mod lap;
@@ -70,6 +71,7 @@ mod repair;
 mod report;
 mod require;
 mod shell;
+mod sketch;
 mod solid;
 mod split;
 mod spring;
@@ -79,6 +81,7 @@ mod text;
 mod thread;
 mod topology;
 mod verify;
+mod walls;
 mod wire;
 
 pub use assembly::{Assembly, Mate, Mated, Seat};
@@ -129,6 +132,7 @@ pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
     StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
+pub use input::{Input, InputFile, InputValue};
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};
@@ -154,6 +158,7 @@ pub use repair::{
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use shell::{WallWay, Walled};
+pub use sketch::{Pin, Sketch, SketchRule, SolvedSketch};
 pub use solid::Solid;
 pub use spring::{
     CompressionSpring, ExtensionSpring, Spring, SpringHook, SpringRise, SpringShape, SpringWire,
@@ -166,6 +171,7 @@ pub use sweep::{
 pub use thread::{RidgeOptions, ThreadOptions, ThreadSize};
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
+pub use walls::{Thinnest, Wall, Walls};
 pub use wire::Wire;
 
 /// So many millimeters
@@ -266,3 +272,7 @@ struct PrintersGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/editing.md")]
 struct EditingGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/sketches.md")]
+struct SketchesGuide;

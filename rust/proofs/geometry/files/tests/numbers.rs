@@ -108,7 +108,7 @@ fn triangles_of(stl: &[u8]) -> Vec<[V3; 3]> {
         .collect()
 }
 
-/// The proof is about `point_in_file` of the kernel, and the export has a function of its own
+/// The proof is about one point, and this about all of them on their way through the export
 #[test]
 fn a_file_holds_the_points_that_the_proof_is_about() {
     for far in [0.0, 200.0, 2000.0, 90_000.0] {

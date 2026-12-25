@@ -3,8 +3,8 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine, ChamferSize, EdgeError, FaceReach, FilletStop, InspectErrorKind, ORIGIN,
-    ShapeErrorKind, Solid, V3, v3,
+    Affine, ChamferSize, Direction, EdgeError, EdgeFinder, FaceFinder, FaceReach, FilletStop,
+    InspectErrorKind, ORIGIN, ShapeErrorKind, Solid, V3, v3,
 };
 
 use super::support::{
@@ -346,6 +346,16 @@ fn edges_of_a_found_face_can_be_worked_on() {
     // 5 mm of the box, and a frustum
     let lid = (200.0 + 144.0 + 4.0 * 19.0 * 9.0) / 6.0;
     assert_near(made.volume(), 1000.0 + lid, 1e-6);
+    // one that finders pick by both of its faces
+    let up = FaceFinder::new().facing(Direction::Z, 0.0);
+    let aside = FaceFinder::new().facing(Direction::X, 0.0);
+    let edge = EdgeFinder::new().between(up.clone(), aside);
+    let edge = t.find_edge(&edge).unwrap().chosen();
+    let made = b.chamfer(&edge, ChamferSize::Even(1.0), None).unwrap();
+    assert_near(made.volume(), 1200.0 - 5.0, 1e-6);
+    let top = t.find_face(&up).unwrap().chosen();
+    let tray = b.shell(&top, 1.0, STANDARD).unwrap();
+    assert_near(tray.volume(), 1200.0 - 18.0 * 8.0 * 5.0, 1e-6);
 }
 
 #[test]

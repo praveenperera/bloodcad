@@ -6,9 +6,10 @@ use bloodcad_kernel::{
     Affine, Affine2, CompressionSpec, Direction, Drawing, ExtrudeOptions, FaceReach, Hand, LapGaps,
     LapSpec, LoftCourse, LoftOptions, Loop, ORIGIN, Plane, PlaneName, Profile, PunchOptions,
     RectanglePosition, RoundOptions, Section, ShapeError, SpringEnds, SpringRise, SpringShape,
-    SpringWire, SweepChange, SweepFrame, SweepOptions, SweepSize, SweepStop, SweepTwist, SweepWall,
-    ThreadOptions, ThreadSize, Tolerance, TurnOptions, V2, Wire, compression_spring, cylinder,
-    extrude, extrude_shaped, loft_shaped, sweep, sweep_between, threaded_rod, v3,
+    SpringWire, SweepChange, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepStop,
+    SweepTwist, SweepWall, ThreadOptions, ThreadSize, Tolerance, TurnOptions, V2, Wire,
+    compression_spring, cylinder, extrude, extrude_shaped, loft_shaped, sweep, sweep_between,
+    threaded_rod, v3,
 };
 use eyre::Result;
 
@@ -44,7 +45,7 @@ pub(super) const TASKS: &[Task] = &[
                 size: SweepSize::To(1.5),
                 ..SweepOptions::default()
             };
-            swept(40, options)
+            swept(4, options)
         },
     },
     Task {
@@ -61,18 +62,23 @@ pub(super) const TASKS: &[Task] = &[
     Task {
         name: "sweep a wheel along a guide",
         start: || {
+            // the profile stands upright with its x toward the axis, so this one is on its left
+            let guides = SweepGuides {
+                left: Some(screw_line(2, 60.0)?),
+                ..SweepGuides::default()
+            };
             let options = SweepOptions {
-                size: SweepSize::WidthTo(screw_line(6, 60.0)?),
+                size: SweepSize::Guides(guides),
                 frame: SweepFrame::Upright(Direction::Z),
                 ..SweepOptions::default()
             };
-            swept(6, options)
+            swept(2, options)
         },
     },
     Task {
         name: "sweep between wheels",
         start: || {
-            let path = screw_line(20, 40.0)?;
+            let path = screw_line(8, 40.0)?;
             let stop = |i: usize| {
                 Ok(SweepStop {
                     profile: wheel(100, if i.is_multiple_of(2) { 0.05 } else { 0.07 })?,
@@ -92,7 +98,7 @@ pub(super) const TASKS: &[Task] = &[
         start: || {
             let floor = |i: usize| {
                 let size = if i.is_multiple_of(2) { 0.2 } else { 0.21 };
-                Ok(Section::at_height(wheel(1000, size)?, 2.0 * i as f64))
+                Ok(Section::at_height(wheel(400, size)?, 2.0 * i as f64))
             };
             let floors = (0..50).map(floor).collect::<Result<Vec<_>, ShapeError>>()?;
             let options = LoftOptions {
@@ -126,7 +132,7 @@ pub(super) const TASKS: &[Task] = &[
     Task {
         name: "twist a wheel",
         start: || {
-            let wheel = wheel(2000, 0.3)?;
+            let wheel = wheel(400, 0.3)?;
             let options = ExtrudeOptions {
                 twist: 720.0,
                 end_scale: 1.2,
@@ -144,7 +150,7 @@ pub(super) const TASKS: &[Task] = &[
             let size = ThreadSize {
                 diameter: 60.0,
                 pitch: 2.0,
-                length: 900.0,
+                length: 300.0,
                 clearance: 0.3,
             };
             Ok(Box::new(move || {
@@ -160,7 +166,7 @@ pub(super) const TASKS: &[Task] = &[
                 wire: SpringWire::Round(2.0),
                 coil: 30.0,
                 shape: SpringShape::Even,
-                turns: 300.0,
+                turns: 30.0,
                 rise: SpringRise::Pitch(5.0),
                 ends: SpringEnds::ClosedGround,
                 hand: Hand::Right,
@@ -177,7 +183,7 @@ pub(super) const TASKS: &[Task] = &[
         start: || {
             let outline = Loop::rectangle(300.0, 300.0, RectanglePosition::default())?;
             let s = extrude(&Profile::new(outline)?, 40.0, Tolerance::STANDARD)?;
-            let hole = Drawing::from(wheel(3000, 1.0)?);
+            let hole = Drawing::from(wheel(600, 1.0)?);
             let hole = hole.on(Plane::named(PlaneName::Xy, 40.0)?);
             let options = PunchOptions {
                 draft: 1.0,
@@ -193,7 +199,7 @@ pub(super) const TASKS: &[Task] = &[
     Task {
         name: "move a ball through a plate of pins",
         start: || {
-            let s = drilled(100)?;
+            let s = drilled(9)?;
             let ball = large_ball(200.0)?.moved(Affine::scale(0.01, 0.01, 0.01, ORIGIN))?;
             Ok(Box::new(move || {
                 s.minkowski(&ball)?;

@@ -3,6 +3,7 @@
 mod gather;
 mod mix;
 pub(crate) mod offset;
+mod seen;
 mod sort;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ use crate::vector::V2;
 use gather::gather_profiles;
 use mix::{Contact, Member, Mix, Strand, Winding, check_drawn, mix_strands};
 pub use offset::CornerJoin;
+pub(crate) use seen::SeenLine;
 pub use sort::FillRule;
 pub use widths::{DrawingWidths, WidthAt};
 

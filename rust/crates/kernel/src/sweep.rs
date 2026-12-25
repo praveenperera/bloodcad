@@ -43,7 +43,6 @@ use walls::wall_between;
 
 pub use along::{SweepOptions, SweepStop, sweep, sweep_between};
 pub use error::SweepError;
-pub(crate) use error::in_hundredths;
 pub use frames::SweepFrame;
 pub use guides::SweepGuides;
 pub(crate) use joined::Placed;

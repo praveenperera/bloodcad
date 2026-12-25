@@ -9,7 +9,7 @@ use bloodcad_kernel::{
     extension_spring, torsion_spring, v2, v3,
 };
 
-use super::support::{STANDARD, assert_near, refused, sound, tolerance};
+use super::support::{STANDARD, assert_near, in_hundredths, refused, sound, tolerance};
 
 /// Two turns of 2 mm wire that go up 5 mm each, on closed and ground ends
 const PUSHED: CompressionSpec = CompressionSpec {
@@ -330,7 +330,7 @@ fn springs_that_cannot_be_wound_are_refused() {
             SweepError::BadSize,
         ),
     ] {
-        assert_eq!(refused(compression_spring(&spec)), wanted);
+        assert_eq!(in_hundredths(refused(compression_spring(&spec))), wanted);
     }
     let wide = SpringHook {
         opening: 11.0,
@@ -360,7 +360,7 @@ fn springs_that_cannot_be_wound_are_refused() {
             SweepError::BadSize,
         ),
     ] {
-        assert_eq!(refused(extension_spring(&spec)), wanted);
+        assert_eq!(in_hundredths(refused(extension_spring(&spec))), wanted);
     }
     let backward = TorsionSpec {
         lower_leg: -1.0,
@@ -390,6 +390,9 @@ fn a_cone_narrows_evenly_and_stands_on_closed_ends() {
     // each closed end is a ring of its own size
     assert_near(from_axis(s.path().first_place()), 15.0, 1e-9);
     assert_near(from_axis(s.path().last_place()), 8.0, 1e-9);
+    // whole turns start and end on the x axis
+    assert_near(s.path().first_place().x, 15.0, 1e-9);
+    assert_near(s.path().last_place().x, 8.0, 1e-9);
     assert_eq!((made.shell_count(), made.euler()), (1, -2));
     assert_near(b.high.x, 16.0, 0.05);
     // the coils of an even spring stack to the same height or higher, as no turn of it goes into

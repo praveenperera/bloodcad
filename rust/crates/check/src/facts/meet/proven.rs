@@ -3,6 +3,7 @@
 //! Lean works the examples out without rounding. They are evidence that its formulas are those of the code
 
 use super::*;
+use crate::shared::{Line, SPOTS};
 use crate::test_support::Dice;
 
 const GAPS: &str = include_str!("../../../../../proofs/lean/examples/gaps.txt");
@@ -102,8 +103,11 @@ fn a_look_tries_the_places_of_the_proofs() {
             )
         };
         let [t, u] = [(); 2].map(|()| Triangle::new([point(), point(), point()], [0, 1, 2]));
-        let mut on = corner_spots(&t, &u, 0.0);
-        let mut deep = corner_spots(&t, &u, 0.3);
+        let line = Line::of(&t, &u);
+        let [mut on, mut deep] = [0.0, 0.3].map(|radius| {
+            let stops = line.iter().flat_map(|line| line.stops(radius));
+            stops.collect::<Vec<_>>()
+        });
         // where planes nearly lie in each other, rounding moves their line
         let slant = t.normal().dot(u.normal());
         if on.is_empty() || slant.abs() > 0.99 {
@@ -124,14 +128,15 @@ fn a_look_tries_the_places_of_the_proofs() {
         let is_shared = |p: Point| t.distance2(p) < 1e-18 && u.distance2(p) < 1e-18;
         assert!(is_shared(share(0.0)) && is_shared(share(1.0)));
         assert!(!is_shared(share(-0.001)) && !is_shared(share(1.001)));
-        // no two are farther apart than a quarter
+        // the proofs hold for any distance between two of them
         let stops: Vec<f64> = on
             .iter()
             .map(|&p| (p - share(0.0)).dot(line) / line.dot(line))
             .collect();
         for (a, b) in [0.0].iter().chain(&stops).zip(stops.iter().chain(&[1.0])) {
-            assert!(b - a <= 0.25 + 1e-9, "stops too far apart: {stops:?}");
+            assert!(b - a <= APART + 1e-9, "stops too far apart: {stops:?}");
         }
+        assert_eq!(APART, 0.1, "APART is no longer 0.1");
         for (&p, &q) in on.iter().zip(&deep) {
             let off = [
                 above(&t, q) + 0.3,

@@ -89,7 +89,7 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `placement` | `placement.rs` | Ported |
 | `profile` | `profile.rs` | Ported |
 | `region` | `region.rs` | Ported |
-| `sketch_sheet` | `sheet.rs`, `sheet/{punch,drafted}.rs` | Ported. `Sheet.wires` and `Solid.sheet` not yet |
+| `sketch_sheet` | `sheet.rs`, `sheet/{punch,drafted}.rs` | Ported, `Sheet.wires` and `Solid.sheet` in `sheet/wires.rs` |
 | `solid` | `solid.rs`, `solid/shells.rs` | Ported |
 | `solid_seal` | `solid.rs` (`Rest`) | Changed: a plain mark instead of a digest. In Blood anyone can write into a solid, so it has to notice that. In Rust nobody can |
 | `stl` | `file_mesh.rs`, `in_file.rs` | Binary STL with all its checks ported. Text STL, reading, part names and units not yet |
@@ -99,7 +99,7 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `sweep_proof` | `sound.rs` | Ported. `Solid.is_sound` left out: whoever makes a solid proves it, and the proof says where it fails |
 | `sweep_rings` | `sweep/rings.rs`, `sweep/rings/meeting.rs` | Ported |
 | `tangle` | `tangle.rs`, `facet.rs` | Ported. `crossing_sides` not yet |
-| `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. Text around a cone or along a path not yet |
+| `text`, `text_fill`, `text_heights` | `text.rs`, `text/*` | Ported. A text follows a line or a circle (`bend`), as in Blood |
 | `tolerance` | `tolerance.rs` | Ported |
 | `tree` | `tree.rs` | Changed: the row of boxes parts where its curve goes on to the next large cell, and not always in the middle. Boxes that lie apart come into different nodes, and a search finds the same |
 | `widest_ball` | `ball.rs` | Ported |
@@ -119,10 +119,19 @@ These files have no Rust code yet. They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
-| Curves and paths | `path_noisy`, `path_text` |
-| Sketches with rules, shadows and drawings from wires | `sketch`, `sketch_shadow`, `sketch_wire` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Measuring and printing | `printing_direction` |
+
+## What a part is told
+
+These files of the package `kit` say how a part prints and what it is made of. Their Rust code is in `crates/bloodcad/src`.
+
+| Blood file | Rust module | State |
+| --- | --- | --- |
+| `bed` | `part/bed.rs` | Changed: the bodies are looked through one by one and are not joined for it, so a name that is another face in another body is refused. The fault points at the lowest place. For a split part each piece is checked as in Blood, and the turn comes from the whole, so all pieces turn alike |
+| `filament` (a body without one) | `part.rs` (`Body::new`, `Part::with_filament`) | Changed: a filament for a part whose bodies all have their own is taken and does nothing. Blood refuses it |
+| `filament` (`Body.painted`), `print/project` (`Body.painted`) | `part/paint.rs`, `print/paint.rs` | Changed: colors and filaments are compared where the body is made and not when it goes into a part, and a body that shows one color is a plain one. Under a relief, a filament whose faces are all gone goes with them, as there |
+| `split` (`prints`) | `part.rs` (`Part::with_prints`), `split/prints.rs` | Changed: more turns than pieces are refused. Blood leaves the rest out without a word |
 
 ## A fault of Blood that Rust does not have
 

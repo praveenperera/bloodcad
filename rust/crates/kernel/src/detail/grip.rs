@@ -17,7 +17,7 @@ use crate::solid::Solid;
 use crate::tolerance::{MOST_POINTS, REACH, SPECK, Tolerance};
 use crate::trig::tan;
 use crate::vector::{V3, v2};
-use exits::Exits;
+use exits::{Exits, OpenEnds};
 use net::{GripNet, NetLimits};
 
 /// How the grooves of a grip run, as seen from outside with the skin upright
@@ -258,10 +258,11 @@ impl Solid {
     /// that the skin points along. The floor of the grip gets [`START_FACE`](crate::START_FACE),
     /// counted behind the faces of the part
     ///
-    /// The grooves have to stay in the surface: over a hole, a step or a groove around the part, or
-    /// where they come out on the other side of a wall, they are refused with `OffFace`. A band with
-    /// an `Open` end may reach past the ends of the part, and goes out through a lid, a bevel or a
-    /// shoulder there
+    /// The grooves have to stay in the surface: over a hole or a groove around the part, or where
+    /// they come out on the other side of a wall, they are refused with `OffFace`, and over a step
+    /// that is lower than they are deep with `Blocked`. A band with an `Open` end may reach past
+    /// the end of the part on that side, and goes out through a lid, a bevel, a shoulder or a
+    /// slanted, coped or notched end there
     pub fn gripped(
         &self,
         on: &Skin,
@@ -331,8 +332,13 @@ impl Solid {
         match floor {
             Floor::Whole => on.check_way(self, &tool)?,
             Floor::Open => {
+                let open = OpenEnds {
+                    low: o.low == GripEnd::Open,
+                    high: o.high == GripEnd::Open,
+                };
                 let is_surface = |t: [V3; 3]| on.is_near(t);
-                Exits::new(self, &shape, band, is_surface).check(&tool, &solid, is_surface)?;
+                Exits::new(self, &shape, band, open, is_surface)
+                    .check(&tool, &solid, is_surface)?;
             }
         }
         let pitch = TAU * radius / count;

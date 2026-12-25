@@ -1,6 +1,6 @@
 //! Paths with a round at every corner, as a tube is bent
 
-use super::error::{SweepError, in_hundredths, up_to_hundredths};
+use super::error::{SweepError, in_hundredths};
 use crate::curve::MEET;
 use crate::plane::Direction;
 use crate::tolerance::{REACH, SPECK};
@@ -42,16 +42,22 @@ impl Wire {
         }
         taken[n] = taken[0];
         let mut along = 0.0;
+        // of the legs that are too short the one that needs most, as that is enough for the others
+        let mut short: Option<(f64, SweepError)> = None;
         for (i, leg) in legs.iter().enumerate() {
             let (length, least) = (leg.len(), taken[i] + taken[i + 1]);
-            if least > length + MEET {
-                return Err(SweepError::ShortPiece {
+            if least > length + MEET && short.is_none_or(|(most, _)| least > most) {
+                let e = SweepError::ShortPiece {
                     along: in_hundredths(along + length / 2.0),
-                    length: in_hundredths(length),
-                    least: up_to_hundredths(least),
-                });
+                    length,
+                    least,
+                };
+                short = Some((least, e));
             }
             along += length;
+        }
+        if let Some((_, e)) = short {
+            return Err(e);
         }
         let mut curves = Vec::with_capacity(2 * n);
         for (i, leg) in legs.iter().enumerate() {

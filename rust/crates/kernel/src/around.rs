@@ -6,6 +6,7 @@ mod paired;
 
 use std::cmp::Ordering;
 
+use crate::budget::{Limit, step};
 use crate::trig::atan2;
 use crate::vector::{ORIGIN, V3};
 
@@ -55,16 +56,17 @@ pub(crate) fn best_corner(
     second: &[V3],
     up: V3,
     fits: impl Fn(usize) -> bool,
-) -> Option<usize> {
+) -> Result<Option<usize>, Limit> {
     let (from, to) = (around_middle(first), around_middle(second));
     let n = from.len();
     let mut best = None;
     for start in (0..n).filter(|&turn| fits(turn)) {
+        step(n)?;
         let fit = (0..n).fold(0.0, |sum, i| sum + from[i].dot(to[(i + start) % n]));
         let angle = turn_from(from[0], to[start], up);
         best = Some(Turn::better(best, Turn { start, fit, angle }));
     }
-    best.map(|b| b.start)
+    Ok(best.map(|b| b.start))
 }
 
 /// A closed polygon around its middle, with its first and second integral over the share of the way
@@ -141,7 +143,8 @@ impl WayAround {
     ///
     /// The fit is the mean of the products of points that meet. It is highest where the mean square
     /// of their distances is lowest, wherever and however large both are
-    fn fit(&self, b: &Self, start: f64) -> (f64, f64) {
+    fn fit(&self, b: &Self, start: f64) -> Result<(f64, f64), Limit> {
+        step(b.points.len())?;
         let (mut fit, mut change) = (0.0, 0.0);
         let mut last = self.sums_at(start);
         for j in 0..b.points.len() - 1 {
@@ -154,7 +157,7 @@ impl WayAround {
             }
             last = next;
         }
-        (fit, change)
+        Ok((fit, change))
     }
 }
 
@@ -163,10 +166,12 @@ impl WayAround {
 ///
 /// If several are as good, the second turns counterclockwise around `up`, so that equal outlines
 /// side by side turn the same way
-pub(crate) fn best_start(first: &[V3], second: &[V3], up: V3) -> f64 {
+pub(crate) fn best_start(first: &[V3], second: &[V3], up: V3) -> Result<f64, Limit> {
     let (a, b) = (WayAround::new(first), WayAround::new(second));
     let share = |i: usize| i as f64 / START_TRIES as f64;
-    let changes: Vec<f64> = (0..START_TRIES).map(|i| a.fit(&b, share(i)).1).collect();
+    let changes = (0..START_TRIES)
+        .map(|i| Ok(a.fit(&b, share(i))?.1))
+        .collect::<Result<Vec<f64>, Limit>>()?;
     let mut best = None;
     for i in 0..START_TRIES {
         // a best place lies where the fit stops rising
@@ -176,7 +181,7 @@ pub(crate) fn best_start(first: &[V3], second: &[V3], up: V3) -> f64 {
         let (mut low, mut high) = (share(i), share(i + 1));
         for _ in 0..48 {
             let middle = 0.5 * (low + high);
-            if a.fit(&b, middle).1 >= 0.0 {
+            if a.fit(&b, middle)?.1 >= 0.0 {
                 low = middle;
             } else {
                 high = middle;
@@ -185,15 +190,16 @@ pub(crate) fn best_start(first: &[V3], second: &[V3], up: V3) -> f64 {
         let own = a.sums_at(low + 0.25).0 - a.sums_at(low).0;
         let next = Turn {
             start: low,
-            fit: a.fit(&b, low).0,
+            fit: a.fit(&b, low)?.0,
             angle: turn_from(own, b.sums_at(0.25).0, up),
         };
         best = Some(Turn::better(best, next));
     }
     // one that fits as it was drawn starts exactly there
-    best.map(|b: Turn<f64>| b.start)
+    Ok(best
+        .map(|b: Turn<f64>| b.start)
         .filter(|&start| start.min(1.0 - start) >= EXACT_SHARE)
-        .unwrap_or(0.0)
+        .unwrap_or(0.0))
 }
 
 /// The angle around `up` from one direction to another, above -180 degrees and up to 180
@@ -229,10 +235,10 @@ mod tests {
         let first = egg(0, ORIGIN);
         let second = egg(5, v3(40.0, -3.0, 20.0));
         // corner 19 of the second is where the first one starts
-        assert_eq!(best_corner(&first, &second, UP, |_| true), Some(19));
-        assert_eq!(best_corner(&first, &second, UP, |t| t == 2), Some(2));
-        assert_eq!(best_corner(&first, &second, UP, |_| false), None);
-        let start = best_start(&first, &second, UP);
+        assert_eq!(best_corner(&first, &second, UP, |_| true), Ok(Some(19)));
+        assert_eq!(best_corner(&first, &second, UP, |t| t == 2), Ok(Some(2)));
+        assert_eq!(best_corner(&first, &second, UP, |_| false), Ok(None));
+        let start = best_start(&first, &second, UP).unwrap();
         let lengths = |ring: &[V3], n: usize| -> f64 {
             ring.windows(2).take(n).map(|w| (w[1] - w[0]).len()).sum()
         };
@@ -240,7 +246,7 @@ mod tests {
         let wanted = lengths(&first, 5) / whole;
         assert!((start - wanted).abs() < 1e-9, "{start} and not {wanted}");
         // as it was drawn
-        assert_eq!(best_start(&first, &egg(0, UP * 9.0), UP), 0.0);
+        assert_eq!(best_start(&first, &egg(0, UP * 9.0), UP), Ok(0.0));
     }
 
     #[test]
@@ -261,11 +267,11 @@ mod tests {
         // a square that is turned by an eighth fits as well either way
         assert_eq!(
             best_corner(&square(false), &square(true), UP, |_| true),
-            Some(1)
+            Ok(Some(1))
         );
         assert_eq!(
             best_corner(&square(false), &square(true), UP * -1.0, |_| true),
-            Some(0)
+            Ok(Some(0))
         );
     }
 }

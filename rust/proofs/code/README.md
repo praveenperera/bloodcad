@@ -108,7 +108,8 @@ All of them are repaired since.
 - **Readers.** Whole archives, XML, JSON, STEP and the text form of STL
 - **Other searches of the tree.** `collect_few`, which gives up after some steps, `collect_unless` when it skips nodes,
   and `any_meeting` with `any_meeting_unless`, which look for pairs, have no model
-- **`Draft::part_fans`** in `solid.rs`, which Booleans use, has no model
+- **`Draft::part_fans`** in `solid.rs`, which Booleans use, has no model here. `one_fan_each` in
+  [`geometry/solids`](../geometry/solids/README.md) is about what it does to the numbers, and not about its walk
 
 ## 5. Ties and tests
 
@@ -147,5 +148,5 @@ or two. A name behind them picks some. `kani` also tells when a condition of a p
 was left out.
 
 `faults lean` is about the [proofs of units](../language/units/README.md). `faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
-that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 95 are found. After
-a look at a changed function and its model, `stamps --write` records it.
+that is written beside it in [the list](run/src/faults/list.rs). For some faults in Lean that reason is only that their file breaks. Most proofs have a
+fault of their own, not all, and each file of Lean has three or more. All 95 are found. After a look at a changed function and its model, `stamps --write` records it.

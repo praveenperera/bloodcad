@@ -6,6 +6,7 @@
 
 mod contact;
 mod deviation;
+mod double;
 mod facts;
 mod farthest;
 mod mesh;
@@ -14,13 +15,17 @@ mod overlay;
 mod parts;
 mod patch;
 mod place;
+mod pocket;
 mod point;
 mod read;
 mod report;
+mod shared;
 mod text;
 mod tree;
+mod trig;
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
 mod test_support;
 
 pub use deviation::{Deviation, MOST_PLACES, TooFine};

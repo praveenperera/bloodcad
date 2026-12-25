@@ -1,0 +1,140 @@
+//# case another-place
+//# expect warning unanswered_failure 3:29
+//# expect dbg all[1]?.volume() = 4.155749mm3
+//# expect design
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let all = [bad(), sphere(radius: 1mm, center: (0mm, 0mm, 0mm))]
+    dbg(all[1]?.volume())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case branch-that-does-not-run
+//# expect warning unanswered_failure 3:29
+//# expect dbg size = 1mm3
+//# expect design
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    let size = if 1 > 2 { r?.volume() } else { 1mm3 }
+    dbg(size)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case arm-that-does-not-run
+//# expect warning unanswered_failure 3:29
+//# expect dbg x = 1mm3
+//# expect design
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    let x = match 1 { 1 => 1mm3, _ => r?.volume() }
+    dbg(x)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case other-side-of-and
+//# expect warning unanswered_failure 3:29
+//# expect dbg is_large = false
+//# expect design
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    let is_large = 1 > 2 && r?.volume() > 1mm3
+    dbg(is_large)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case loop-without-a-round
+//# expect warning unanswered_failure 3:29
+//# expect dbg all.len() = 0
+//# expect design
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    let all = for _i in 0..0 { r? }
+    dbg(all.len())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case guard-that-lets-none-through
+//# expect warning unanswered_failure 3:29
+//# expect dbg all.len() = 0
+//# expect design
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    let all = for i in 0..3 if i > 5 { r? }
+    dbg(all.len())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case split-after-the-limit
+//# expect error lost_requirement 6:19
+//! A model
+
+fn build() -> Result<Design> {
+    let bar = box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let first = part("lid", bar)?
+    let limits = [volume_at_most(first, 1cm3)?, fits_in(first, (50mm, 50mm, 50mm))?]
+    let rounded = part("lid", bar.cut(cylinder(radius: 2mm, height: 30mm, at: (0mm, 0mm, 0mm))?)?)?
+    design(parts: [rounded], requirements: [limits[1]])
+}
+
+//# case all-limits-read-by-a-loop-that-hands-on
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=2 {
+        let own = part("lid-{i}", box(width: 20mm, depth: 20mm, height: 10mm, center: (i * 30mm, 0mm, 5mm))?)?
+        (own, volume_at_most(own, 9cm3)?)
+    }
+    design(parts: for (own, _) in all { own }, requirements: for (_, limit) in all { limit })
+}
+
+//# case limits-that-are-counted-and-handed-on
+//# expect error must_be_used 6:9
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limits = [volume_at_most(own, 9cm3)?, volume_at_least(own, 1cm3)?]
+    dbg(limits.len())
+    design(parts: [own], requirements: limits)
+}
+
+//# case a-check-that-went-through-a-function-with-a-value
+//# expect warning unanswered_failure 4:5
+//# expect design
+//! The kind of a failure is that of the `Result` that had it last, so this one is a warning and no error
+
+fn checked(size: Int) -> Result<Int> {
+    ensure(size > 2, "the lid is too thin")?
+    size
+}
+
+fn build() -> Result<Design> {
+    let lid = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let good = checked(1)
+    if 1 > 2 { dbg(good?) }
+    design(parts: [lid])
+}

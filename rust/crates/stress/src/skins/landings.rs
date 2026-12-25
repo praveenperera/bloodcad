@@ -46,7 +46,39 @@ fn turned_back(p: V2, quarters: u32) -> V2 {
     (0..quarters % 4).fold(p, |p, _| v2(p.y, -p.x))
 }
 
+/// The inverse turn into world coordinates
+fn turned(p: V2, quarters: u32) -> V2 {
+    (0..quarters % 4).fold(p, |p, _| v2(-p.y, p.x))
+}
+
 impl Sheet {
+    /// The world-space corners and closest edge points of this sheet and its hole to a point
+    fn critical_points(&self, near: V2) -> Vec<V2> {
+        let mut boxes = vec![(self.low, self.high)];
+        if let Some((at, half)) = self.hole {
+            boxes.push((at - v2(half, half), at + v2(half, half)));
+        }
+        let mut out = Vec::with_capacity(boxes.len() * 8);
+        for (low, high) in boxes {
+            let corners =
+                [low, v2(high.x, low.y), high, v2(low.x, high.y)].map(|p| turned(p, self.quarters));
+            let x0 = corners.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+            let x1 = corners
+                .iter()
+                .map(|p| p.x)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let y0 = corners.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+            let y1 = corners
+                .iter()
+                .map(|p| p.y)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let cx = near.x.clamp(x0, x1);
+            let cy = near.y.clamp(y0, y1);
+            out.extend(corners);
+            out.extend([v2(cx, y0), v2(cx, y1), v2(x0, cy), v2(x1, cy)]);
+        }
+        out
+    }
     fn covers(&self, p: V2) -> bool {
         let p = turned_back(p, self.quarters);
         let is_within = p.x >= self.low.x && p.x <= self.high.x;
@@ -477,9 +509,8 @@ impl Landing {
         let mut is_sure = true;
         let all = || looks.iter().flatten().flatten().map(|&(_, look)| look);
         is_sure &= !all().any(|look| look == Look::Unsure);
-        if all().any(|look| look == Look::Inside) {
-            reasons.push(DetailErrorKind::StartsInside);
-        }
+        let mut has_inside = all().any(|look| look == Look::Inside);
+        let mut has_outside = all().any(|look| look != Look::Inside);
         let across = looks.iter().flat_map(|row| row.windows(2));
         let across = across.map(|w| [w[0], w[1]]);
         let along = looks
@@ -494,12 +525,50 @@ impl Landing {
                 }
             }
         }
+        // a sheet or hole corner can poke between the grid samples of a circle or rectangle
+        const NUDGE: f64 = 1e-4;
+        for sheet in &self.sheets {
+            for corner in sheet.critical_points(area.middle) {
+                let mut local = Vec::new();
+                for dx in [-NUDGE, NUDGE] {
+                    for dy in [-NUDGE, NUDGE] {
+                        let p = corner + v2(dx, dy);
+                        if area.covers(p, wider) {
+                            local.push((p, self.look(p)));
+                        }
+                    }
+                }
+                for (i, &(p, look)) in local.iter().enumerate() {
+                    match look {
+                        Look::Unsure => is_sure = false,
+                        Look::Inside => has_inside = true,
+                        Look::Nothing => {
+                            has_outside = true;
+                            is_off = true;
+                        }
+                        Look::Lands(a) => {
+                            has_outside = true;
+                            for &(q, other) in &local[i + 1..] {
+                                if let Look::Lands(b) = other {
+                                    match self.goes_on([p, q], [a, b]) {
+                                        Some(goes_on) => is_off |= !goes_on,
+                                        None => is_sure = false,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if has_inside {
+            reasons.push(DetailErrorKind::StartsInside);
+        }
         if is_off {
             reasons.push(DetailErrorKind::OffFace);
         }
         // where the plane goes into the material the area may lie half on it
-        let is_partly_inside =
-            all().any(|look| look == Look::Inside) && all().any(|look| look != Look::Inside);
+        let is_partly_inside = has_inside && has_outside;
         if is_partly_inside && !is_off {
             reasons.push(DetailErrorKind::OffFace);
         }
@@ -652,7 +721,7 @@ fn levels(s: &Solid, at: V2) -> Vec<f64> {
         let share = |p: V3, q: V3| (flat(q) - flat(p)).cross(at - flat(p));
         let (u, v, w) = (share(b, c), share(c, a), share(a, b));
         let all = u + v + w;
-        let is_passed = all.abs() > 1e-9 && [u, v, w].iter().all(|s| s / all >= 0.0);
+        let is_passed = all.abs() > 1e-9 && [u, v, w].iter().all(|s| s / all >= -1e-9);
         is_passed.then_some((a.z * u + b.z * v + c.z * w) / all)
     });
     let mut all: Vec<f64> = passed.collect();

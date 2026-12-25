@@ -110,6 +110,7 @@ fn refusal(solid: &kernel::Solid, seams: Vec<Seam>) -> Option<Fault> {
         filament: None,
         seams: &seams,
         options: &crate::part::PartOptions::default(),
+        prints: &[],
     };
     let mut out = PieceSet::default();
     whole.split_into(&Printer::unmeasured(), &mut out).err()

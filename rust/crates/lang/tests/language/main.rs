@@ -22,6 +22,7 @@ mod large;
 mod leaning;
 mod lines_on_faces;
 mod model;
+mod parts;
 mod paths;
 mod places;
 mod plates;

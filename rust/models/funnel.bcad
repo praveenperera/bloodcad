@@ -10,8 +10,9 @@ input neck: Length = 25mm in 5mm..=60mm
 input wall: Length = 1.6mm in 1.2mm..=3mm
 
 fn build() -> Result<Design> {
-    // the wall leans in by less than 45 degrees, so the funnel prints on its mouth without supports
-    let slope = 0.75 * (width - spout)
+    // steep enough that the corners, which come in further than the sides, lean by 40 degrees at most. So the funnel
+    // prints on its mouth without supports
+    let slope = 0.75 * width - 0.6 * spout
     let mouth = rounded_rectangle(width, height: width, radius: 0.2 * width)?
     let throat = rounded_rectangle(width: width - 2 * wall, height: width - 2 * wall, radius: 0.2 * width - wall)?
     let ring = circle(radius: spout / 2)?.drawing().cut(circle(radius: spout / 2 - wall)?.drawing())?

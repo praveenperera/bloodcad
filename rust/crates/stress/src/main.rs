@@ -546,18 +546,21 @@ fn hostile_campaign(family: Hostile, seeds: Seeds) -> Result<usize> {
     show("folded in file", &|v| v.folded_in_file)?;
     show("books", &|v| v.books_off)?;
     show("swapped", &|v| v.swapped_off)?;
+    show("wrong", &|v| f64::from(u8::from(v.is_wrong())))?;
+    show("unanswered", &|v| f64::from(u8::from(v.is_unanswered())))?;
+    let bad = made()
+        .filter(|(_, v)| v.is_wrong() || v.is_unanswered())
+        .count();
     writeln!(
         out,
-        "{name}: {} recipes, {} not built, {} steps, {} places, {} triangles",
+        "{name}: {} recipes, {} not built, {bad} wrong or unanswered, {} steps, {} places, {} triangles",
         seeds.count,
         verdicts.len() - made().count(),
         sum(|v| v.steps),
         sum(|v| v.places),
         sum(|v| v.named),
     )?;
-    Ok(made()
-        .filter(|(_, v)| v.open || v.is_crossing_known)
-        .count())
+    Ok(bad)
 }
 
 fn chain_campaign(family: Family, seeds: Seeds) -> Result<usize> {

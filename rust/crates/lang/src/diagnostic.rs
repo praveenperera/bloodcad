@@ -104,6 +104,8 @@ codes! {
     MissingArm "missing_arm"
     /// An arm that is never reached
     UnreachableArm "unreachable_arm"
+    /// A `let` in a loop that was meant to change a value outside of it
+    LostChange "lost_change"
     // warnings
     /// A binding that nothing reads
     UnusedBinding "unused_binding"
@@ -126,6 +128,8 @@ codes! {
     BadIndex "bad_index"
     /// `clamp` with its low end above its high one
     NothingBetween "nothing_between"
+    /// A check such as `ensure` that failed in a run, and that nothing answered
+    UnansweredCheck "unanswered_check"
     /// A fit or a requirement about parts of the design that did not reach it
     LostRequirement "lost_requirement"
     /// `ensure` that did not hold

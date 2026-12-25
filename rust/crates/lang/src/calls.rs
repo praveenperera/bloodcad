@@ -1,6 +1,6 @@
 //! What a model can call, for a reader who looks something up
 
-use crate::check::CORE;
+use crate::check::{CORE, CoreFunction};
 use bloodcad::FaultCode;
 
 use crate::host::{Function, Given as _, WhichFault};
@@ -14,6 +14,52 @@ pub struct CallInfo {
     pub signature: String,
     /// What it does
     pub doc: String,
+    /// The parameters whose names a call always writes, unless the value stands before a dot
+    pub always_named: Vec<String>,
+    /// Whether the values without names go by their order
+    pub in_order: bool,
+}
+
+impl CallInfo {
+    /// Something without parameters that need a word
+    fn plain(signature: String, doc: String) -> Self {
+        Self {
+            signature,
+            doc,
+            always_named: Vec::new(),
+            in_order: false,
+        }
+    }
+
+    fn of(function: &Function, signature: String) -> Self {
+        let named = function.parameters.iter().filter(|own| own.name_needed);
+        Self {
+            always_named: named.map(|own| own.name.to_string()).collect(),
+            in_order: function.in_order,
+            ..Self::plain(signature, function.doc.into())
+        }
+    }
+
+    /// The functions of the language itself all go by their order
+    fn of_core(own: &CoreFunction) -> Self {
+        Self {
+            in_order: own.names().count() > 1,
+            ..Self::plain(own.signature.into(), own.doc.into())
+        }
+    }
+
+    /// Which values need their names, if there is something to say about it
+    pub fn names_text(&self) -> Option<String> {
+        let named = self.always_named.join(", ");
+        match (self.in_order, self.always_named.is_empty()) {
+            (false, true) => None,
+            (false, false) => Some(format!("always by name: {named}")),
+            (true, true) => Some("values without names go in this order".into()),
+            (true, false) => Some(format!(
+                "values without names go in this order, and always by name: {named}"
+            )),
+        }
+    }
 }
 
 /// Everything that a model can use, or what fits a search
@@ -22,10 +68,6 @@ pub struct CallInfo {
 /// texts if no name has it. A call can also stand as a model writes it, such as `printer.hole`
 pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     let registry = sdk::registry();
-    let of = |function: &Function, signature: String| CallInfo {
-        signature,
-        doc: function.doc.into(),
-    };
     let Some(word) = search else {
         return everything().into_iter().map(|(_, call)| call).collect();
     };
@@ -46,40 +88,31 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
             .filter(|own| gives(&own.result) && !works(own));
         let cases = registry
             .cases_of(&ty)
-            .map(|case| of(case, format!("{word}{}", case_text(case))));
+            .map(|case| CallInfo::of(case, format!("{word}{}", case_text(case))));
         // too many to list beside all calls, so they come with their type only
         let is_fault = ty == WhichFault::ty();
         let faults = FaultCode::ALL
             .iter()
             .filter(|_| is_fault)
-            .map(|code| CallInfo {
-                signature: format!("{word}.{code:?}"),
-                doc: code.meaning().into(),
-            })
-            .chain(
-                is_fault.then(|| CallInfo {
-                    signature: format!("{word}.Refused"),
-                    doc: "The model refused something by itself, with `fault(..)` or `ensure(..)`"
+            .map(|code| CallInfo::plain(format!("{word}.{code:?}"), code.meaning().into()))
+            .chain(is_fault.then(|| {
+                CallInfo::plain(
+                    format!("{word}.Refused"),
+                    "The model refused something by itself, with `fault(..)` or `ensure(..)`"
                         .into(),
-                }),
-            );
+                )
+            }));
         let parts = registry.open_parts().filter(|(own, ..)| **own == ty);
-        let parts = parts.map(|(_, _, signature, doc)| CallInfo {
-            signature,
-            doc: doc.into(),
-        });
+        let parts = parts.map(|(_, _, signature, doc)| CallInfo::plain(signature, doc.into()));
         let on = registry.functions().iter().filter(|own| works(own));
         let core = CORE.iter().filter(|own| own.takes(&ty));
-        let core = core.map(|own| CallInfo {
-            signature: own.signature.into(),
-            doc: own.doc.into(),
-        });
+        let core = core.map(CallInfo::of_core);
         return makes
-            .map(|own| of(own, own.signature()))
+            .map(|own| CallInfo::of(own, own.signature()))
             .chain(cases)
             .chain(faults)
             .chain(parts)
-            .chain(on.map(|own| of(own, own.signature())))
+            .chain(on.map(|own| CallInfo::of(own, own.signature())))
             .chain(core)
             .collect();
     }
@@ -125,45 +158,29 @@ fn bare(word: &str) -> &str {
 /// Every call with its name
 fn everything() -> Vec<(String, CallInfo)> {
     let registry = sdk::registry();
-    let functions = registry.functions().iter().map(|own| {
-        let call = CallInfo {
-            signature: own.signature(),
-            doc: own.doc.into(),
-        };
-        (own.name.to_string(), call)
-    });
+    let functions = registry
+        .functions()
+        .iter()
+        .map(|own| (own.name.to_string(), CallInfo::of(own, own.signature())));
     let cases = registry.cases().map(|(ty, case)| {
-        let call = CallInfo {
-            signature: format!("{ty}{}", case_text(case)),
-            doc: case.doc.into(),
-        };
+        let call = CallInfo::of(case, format!("{ty}{}", case_text(case)));
         (case.name.to_string(), call)
     });
     let parts = registry.open_parts().map(|(_, name, signature, doc)| {
-        let call = CallInfo {
-            signature,
-            doc: doc.into(),
-        };
+        let call = CallInfo::plain(signature, doc.into());
         (name.to_string(), call)
     });
     let constants = registry.constants().map(|(name, doc, ty)| {
-        let call = CallInfo {
-            signature: format!("{name}: {ty}"),
-            doc: doc.into(),
-        };
+        let call = CallInfo::plain(format!("{name}: {ty}"), doc.into());
         (name.to_string(), call)
     });
-    let core = CORE.iter().map(|own| {
-        let call = CallInfo {
-            signature: own.signature.into(),
-            doc: own.doc.into(),
-        };
-        (own.name.to_string(), call)
-    });
-    let print = CallInfo {
-        signature: "dbg(value: T) -> T".into(),
-        doc: "prints a value with its place in the text, and gives it back".into(),
-    };
+    let core = CORE
+        .iter()
+        .map(|own| (own.name.to_string(), CallInfo::of_core(own)));
+    let print = CallInfo::plain(
+        "dbg(value: T) -> T".into(),
+        "prints a value with its place in the text, and gives it back".into(),
+    );
     functions
         .chain(cases)
         .chain(parts)

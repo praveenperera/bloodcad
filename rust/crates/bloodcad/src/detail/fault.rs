@@ -29,7 +29,7 @@ pub(super) enum Step {
     RaiseAlong,
     EngraveAlong,
     Line,
-    Grip,
+    Grip { all_open: bool },
     RaiseTexture,
     EngraveTexture,
     RaiseFreeTexture,
@@ -58,7 +58,7 @@ impl Step {
             Self::RaiseAlong => "raise along",
             Self::EngraveAlong => "engrave along",
             Self::Line => "lay a line on a face",
-            Self::Grip => "grip",
+            Self::Grip { .. } => "grip",
             Self::RaiseTexture | Self::RaiseFreeTexture => "raise a texture",
             Self::EngraveTexture | Self::EngraveFreeTexture => "engrave a texture",
             Self::Inlay => "inlay",
@@ -75,7 +75,7 @@ impl Step {
             | Self::Pierce
             | Self::EngraveAlong
             | Self::Line
-            | Self::Grip
+            | Self::Grip { .. }
             | Self::EngraveTexture
             | Self::EngraveFreeTexture
             | Self::Inlay
@@ -91,7 +91,7 @@ impl Step {
             | Self::RaiseAlong
             | Self::EngraveAlong
             | Self::Line => Kind::Drawing,
-            Self::Grip => Kind::Grip,
+            Self::Grip { .. } => Kind::Grip,
             Self::RaiseTexture | Self::EngraveTexture => Kind::Texture,
             Self::RaiseFreeTexture | Self::EngraveFreeTexture => Kind::FreeTexture,
             Self::Inlay | Self::InlayAlong => Kind::Inlay,
@@ -117,8 +117,9 @@ impl Step {
         };
         let could_fit = match e.kind {
             Error::OffFace | Error::TooDeep | Error::AreasMeet => true,
-            // deep grooves side by side cut into each other
-            Error::Shape(ShapeErrorKind::Tangled | ShapeErrorKind::SelfCrossing) => {
+            // a step past an open end, or deep grooves side by side, clear at a smaller depth
+            Error::Blocked
+            | Error::Shape(ShapeErrorKind::Tangled | ShapeErrorKind::SelfCrossing) => {
                 self.kind() == Kind::Grip
             }
             _ => false,
@@ -133,25 +134,43 @@ impl Step {
         };
         // less would have worked, so all of the detail lies on the face, and something is wrong only
         // at the other end of it
-        let fault = match (e.kind, self.way()) {
-            (Error::OffFace, Way::In) => placed(
-                Fault::new(
-                    FaultCode::ThroughWall,
-                    self.name(),
-                    "the cut comes out on another side of the part",
+        let (fault, hint) = match (e.kind, self.way()) {
+            (Error::OffFace, Way::In) => (
+                placed(
+                    Fault::new(
+                        FaultCode::ThroughWall,
+                        self.name(),
+                        "the cut comes out on another side of the part",
+                    ),
+                    e,
                 ),
-                e,
+                "use a smaller depth, and leave enough of the wall to print",
             ),
-            (Error::OffFace, Way::Out) => self.fault(DetailError {
-                kind: Error::Blocked,
-                ..e
-            }),
-            _ => self.fault(e),
+            (Error::Blocked, Way::In) if self.kind() == Kind::Grip => (
+                placed(
+                    Fault::new(
+                        FaultCode::Blocked,
+                        self.name(),
+                        "the grooves run into a step that is lower than they are deep",
+                    ),
+                    e,
+                ),
+                "use a smaller depth, or end the band before the step",
+            ),
+            (Error::OffFace, Way::Out) => (
+                self.fault(DetailError {
+                    kind: Error::Blocked,
+                    ..e
+                }),
+                "use a smaller height",
+            ),
+            (_, Way::Out) => (self.fault(e), "use a smaller height"),
+            (_, Way::In) => (
+                self.fault(e),
+                "use a smaller depth, and leave enough of the wall to print",
+            ),
         };
-        Err(fault.measured(asked, most).hint(match self.way() {
-            Way::Out => "use a smaller height",
-            Way::In => "use a smaller depth, and leave enough of the wall to print",
-        }))
+        Err(fault.measured(asked, most).hint(hint))
     }
 
     /// Names the step, the place and the size that fits
@@ -229,6 +248,9 @@ impl Step {
                     }
                     Kind::Inlay => {
                         "move the drawing or make it smaller, so that all of it lies on the face, and the lip around it too"
+                    }
+                    Kind::Grip if matches!(self, Self::Grip { all_open: true }) => {
+                        "make the band shorter, or keep it away from holes, grooves around the part and hollows"
                     }
                     Kind::Grip => {
                         "make the band shorter, or leave its end open where it passes the end of the part"

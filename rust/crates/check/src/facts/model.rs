@@ -1,6 +1,7 @@
 //! All parts of a file or a folder, where they belong when they are together
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -88,6 +89,24 @@ pub struct Model {
     pub(super) bodies: Vec<String>,
     pub(super) units: Vec<Unit>,
     named: Vec<Named>,
+    pub(super) pressed: Pressed,
+}
+
+/// Which solids share material where they are. Most lines ask about the same pairs, and it is looked at once
+#[derive(Default)]
+pub(super) struct Pressed(Mutex<FxHashMap<[usize; 2], bool>>);
+
+impl Pressed {
+    pub(super) fn of(&self, a: usize, b: usize, ask: impl FnOnce() -> bool) -> bool {
+        let pair = [a.min(b), a.max(b)];
+        let known = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = known().get(&pair).copied();
+        found.unwrap_or_else(|| {
+            let is_pressed = ask();
+            known().insert(pair, is_pressed);
+            is_pressed
+        })
+    }
 }
 
 /// A solid from the corners of triangles, or nothing when none has an area
@@ -180,6 +199,7 @@ impl Model {
             bodies,
             units,
             named: Vec::new(),
+            pressed: Pressed::default(),
         })
     }
 
