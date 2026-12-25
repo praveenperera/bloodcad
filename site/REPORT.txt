@@ -1,0 +1,87 @@
+FERUSCAD.COM STATIC SITE: REPORT
+
+Base: origin/master a4f60b493. Everything is new and inside site/. No existing file changed.
+
+
+COMMITS
+
+4dc5c69  Add showcase parts and site build script
+6254757  Add llms.txt and full docs for the site
+6cef3ef  Add landing page with live part gallery
+         Add deploy runbook and site report (this file and README.md)
+
+
+FILES AND SIZES (bytes)
+
+index.html                     16,451
+style.css                      10,730
+app.js                          7,334
+llms.txt                        5,530
+llms-full.txt                  82,451   generated
+build.sh                        4,086
+fonts/                        about 117 KB, two woff2 files and their licence
+
+demos/<slug>/             model.fcad   viewer.html   preview.png
+wall-bracket                 49 lines       84,046   about  87 KB
+sensor-enclosure             53 lines      116,386         191 KB
+barrel-hinge                 51 lines      154,338         128 KB
+spur-gears                   40 lines      370,852         470 KB   (viewer 121 KB with gzip)
+
+All of site/ is about 1.9 MB. The first view loads the page, two fonts and one viewer. A preview.png only loads when somebody opens it.
+
+
+VERIFICATION
+
+- feruscad was built with: cd rust && cargo build --release --locked -p feruscad-cli --bin feruscad
+- All 4 models: `feruscad check` exit 0 and no warnings, `feruscad check --ends` exit 0 and no warnings, viewer.html not empty
+- The hinge was also folded in a scratch model from 0 to 180 degrees in steps of 15. The leaves never overlap and nothing goes below the bed.
+  This is no proof for the angles between
+- build.sh stops, and leaves the demo as it was, for a model that is not formatted, that is refused, or that warns
+- Two runs of build.sh give the same viewers, pictures and llms-full.txt. The last line of check.txt has the time of the run
+- shellcheck 0.12.0 on build.sh: clean. node --check on app.js: clean
+- Links: 126 links, anchors and ids of index.html, style.css, llms.txt and llms-full.txt lead to files that are there and not empty.
+  Links into the repository on GitHub were compared with this checkout. hero.mp4 is only named in the comment for the later video
+- Chromium at 390, 768, 1024 and 1440 px, light and dark: no sideways scrolling, no script errors and no request to another host. Copy buttons,
+  tabs, arrow keys, all four parts and the wheel over a viewer were tried
+- The model in llms.txt passes check --ends
+- NOT tried: a real deploy, Safari, Firefox, and a real phone
+
+
+BEFORE THE SITE GOES PUBLIC
+
+Four of the install commands on the page lead nowhere yet. The page and llms.txt say so, and offer an install from source that was tried
+up to the start of its compile. The state on the day of this report, and what each command needs:
+
+- curl ... releases/latest/download/install.sh: there is no release. The release workflow uploads the archives and SHA256SUMS, but not
+  install.sh, so this address stays 404 after a release too until release/install.sh is added to the files of the release
+- npm i -g feruscad: the name is not taken on npm. Anybody could register it, and visitors would run their package. Reserve it first
+- cargo install --locked feruscad-cli: feruscad-cli and feruscad are not taken on crates.io either, and the workspace has publish = false
+- irm ... releases/latest/download/install.ps1 | iex: there is no install.ps1 in the repository. The brief left this address open, and it
+  follows that of install.sh. docs/install.md has the same steps as a block to paste
+- npx skills add praveenperera/feruscad works today and finds two skills, bloodcad and feruscad. `--skill feruscad` picks the right one
+
+
+FACTS ON THE PAGE
+
+- Benchmark: only the numbers of the brief. The ratios and percentages agree with the totals. The raw runs are not in the repository, so
+  they could not be checked. The brief names 12.5x, 9.1x and 6.3x beside build123d, so the page gives them against build123d. Please confirm
+- Proofs: taken from the pages in rust/proofs. The counts of planted faults (95, 32 and 37) were counted in the lists of the code. The proofs
+  themselves were not run again, as Kani, Verus, Lean and WarpSpec are not installed here
+- Stamps, run again: proofs/code 0 of 14 changed, geometry/clearance 0 of 21 changed, geometry/solids none changed, language/semantics
+  0 of 55 changed.
+  proofs/lean reports 1 function: `moved` in crates/kernel/src/solid.rs changed after its last comparison with Mesh:stays_outside_out.
+  Somebody should compare the two and run `record`. The page only says what stamps do, and not that all are up to date
+- The README says that nothing made with FerusCAD has been printed yet. The footer of the page says so too
+
+
+ONCE rust/ IS THE ROOT
+
+1. build.sh needs no change. It takes rust/ while rust/Cargo.toml is there and the root afterwards. This was tried on a copy.
+   To drop the old case then, replace the line that begins with `if [ -f "$repo/rust/Cargo.toml" ]` by: engine=''
+2. The links that are written by hand need this, from the root of the repository:
+
+   sed -i 's#\(blob\|tree\)/master/rust/#\1/master/#g' site/index.html site/llms.txt
+   sed -i 's#FERUSCAD_BIN=rust/target#FERUSCAD_BIN=target#' site/README.md
+
+3. Run site/build.sh, so that llms-full.txt has the new links and the text of the moved docs
+4. The command that installs from source stays the same, as cargo finds the package in either layout
