@@ -1,0 +1,143 @@
+FOUR THINGS THAT A PART CAN BE GIVEN: bed, filament of the part, painted faces, turns of pieces
+
+SHA TO MERGE: 97ff50fb9ec96ed842e21158877c5ed1cfa8a54d (branch cloud/parts, the commit below this one)
+It has origin/master 7cc5c5d2 in it, the newest when the checks ended.
+
+
+COMMITS
+
+10612ce7  Lay a named flat face of a part on the bed
+3e8326d7  Let a body take the filament of its part
+87fbcac7  Print the painted faces of a body in filaments of their own
+7798e847  Keep the name of a part clear beside its face for the bed (a fault of the first commit, see below)
+f1afa84a  Give each piece of a split part a turn of its own
+b0a08f7d  Merge of origin/master 65733ebb
+da97f883  Test what the command tells of painted faces
+da1a0d7a  Merge of origin/master 0f02f749. One conflict, in cli/tests/command.rs, where both added a test at the end
+0bdff1ac  Name the call that takes a painted shape
+be4fc7c7  Merge of origin/master ab94f2d6. Conflicts only in tests/export.rs, where both added tests at the end
+ec656fe3  Merge of origin/master 9067fe7b, with the body gaps and reliefs. More than a merge, see below
+97ff50fb  Merge of origin/master 7cc5c5d2. One conflict, two `mod` lines in lang/tests/language/main.rs
+
+
+WHAT WAS PORTED
+
+kit/bed.blood, kit/design.blood:13
+  SDK       Part::with_bed(&FaceName), in rust/crates/bloodcad/src/part/bed.rs
+  Language  part(.., bed: "plate".end()), also part_of_bodies and split. A name for a face alone is bed: feature("rest")
+  Refused   a face that is not flat, one that something reaches below (with the place), an unknown name, one name on
+            several planes, and a `print` turn beside `bed`
+  Tests     part/bed/tests.rs, tests/export.rs, tests/digests.rs, lang/tests/language/parts.rs
+
+kit/filament.blood:36, a body without a filament
+  SDK       Body::new(name, solid, None). &Filament works as before
+  Language  body("low", low) without its filament
+  Refused   a slot of the part that a body uses for another filament
+  Tests     tests/filaments.rs, lang/tests/language/parts.rs
+
+kit/filament.blood:45, Body.painted, and print/project.blood:51
+  SDK       Body::painted(name, &Painted, &[Filament]) and Body::filaments(), in part/paint.rs and print/paint.rs
+  Language  solid.painted(), with_color, with_face_color, moved, solid, and painted_body(name, shape, filaments),
+            in lang/src/sdk/paint.rs. The language had no Painted before
+  Files     the project files have the faces as materials of the standard, and the one for OrcaSlicer has brush strokes
+            too. parts.json has `faces`. New: report.json has `face_slots` and the JSON of the command `filaments`, both
+            only for painted bodies. The STEP file and the pictures show the colors
+  Refused   two filaments of one color, a color without a filament, a filament without a face, a face without a color,
+            a slot that stands for another filament in the design
+  Tests     tests/painted_bodies.rs, tests/digests.rs, lang/tests/language/parts.rs, cli/tests/command.rs
+
+kit/split.blood:56, prints
+  SDK       Part::with_prints(Vec<Move>), in split/prints.rs
+  Language  split(.., prints: [turn(90deg, around: X)])
+  Refused   turns for a part without seams, more turns than pieces, a turn that mirrors or stretches
+  Tests     split/prints/tests.rs, tests/export.rs, tests/digests.rs, lang/tests/language/parts.rs
+
+Docs: rust/docs/language.md (Plates, the new section Filaments, Text and long parts) and rust/PORTED.md.
+Outside of the tables in lang/src/sdk/: three lines in lang/src/kinds.rs for new types, one in lang/src/host.rs for calls
+with 20 parameters, and in lang/Cargo.toml bloodcad-check and tempfile for tests. Both are in the workspace already.
+Nothing in check, machine or run. cli/src/show.rs has the field `filaments`.
+
+
+NOTHING THAT EXISTS CHANGED
+
+All 62 models in rust/models were exported with a command built from origin/master 7cc5c5d2 and with one built from the
+SHA above. Every file is the same byte for byte, pictures and STEP files included. So are those of two more designs with
+`relief`, one of them split and with two bodies, as no model of the repository uses it.
+The fixed digest edee0368.. stays.
+
+
+DECISIONS
+
+- `bed` is resolved when it is given, so a wrong name is refused at its part. For a split part only the design knows the
+  pieces, so each is checked there again, and the answer `pieces:NAME` fails if one has none of the face
+- All pieces turn as the whole does. A name on two planes of the whole is refused, also where each piece would have only
+  one of them. Blood looks at each piece alone and takes that
+- The bodies of a part are looked through one by one. Blood joins them first. So an inlay whose pocket was cut with the
+  same named solid has two faces of that name that look opposite ways, and is asked to use another name
+- A filament for a part whose bodies all have their own is taken and does nothing. Blood refuses it. Rust took it already,
+  and tests/filaments.rs has a test that says so, so I left it
+- A painted body that shows one color is a plain one, with the same digest and files
+- `bed` and `prints` have types of their own in the language, in lang/src/sdk/lying.rs. See the next section
+- A bare `prints: []` asks for its type. Leaving `prints` out says the same
+
+
+FAULTS FOUND
+
+- My own, in 10612ce7, repaired in 7798e847: with `bed` as a FaceName, split(print: t, "lid", solid, [seam]) was refused as
+  unclear, which master takes. All tests passed. It showed when I compared with the command of master. A list of moves for
+  `prints` did the same to split("bar", bar, [seam]) and was never committed. A test has these calls now. Whoever adds
+  a parameter that takes a Text or a List to an existing call can meet it too: lang/src/check/call.rs gives a value
+  without a name only to a parameter that no other one could stand in for
+- Blood, kit/split_joint.blood:55: more turns than pieces are left out without a word. Refused here
+- Rust, bloodcad/src/print/tests/save.rs:405 and cli/tests/command.rs:904: a_failed_or_interrupted_save_loses_nothing and
+  the_formatter_replaces_a_file_whole_or_not_at_all fail for root, who may write into a locked folder. Neither is from
+  this work, and both pass here as user 65534
+
+
+THE MERGE WITH THE BODY GAPS AND RELIEFS (ec656fe3), WORTH A LOOK
+
+- The relief cut bodies with Body::with_solid, which would drop the paint of a body without a word. It uses
+  Body::without in part/paint.rs now, as Blood does (kit/filament.blood:76): new faces have the filament of the body, and
+  a filament whose faces are all gone goes with them. A body that is left with one filament is a plain one
+- Each piece of a split part has its relief the way it lies with its own turn, and `bed` is checked before the relief
+- lang/src/host.rs has one more line, for calls with 20 parameters, which `split` has now
+- Tests of these together: tests/painted_bodies.rs (the_step_around.., a_filament_whose_faces..), part/bed/tests.rs,
+  split/prints/tests.rs and lang/tests/language/parts.rs (a_relief_goes_with..). The first and the last read volumes and areas from the files, and the
+  others from the pieces
+
+
+WHAT WAS RUN
+
+Here, with Rust 1.101.0, on the tree of the SHA above:
+- cargo fmt --check: clean
+- cargo clippy --locked --workspace --all-targets -- -D warnings: clean
+- cargo test, the workspace without stress, lang and cli: 110 test programs, 2781 passed, 2 failed, 15 ignored
+- cargo test, bloodcad-stress: 35 test programs, 194 passed, 0 failed, 2 ignored
+- cargo test, bloodcad-lang and bloodcad-cli: 12 test programs, 349 passed, 1 failed, 0 ignored
+
+The three that failed, none of them in code of this branch:
+- print::tests::save::a_failed_or_interrupted_save_loses_nothing and the_formatter_replaces_a_file_whole_or_not_at_all, as
+  this ran as root. Both pass as user 65534, with the same test programs
+- budget::tests::a_long_cleaning_ends_soon_after_another_thread_asks (kernel/src/budget/tests.rs:99) asks a thread to stop work
+  after a quarter of its time. I ran two suites beside each other on 4 cores, so most likely the work ended before
+  the thread got its turn. With nothing beside it, the library tests of the kernel had 349 passed, 0 failed, 1 ignored,
+  and this test passed 10 of 10 times. The branch changes nothing in the kernel
+
+NOT RUN
+- GitHub has no result. The runs 51674863783, 51675147016, 51676765505 and 51678799792 of cloud/parts were all cancelled,
+  and since ede8d11e the workflow runs for master only
+- The part "same bits" of the workflow (musl). This work changes nothing in trig and units
+- No file was opened in OrcaSlicer. The painted faces were read back with bloodcad-check, with the area of each filament
+  and the brush strokes
+
+
+STILL OPEN
+
+- join and cut of painted shapes in the language. The SDK has them
+- To decide: Painted::unsure_area measures triangles that show their color past the border of their face, which can happen
+  where painted shapes with flush faces are joined after a turn. Body::painted takes such a shape and says nothing, so a
+  strip may print in the wrong filament. The shape is right either way. Blood does the same, and so does the union of
+  bodies in piece.rs. A caller of the SDK can ask for the area, and the language cannot make such a shape. A refusal in
+  Body::painted would be a few lines, but I found no design that has it to test with
+- The SDK reads one color for each body of a STEP file, so the test of painted faces looks at the text of the file
+- Blood shows all slots of a part in its text report. Here they are only in report.json and the JSON of the command
