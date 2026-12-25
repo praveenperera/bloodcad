@@ -50,6 +50,8 @@ pub struct HostileVerdict {
     pub open: bool,
     /// The volume less what it should be, where that is known
     pub volume_off: Option<f64>,
+    /// How much of that sheets can explain that are too thin to count
+    pub volume_allowed: f64,
     /// How many triangles were compared with the face that they name
     pub named: usize,
     /// The farthest that the middle of a triangle lies from its face, and the area of that triangle
@@ -115,19 +117,30 @@ impl HostileVerdict {
         }
     }
 
-    /// Whether the kernel handed back something else than what was asked for, without a word
+    /// Whether the surface is none that a solid can have, or its file holds another one
     ///
-    /// A result that is too thin for a file is none, as the writer tells
-    pub fn is_wrong(&self) -> bool {
+    /// A result that is too thin for a file is none of these, as the writer tells
+    pub fn is_unsound(&self) -> bool {
         self.open
             || self.is_crossing_known
             || self.crossed_by() > MOST_CROSSED
-            || self.astray_by() > MOST_ASTRAY
-            || self.volume_off.is_some_and(|off| off.abs() > 1e-9)
-            || self.misnamed.is_some_and(|(off, _)| off > MOST_ASTRAY)
             || !self.faults.is_empty()
             || self.unsolid.is_some()
             || self.folded_in_file > MOST_ASTRAY
+    }
+
+    /// Whether more volume is lost or gained than sheets hold that are too thin to count
+    pub fn is_volume_wrong(&self) -> bool {
+        self.volume_off
+            .is_some_and(|off| off.abs() > self.volume_allowed + 1e-9)
+    }
+
+    /// Whether the kernel handed back something else than what was asked for, without a word
+    pub fn is_wrong(&self) -> bool {
+        self.is_unsound()
+            || self.astray_by() > MOST_ASTRAY
+            || self.is_volume_wrong()
+            || self.misnamed.is_some_and(|(off, _)| off > MOST_ASTRAY)
     }
 
     /// Whether some Boolean was refused though something should be left
@@ -325,7 +338,8 @@ impl Recipe {
                 .fold(0.0, f64::max);
         }
         if let Some(wanted) = self.volume.filter(|_| v.steps == self.steps.len()) {
-            v.volume_off = Some(part.map_or(0.0, Solid::volume) - wanted);
+            v.volume_off = Some(part.map_or(0.0, Solid::volume) - wanted.whole);
+            v.volume_allowed = wanted.thin;
         }
         v
     }

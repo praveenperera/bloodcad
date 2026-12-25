@@ -5,7 +5,7 @@ use bloodcad_kernel::{
     BoxPosition, FileMesh, Look, Loop, Operation, Profile, ShapeErrorKind, Solid, Tolerance, V3,
     block, extrude, v2, v3,
 };
-use bloodcad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY, MOST_CROSSED};
+use bloodcad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY};
 use bloodcad_stress::hostile::recipes::{Hostile, Recipe};
 
 /// The verdicts of the first seeds of a family
@@ -21,9 +21,8 @@ fn verdicts(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {
 fn assert_sound(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {
     let all = verdicts(family, seeds);
     for v in &all {
-        assert!(!v.open && !v.is_crossing_known, "{family:?}: {v:?}");
-        assert!(v.crossed_by() <= MOST_CROSSED, "{family:?}: {v:?}");
-        assert_eq!(v.refused, None, "{family:?}: {v:?}");
+        assert!(!v.is_unsound() && !v.is_unanswered(), "{family:?}: {v:?}");
+        assert!(!v.is_volume_wrong(), "{family:?}: {v:?}");
     }
     all
 }
@@ -101,8 +100,10 @@ fn steps_below_a_speck_add_up_to_a_few_thousandths_at_most() {
     ] {
         for seed in seeds {
             let v = Recipe::build(family, seed).unwrap().judged(seed, 300);
-            assert!(!v.open && !v.is_crossing_known, "{family:?}: {v:?}");
-            assert!(v.is_wrong() && v.astray_by() < most, "{family:?}: {v:?}");
+            assert!(!v.is_unsound() && !v.is_unanswered(), "{family:?}: {v:?}");
+            // one that stays below was cured, and has to leave this test
+            let is_known = v.astray_by() > MOST_ASTRAY && v.astray_by() < most;
+            assert!(is_known, "{family:?}: {v:?}");
         }
     }
 }
