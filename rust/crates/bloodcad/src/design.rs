@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use crate::digest::{Digest, Digester, MARK};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
+use crate::input::Input;
 use crate::name::Name;
 use crate::part::Part;
 use crate::print::is_free_name;
@@ -22,7 +23,7 @@ pub struct Design {
     pub(crate) parts: Vec<Part>,
     pub(crate) fits: Vec<PartFit>,
     pub(crate) requirements: Vec<Requirement>,
-    inputs: Vec<(String, String)>,
+    inputs: Vec<Input>,
 }
 
 impl Design {
@@ -108,10 +109,9 @@ impl Design {
         Ok(Self { name, ..self })
     }
 
-    /// The same with the names and values of the sizes that it was made with, which the digest
-    /// covers
+    /// The same with the sizes and files that it was made with, which the digest covers
     #[must_use]
-    pub fn with_inputs(self, inputs: Vec<(String, String)>) -> Self {
+    pub fn with_inputs(self, inputs: Vec<Input>) -> Self {
         Self { inputs, ..self }
     }
 
@@ -120,7 +120,8 @@ impl Design {
         &self.name
     }
 
-    pub(crate) fn inputs(&self) -> &[(String, String)] {
+    /// The sizes and files that it was made with
+    pub fn inputs(&self) -> &[Input] {
         &self.inputs
     }
 

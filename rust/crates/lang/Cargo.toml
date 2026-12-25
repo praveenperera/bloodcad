@@ -12,7 +12,6 @@ bloodcad = { workspace = true }
 bloodcad-trig = { workspace = true }
 bloodcad-units = { workspace = true }
 memory-stats = { workspace = true }
-sha2 = { workspace = true }
 
 [[test]]
 name = "language"

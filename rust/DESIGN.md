@@ -100,6 +100,11 @@ Inputs (declared sizes with ranges) + Printer
   an older shape cannot travel with a newer one
 - `Verified` also holds which piece lies on which plate. A folder that has files already keeps its plates, since OrcaSlicer
   knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
+- `Verified` and `Refused` list every `PrintedPiece` with what its files ask of the slicer and its thinnest wall. That number comes
+  from the exact search through all walls, measured on demand under a detached time limit so an early search yields `Walls::NotKnown`
+  without refusing a verified design
+- An `Input` keeps its kind and its unit (whole counts as exact JSON integers), and a file puts its path in `value` and its SHA-256
+  and byte size under `file` in `report.json` (version 1). The digest still covers `"path sha256:..."` for files and ignores `is_default`
 - `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
   also when the program is killed. It may then know a part that no project has. A fresh export that is cut off is followed
   only by another one

@@ -8,9 +8,9 @@ use std::str::FromStr;
 
 use bloodcad::{
     Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
-    FaultCode, Filament, FilesIn, Fit, Joint, Length, Loop, Mass, Move, Part, Plane, Point2,
-    Point3, Printer, Project, Relief, Requirement, Seam, Solid, StepFile, Supports, Verified,
-    degrees, mm, write_obj, write_stl_text,
+    FaultCode, Filament, FilesIn, Fit, Input, InputFile, InputValue, Joint, Length, Loop, Mass,
+    Move, Part, Plane, Point2, Point3, Printer, Project, Relief, Requirement, Seam, Solid,
+    StepFile, Supports, Verified, degrees, mm, write_obj, write_stl_text,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
@@ -23,6 +23,10 @@ use tempfile::TempDir;
 fn block(size: [f64; 3], corner: [f64; 3]) -> Solid {
     let [x, y, z] = [0, 1, 2].map(|i| mm(corner[i] + size[i] / 2.0));
     Solid::block(mm(size[0]), mm(size[1]), mm(size[2]), (x, y, z)).unwrap()
+}
+
+fn width(x: f64) -> InputValue {
+    InputValue::Quantity(mm(x).into())
 }
 
 fn design(parts: Vec<Part>) -> Design {
@@ -511,7 +515,7 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
         ];
         let made = Design::new(&printer, vec![sign], vec![], rules).unwrap();
         let made = made.with_name("holder").unwrap();
-        made.with_inputs(vec![("width".into(), "50 mm".into())])
+        made.with_inputs(vec![Input::new("width", width(50.0))])
     };
     // it asks for the second plate, and the first one is empty
     let sign = mixed().parts()[2].clone();
@@ -530,7 +534,7 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
         ("/design", "holder".into()),
         ("/digest", digest.into()),
         ("/inputs/0/name", "width".into()),
-        ("/inputs/0/value", "50 mm".into()),
+        ("/inputs/0/value", "50mm".into()),
         ("/printer/values/6/name", "fits_mm.loose".into()),
         ("/printer/values/6/mm", 0.35.into()),
         ("/printer/values/6/from", "profile".into()),
@@ -631,6 +635,82 @@ fn the_report_says_how_each_part_prints_and_how_thin_it_is() {
                  narrower on each side, supports from the bed, brim 4 mm wide, without the narrower \
                  first layer, thinnest wall 4 mm at (";
     assert!(told.starts_with(words), "{told}");
+}
+
+#[test]
+fn the_report_has_each_input_with_its_unit_and_the_hash_of_each_file() {
+    let base = TempDir::new().unwrap();
+    let list = |held: &[u8]| InputValue::File(InputFile::new("data/list.txt", held));
+    let inputs = |held: &[u8]| {
+        vec![
+            Input::new("width", width(80.0)),
+            Input::new("lean", InputValue::Quantity(degrees(12.5).into())).as_default(),
+            Input::new("holes", InputValue::Count(3)),
+            Input::new("big", InputValue::Count(9_007_199_254_740_993)),
+            Input::new("lid", InputValue::Switch(false)),
+            Input::new("fit", InputValue::Choice("loose".into())),
+            Input::new("name", InputValue::Text("80 mm".into())),
+            Input::new("list", list(held)),
+        ]
+    };
+    let report = |held: &[u8]| {
+        let made = design(vec![cube("one", 10.0)]).with_inputs(inputs(held));
+        verified(made).export(base.path()).unwrap();
+        json(&base.path().join("report.json"))
+    };
+    let of = |name: &str, kind: &str, value: &str| {
+        serde_json::json!({
+            "name": name, "kind": kind, "value": value, "number": null, "file": null, "is_default": false
+        })
+    };
+    let with = |mut own: Value, key: &str, value: Value| {
+        own[key] = value;
+        own
+    };
+    let mut lean = of("lean", "quantity", "12.5deg");
+    lean["number"] = serde_json::json!({ "value": 12.5, "unit": "deg" });
+    let first = report(b"a\nb\n");
+    let wanted = [
+        with(
+            of("width", "quantity", "80mm"),
+            "number",
+            serde_json::json!({ "value": 80.0, "unit": "mm" }),
+        ),
+        with(lean, "is_default", true.into()),
+        with(
+            of("holes", "count", "3"),
+            "number",
+            serde_json::json!({ "value": 3, "unit": "1" }),
+        ),
+        // whole numbers above 2^53 stay exact in JSON instead of rounding through f64
+        with(
+            of("big", "count", "9007199254740993"),
+            "number",
+            serde_json::json!({ "value": 9_007_199_254_740_993_i64, "unit": "1" }),
+        ),
+        of("lid", "switch", "false"),
+        of("fit", "choice", "loose"),
+        // letters that look like a size are no size
+        of("name", "text", "80 mm"),
+        with(
+            of("list", "file", "data/list.txt"),
+            "file",
+            serde_json::json!({
+                "sha256": "911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2",
+                "bytes": 4
+            }),
+        ),
+    ];
+    assert_eq!(first["inputs"], Value::from(wanted.to_vec()));
+
+    // other letters give the same shape, but not the same report
+    let second = report(b"a\nc\n");
+    assert_eq!(second["parts"], first["parts"]);
+    assert_ne!(
+        second["inputs"][7]["file"]["sha256"],
+        first["inputs"][7]["file"]["sha256"]
+    );
+    assert_ne!(second["digest"], first["digest"]);
 }
 
 #[test]
@@ -912,7 +992,7 @@ fn a_folder_that_is_not_of_this_design_is_stale() {
     assert_eq!(ten.files_in(out).unwrap(), FilesIn::OfThis(files.clone()));
     let larger = design(vec![cube("one", 10.5)]);
     assert_eq!(larger.files_in(out).unwrap(), stale(&files));
-    let inputs = vec![("width".into(), "10 mm".into())];
+    let inputs = vec![Input::new("width", width(10.0))];
     let with_inputs = ten.clone().with_inputs(inputs);
     assert_eq!(with_inputs.files_in(out).unwrap(), stale(&files));
 

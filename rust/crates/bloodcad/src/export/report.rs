@@ -4,6 +4,7 @@ use bloodcad_units::{Quantity, Unit};
 use serde::Serialize;
 
 use crate::fault::{Fault, FaultCode, Result};
+use crate::input::{Input, InputValue};
 use crate::json::pretty;
 use crate::name::Name;
 use crate::part::{Brim, Supports};
@@ -49,7 +50,22 @@ struct RawReport<'a> {
 #[derive(Serialize)]
 struct RawInput<'a> {
     name: &'a str,
-    value: &'a str,
+    /// How to read the value: quantity, count, switch, choice, text or file
+    kind: &'static str,
+    /// As somebody could type it. The path for a file
+    value: String,
+    /// The number of a quantity or a count, with its unit
+    number: Option<RawNumber>,
+    /// What a file held
+    file: Option<RawFile<'a>>,
+    /// Whether it is what the input has when nobody chooses
+    is_default: bool,
+}
+
+#[derive(Serialize)]
+struct RawFile<'a> {
+    sha256: &'a str,
+    bytes: u64,
 }
 
 /// Where the numbers of the fits and allowances come from
@@ -144,6 +160,14 @@ struct RawQuantity {
     unit: String,
 }
 
+/// Either a measured quantity or an exact whole count, so integers above 2^53 keep all their bits
+#[derive(Serialize)]
+#[serde(untagged)]
+enum RawNumber {
+    Quantity(RawQuantity),
+    Count { value: i64, unit: &'static str },
+}
+
 #[derive(Serialize)]
 struct RawNote<'a> {
     part: Option<&'a str>,
@@ -175,16 +199,13 @@ pub(super) fn file(
     others: &[File],
 ) -> Result<File> {
     let design = verified.design();
-    let inputs = design.inputs().iter();
     let raw = RawReport {
         format: FORMAT,
         version: VERSION,
         design: design.name().as_str(),
         digest: report.digest.to_string(),
         files: others.iter().map(Listed::of).collect(),
-        inputs: inputs
-            .map(|(name, value)| RawInput { name, value })
-            .collect(),
+        inputs: design.inputs().iter().map(input).collect(),
         printer: printer(design.printer()),
         filaments: filaments(project),
         parts: parts(project, verified.pieces())?,
@@ -199,6 +220,33 @@ pub(super) fn file(
     let text = pretty(&raw)
         .map_err(|e| Fault::new(FaultCode::BadFile, PATH, format!("it has no text: {e}")))?;
     File::new(PATH, text.into_bytes())
+}
+
+fn input(input: &Input) -> RawInput<'_> {
+    let value = input.value();
+    let number = match value {
+        InputValue::Quantity(quantity) => Some(RawNumber::Quantity((*quantity).into())),
+        InputValue::Count(count) => Some(RawNumber::Count {
+            value: *count,
+            unit: "1",
+        }),
+        _ => None,
+    };
+    let file = match value {
+        InputValue::File(file) => Some(RawFile {
+            sha256: file.sha256(),
+            bytes: file.bytes(),
+        }),
+        _ => None,
+    };
+    RawInput {
+        name: input.name(),
+        kind: value.kind(),
+        value: value.to_string(),
+        number,
+        file,
+        is_default: input.is_default(),
+    }
 }
 
 fn printer(printer: &Printer) -> RawPrinter<'_> {

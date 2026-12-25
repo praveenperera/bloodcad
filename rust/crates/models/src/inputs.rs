@@ -2,7 +2,9 @@
 
 use std::ops::RangeInclusive;
 
-use bloodcad::{Angle, Fault, FaultCode, Fit, Length, Quantity, Result, degrees, mm};
+use bloodcad::{
+    Angle, Fault, FaultCode, Fit, Input, InputValue, Length, Quantity, Result, degrees, mm,
+};
 
 /// Sizes by name, such as `width=80mm`. A model takes those that it knows, and
 /// [`Inputs::finish`] refuses what is left
@@ -10,7 +12,7 @@ use bloodcad::{Angle, Fault, FaultCode, Fit, Length, Quantity, Result, degrees, 
 pub struct Inputs {
     given: Vec<(String, String)>,
     /// Every size that a model took, with the value that it got
-    taken: Vec<(String, String)>,
+    taken: Vec<Input>,
 }
 
 impl Inputs {
@@ -33,18 +35,27 @@ impl Inputs {
         })
     }
 
-    fn take<T: ToString>(
+    /// `told` says what the report keeps of a value
+    fn take<T: PartialEq>(
         &mut self,
         name: &str,
         default: T,
+        told: impl FnOnce(&T) -> InputValue,
         read: impl FnOnce(&str) -> Result<T>,
     ) -> Result<T> {
         let place = self.given.iter().position(|(known, _)| known == name);
-        let value = match place {
-            Some(i) => read(&self.given.swap_remove(i).1)?,
-            None => default,
+        let chosen = match place {
+            Some(i) => Some(read(&self.given.swap_remove(i).1)?),
+            None => None,
         };
-        self.taken.push((name.into(), value.to_string()));
+        let is_default = chosen.as_ref().is_none_or(|own| *own == default);
+        let value = chosen.unwrap_or(default);
+        let input = Input::new(name, told(&value));
+        self.taken.push(if is_default {
+            input.as_default()
+        } else {
+            input
+        });
         Ok(value)
     }
 
@@ -55,7 +66,7 @@ impl Inputs {
         default: Length,
         range: RangeInclusive<Length>,
     ) -> Result<Length> {
-        self.take(name, default, |text| {
+        self.take(name, default, measured, |text| {
             within(name, mm(number(name, text, "mm")?), range)
         })
     }
@@ -67,14 +78,15 @@ impl Inputs {
         default: Angle,
         range: RangeInclusive<Angle>,
     ) -> Result<Angle> {
-        self.take(name, default, |text| {
+        self.take(name, default, measured, |text| {
             within(name, degrees(number(name, text, "deg")?), range)
         })
     }
 
     /// A text of 1 to `most` characters
     pub fn text(&mut self, name: &str, default: &str, most: usize) -> Result<String> {
-        self.take(name, default.into(), |text| {
+        let told = |text: &String| InputValue::Text(text.clone());
+        self.take(name, default.into(), told, |text| {
             if (1..=most).contains(&text.chars().count()) {
                 Ok(text.into())
             } else {
@@ -88,7 +100,8 @@ impl Inputs {
         let find = |text: &str| among.iter().find(|(known, _)| *known == text);
         let names: Vec<&str> = among.iter().map(|(known, _)| *known).collect();
         let refused = || bad(name, &format!("it is one of {}", names.join(", ")));
-        let chosen = self.take(name, default.to_string(), |text| {
+        let told = |name: &String| InputValue::Choice(name.clone());
+        let chosen = self.take(name, default.to_string(), told, |text| {
             find(text).map(|_| text.into()).ok_or_else(refused)
         })?;
         find(&chosen).map(|&(_, value)| value).ok_or_else(refused)
@@ -105,16 +118,20 @@ impl Inputs {
     }
 
     /// Every size with its value, for the report. Fails when one was given that no model took
-    pub fn finish(self) -> Result<Vec<(String, String)>> {
+    pub fn finish(self) -> Result<Vec<Input>> {
         match self.given.first() {
             None => Ok(self.taken),
             Some((name, _)) => {
-                let known: Vec<&str> = self.taken.iter().map(|(known, _)| &known[..]).collect();
+                let known: Vec<&str> = self.taken.iter().map(Input::name).collect();
                 let reason = format!("the model has no such size, only {}", known.join(", "));
                 Err(bad(name, &reason))
             }
         }
     }
+}
+
+fn measured<T: Copy + Into<Quantity>>(value: &T) -> InputValue {
+    InputValue::Quantity((*value).into())
 }
 
 fn bad(name: &str, reason: &str) -> Fault {

@@ -57,11 +57,11 @@ impl Walls {
             time: Some(time),
             ..kernel::Budget::default()
         };
-        let found =
-            match kernel::outside_budget(|| budget.run(|| lying.thinnest(Taper::STANDARD))) {
-                Ok(Ok(Ok(found))) => Ok(found),
-                Ok(Ok(Err(limit))) | Ok(Err(limit)) | Err(limit) => Err(limit),
-            };
+        let found = match kernel::outside_budget(|| budget.run(|| lying.thinnest(Taper::STANDARD)))
+        {
+            Ok(Ok(Ok(found))) => Ok(found),
+            Ok(Ok(Err(limit))) | Ok(Err(limit)) | Err(limit) => Err(limit),
+        };
         match found {
             Ok(found) => Self::Measured(Thinnest {
                 wall: found.wall.map(|span| Wall {
