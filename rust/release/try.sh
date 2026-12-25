@@ -73,7 +73,7 @@ for one in $programs; do
         grep -i 'DLL Name:' "$work/pe" > "$work/needs"
         if grep -qi vcruntime "$work/needs"; then stop "$one needs a library that Windows does not have"; fi
       elif command -v dumpbin >/dev/null; then
-        dumpbin /nologo /dependents "$(cygpath -w "$bin/$one.exe")" > "$work/needs"
+        MSYS_NO_PATHCONV=1 dumpbin -nologo -dependents "$(cygpath -w "$bin/$one.exe")" > "$work/needs"
         if grep -qi vcruntime "$work/needs"; then stop "$one needs a library that Windows does not have"; fi
       elif grep -qai vcruntime "$bin/$one.exe"; then
         stop "$one needs a library that Windows does not have"
