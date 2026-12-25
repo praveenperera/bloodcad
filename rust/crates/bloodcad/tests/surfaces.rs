@@ -137,7 +137,7 @@ fn an_outline_along_a_bent_path_has_a_skin_that_becomes_a_wall() {
     );
     let tight = Wire::bent(&corners, mm(3.0)).unwrap();
     let tight = FreeSurface::sweep(&round, &tight, &plain).and_then(|s| s.filled());
-    assert_eq!(code(tight), FaultCode::Tangled);
+    assert_eq!(code(tight), FaultCode::Pinched);
 
     // twice as large and a quarter turned at the end
     let how = SurfaceSweep {
