@@ -116,3 +116,6 @@ mod tests {
         assert!((square.near() - 1e-20).abs() < 1e-31, "{square:?}");
     }
 }
+
+#[cfg(test)]
+mod proven;

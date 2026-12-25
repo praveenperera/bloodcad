@@ -348,19 +348,25 @@ pub(super) const GROUPS: &[Group] = &[
         }],
     },
     Group {
-        file: "crates/check/src/overlap.rs",
+        file: "crates/check/src/shared.rs",
         finder: Finder::Check("a_look_tries_the_places_of_the_proofs"),
         faults: &[
             Fault {
-                name: "a line has no stop at three quarters",
-                right: "const STOPS: [f64; 5] = [0.5, 0.25, 0.75, 0.02, 0.98];",
-                wrong: "const STOPS: [f64; 5] = [0.5, 0.25, 0.7, 0.02, 0.98];",
+                name: "a line has a stop shifted past the gap",
+                right: "0.5, 0.212, 0.788, 0.02, 0.98, 0.404, 0.596,",
+                wrong: "0.5, 0.212, 0.788, 0.02, 0.98, 0.35, 0.596,",
                 says: "stops too far apart",
             },
             Fault {
+                name: "APART is widened past a tenth",
+                right: "pub(crate) const APART: f64 = 0.1;",
+                wrong: "pub(crate) const APART: f64 = 0.2;",
+                says: "APART is no longer 0.1",
+            },
+            Fault {
                 name: "a ball beside a line touches one face only",
-                right: ".along(n, -radius / open);",
-                wrong: ".along(n, -radius);",
+                right: "(m + n) * (-1.0 / open)",
+                wrong: "(m + n) * -1.0",
                 says: "a ball does not touch both",
             },
             Fault {
@@ -376,6 +382,96 @@ pub(super) const GROUPS: &[Group] = &[
                 says: "the spots leave room for 0.22",
             },
         ],
+    },
+    Group {
+        file: "crates/check/src/shared.rs",
+        finder: Finder::Check("a_look_finds_every_ball_of_bite_without_dents"),
+        faults: &[Fault {
+            name: "widest_near gives up when the room is half wider than asked",
+            right: "if room < SNUG * self.radius {",
+            wrong: "if room < 1.5 * self.radius {",
+            says: "facts/steps/proven.rs",
+        }],
+    },
+    Group {
+        file: "crates/check/src/tree.rs",
+        finder: Finder::Check("a_look_finds_every_ball_of_bite_without_dents"),
+        faults: &[Fault {
+            name: "leaving accepts a way that enters instead of leaving",
+            right: "let is_through = level >= -on && steep > level + on;",
+            wrong: "let is_through = level >= -on && steep < level + on;",
+            says: "facts/steps/proven.rs",
+        }],
+    },
+    Group {
+        file: "crates/check/src/pocket.rs",
+        finder: Finder::Check("touching_and_shares_are_those_of_the_proofs"),
+        faults: &[
+            Fault {
+                name: "touching leaves out the third plane level",
+                right: "(bc[x] * i + ca[x] * j + ab[x] * k) / size",
+                wrong: "(bc[x] * i + ca[x] * j) / size",
+                says: "touching f64",
+            },
+            Fault {
+                name: "Shares::taken forgets the fourth weight complement",
+                right: "[i, j, k, N::from(1.0) - i - j - k]",
+                wrong: "[i, j, k, N::from(1.0) - i - j]",
+                says: "taken f64",
+            },
+        ],
+    },
+    Group {
+        file: "crates/check/src/pocket.rs",
+        finder: Finder::Check("ends_most_behind_and_pivots_hold_as_in_the_proofs"),
+        faults: &[
+            Fault {
+                name: "ends uses half the distance",
+                right: ".map(|[x, y, z]| (Point::new(x, y, z) * part, far))",
+                wrong: ".map(|[x, y, z]| (Point::new(x, y, z) * part, 0.5 * far))",
+                says: "left: 5.0\n right: 10.0",
+            },
+            Fault {
+                name: "most_behind drops the residual corner factor of three",
+                right: "let rest = (dot(rest, rest).near().sqrt() / all.near()) * 3.0 * far;",
+                wrong: "let rest = (dot(rest, rest).near().sqrt() / all.near()) * 0.1 * far;",
+                says: "most_behind",
+            },
+            Fault {
+                name: "leaving picks the largest ratio instead of the smallest",
+                right: ".reduce(|a, b| if b < a { b } else { a })?;",
+                wrong: ".reduce(|a, b| if b > a { b } else { a })?;",
+                says: "pivot lost dual feasibility",
+            },
+        ],
+    },
+    Group {
+        file: "crates/check/src/double.rs",
+        finder: Finder::Check("double_sums_agree_bit_for_bit_with_the_proofs"),
+        faults: &[
+            Fault {
+                name: "Double::of drops the rounding error",
+                right: "Self(sum, low - (sum - high))",
+                wrong: "Self(sum, 0.0)",
+                says: "double/proven.rs",
+            },
+            Fault {
+                name: "Double::sum drops the first term error",
+                right: "Self(sum, (a - (sum - other)) + (b - other))",
+                wrong: "Self(sum, b - other)",
+                says: "double/proven.rs",
+            },
+        ],
+    },
+    Group {
+        file: "crates/check/src/facts/steps.rs",
+        finder: Finder::Check("a_look_finds_every_ball_of_bite_without_dents"),
+        faults: &[Fault {
+            name: "stride forgets the factor of two",
+            right: "const STRIDE: f64 = 2.0 * (PROMISED - UNSEEN);",
+            wrong: "const STRIDE: f64 = PROMISED - UNSEEN;",
+            says: "STRIDE",
+        }],
     },
     Group {
         file: "crates/check/src/facts/steps.rs",
@@ -488,6 +584,16 @@ pub(super) const GROUPS: &[Group] = &[
                 says: " is not Point {",
             },
         ],
+    },
+    Group {
+        file: "proofs/lean/Proofs/Float/Steps.lean",
+        finder: Finder::Lean("Proofs.Float.Steps"),
+        faults: &[Fault {
+            name: "proof: fast_two_sum subtracts the wrong term",
+            right: "  let y ← R (b - v)\n  return (x, y)",
+            wrong: "  let y ← R (a - v)\n  return (x, y)",
+            says: "breaks run_fast_sum",
+        }],
     },
     Group {
         file: "proofs/lean/Proofs/Float/Halves.lean",
@@ -641,6 +747,12 @@ pub(super) const GROUPS: &[Group] = &[
                 wrong: "(p * v - q * u).abs ≤ p.abs * k := by",
                 says: "breaks spin_in_box",
             },
+            Fault {
+                name: "proof: free_with_unseen with a stride of 0.02",
+                right: "(way : before + after ≤ 4/225)\n    (not_one : ∀ p, ¬ Fits (fun x => A (one.back x)) B p (1/180))",
+                wrong: "(way : before + after ≤ 2/100)\n    (not_one : ∀ p, ¬ Fits (fun x => A (one.back x)) B p (1/180))",
+                says: "breaks free_with_unseen",
+            },
         ],
     },
     Group {
@@ -748,6 +860,60 @@ pub(super) const GROUPS: &[Group] = &[
                 right: "= ⟨0, 0, 0⟩)\n    (ha",
                 wrong: "= ⟨0, 0, 1⟩)\n    (ha",
                 says: "breaks four_hold",
+            },
+            Fault {
+                name: "proof: exit_exists without q being outside",
+                right: "theorem exit_exists {p q : V3 Rat} : ∀ sides : List (V3 Rat × Rat), Behind sides p → ¬ Behind sides q →",
+                wrong: "theorem exit_exists {p q : V3 Rat} : ∀ sides : List (V3 Rat × Rat), Behind sides p → True →",
+                says: "breaks exit_exists",
+            },
+            Fault {
+                name: "proof: near_face_cuts with a plane normal of any length",
+                right: "(unit : n.dot n = 1) (on_plane : n.dot x = level)",
+                wrong: "(unit : 0 ≤ n.dot n) (on_plane : n.dot x = level)",
+                says: "breaks near_face_cuts",
+            },
+            Fault {
+                name: "proof: stops11 are at most 0.05 apart",
+                right: "stops11[i + 1]! - stops11[i]! ≤ 1/10",
+                wrong: "stops11[i + 1]! - stops11[i]! ≤ 1/20",
+                says: "breaks stops11_apart",
+            },
+        ],
+    },
+    Group {
+        file: "proofs/lean/Proofs/Pocket.lean",
+        finder: Finder::Lean("Proofs.Pocket"),
+        faults: &[
+            Fault {
+                name: "proof: touching drops the third plane term",
+                right: "((bc.times i).plus ((ca.times j).plus (ab.times k)))",
+                wrong: "((bc.times i).plus (ca.times j))",
+                says: "breaks touching_touches",
+            },
+            Fault {
+                name: "proof: ends corners lie twice as far out as its faces",
+                right: "p.dot p ≤ (3 * far) * (3 * far) := by",
+                wrong: "p.dot p ≤ (2 * far) * (2 * far) := by",
+                says: "breaks ends_bound",
+            },
+            Fault {
+                name: "proof: most_behind drops the factor of three",
+                right: "+ restLen * (3 * far) := by",
+                wrong: "+ restLen * far := by",
+                says: "breaks most_behind_bounds",
+            },
+            Fault {
+                name: "proof: pivot keeps dual feasibility without the minimum ratio",
+                right: "(min1 : 0 < t1 → u0 / t0 ≤ u1 / t1)",
+                wrong: "(min1 : 0 < t1 → u0 / t0 ≤ u1 / t1 + 1)",
+                says: "breaks pivot_keeps_dual",
+            },
+            Fault {
+                name: "proof: pivot shrinks the radius even when the new plane does not cut",
+                right: "(beyond : 0 < next.dot p + r - lnext)",
+                wrong: "(beyond : -1 < next.dot p + r - lnext)",
+                says: "breaks pivot_shrinks_radius",
             },
         ],
     },

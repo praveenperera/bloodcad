@@ -28,7 +28,7 @@ cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A 
 much longer, so `WORD` picks those with it in their name or file. The two proofs of Kani run with
 `cargo kani -p bloodcad-kernel -Z stubbing --harness exact::proofs::settled` in `rust/`, and with all others of [their tool](../code/README.md).
 
-There are 375 written theorems. Lean makes more of its own for each formula, such as one for every case of it. With those it counts 2,617.
+There are 399 written theorems. Lean makes more of its own for each formula, such as one for every case of it. With those it counts 2,826.
 `lean` tells both numbers and looks at all of them.
 
 The proofs contain no `sorry` and no `native_decide`. They rest on `propext`, `Classical.choice` and `Quot.sound`, which belong to Lean, and
@@ -94,29 +94,39 @@ It does not cover how pieces are cut out, joined and cleaned.
 
 ### That a movement is free
 
-Exact, in `Movement.lean`. Functions in `crates/check/src/facts/steps.rs`.
+Exact, in `Movement.lean`. Functions in `crates/check/src/facts/steps.rs` and `facts/meet.rs`.
 
 | Claim | Function | Tie |
 | --- | --- | --- |
-| Were every ball of 0.01 mm seen that fits into both parts, none of 0.02 mm would fit at any time between two looks | `STRIDE` | The code does **not** see every one, see [below](#mistakes-in-the-code) |
-| Where looks see every ball of 0.0134 mm, none of 0.0234 mm fits at any time | `STRIDE`, `BITE` | 1,500 random pairs with a ball of 0.0134 mm. Looks do **not** always see it |
-| A smallest gap is kept but for 0.01 mm | `STRIDE` | None of its own |
+| When no ball of `UNSEEN` (`0.01 / 0.9` mm) fits at two looks `STRIDE` (`4/225` mm) apart, none of `PROMISED` (0.02 mm) fits at any time between them | `STRIDE`, `UNSEEN`, `PROMISED` | 600 random dentless pairs with a ball of 0.0102 mm (`BITE` is 0.01 mm), and 1,500 at 0.0134 mm |
+| Were every ball of 0.01 mm seen that fits into both parts, none of 0.02 mm would fit even with a stride of 0.02 mm | `STRIDE`, `BITE` | The same |
+| A smallest gap is kept to within half of `STRIDE` (0.0089 mm, less than 0.01 mm) | `STRIDE` | None of its own |
 | A gap is there for all of the time that is told, when its speed changes by no more than `bend` | `used_up`, `time_of`, `beyond`, `clear_of`, `Drift` | 200,000 random gaps, 20,000 boxes and 1,500 bodies, each moved at random |
 
 **Not proven**: that `bend` bounds how much a way curves. 20,000 random movements stay below it.
 
-### What one look finds
+### What one look finds, and the largest ball behind planes
 
-Exact, in `Look.lean`, and only about parts without dents. Functions in `crates/check/src/overlap.rs` and `facts/meet.rs`. A look tries a ball at
-five stops along each line in which two faces cross, and at seven spots below faces.
+Exact, in `Look.lean`, `Start.lean` and `Pocket.lean`, plus two sums over the rounding model in `Float/Steps.lean`. Functions in
+`crates/check/src/shared.rs`, `pocket.rs`, `double.rs` and `tree.rs`. A look tries eleven stops along each line in which two faces cross,
+seven spots below faces, and searches from shared places for the largest ball behind the surrounding planes.
 
 | Claim | Function | Tie |
 | --- | --- | --- |
-| Between two stops that are a quarter of the line apart, one has room for three quarters of the ball. This holds for a ball that touches both faces, across from the line between its ends. So one of more than 0.0134 mm is found | `STOPS`, `corner_spots` | 2,000 random pairs of triangles |
-| Below a face that both parts have, one of the spots has room for 0.35 of the ball. So one of more than 0.0286 mm is found | `SPOTS` | All places of a grid on the face |
-| **No size of a ball is enough when a third face comes in.** One right beside the line hides every stop, however deep the parts are in each other | `corner_spots` | See [below](#mistakes-in-the-code) |
-| A search that puts planes of faces around the shared body may give up when no ball fits behind those | Not in the code yet | None |
-| Such a search always has a place to start. When two parts share a place well inside both, one lies in the other, or at some place that both have a face of one meets a face of the other that is not parallel to it (`Start.lean`) | Not in the code yet | None |
+| Every adjacent pair of the eleven stops is at most `APART` (0.1) of the line apart, so at one stop beside a ball touching both faces there is room for nine tenths of it (`UNSEEN` gives `BITE`) | `STOPS`, `APART`, `Line::of`, `Line::stops` | 2,000 random pairs of triangles |
+| Below a face that both parts have, one of the seven spots has room for 0.35 of the ball | `SPOTS` | All places of a grid on the face |
+| **No size of a ball is enough for stops alone when a third face comes in.** One right beside the line hides every stop, however deep the parts are in each other | `Line::stops` | Replayed and repaired via `Search::widest_near` |
+| Two dentless bodies sharing an interior place either have one inside the other, or share a place on two non-parallel faces (`Start.lean`) | `Search::beside` | 600 random dentless pairs at `BITE` |
+| Shifting planes to local coordinates around `p` preserves every half-space; a face leaving a dentless body lies behind `p` and cuts off `middle`; a face reaching into a ball cuts it off; the plane through the nearest point of a triangle separates `p` from the whole triangle | `Search::widest_near`, `Search::is_closed`, `Tree::leaving` | 1,000 random exits through `Tree::leaving`, 2,000 random triangles for `nearest` |
+| When no ball of radius `r` fits behind planes that enclose the shared body, none fits in the body | `largest_ball`, `Search::widest_near` | The same |
+| `touching` computes the unique ball touching four non-coplanar planes, and `Shares::taken` decomposes any vector (and zero) into four weights summing to one | `touching`, `Shares::of`, `Shares::taken` | 250 `touching` and 500 `taken` exact examples in Lean, compared against both `f64` and `Double` |
+| The four planes of `ends(far)` enclose every ball inside the shared bounding box, and their corners lie `3 * far` from the origin | `ends`, `Search::widest_near` | 2,000 random boxes and balls |
+| `most_behind` bounds the radius of every nonnegative ball behind the four planes and `ends(far)`, and equals the exact radius when all four dual weights are nonnegative | `most_behind`, `Ball::is_sure` | 2,000 random 4-plane sets (both tight dual-feasible and residual cases) |
+| One dual pivot (`leaving`) always has a candidate, preserves nonnegative dual weights summing to one with zero normal sum, keeps the four normals non-coplanar, and reduces the radius by `step * by` | `leaving`, `held` | 2,000 random dual-feasible pivots |
+| Over the IEEE-754 rounding model: `Double::of` (when `|low| ≤ |high|`) and `Double::sum` lose nothing for floats up to 2¹⁰⁰⁰ | `Double::of`, `Double::sum` | 200 examples each, agreeing **bit for bit** with Lean |
+
+**Not proven**: rounding of `f64` and `Double` multiplication, division, and linear algebra inside `pocket.rs` and `shared.rs`; termination of
+Bland's rule in `held` (bounded by step caps that return `Shared::Untold`); completeness beside dents or `is_closed` across dents.
 
 ### The least distance
 
@@ -162,26 +172,28 @@ That a whole grid gives a closed surface follows from the last line, but Lean do
 
 ## Mistakes in the code
 
-These were found here. Each has a test that is ignored until it is repaired, the last one only in a debug build.
+These were found here. Open bugs keep an ignored replay test until repaired.
 
-- **Parts deep in each other can count as touching.** A gem with a sharp edge lies 2 mm deep in a plate, whose top is 0.0001 mm above that edge.
-  `free` and `gap` then say that the two only touch. It happens when the top is up to about 0.005 mm above an edge, also for a finished ball that
-  is half sunk in a block. Test: `a_gem_that_is_deep_in_a_plate_is_no_touch`
-- **A look can miss a ball of 0.01 mm**, which `STRIDE` says it does not. The widest one that was missed had 0.0128 mm. So `free` can promise
-  0.0234 mm at most and not 0.02 mm, even where no third face comes in. Test: `a_look_finds_every_ball_that_it_asks_for`
 - **A debug build can stop at a hull of very many points far out.** With 91,110 points, nearly all in one spot 1,000,000 mm from the origin and one
   0.02 mm away, the middle of all points is off by its rounding. A push is then 1.00014 long, and `MOST_PUSH` allows 1.000000002. A release build
   does not look at that, and its answers are proven for such a push too. Test: `a_hull_takes_many_points_at_the_end_of_the_reach`
 
-**Repaired**: `side_of_plane` could give the wrong side, and `Solid::hull_of_points` could fail, when a coordinate was not zero and below about
-10⁻¹⁰⁸ mm. Such numbers count as zero now. Test: `a_hull_goes_around_points_with_tiny_coordinates`
+**Repaired**:
+
+- `side_of_plane` could give the wrong side, and `Solid::hull_of_points` could fail, when a coordinate was not zero and below about
+  10⁻¹⁰⁸ mm. Such numbers count as zero now. Test: `a_hull_goes_around_points_with_tiny_coordinates`
+- **Parts deep in each other could count as touching.** A gem with a sharp edge 2 mm deep in a plate whose top lay up to 0.005 mm above the edge
+  hid every stop. Repaired by the unified shared-ball search in `crates/check/src/shared.rs`. Test: `a_gem_that_is_deep_in_a_plate_is_no_touch`
+- **A look could miss a ball of 0.01 mm**, up to 0.0128 mm wide, so `free` promised 0.02 mm while standing for 0.0234 mm. Repaired by
+  `shared.rs`, eleven stops (`APART = 0.1`), and `STRIDE = 2 * (PROMISED - UNSEEN)`. Test: `a_look_finds_every_ball_that_it_asks_for`
 
 ## What is not proven
 
 - That the formulas in Lean are those of the code. The ties and the digests are what there is
-- What rounding does to distances, facets, maps, volumes and movements. The ties allow for it with small limits that are measured
+- What rounding does to distances, facets, maps, volumes, movements, `pocket.rs`, and `Double` multiplication/division. The ties allow for it
+  with small limits that are measured
 - Hulls, cutting faces, joining pieces and cleaning up, and the places where edges cross
-- That a look finds a ball beside dents, or where a third face comes in
+- That a look finds a ball beside dents, or termination of Bland's rule in `pocket.rs` (step caps return `Shared::Untold` instead of a false clear)
 - The short ways for parts that touch or turn within each other, in `touches`, `parted` and `Rings`
 - That a printer makes what is in the file
 - The arm of a snap latch, which has proofs for the older BloodCAD, has no function in Rust yet
