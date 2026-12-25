@@ -1495,14 +1495,12 @@ impl Checker<'_> {
                 otherwise: Some(otherwise),
                 ..
             } => {
-                let of_block = |block: &'a Block| {
-                    let around = match block.statements.as_slice() {
-                        [] => around,
-                        _ => Around::Inner,
-                    };
-                    Some((block.result.as_deref()?, around))
-                };
-                self.branches_have_form(&[of_block(then)?, of_block(otherwise)?], ty)
+                let (then, otherwise) = (around.end_of(then)?, around.end_of(otherwise)?);
+                self.branches_have_form(&[then, otherwise], ty)
+            }
+            ExprKind::Block(block) => {
+                let (end, around) = around.end_of(block)?;
+                self.has_form(end, ty, around)
             }
             _ => None,
         }
@@ -1535,20 +1533,27 @@ impl Checker<'_> {
 
     /// [`Self::has_form`] of a value that is one of these. One that gets its type from the parameter is enough, since the others then get it too
     fn branches_have_form(&self, branches: &[(&Expr, Around)], ty: &Type) -> Option<bool> {
-        let mut all = branches.iter();
-        all.any(|(value, around)| self.has_form(value, ty, *around).is_some())
-            .then(|| {
-                let mut all = branches.iter();
-                all.all(|(value, around)| self.could_be(value, ty, *around))
+        // each is looked at once, as branches lie in branches
+        let forms = branches.iter();
+        let forms = forms.map(|(value, around)| self.has_form(value, ty, *around));
+        let forms: Vec<Option<bool>> = forms.collect();
+        forms.iter().any(Option::is_some).then(|| {
+            let mut all = forms.iter().zip(branches);
+            all.all(|(form, (value, around))| {
+                form.unwrap_or_else(|| self.could_be_without_form(value, ty, *around))
             })
+        })
     }
 
     /// Whether a value in a list, a tuple or a branch may have a type there. It is not checked yet, so a doubt is a yes: then the call asks for
     /// a name that it could do without, and takes none for another one
     pub(super) fn could_be(&self, value: &Expr, ty: &Type, around: Around) -> bool {
-        if let Some(could) = self.has_form(value, ty, around) {
-            return could;
-        }
+        self.has_form(value, ty, around)
+            .unwrap_or_else(|| self.could_be_without_form(value, ty, around))
+    }
+
+    /// The same for a value that does not get its type from its place
+    fn could_be_without_form(&self, value: &Expr, ty: &Type, around: Around) -> bool {
         let own = match &value.kind {
             ExprKind::Real(number) => Type::Quantity(number.dimension),
             ExprKind::Whole(0) => Type::Zero,
@@ -1795,6 +1800,17 @@ pub(super) enum Around {
     Outer,
     /// It may use names from a pattern or a block in the value, which nobody knows yet
     Inner,
+}
+
+impl Around {
+    /// What a block comes to, and where that stands
+    fn end_of(self, block: &Block) -> Option<(&Expr, Self)> {
+        let around = match block.statements.as_slice() {
+            [] => self,
+            _ => Self::Inner,
+        };
+        Some((block.result.as_deref()?, around))
+    }
 }
 
 /// Whether a pattern gives a name to something

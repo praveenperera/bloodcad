@@ -2,6 +2,7 @@
 
 use super::call::{Around, Receiver};
 use super::core::{self, CoreFunction};
+use super::expr::Branch;
 use super::{Checked, Checker, Told, Typed};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::Function;
@@ -22,6 +23,16 @@ impl<'s> Values<'s> {
             written,
             seen: vec![None; written.len()],
         }
+    }
+
+    /// One that is checked, as if it stood before a dot
+    fn receiver(&mut self, at: usize) -> Option<Receiver<'s>> {
+        let written = &self.written[at];
+        Some(Receiver {
+            value: self.seen[at].take()?,
+            expr: &written.value,
+            name: written.name.as_ref(),
+        })
     }
 
     /// All but one of them
@@ -84,6 +95,7 @@ impl Checker<'_> {
         }
         // a first value without a name says most, unless it gets its type from the call
         if let Some(Argument { name: None, value }) = arguments.first()
+            && has_own_type(value)
             && self.has_form(value, &Type::Text, Around::Outer).is_none()
         {
             self.look(&mut values, 0)?;
@@ -116,27 +128,19 @@ impl Checker<'_> {
                 }
             }
         }
-        // a list whose elements are calls fits every list until its type is known, and the first value says most
-        if let (Some(Argument { value, .. }), Some(None)) = (arguments.first(), values.seen.first())
-            && has_own_type(value)
+        // a call fits everything until its type is known, so the value that the function works on has to tell its own first
+        if let Some(at) = works_on
+            && has_own_type(&arguments[at].value)
         {
-            let mut fits = candidates.iter();
-            let mut fits_first =
-                || fits.any(|own| self.nearness(own, &values).first_written == Match::Yes);
-            if fits_first() && fits_first() {
-                self.look(&mut values, 0)?;
+            let mut works = candidates.iter();
+            let mut works = || works.any(|own| self.nearness(own, &values).works_on == Match::Yes);
+            if works() && works() {
+                self.look(&mut values, at)?;
             }
         }
-        // the first of those that are equally near, as `max_by_key` takes the last one
-        let nearest = candidates
-            .iter()
-            .rev()
-            .max_by_key(|function| self.nearness(function, &values));
-        let is_clear = nearest.is_some_and(|function| {
-            let near = self.nearness(function, &values);
-            near.works_on == Match::Yes || near.makes_shape
-        });
-        if let Some(nearest) = nearest.filter(|_| is_clear) {
+        if let Some((nearest, near)) = self.nearest(candidates, &values)
+            && (near.works_on == Match::Yes || near.makes_shape)
+        {
             return self.call_host(nearest, None, values, span);
         }
         let Some(at) = works_on else {
@@ -144,12 +148,27 @@ impl Checker<'_> {
             return Err(self.nothing_to_work_on(name, candidates, arguments, span));
         };
         let ty = self.look(&mut values, at)?;
-        match nearest {
-            Some(nearest) if self.some_works_on(candidates, &ty) => {
-                self.call_host(nearest, None, values, span)
-            }
-            _ => self.call_on_value(name, &mut values, at, span),
+        // what it says can make another one the nearest
+        if self.some_works_on(candidates, &ty)
+            && let Some((nearest, _)) = self.nearest(candidates, &values)
+        {
+            return self.call_host(nearest, None, values, span);
         }
+        self.check_unseen(&values);
+        let receiver = values.receiver(at).ok_or(Told)?;
+        Err(self.wrong_receiver(&receiver, name, candidates))
+    }
+
+    /// The function that is nearest to a call, and how near it is. The first of those that are alike
+    fn nearest<'f>(
+        &mut self,
+        candidates: &'f [Function],
+        values: &Values<'_>,
+    ) -> Option<(&'f Function, Nearness)> {
+        // `max_by` takes the last one
+        let all = candidates.iter().rev();
+        all.map(|function| (function, self.nearness(function, values)))
+            .max_by(|(_, one), (_, other)| one.cmp(other))
     }
 
     /// Checks a value for its type, if nobody did yet
@@ -180,7 +199,7 @@ impl Checker<'_> {
         }
     }
 
-    /// The call as if this value stood before a dot
+    /// The call as if this value stood before a dot, where nobody has looked at the others
     fn call_on_value(
         &mut self,
         name: &Name,
@@ -189,15 +208,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Checked {
         self.look(values, at)?;
-        let written = &values.written[at];
-        let Some(value) = values.seen[at].take() else {
-            return Err(Told);
-        };
-        let receiver = Receiver {
-            value,
-            expr: &written.value,
-            name: written.name.as_ref(),
-        };
+        let receiver = values.receiver(at).ok_or(Told)?;
         self.call_on(receiver, name, &values.without(at), span)
     }
 
@@ -280,11 +291,9 @@ impl Checker<'_> {
             let Some(first) = function.parameters.first() else {
                 return false;
             };
-            // behind a named value it goes there by its type
-            let mut both = goes.iter().zip(&values.seen);
-            both.any(|(own, seen)| {
-                let is_first = *own == Goes::To(0) || *own == Goes::Anywhere && open[0];
-                is_first && seen.as_ref().is_some_and(|seen| seen.ty == first.ty)
+            onto_first(&goes, &open).any(|at| {
+                let seen = values.seen[at].as_ref();
+                seen.is_some_and(|seen| seen.ty == first.ty)
             })
         });
         if !exact.is_empty() {
@@ -319,12 +328,15 @@ impl Checker<'_> {
                 Goes::Nowhere => Match::No,
             })
             .collect();
-        let first = goes.iter().position(|own| *own == Goes::To(0));
+        let works_on = parameters.first().and_then(|first| {
+            let all = onto_first(&goes, &open);
+            all.map(|at| self.matches(values, at, &first.ty)).max()
+        });
         let needed = parameters.iter().zip(&open);
         let needed = needed.filter(|(own, open)| **open && !matches!(own.ty, Type::Option(_)));
         Nearness {
             first_written: fits.first().copied().unwrap_or(Match::No),
-            works_on: first.map_or(Match::No, |at| fits[at]),
+            works_on: works_on.unwrap_or(Match::No),
             makes_shape: parameters.first().is_some_and(|first| first.name_needed),
             fitting: fits.iter().filter(|own| **own == Match::Yes).count(),
             missing: std::cmp::Reverse(needed.count()),
@@ -377,15 +389,50 @@ fn value_to_work_on(
         .or_else(|| arguments.iter().position(|own| own.name.is_none()))
 }
 
+/// The values that can go to the first parameter: one with its name or at its place, or one behind a named value, which goes there by its type
+fn onto_first(goes: &[Goes], open: &[bool]) -> impl Iterator<Item = usize> {
+    let is_open = open.first() == Some(&true);
+    let goes = goes.iter().enumerate();
+    goes.filter(move |(_, own)| **own == Goes::To(0) || is_open && **own == Goes::Anywhere)
+        .map(|(at, _)| at)
+}
+
 /// Whether a value has a type where no parameter gives it one
 fn has_own_type(value: &Expr) -> bool {
     match &value.kind {
-        ExprKind::Case { ty: None, .. } => false,
+        ExprKind::Case { ty: None, .. } | ExprKind::Return(_) => false,
         ExprKind::Name(name) => &*name.text != "None",
-        ExprKind::Call { name, .. } => &*name.text != "Some",
-        // the first element gives its type to the others
-        ExprKind::List(all) => all.first().is_some_and(has_own_type),
+        ExprKind::Call { name, arguments } => match &*name.text {
+            "Err" => false,
+            "Some" | "Ok" | "dbg" => arguments.iter().all(|own| has_own_type(&own.value)),
+            _ => true,
+        },
+        ExprKind::List(all) => one_decides(all.iter().map(Some)),
         ExprKind::Tuple(all) => all.iter().all(has_own_type),
+        ExprKind::Block(block) => one_decides([block.result.as_deref()]),
+        ExprKind::If {
+            then,
+            otherwise: Some(otherwise),
+            ..
+        } => one_decides([then, otherwise].map(|own| own.result.as_deref())),
+        ExprKind::Match { arms, .. } => one_decides(arms.iter().map(|arm| Some(&arm.value))),
+        ExprKind::For(step) => match &step.state {
+            Some((_, start)) => has_own_type(start),
+            None => one_decides([step.body.result.as_deref()]),
+        },
+        ExprKind::Try { value, .. } => has_own_type(value),
         _ => true,
     }
+}
+
+/// Whether one of these says what type all of them have, and the others have one too or wait for it. A block without a value has one
+fn one_decides<'e>(all: impl IntoIterator<Item = Option<&'e Expr>>) -> bool {
+    let mut is_known = false;
+    let mut all = all.into_iter();
+    let is_right = all.all(|value| {
+        let own = value.is_none_or(has_own_type);
+        is_known |= own;
+        own || value.is_some_and(|value| Branch::Value(value).is_vague())
+    });
+    is_right && is_known
 }

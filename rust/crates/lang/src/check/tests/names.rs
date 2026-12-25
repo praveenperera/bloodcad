@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::time::{Duration, Instant};
 
 use super::{check, refused};
 use crate::diagnostic::Code as ErrorCode;
@@ -176,4 +177,83 @@ fn values_that_fit_two_calls_of_one_name_are_refused_with_both() {
         hint,
         "write the names, as in `notch(depth: Number) -> Number` or `notch(count: Int, width: Option<Number>) -> Number`"
     );
+}
+
+/// The code, the text and the place of all problems of a model with this line, warnings as well
+fn told(line: &str) -> Vec<(ErrorCode, String, String)> {
+    let text = format!("{line}\nfn build() -> Result<Design> {{ Err(fault(\"none\")) }}\n");
+    let source = Source::new("example.bcad", text);
+    let problems = check(&source, &sdk::registry()).problems.into_iter();
+    problems
+        .map(|own| {
+            (
+                own.code,
+                own.message.clone(),
+                source.slice(own.span).to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_value_that_waits_for_its_type_leaves_the_choice_to_the_others() {
+    let wall = "-> Result<Solid> { with_thickness(side:";
+    for line in [
+        format!("fn made(own: FreeSurface, thin: Bool) {wall} if thin {{ .Back }} else {{ .Front }}, wall: 2mm, own) }}"),
+        format!("fn made(own: FreeSurface, thin: Bool) {wall} match thin {{ true => .Back, false => .Front }}, wall: 2mm, own) }}"),
+        format!("fn made(own: FreeSurface) {wall} {{ .Back }}, wall: 2mm, own) }}"),
+        "fn made(own: Printer) -> Length { gap({ .Sliding }, printer: own) }".into(),
+        "fn made(own: Printer, thin: Bool) -> Length { gap(fit: if thin { { .Sliding } } else { .Snug }, own) }".into(),
+        "fn made(own: Loop) -> Result<Loop> { moved(by: (1mm, 0mm), own) }".into(),
+        "fn made(own: Loop) -> Result<Loop> { turned(angle: { 30deg }, own) }".into(),
+    ] {
+        assert_eq!(told(&line), [], "{line}");
+    }
+}
+
+#[test]
+fn the_value_that_a_call_works_on_says_which_one_is_nearest() {
+    let part = "fn copied(own: Solid) -> Result<Solid> { Ok(own) }";
+    for (line, message, at) in [
+        (
+            format!(
+                "{part}\nfn made(own: Solid) -> Result<Solid> {{ moved(by: 4mm, copied(own)?) }}"
+            ),
+            "`by` of `moved` is a Move, and this is a Length",
+            "4mm",
+        ),
+        (
+            "fn made() -> EdgeFinder { at(place: 4mm, finder: edges()) }".into(),
+            "`place` of `at` is a Point3, and this is a Length",
+            "4mm",
+        ),
+    ] {
+        let expected = (ErrorCode::TypeMismatch, message.into(), at.into());
+        assert_eq!(told(&line), [expected], "{line}");
+    }
+}
+
+#[test]
+fn a_value_of_a_call_is_checked_once() {
+    let found = told(
+        "fn made() -> FaceFinder { beside(face: { let far: Length = 1deg\nif far > 1mm { faces() } else { faces() } }, finder: 1mm + 2mm) }",
+    );
+    let mut once = found.clone();
+    once.dedup();
+    assert_eq!(found, once);
+    let units = found.iter().filter(|(.., at)| at == "1deg");
+    assert_eq!(units.count(), 1, "{found:#?}");
+}
+
+#[test]
+fn branches_in_branches_are_looked_at_once() {
+    let start = Instant::now();
+    let (before, after) = ("if thin { ".repeat(60), " } else { .Snug }".repeat(60));
+    let found = told(&format!(
+        "fn made(thin: Bool) -> Result<Solid> {{ box(1mm, {before}.Snug{after}, 2mm) }}"
+    ));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].0, ErrorCode::UnnamedArgument);
+    // twice at each level would take longer than anybody waits
+    assert!(start.elapsed() < Duration::from_secs(10));
 }
