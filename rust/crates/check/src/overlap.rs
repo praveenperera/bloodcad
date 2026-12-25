@@ -383,6 +383,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use super::*;
+    use crate::point::axis;
     use crate::report::Answer;
     use crate::test_support::dents::{Deep, wrong};
     use crate::test_support::{Dice, brick, in_file, mesh};
@@ -410,6 +411,46 @@ mod tests {
         for (x, y, want) in cases {
             let copy = brick([x, y, 0.0], [x + 10.0, y + 10.0, 10.0]);
             assert_eq!(share(&cube, &copy), want, "{x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_corner_that_rests_on_a_face_at_a_flat_angle_is_not_in_it() {
+        // both lie askew, as a box straight around what two level ones share is so flat that no ball is looked for
+        let askew = Place::turn(
+            Point::ORIGIN,
+            Point::new(0.6, -0.7, 0.4).unit(),
+            40.0,
+            Point::ORIGIN,
+        );
+        let turned = |faces: &[[Point; 3]], place: &Place| -> Vec<[Point; 3]> {
+            faces.iter().map(|t| t.map(|p| place.point(p))).collect()
+        };
+        let plate = turned(&brick([-30.0, -30.0, -5.0], [30.0, 30.0, 0.0]), &askew);
+        let mut r = Dice(47);
+        for _ in 0..300 {
+            let mut turn = |around: Point| {
+                let degrees = 10.0_f64.powf(r.between(-4.0, 0.0));
+                Place::turn(Point::ORIGIN, around, degrees, Point::ORIGIN)
+            };
+            let (first, second) = (turn(axis(0)), turn(axis(1)));
+            let leaning = turned(&turned(&brick([0.0; 3], [10.0, 7.0, 4.0]), &first), &second);
+            let low = leaning
+                .as_flattened()
+                .iter()
+                .fold(f64::MAX, |low, p| low.min(p.z));
+            let deep = r.between(-1e-9, 1e-9);
+            for (deep, want) in [(deep, false), (0.0, false), (0.01, true)] {
+                let down = axis(2) * -(low + deep);
+                let block: Vec<_> = leaning.iter().map(|t| t.map(|p| p + down)).collect();
+                let mut block = turned(&block, &askew);
+                // the search begins where the first two faces touch, and only some of them are flat on each other
+                for _ in 0..block.len() {
+                    block.rotate_left(1);
+                    assert_eq!(share(&plate, &block), want, "{deep} {block:?}");
+                    assert_eq!(share(&block, &plate), want, "{deep} {block:?}");
+                }
+            }
         }
     }
 

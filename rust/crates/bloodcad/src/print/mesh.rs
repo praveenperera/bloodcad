@@ -4,7 +4,10 @@ use std::f64::consts::PI;
 use std::fmt;
 
 use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{self as kernel, Bounds, Id, Side, Table, V3, find_fold, v3};
+use bloodcad_kernel::{
+    self as kernel, Bounds, Id, JoinedInFile, PlaceOrder, Side, Table, V3, find_fold, join_in_file,
+    v3,
+};
 
 use crate::fault::{Fault, FaultCode, Result};
 use crate::text::{short, spot};
@@ -22,6 +25,11 @@ fn refused(reason: impl Into<String>) -> Fault {
 pub(super) fn has_too_many() -> Fault {
     let reason = format!("it has more than {MOST_TRIANGLES} triangles");
     Fault::new(FaultCode::TooLarge, "mesh", reason)
+}
+
+/// Whether a point is near enough for a file. One that is no number is not
+fn is_in_reach(p: V3) -> bool {
+    [p.x, p.y, p.z].iter().all(|x| x.abs() <= MOST_DISTANCE)
 }
 
 /// The box around points. There has to be one
@@ -46,8 +54,8 @@ fn at_point(p: V3) -> Bounds {
 /// Bodies may touch. Surfaces that cross are not looked for, and a cavity is only tested at one of
 /// its points
 ///
-/// The points are in the order in which the triangles use them. [`kernel::FileMesh`] keeps that of
-/// the solid and refuses a triangle that rounding took away, where this one leaves it out
+/// The points are in the order in which the triangles use them, where [`kernel::FileMesh`] keeps that
+/// of the solid. Both leave out a triangle that rounding takes away
 #[derive(Clone, PartialEq)]
 pub(crate) struct Mesh {
     pub(super) points: Vec<V3>,
@@ -95,12 +103,13 @@ impl Traced {
                 )));
             }
         }
-        let rounded = points
-            .iter()
-            .enumerate()
-            .map(|(i, &p)| single(p, i))
-            .collect::<Result<Vec<V3>>>()?;
-        let (mesh, kept) = Mesh::joined(&rounded, triangles);
+        if let Some(at) = points.iter().position(|&p| !is_in_reach(p)) {
+            let far = short(MOST_DISTANCE);
+            return Err(refused(format!(
+                "point {at} is not a position within {far} mm"
+            )));
+        }
+        let (mesh, kept) = Mesh::joined(points, triangles);
         if mesh.triangles.is_empty() {
             return Err(refused("it has no triangles"));
         }
@@ -119,23 +128,6 @@ impl Traced {
             of: triangles.len(),
         })
     }
-}
-
-fn single(p: V3, at: usize) -> Result<V3> {
-    let is_near = |x: f64| x.abs() <= MOST_DISTANCE;
-    if !(is_near(p.x) && is_near(p.y) && is_near(p.z)) {
-        let far = short(MOST_DISTANCE);
-        return Err(refused(format!(
-            "point {at} is not a position within {far} mm"
-        )));
-    }
-    // adding zero turns negative zero into zero, which is the same position
-    let round = |x: f64| f64::from(x as f32) + 0.0;
-    Ok(v3(round(p.x), round(p.y), round(p.z)))
-}
-
-fn bits(x: f64) -> u32 {
-    (x as f32).to_bits()
 }
 
 /// Which surface each triangle belongs to, by the number of its first triangle
@@ -174,43 +166,16 @@ impl Mesh {
         Ok(Traced::new(points, triangles)?.mesh)
     }
 
-    /// Gives equal positions one number, in the order in which the triangles use them. Gives the
-    /// numbers of the triangles that are left too
+    /// Rounds the points and gives those at one position one number, as every file of a part does. Gives
+    /// the numbers of the triangles that are left too
     fn joined(points: &[V3], triangles: &[[u32; 3]]) -> (Self, Vec<usize>) {
-        let mut spots: Vec<([u32; 3], usize)> = points
-            .iter()
-            .enumerate()
-            .map(|(i, p)| ([bits(p.x), bits(p.y), bits(p.z)], i))
-            .collect();
-        spots.sort_unstable();
-        let mut same: Vec<usize> = (0..points.len()).collect();
-        for pair in spots.windows(2) {
-            let ((a, first), (b, second)) = (pair[0], pair[1]);
-            if a == b {
-                same[second] = same[first];
-            }
-        }
-        let mut numbers: Vec<Option<u32>> = vec![None; points.len()];
-        let mut mesh = Self {
-            points: Vec::new(),
-            triangles: Vec::with_capacity(triangles.len()),
-        };
-        let mut kept = Vec::with_capacity(triangles.len());
-        for (k, t) in triangles.iter().enumerate() {
-            let c = t.map(|p| same[p as usize]);
-            if c[0] == c[1] || c[1] == c[2] || c[2] == c[0] {
-                continue;
-            }
-            kept.push(k);
-            let of_mesh = c.map(|i| {
-                *numbers[i].get_or_insert_with(|| {
-                    mesh.points.push(points[i]);
-                    mesh.points.len() as u32 - 1
-                })
-            });
-            mesh.triangles.push(of_mesh);
-        }
-        (mesh, kept)
+        let (points, triangles) = (points.iter().copied(), triangles.iter().copied());
+        let JoinedInFile {
+            points,
+            triangles,
+            kept,
+        } = join_in_file(points, triangles, PlaceOrder::Used);
+        (Self { points, triangles }, kept)
     }
 
     pub(super) fn corners(&self, t: [u32; 3]) -> [V3; 3] {

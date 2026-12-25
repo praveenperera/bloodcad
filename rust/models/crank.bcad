@@ -1,0 +1,114 @@
+//! A crank that pushes a slider between two rails. All parts lie loose in each other
+
+/// From the middle of the crank to its pin. The slider moves by twice this
+input throw: Length = 15mm in 10mm..=16mm
+/// From pin to pin
+input rod: Length = 50mm in 45mm..=80mm
+/// How high the rails are over the plate
+input rail: Length = 5.6mm in 3mm..=6mm
+/// Gap below each part, and half of it around the pins
+input play: Length = 0.4mm in 0.2mm..=0.6mm
+
+/// Thickness of the plate under everything
+let plate = 5mm
+/// Heights of the crank and the slider, and of the rod that lies on both
+let disc_height = 6mm
+let rod_height = 5mm
+/// Radii of the two pins, and of the post in the middle of the crank
+let pin = 3mm
+let post = 4mm
+/// How far a pin or a post begins inside of the part that carries it, so that both become one body
+let overlap = 1mm
+
+/// How far the plate goes to each side, and beyond the crank and the pin of the slider
+let half_depth = 25mm
+let behind = 30mm
+let beyond = 25mm
+/// The rails begin and end this far to the side, and begin this far beyond the pin of the crank
+let rail_from = 8.3mm
+let rail_to = 14.3mm
+let rail_start = 9mm
+
+/// The slider is this long and wide to each side of its pin
+let half_slider = 12mm
+let slider_side = 8mm
+/// Plastic around the pin of the crank, and around both holes of the rod
+let disc_edge = 5mm
+let rod_end = 6mm
+
+/// Where the crank and the slider start, and where the rod does
+let low = plate + play
+let high = low + disc_height + play
+/// The pins stand out of the rod by half a millimeter
+let pin_top = high + rod_height + 0.5mm
+/// The slider and its pin, with the crank turned toward it
+let far = throw + rod
+
+fn build() -> Result<Design> {
+    // the crank goes around behind its pin, and must not reach the slider when that is nearest
+    let shortest = 2 * throw + disc_edge + half_slider + 0.5mm
+    ensure(rod >= shortest, "the slider would run into the crank. With this throw, the rod needs {shortest} or more")?
+
+    let base = part("base", base()?)?
+    let disc = part("disc", disc()?)?
+    let rod = part("rod", rod_between()?)?
+    let slider = part("slider", slider()?)?
+    // where parts turn or slide on each other, they must not touch
+    let around_pins = play / 2
+    design(
+        parts: [base, disc, rod, slider],
+        fits: [
+            clearance(base, disc, gap: around_pins)?,
+            clearance(disc, rod, gap: around_pins)?,
+            clearance(rod, slider, gap: around_pins)?,
+            clearance(base, slider, gap: min(play, rail_from - slider_side))?,
+        ],
+    )
+}
+
+/// A plate with a post for the crank and two rails for the slider
+fn base() -> Result<Solid> {
+    let end = far + beyond
+    let rails = for side in [-1, 1] {
+        block(from: (throw + rail_start, side * rail_from, plate - overlap), to: (end, side * rail_to, plate + rail))?
+    }
+    block(from: (-behind, -half_depth, 0mm), to: (end, half_depth, plate))?
+        .join(upright(radius: post, x: 0mm, from: plate - overlap, to: plate + rail)?)?
+        .join_all(rails)
+}
+
+/// The crank, with the hole for the post and the pin for the rod
+fn disc() -> Result<Solid> {
+    let hole = upright(radius: post + play / 2, x: 0mm, from: 0mm, to: low + disc_height + 1mm)?
+    upright(radius: throw + disc_edge, x: 0mm, from: low, to: low + disc_height)?
+        .join(upright(radius: pin, x: throw, from: low + overlap, to: pin_top)?)?
+        .cut(hole)
+}
+
+/// The rod, with a hole at each end
+fn rod_between() -> Result<Solid> {
+    let holes = for x in [throw, far] {
+        upright(radius: pin + play / 2, x, from: high - 1mm, to: high + rod_height + 1mm)?
+    }
+    rounded_rectangle(width: rod + 2 * rod_end, height: 2 * rod_end, radius: rod_end)?
+        .extrude(rod_height)?
+        .moved((throw + rod / 2, 0mm, high))?
+        .cut_all(holes)
+}
+
+/// The slider, with its pin
+fn slider() -> Result<Solid> {
+    block(from: (far - half_slider, -slider_side, low), to: (far + half_slider, slider_side, low + disc_height))?
+        .join(upright(radius: pin, x: far, from: low + overlap, to: pin_top)?)
+}
+
+/// A block between two opposite corners
+fn block(from: Point3, to: Point3) -> Result<Solid> {
+    let size = to - from
+    box(width: size.x.abs(), depth: size.y.abs(), height: size.z.abs(), center: from + size / 2)
+}
+
+/// A pin or a hole between two heights, on the line from the crank to the slider
+fn upright(radius: Length, x: Length, from: Length, to: Length) -> Result<Solid> {
+    cylinder(radius, height: to - from, at: (x, 0mm, from))
+}

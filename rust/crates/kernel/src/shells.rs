@@ -19,7 +19,6 @@ use crate::chosen::ChosenFaces;
 use crate::error::{ShapeError, ShapeErrorKind};
 use crate::field::error::{FieldError, FieldErrorKind, ThinSpot};
 use crate::field::grid::Grid;
-use crate::file_mesh::FileMesh;
 use crate::ids::{Table, Triangle};
 use crate::offset::{LayerEffort, LayerPlace, LayerUse, OffsetError};
 use crate::solid::{Shell, Solid};
@@ -275,7 +274,9 @@ impl Solid {
     fn if_built(&self, made: Result<Self, OffsetError>) -> Result<Option<Self>, OffsetError> {
         match made {
             // a grid does not help if the part itself is what a file cannot hold
-            Ok(solid) => Ok((solid.fits_file() || !self.fits_file()).then_some(solid)),
+            Ok(solid) => Ok((solid.keeps_every_triangle_in_file()
+                || !self.keeps_every_triangle_in_file())
+            .then_some(solid)),
             Err(OffsetError::NoExactWall(_) | OffsetError::TooLarge) => Ok(None),
             // the steps of the exact way can also fail in the kernel
             Err(OffsetError::Shape(e))
@@ -285,11 +286,6 @@ impl Solid {
             }
             Err(e) => Err(e),
         }
-    }
-
-    /// Whether the numbers of an STL file keep the surface closed and free of crossings
-    fn fits_file(&self) -> bool {
-        FileMesh::new([self]).is_ok()
     }
 
     /// Builds what the exact way does, with the far side of the layer from a grid
@@ -318,7 +314,7 @@ impl Solid {
                 ..grid
             };
             match reach.build(self, kept, what, moved) {
-                Ok(made) if made.solid.fits_file() => return Ok(made),
+                Ok(made) if made.solid.keeps_every_triangle_in_file() => return Ok(made),
                 Ok(_) => {}
                 Err(e) if e.is_tangled() => worst = e,
                 Err(e) => return Err(e),

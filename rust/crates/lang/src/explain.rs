@@ -194,8 +194,8 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let ring: Loop = circle(radius: width)",
             "let ring: Loop = circle(radius: width)?",
         ),
-        Code::UnreadFailure => (
-            "A name or a field has the Result of a step, or a value with one in it, and nothing reads it. So nobody would hear of a fault. Write `?` behind the step, or begin the name with `_` where a fault does not matter.",
+        Code::MustBeUsed => (
+            "A name or a field has the Result of a step, a fit or a requirement, or a value with one in it, and nothing looks at it: no line reads it, or `list.len()` only counts it, or a `_` in a `match` takes it with all others. So nobody would hear of a fault, or of a part that does not hold what the model asks. Write `?` behind the step, and hand fits and requirements to `design`. A name that begins with `_` says that it does not matter, and in a `match` an arm `Err(_) => ..`.",
             "let ring = circle(radius: width)",
             "let ring = circle(radius: width)?",
         ),
@@ -240,7 +240,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let ring = circle(radius: 6mm)?",
         ),
         Code::UnnamedArgument => (
-            "More than one parameter could take this value, so it needs a name. A name can be left out for the first value of a call, for a variable that is named like its parameter, and for a value whose type only one parameter has.",
+            "More than one parameter could take this value, so it needs a name. A name can be left out for the first value of a call, for a variable that is named like its parameter, and for a value that only one parameter could take, also as an `Option`, a `Number` or a `Drawing`.",
             "let plate = rectangle(20mm, 10mm)?",
             "let plate = rectangle(width: 20mm, height: 10mm)?",
         ),
@@ -258,6 +258,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "Nothing reads this name. Often another one was meant, or a `let` in a loop was meant to change a value outside, which only `with` does. The model still runs.",
             "let half = width / 2",
             "let _half = width / 2",
+        ),
+        Code::UnansweredFailure => (
+            "A step failed while the model ran, and no line that ran answered it: the `?` behind it stands in a branch that was not taken, in a loop without rounds, or behind another element of its list. The files are written all the same. Write `?` where the step is, look at it with `match`, or give it a name that begins with `_` where a failure does not matter. `dbg` shows a failure, and answers nothing.",
+            "let ring = circle(radius: 0mm)\nlet size = if width > 1m { ring?.area() } else { 1mm2 }\ndbg(size)",
+            "let ring = circle(radius: 0mm)\nlet size = match ring { Ok(ring) => ring.area(), Err(_) => 1mm2 }\ndbg(size)",
         ),
         Code::UnknownSize => (
             "The command gives a size that the model has no input for. The hint has the nearest one, or all of them.",
@@ -293,6 +298,16 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "The list has no element at this place, or the shape no side with this number. Both count from 0.",
             "let sizes = [1mm, 2mm]\nlet last = sizes[2]",
             "let sizes = [1mm, 2mm]\nlet last = sizes.last().or(0mm)",
+        ),
+        Code::NothingBetween => (
+            "`clamp` gives the value within two ends, and here the low end is above the high one. Either answer would break one of the two limits, so the run ends.",
+            "let low = 5mm\nlet high = 2mm\nlet size = clamp(3mm, low, high)",
+            "let low = 2mm\nlet high = 5mm\nlet size = clamp(3mm, low, high)",
+        ),
+        Code::LostRequirement => (
+            "The model made a fit or a requirement about parts of the design, and the design did not get it, as with one element of a list that is left out. So the files would look as if it held. Hand it to `design`, or give it a name that begins with `_` where it does not have to hold.",
+            "struct Lid { part: Part, limits: List<Requirement> }\nfn lid() -> Result<Lid> {\n    let own = part(\"lid\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?\n    Lid(part: own, limits: [volume_at_most(own, 9cm3)?, volume_at_least(own, 0.1cm3)?])\n}\nfn build() -> Result<Design> {\n    let lid = lid()?\n    design(parts: [lid.part], requirements: [lid.limits[0]])\n}",
+            "struct Lid { part: Part, limits: List<Requirement> }\nfn lid() -> Result<Lid> {\n    let own = part(\"lid\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?\n    Lid(part: own, limits: [volume_at_most(own, 9cm3)?, volume_at_least(own, 0.1cm3)?])\n}\nfn build() -> Result<Design> {\n    let lid = lid()?\n    design(parts: [lid.part], requirements: lid.limits)\n}",
         ),
         Code::Refused => (
             "An `ensure` of the model did not hold, or it gave a `fault` of its own. The text says what the author of the model asks for.",

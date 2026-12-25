@@ -115,22 +115,30 @@ Inputs (declared sizes with ranges) + Printer
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge
 - The digest covers each field by its value and never by the text of the code, so new names in the code change none. A new field
-  does not compile until it is part of the digest. A digest that has to change gets another mark at its start
+  does not compile until it is part of the digest. An option that came later is written only when
+  somebody sets it, so that older designs keep theirs. A digest that has to change gets another mark at its start
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
   at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
+- A relief narrows the first layer before anything is judged, so checks, pictures, files and requirements are about the part that
+  prints. Its step is no overhang, as the layer spreads over it again. It takes the outline through the middle of the layer, as a
+  slicer does, so a bevel or a round foot loses no more than an upright wall. Blood takes only what lies flat on the bed, and measures
+  thin walls before the relief
 - `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
   looked for in the solid as it was made, since rounding tilts flat faces
-- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings, and whether bodies in one
-  file share material: that of the kernel and that of `check`. Both have to pass, and neither excuses the other. The report of
-  `check` is taken apart field by field, so a new field does not compile until `verify` uses it or leaves it out by name. Gaps,
-  fits, slides, sizes, volume and mass are the engine's own answers, and `check` stays a second opinion on them
+- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings, and whether bodies share
+  material, in one file and between the files of the bodies of one part: that of the kernel and that of `check`. Both have to
+  pass, and neither excuses the other. The report of `check` is taken apart field by field, so a new field does not compile until
+  `verify` uses it or leaves it out by name. Gaps, fits, slides, sizes, volume and mass are the engine's own answers, and
+  `check` stays a second opinion on them
 - This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `bloodcad-check` over the
   files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
   itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood
+- Bodies may share a film that rounding in the files makes. Whether what they share is thicker somewhere has three answers:
+  a ball that fits, none that fits, or not known. What is not known is refused like an overlap
 - The checks are those of the Blood packages with the same limits, in `checks`. They judge the whole design in one go, so one
   run shows all faults. A plate layout that only an export makes is checked before the first file is written
 - Every answer gives its assumptions. No years of service from a static strength

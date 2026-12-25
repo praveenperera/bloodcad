@@ -665,7 +665,7 @@ fn a_name_whose_value_cannot_be_read_says_nothing_more() {
 #[test]
 fn a_short_name_is_not_taken_for_another_word() {
     // each is two letters away from a call, and none of them was meant
-    for call in ["hull(1mm)", "knob(1mm)", "a.hull()"] {
+    for call in ["husk(1mm)", "knob(1mm)", "a.husk()"] {
         let told = errors(&format!("dbg({call})"));
         let [(Code::UnknownCall, hint)] = &told[..] else {
             panic!("`{call}` gives one unknown call: {told:?}");
@@ -747,4 +747,54 @@ fn a_case_behind_an_unknown_value_says_nothing_of_its_own() {
     let told = errors("dbg(square(2mm)?.fit(.Diamond, true))");
     let codes: Vec<Code> = told.iter().map(|(code, _)| *code).collect();
     assert_eq!(codes, [Code::UnknownCall], "{told:?}");
+}
+
+#[test]
+fn a_function_that_hides_a_call_of_the_language_is_told_as_the_cause() {
+    let told = |function: &str, line: &str| {
+        let text =
+            model(line).replace("fn f(x: Length)", &format!("{function}\n\nfn f(x: Length)"));
+        let source = Source::new("example.bcad", text);
+        let checked = check_only(&source);
+        let mut errors = checked.problems.iter();
+        let error = errors
+            .find(|own| own.severity == Severity::Error)
+            .expect("the call is refused");
+        assert!(errors.all(|own| own.severity != Severity::Error), "{line}");
+        assert_eq!(source.slice(error.notes[0].span), "size", "{line}");
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("for the `size` of the language, give the function of the model another name"),
+            "{line}"
+        );
+        (error.code.text(), source.slice(error.span).to_string())
+    };
+    for (function, line) in [
+        (
+            "fn size() -> Length { 1mm }",
+            "dbg((a.bounds().size(), size()))",
+        ),
+        (
+            "fn size(x: Length) -> Length { x }",
+            "dbg((a.bounds().size(), size(1mm)))",
+        ),
+        (
+            "fn size() -> Length { 1mm }",
+            "dbg((a.bounds().size, size()))",
+        ),
+    ] {
+        assert_eq!(told(function, line), ("type_mismatch", "a.bounds()".into()));
+    }
+
+    // without a dot, the names tell which one was meant
+    let text = model("dbg(sphere(radius: 1mm, center: place)?)").replace(
+        "fn f(x: Length)",
+        "fn sphere(wide: Length) -> Result<Text> { \"{wide}\" }\n\nfn f(x: Length)",
+    );
+    let found = errors_of(text);
+    assert_eq!(found.len(), 2, "one for each call of `sphere`: {found:?}");
+    for (code, hint) in found {
+        assert_eq!(code.text(), "unknown_argument");
+        assert!(hint.contains("another name"), "{hint}");
+    }
 }

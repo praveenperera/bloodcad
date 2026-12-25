@@ -3,6 +3,8 @@
 mod falls;
 mod grips;
 mod inlays;
+mod landings;
+mod open_grips;
 mod textures;
 mod wires;
 
@@ -11,9 +13,9 @@ use std::f64::consts::PI;
 use bloodcad_check::{Limits, read_bytes};
 use bloodcad_kernel::trig::{cos, hypot, sin, sin_cos};
 use bloodcad_kernel::{
-    Affine2, DetailError, DetailErrorKind, Direction, Drawing, FileMesh, Path, Profile,
-    RingOptions, RoundOptions, ShapeError, Solid, Tolerance, V2, V3, cone, cylinder, revolve,
-    sphere, v2, v3,
+    Affine, Affine2, DetailError, DetailErrorKind, Direction, Drawing, FileMesh, ORIGIN, Path,
+    Profile, RingOptions, RoundOptions, ShapeError, Solid, Tolerance, V2, V3, cone, cylinder,
+    revolve, sphere, v2, v3,
 };
 
 use crate::dice::Dice;
@@ -65,11 +67,17 @@ pub enum SkinRun {
     Fall,
     /// Lines of a drawing on a wall
     Wire,
+    /// A drawing that falls onto a part with several surfaces over each other
+    Landing,
+    /// A grip that goes out over the end of a part
+    OpenGrip,
+    /// A hole through a thin wall around a small radius
+    Small,
 }
 
 impl SkinRun {
     /// All of them
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Wall(Host::Tube),
         Self::Wall(Host::Funnel),
         Self::Wall(Host::Shell),
@@ -78,6 +86,9 @@ impl SkinRun {
         Self::Inlay,
         Self::Fall,
         Self::Wire,
+        Self::Landing,
+        Self::OpenGrip,
+        Self::Small,
     ];
 
     /// The word for it on the command line
@@ -88,6 +99,9 @@ impl SkinRun {
             Self::Inlay => "inlay",
             Self::Fall => "fall",
             Self::Wire => "wire",
+            Self::Landing => "landing",
+            Self::OpenGrip => "open-grip",
+            Self::Small => "small",
         }
     }
 
@@ -99,6 +113,9 @@ impl SkinRun {
             Self::Inlay => inlays::inlay_judge(seed),
             Self::Fall => falls::fall_judge(seed),
             Self::Wire => wires::wire_judge(seed),
+            Self::Landing => landings::landing_judge(seed),
+            Self::OpenGrip => open_grips::open_judge(seed),
+            Self::Small => small_judge(seed),
         }
     }
 }
@@ -125,6 +142,8 @@ pub struct Wall {
     reach: f64,
     /// The radius of the arc of a bulge
     tube: f64,
+    /// How large the wall is next to a usual one. Its facets are off by as much less
+    size: f64,
 }
 
 /// What happens to a wall
@@ -210,6 +229,7 @@ fn bulge(d: &mut Dice) -> Result<Wall, ShapeError> {
         thickness,
         reach,
         tube,
+        size: 1.0,
     })
 }
 
@@ -292,7 +312,29 @@ impl Wall {
             thickness,
             reach,
             tube: radius,
+            size: 1.0,
         })
+    }
+
+    /// The same wall in another size, together with its facets
+    fn sized(self, size: f64) -> Result<Self, ShapeError> {
+        let m = Affine::scale(size, size, size, ORIGIN);
+        Ok(Self {
+            part: self.part.moved(m)?,
+            at: m.point(self.at),
+            radius: size * self.radius,
+            thickness: size * self.thickness,
+            reach: size * self.reach,
+            tube: size * self.tube,
+            size: size * self.size,
+            ..self
+        })
+    }
+
+    /// The tolerance that made the facets of the wall
+    fn tolerance(&self) -> Result<Tolerance, ShapeError> {
+        // the usual one is 0.01 mm and 8 degrees
+        Tolerance::new(0.01 * self.size, 8.0)
     }
 
     /// What stands over 1 mm² of the drawing on a bulge, `y` above the place, up to a height
@@ -371,7 +413,7 @@ impl Wall {
     pub fn with(&self, shape: &Drawing, work: SkinWork) -> Result<Solid, DetailError> {
         let areas = shape.profiles();
         let on = self.part.skin_at(self.at, self.up)?;
-        let fine = Tolerance::STANDARD;
+        let fine = self.tolerance()?;
         match work {
             SkinWork::Raise(h) => self.part.raised(areas, &on, h, fine),
             SkinWork::Engrave(h) => self.part.engraved(areas, &on, h, fine),
@@ -422,13 +464,13 @@ pub struct SkinVerdict {
 }
 
 /// Whether facets of a drawing may meet, where two areas are this close or two edges leave a corner
-/// side by side
-fn is_too_close(shape: &Drawing) -> bool {
+/// side by side. `size` is that of the wall next to a usual one
+fn is_too_close(shape: &Drawing, size: f64) -> bool {
     let areas = shape.profiles();
     let has_sharp_corner = areas
         .iter()
         .any(|p| p.corners().iter().any(|c| c.turn.abs() > 175.0));
-    has_sharp_corner || nearest_areas(shape).is_ok_and(|gap| gap < 0.02)
+    has_sharp_corner || nearest_areas(shape).is_ok_and(|gap| gap < 0.02 * size)
 }
 
 /// The gap between the two areas of a drawing that lie nearest to each other
@@ -506,7 +548,7 @@ fn side_off(wall: &Wall, shape: &Drawing, height: f64, solid: &Solid) -> Option<
 /// Puts a random drawing on a random wall, and judges what it adds or takes
 fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
     let mut v = SkinVerdict::default();
-    let case = match SkinCase::new(host, seed) {
+    let mut case = match SkinCase::new(host, seed) {
         Ok(case) => case,
         Err(Unbuilt::NoWall(e)) => {
             v.faults.push(format!("the wall fails with {e}"));
@@ -514,46 +556,77 @@ fn skin_judge(host: Host, seed: u64) -> SkinVerdict {
         }
         Err(Unbuilt::Undrawn | Unbuilt::Unmoved) => return v,
     };
-    let SkinCase {
-        wall,
-        shape,
-        depth,
-        dice: mut d,
-    } = case;
+    let work = match case.dice.pick(3) {
+        0 => SkinWork::Raise(case.depth),
+        1 => SkinWork::Engrave(case.depth),
+        _ => SkinWork::Pierce,
+    };
+    wall_judge(&case.wall, &case.shape, work)
+}
+
+/// Cuts a random drawing through a small wall
+///
+/// All of a wall gets smaller together with its facets, so every case works that works in the usual
+/// size, but for drawings whose points come too close to cut between them
+fn small_judge(seed: u64) -> SkinVerdict {
+    let mut d = Dice::new(seed);
+    let host = Host::ALL[d.row(Host::ALL.len())];
+    // from 0.2 mm on
+    let size = d.between(0.05, 0.25);
+    let small = SkinCase::new(host, seed).ok().and_then(|case| {
+        let shape = case.shape.moved(Affine2::scale(size, size)).ok()?;
+        Some((case.wall.sized(size).ok()?, shape))
+    });
+    match small {
+        Some((wall, shape)) => wall_judge(&wall, &shape, SkinWork::Pierce),
+        None => SkinVerdict::default(),
+    }
+}
+
+/// Judges what a detail adds to a wall or takes from it
+fn wall_judge(wall: &Wall, shape: &Drawing, work: SkinWork) -> SkinVerdict {
+    let mut v = SkinVerdict::default();
     // the height over the face where the drawing ends
-    let (work, height) = match d.pick(3) {
-        0 => (SkinWork::Raise(depth), depth),
-        1 => (SkinWork::Engrave(depth), -depth),
-        _ => (SkinWork::Pierce, -wall.thickness),
+    let height = match work {
+        SkinWork::Raise(high) => high,
+        SkinWork::Engrave(deep) => -deep,
+        SkinWork::Pierce => -wall.thickness,
     };
     let what = format!(
         "{work:?} on a radius of {}, side {}, lean {}",
         wall.radius, wall.side, wall.lean
     );
-    let solid = match wall.with(&shape, work) {
+    let solid = match wall.with(shape, work) {
         Ok(solid) => solid,
         Err(e) => {
             v.refused = Some(e);
-            if e.kind != DetailErrorKind::AreasMeet || !is_too_close(&shape) {
+            let is_right = match e.kind {
+                DetailErrorKind::AreasMeet => is_too_close(shape, wall.size),
+                // cuts keep 0.0002 mm away from the points of a drawing
+                DetailErrorKind::TooFine => wall.size < 1.0,
+                _ => false,
+            };
+            if !is_right {
                 v.faults.push(format!("{what} fails: {e}"));
             }
             return v;
         }
     };
     let taken = (solid.volume() - wall.part.volume()).abs();
-    let Ok(wanted) = wall.space(&shape, height) else {
+    let Ok(wanted) = wall.space(shape, height) else {
         return v;
     };
     // two faces, each off by a chord of 0.01 mm at most, and the facets of round walls
     let bent = |radius: f64| 1.0 + height.abs() / radius;
-    let slack = 0.022 * shape.area() * bent(wall.radius) * bent(wall.tube)
-        + 0.012 * height.abs() * shape.edge_length();
+    let slack = wall.size
+        * (0.022 * shape.area() * bent(wall.radius) * bent(wall.tube)
+            + 0.012 * height.abs() * shape.edge_length());
     if (taken - wanted).abs() > slack {
         v.faults
             .push(format!("{what} has {taken} mm3 and not {wanted}"));
     }
-    match side_off(&wall, &shape, height, &solid) {
-        Some((off, at)) if off > SIDE_SLACK => v
+    match side_off(wall, shape, height, &solid) {
+        Some((off, at)) if off > SIDE_SLACK * wall.size => v
             .faults
             .push(format!("{what} has a side that is {off} mm off at {at:?}")),
         Some(_) => {}

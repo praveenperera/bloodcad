@@ -260,9 +260,9 @@ impl<B: Both> Search<B> {
             return Contact::Ball;
         }
         if line.is_crossing {
-            self.begins.push(line.at(0.5));
-        } else {
-            self.touch.get_or_insert(line.at(0.5));
+            self.begins.extend(line.shared_by(s, t));
+        } else if self.touch.is_none() {
+            self.touch = line.shared_by(s, t);
         }
         Contact::Touch
     }
@@ -461,6 +461,20 @@ impl Line {
 
     fn at(&self, part: f64) -> Point {
         self.from.along(self.way, part)
+    }
+
+    /// A place that is on both faces, if there is one
+    ///
+    /// Where a corner rests on a face at a flat angle, the line of both planes goes past it. A corner that is 0.000000001 mm
+    /// off a face with a slope of 1 in 1000 is 0.000001 mm from that line, and from there the faces around the corner look like
+    /// those of a dent. The nearest place of the other face, which is that corner, is then on both
+    fn shared_by(&self, t: &Triangle, u: &Triangle) -> Option<Point> {
+        let is_shared = |p: &Point| t.distance2(*p) <= ON * ON && u.distance2(*p) <= ON * ON;
+        let p = self.at(0.5);
+        let on_second = u.nearest(p);
+        [p, on_second, t.nearest(p), t.nearest(on_second)]
+            .into_iter()
+            .find(is_shared)
     }
 
     /// The middles of balls of a radius that touch both faces beside the line

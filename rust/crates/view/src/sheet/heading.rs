@@ -78,12 +78,15 @@ fn entries(s: &Scene, views: &[View]) -> Vec<Entry> {
         list.extend(cavities(p));
     }
 
-    let hanging = s.parts.iter().filter_map(|p| p.overhang);
-    let hanging = hanging.reduce(|a, b| Overhang {
-        limit: b.limit,
-        area: a.area + b.area,
-    });
-    if let Some(Overhang { limit, area }) = hanging {
+    // parts with the same limit share an entry
+    let mut hanging: Vec<Overhang> = Vec::new();
+    for own in s.parts.iter().filter_map(|p| p.overhang) {
+        match hanging.iter_mut().find(|h| h.limit == own.limit) {
+            Some(same) => same.area += own.area,
+            None => hanging.push(own),
+        }
+    }
+    for Overhang { limit, area } in hanging {
         let text = format!(
             "overhang past {} degrees: {} mm2",
             short(limit),
@@ -128,7 +131,8 @@ fn cavities(p: &Part) -> Vec<Entry> {
     list
 }
 
-/// The text in lines of at most so many letters, broken at spaces
+/// The text in lines of at most so many letters, broken at spaces, and within a word that is longer
+/// than a line
 fn wrapped(text: &str, most: usize) -> Vec<String> {
     let letters = |text: &str| text.chars().count();
     let mut lines = Vec::new();
@@ -140,7 +144,14 @@ fn wrapped(text: &str, most: usize) -> Vec<String> {
         if !line.is_empty() {
             line.push(' ');
         }
-        line.push_str(word);
+        let mut rest = word;
+        while let Some((at, _)) = rest.char_indices().nth(most) {
+            // a word this long starts a line of its own
+            let (first, next) = rest.split_at(at);
+            lines.push(first.to_owned());
+            rest = next;
+        }
+        line.push_str(rest);
     }
     lines.push(line);
     lines
@@ -250,10 +261,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_breaks_at_spaces_and_only_there() {
+    fn text_breaks_at_spaces_and_in_words_longer_than_a_line() {
         assert_eq!(wrapped("a bc def", 4), ["a bc", "def"]);
         assert_eq!(wrapped("a bc def", 8), ["a bc def"]);
-        assert_eq!(wrapped("abcdefgh i", 4), ["abcdefgh", "i"]);
+        assert_eq!(wrapped("abcdefgh i", 4), ["abcd", "efgh", "i"]);
+        assert_eq!(wrapped("a \u{e9}bcdef g", 4), ["a", "\u{e9}bcd", "ef g"]);
+        assert_eq!(wrapped("abcd", 4), ["abcd"]);
         assert_eq!(wrapped("", 4), [""]);
     }
 }

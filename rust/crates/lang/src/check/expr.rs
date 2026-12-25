@@ -3,21 +3,22 @@
 use std::rc::Rc;
 
 use super::fit::listed_hint;
-use super::{Checked, Checker, Faults, IfUnread, Steps, Told, Typed, article};
+use super::{Checked, Checker, Faults, Steps, Told, Typed, article};
+use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::caller_printer;
 use crate::kinds::{
     AnyCode, Code, Element, Elements, Kind, KindId, Record as RecordValue, Variant, each,
     of_element, of_kind,
 };
-use crate::machine::{Flow, GrowingList, Machine, Raised, Real, Stop, halt};
+use crate::machine::{Flow, GrowingList, Machine, Raised, Real, halt};
 use crate::nearest::nearest;
 use crate::place::{Place, Variable, alone, misplaced, record};
 use crate::source::Span;
 use crate::syntax::{
     Argument, Binding, Block, Expr, ExprKind, For, Name, Series, Statement, Target,
 };
-use crate::types::Type;
+use crate::types::{MustUse, Type};
 
 /// `if done { return x }` before the rest of a function, one inside of the other
 const MOST_EARLY_ENDS: u32 = 60;
@@ -345,7 +346,7 @@ impl Checker<'_> {
         let printed = is_dbg(expr);
         let problem = match ty {
             Type::Nothing => return false,
-            _ if matches!(ty, Type::Result(_)) || printed && ty.can_hold_failure() => {
+            _ if matches!(ty, Type::Result(_)) || printed && ty.holds(MustUse::Failure) => {
                 let hint = if printed {
                     "write `?` behind the step in it, as in `dbg(step()?)`, so that the function ends with the fault"
                 } else if matches!(self.body.faults, Faults::NotAllowed(..)) {
@@ -363,7 +364,11 @@ impl Checker<'_> {
             }
             _ if printed => return false,
             _ => {
-                let hint = "nothing changes a value after it is made. Give the new one a name with `let`, or write it in the last line";
+                let hint = if ty.holds(MustUse::Ask) {
+                    "a fit goes into `design(.., fits: [..])`, and a requirement into `design(.., requirements: [..])`"
+                } else {
+                    "nothing changes a value after it is made. Give the new one a name with `let`, or write it in the last line"
+                };
                 Diagnostic::new(
                     ErrorCode::UnusedValue,
                     expr.span,
@@ -398,15 +403,11 @@ impl Checker<'_> {
         };
         match target {
             Target::Name(name) => {
-                self.keep(name, value, steps, IfUnread::Tell);
+                self.keep(name, value, steps);
             }
             Target::Parts(names, place) => {
                 let parts = self.parts_of(&value.ty, names.len(), *place, span);
-                let whole = Name {
-                    text: "_".into(),
-                    span: *place,
-                };
-                let from = self.keep(&whole, value, steps, IfUnread::Nothing).code();
+                let from = self.keep_hidden(value, steps).code();
                 match parts {
                     Err(Told) => {
                         steps.broken = true;
@@ -414,11 +415,13 @@ impl Checker<'_> {
                     }
                     Ok(parts) => {
                         for (name, (ty, part)) in names.iter().zip(parts) {
-                            if &*name.text == "_" {
-                                continue;
-                            }
                             let code = part(from.clone());
-                            self.keep(name, Typed { ty, code }, steps, IfUnread::Tell);
+                            if !name.is_nothing() {
+                                self.keep(name, Typed { ty, code }, steps);
+                            } else if ty.must_use().is_some() {
+                                let code = code.map(|code| given_up(&ty, code, name.span));
+                                steps.drop_value(code);
+                            }
                         }
                     }
                 }
@@ -515,7 +518,7 @@ impl Checker<'_> {
                 left,
                 right,
             } => return self.binary(*operator, *sign, left, right, span),
-            ExprKind::Try(value) => return self.question_mark(value, want, span),
+            ExprKind::Try { value, sign } => return self.question_mark(value, want, *sign),
             ExprKind::If {
                 condition,
                 then,
@@ -595,7 +598,7 @@ impl Checker<'_> {
         let code = code.map(|fault| {
             of_kind!(want.kind(), K => K::any(Code::new(move |machine: &mut Machine| {
                 let fault = fault.run(machine)?;
-                Err(Box::new(Stop::Fail(fault)))
+                Err(fault.into_stop())
             })))
         });
         Ok(Typed {
@@ -605,6 +608,12 @@ impl Checker<'_> {
     }
 
     fn name(&mut self, name: &Name, want: Option<&Type>) -> Checked {
+        if name.is_nothing() {
+            let problem = Diagnostic::new(ErrorCode::UnknownName, name.span, "`_` has no value");
+            return Err(
+                self.tell(problem.hint("`_` throws a value away, give it a name to use it"))
+            );
+        }
         if let Some(at) = self
             .body
             .locals
@@ -620,17 +629,17 @@ impl Checker<'_> {
             });
         }
         if let Some((ty, code)) = self.registry.constant_named(&name.text)
-            && !self.globals.contains_key(&name.text)
+            && !self.globals.contains(&name.text)
         {
             return Ok(Typed {
                 ty: ty.clone(),
                 code: Some(code.clone()),
             });
         }
-        if self.globals.contains_key(&name.text) || &*name.text == "printer" {
+        if self.globals.contains(&name.text) || &*name.text == "printer" {
             self.reads(&name.text, name.span)?;
         }
-        if self.globals.contains_key(&name.text) {
+        if self.globals.contains(&name.text) {
             let ready = self.global_item(&name.text, name.span, true)?;
             self.needs(ready.calls, &name.text, name.span)?;
             return Ok(Typed {
@@ -677,7 +686,8 @@ impl Checker<'_> {
             .iter()
             .rev()
             .map(|own| Rc::clone(&own.name))
-            .chain(self.globals.keys().cloned())
+            .chain(self.globals.names().cloned())
+            .filter(|name| &**name != "_")
             .collect();
         let mut known: Vec<&str> = known.iter().map(|name| &**name).collect();
         for constant in self
@@ -690,7 +700,7 @@ impl Checker<'_> {
         }
         let found = nearest(own, known).map(str::to_string);
         let is_function =
-            self.functions.contains_key(&name.text) || self.registry.named(own).next().is_some();
+            self.functions.contains(&name.text) || self.registry.named(own).next().is_some();
         let hint = match own {
             _ if is_function => format!("`{own}` is a function: write `{own}(..)`"),
             "pi" | "PI" => {
@@ -719,13 +729,9 @@ impl Checker<'_> {
         )
     }
 
-    fn question_mark(&mut self, value: &Expr, want: Option<&Type>, span: Span) -> Checked {
+    fn question_mark(&mut self, value: &Expr, want: Option<&Type>, sign: Span) -> Checked {
         let hint = want.map(|want| want.clone().result());
         let result = self.expr(value, hint.as_ref())?;
-        let sign = Span {
-            start: span.end.saturating_sub(1),
-            end: span.end,
-        };
         let Type::Result(inner) = &result.ty else {
             if let Type::Option(_) = result.ty {
                 let problem = Diagnostic::new(
@@ -1204,7 +1210,7 @@ impl Checker<'_> {
         match value {
             Ok(value) => {
                 let ty = value.ty.clone();
-                Ok((ty, self.keep(name, value, around, IfUnread::Tell)))
+                Ok((ty, self.keep(name, value, around)))
             }
             Err(told) => {
                 self.declare_broken(name);
@@ -1440,7 +1446,7 @@ fn handed_on(result: &Typed, ty: &Type) -> Typed {
         of_kind!(ty.kind(), K => K::any(Code::new(move |machine: &mut Machine| {
             let value = code.run(machine)?;
             if value.tag == Variant::ERR {
-                return Err(Box::new(Stop::Fail(value.only()?)));
+                return Err(value.only::<Raised>()?.into_stop());
             }
             value.only::<K>()
         })))

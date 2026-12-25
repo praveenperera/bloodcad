@@ -1,6 +1,7 @@
 //! A drawing as cells of ink and paper, and what a round line leaves of them
 
-use super::super::error::DetailErrorKind;
+use super::super::error::{DetailError, DetailErrorKind};
+use crate::budget::{Limit, step};
 use crate::curve::by_place;
 use crate::region::{Region, encloses, polygon_area};
 use crate::vector::{V2, v2};
@@ -83,22 +84,25 @@ struct Step {
 
 /// Fills all cells of the same kind that hang together with the first one, over their four sides
 ///
-/// `take` tells whether a cell belongs to them, and is asked only until it says yes
+/// `take` tells whether a cell belongs to them, and is asked only until it says yes. Fails when the
+/// budget is used up
 fn flood(
     first: usize,
     open: &mut Vec<usize>,
     picture: &Picture,
     mut take: impl FnMut(usize) -> bool,
-) {
+) -> Result<(), Limit> {
     open.push(first);
     while let Some(i) = open.pop() {
+        step(1)?;
         open.extend(picture.beside(i).filter(|&k| take(k)));
     }
+    Ok(())
 }
 
 impl Picture {
     /// Fills the cells whose middle lies inside of each loop
-    pub(super) fn of(regions: &[Region], least_stroke: f64) -> Result<Self, DetailErrorKind> {
+    pub(super) fn of(regions: &[Region], least_stroke: f64) -> Result<Self, DetailError> {
         // the round line is a cell narrower, since it can miss up to one between two edges
         let cell = least_stroke / (LINE_CELLS + 1) as f64;
         let mut low = v2(f64::INFINITY, f64::INFINITY);
@@ -112,7 +116,7 @@ impl Picture {
         let borders = 2.0 * BORDER as f64;
         let fits = (across + borders) * (up + borders) <= MOST_CELLS;
         if !fits {
-            return Err(DetailErrorKind::TooFine);
+            return Err(DetailErrorKind::TooFine.into());
         }
         // the outline comes first, and its holes follow
         let colors = [Color::Ink]
@@ -138,6 +142,7 @@ impl Picture {
                 .iter()
                 .map(|&p| (p - low) * (1.0 / cell) + border)
                 .collect();
+            step(picture.edges.iter().map(|e| e.points.len()).sum())?;
             // the last one that goes around it is the innermost
             let outer = picture
                 .edges
@@ -147,7 +152,7 @@ impl Picture {
                 .map_or(OUTSIDE, |e| e.inner);
             let inner = picture.colors.len() as Area;
             picture.colors.push(color);
-            picture.fill(&points, inner);
+            picture.fill(&points, inner)?;
             picture.edges.push(Edge {
                 points,
                 inner,
@@ -158,13 +163,14 @@ impl Picture {
     }
 
     /// Gives the cells inside a loop a number. The points are in cells
-    fn fill(&mut self, points: &[V2], number: Area) {
+    fn fill(&mut self, points: &[V2], number: Area) -> Result<(), Limit> {
         // where each row of cells crosses the line
         let mut crossings: Vec<Vec<f64>> = vec![Vec::new(); self.height];
         for (i, &a) in points.iter().enumerate() {
             let b = points[(i + 1) % points.len()];
             let first = (a.y.min(b.y) - 0.5).floor() as usize;
             let last = (a.y.max(b.y) - 0.5).ceil() as usize;
+            step(last - first)?;
             for (row, crossings) in crossings.iter_mut().enumerate().take(last + 1).skip(first) {
                 let y = row as f64 + 0.5;
                 if (a.y > y) != (b.y > y) {
@@ -174,12 +180,14 @@ impl Picture {
         }
         let rows = self.areas.chunks_exact_mut(self.width);
         for (cells, mut crossings) in rows.zip(crossings) {
+            step(1 + crossings.len())?;
             crossings.sort_by(by_place);
             for [from, to] in crossings.as_chunks::<2>().0 {
                 let (from, to) = ((from - 0.5).ceil() as usize, (to - 0.5).ceil() as usize);
                 cells[from..to.max(from)].fill(number);
             }
         }
+        Ok(())
     }
 
     fn color_at(&self, i: usize) -> Color {
@@ -199,26 +207,26 @@ impl Picture {
     }
 
     /// Whether every stroke, or every gap, stays whole when a round line fills it
-    pub(super) fn survives(&self, color: Color) -> bool {
+    pub(super) fn survives(&self, color: Color) -> Result<bool, Limit> {
         let own: Vec<bool> = self
             .areas
             .iter()
             .map(|&a| self.colors[a as usize] == color)
             .collect();
         // where the middle of the line can go, the line fills everything around it
-        let left = opposite(&self.eroded(&opposite(&self.eroded(&own))));
+        let left = opposite(&self.eroded(&opposite(&self.eroded(&own)?))?);
         let lost = own.iter().zip(&left).filter(|&(&o, &l)| o && !l).count();
         let inked = (0..own.len())
             .filter(|&i| self.color_at(i) == Color::Ink)
             .count();
-        lost as f64 <= MOST_LOST * inked as f64
-            && self.stays_whole(&left, color)
-            && self.stays_apart(&left, color)
-            && self.loses_no_piece(&left, color)
+        Ok(lost as f64 <= MOST_LOST * inked as f64
+            && self.stays_whole(&left, color)?
+            && self.stays_apart(&left, color)?
+            && self.loses_no_piece(&left, color)?)
     }
 
     /// Whether the line leaves exactly one piece of each area
-    fn stays_whole(&self, left: &[bool], color: Color) -> bool {
+    fn stays_whole(&self, left: &[bool], color: Color) -> Result<bool, Limit> {
         let mut pieces = vec![0_u32; self.colors.len()];
         let mut is_open = left.to_vec();
         let mut open = Vec::new();
@@ -233,14 +241,14 @@ impl Picture {
                 let takes = is_open[k] && self.areas[k] == area;
                 is_open[k] &= !takes;
                 takes
-            });
+            })?;
         }
         let own = self.colors.iter().zip(&pieces);
-        own.into_iter().all(|(&c, &n)| c != color || n == 1)
+        Ok(own.into_iter().all(|(&c, &n)| c != color || n == 1))
     }
 
     /// Whether the areas on both sides of a stroke or gap stay apart where the line leaves nothing
-    fn stays_apart(&self, left: &[bool], color: Color) -> bool {
+    fn stays_apart(&self, left: &[bool], color: Color) -> Result<bool, Limit> {
         let mut is_open = opposite(left);
         let mut open = Vec::new();
         for first in 0..is_open.len() {
@@ -264,46 +272,52 @@ impl Picture {
                     look(k);
                 }
                 takes
-            });
+            })?;
             if meets {
-                return false;
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 
     /// Whether no lost piece is too long
     ///
     /// It walks along the edges, because a piece can be thinner than a cell. Its two sides are twice
     /// as long as it
-    fn loses_no_piece(&self, left: &[bool], color: Color) -> bool {
+    fn loses_no_piece(&self, left: &[bool], color: Color) -> Result<bool, Limit> {
         let most = 2.0 * color.longest_loss();
-        self.edges.iter().all(|e| {
+        for e in &self.edges {
             let is_inner = self.colors[e.inner as usize] == color;
             let area = if is_inner { e.inner } else { e.outer };
-            let steps = self.steps_along(e, left, area);
+            let steps = self.steps_along(e, left, area)?;
             let Some(start) = steps.iter().rposition(|s| s.is_near) else {
-                return false;
+                return Ok(false);
             };
             let mut lost = 0.0;
-            steps[start..].iter().chain(&steps[..start]).all(|s| {
+            let holds = steps[start..].iter().chain(&steps[..start]).all(|s| {
                 lost = if s.is_near { 0.0 } else { lost + s.length };
                 lost <= most
-            })
-        })
+            });
+            if !holds {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
-    fn steps_along(&self, e: &Edge, left: &[bool], area: Area) -> Vec<Step> {
+    fn steps_along(&self, e: &Edge, left: &[bool], area: Area) -> Result<Vec<Step>, Limit> {
         let mut steps = Vec::new();
         for (i, &a) in e.points.iter().enumerate() {
             let way = e.points[(i + 1) % e.points.len()] - a;
             let count = way.len().ceil().max(1.0);
+            // each looks at the cells around it
+            step(BESIDE * BESIDE * count as usize)?;
             steps.extend((0..count as usize).map(|k| Step {
                 length: way.len() / count,
                 is_near: self.is_left_near(left, area, a + way * ((k as f64 + 0.5) / count)),
             }));
         }
-        steps
+        Ok(steps)
     }
 
     /// Whether a cell of an area is left next to a place on its edge
@@ -318,7 +332,7 @@ impl Picture {
 
     /// Keeps the marked cells that have a marked circle as wide as the line around them. Beyond the
     /// picture nothing changes
-    fn eroded(&self, marked: &[bool]) -> Vec<bool> {
+    fn eroded(&self, marked: &[bool]) -> Result<Vec<bool>, Limit> {
         const R: usize = LINE_CELLS / 2;
         // half the width of the circle in each row
         let half: [usize; R + 1] = std::array::from_fn(|dy| {
@@ -329,6 +343,7 @@ impl Picture {
         });
         let mut out = marked.to_vec();
         for i in 0..marked.len() {
+            step(1)?;
             // an empty cell empties the circle around it, but most lie among other empty ones
             if marked[i] || self.beside(i).all(|k| !marked[k]) {
                 continue;
@@ -341,7 +356,7 @@ impl Picture {
                 out[row + from..=row + to].fill(false);
             }
         }
-        out
+        Ok(out)
     }
 }
 
