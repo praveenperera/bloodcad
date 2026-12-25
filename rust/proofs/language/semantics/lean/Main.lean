@@ -1,4 +1,5 @@
 import Semantics
+import Dice
 
 /-!
 Writes programs with what the core says about them, for the real checker and the real machine to agree with
@@ -8,19 +9,6 @@ cannot fail stands somewhere, and the core refuses them
 -/
 
 open Semantics
-
-/-- Random numbers that are the same every time -/
-abbrev Dice := StateM UInt64
-
-def next : Dice Nat := do
-  let s := (← get) + 0x9e3779b97f4a7c15
-  set s
-  let x := (s ^^^ (s >>> 30)) * 0xbf58476d1ce4e5b9
-  let x := (x ^^^ (x >>> 27)) * 0x94d049bb133111eb
-  return (x ^^^ (x >>> 31)).toNat
-def below (n : Nat) : Dice Nat := return (← next) % n
-def onceIn (n : Nat) : Dice Bool := return (← below n) = 0
-def pick [Inhabited α] (l : List α) : Dice α := return l.getD (← below l.length) default
 
 /-- `Result<Result<..>>` is left out. The checker takes the first `Ok` in the place of such a value for the outer one, and refuses more than the core -/
 def inResult : Ty → Ty
@@ -153,7 +141,7 @@ def Semantics.Expr.text (calls : Nat) : Expr → Nat → String
   | .less a b, d => s!"({a.text calls d} < {b.text calls d})"
   | .ite c a b, d => s!"(if {c.text calls d} \{ {a.text calls d} } else \{ {b.text calls d} })"
   | .bind a b, d => s!"\{ let v{d} = {a.text calls d}; {b.text calls (d + 1)} }"
-  | .say a b, d => s!"\{ let _said = dbg({a.text calls d}); {b.text calls d} }"
+  | .say a b, d => s!"\{ let _ = dbg({a.text calls d}); {b.text calls d} }"
   | .least a k, d => s!"least({a.text calls d}, \"e{k}\")"
   | .ok a, d => s!"Ok({a.text calls d})"
   | .try_ a, d => s!"({a.text calls d})?"
@@ -193,9 +181,9 @@ def program (name : String) (most : Option Nat) : Dice (Option String) := do
   if lines.any (·.length > 1000) || isLong then return none
   let count := ds.length
   let functions := (ds.reverse.zip (List.range count)).map fun (d, i) => d.text i
-  -- the call in `build` takes a step of its own
-  let head := s!"//# case {name} steps={steps + 1}\n" ++ String.join (lines.map fun l => s!"//# says {l}\n")
-  let build := s!"fn build() -> Result<Design> \{\n    let _all = dbg(f{count - 1}(v0: {x}, v1: {y}))\n    Err(fault(\"end\"))\n}\n"
+  -- `build` and the call in it take a step each
+  let head := s!"//# case {name} steps={steps + 2}\n" ++ String.join (lines.map fun l => s!"//# says {l}\n")
+  let build := s!"fn build() -> Result<Design> \{\n    let _ = dbg(f{count - 1}(v0: {x}, v1: {y}))\n    Err(fault(\"end\"))\n}\n"
   let least := "fn least(n: Int, k: Text) -> Result<Int> {\n    ensure(n >= 3, k)?\n    n\n}\n"
   return some (head ++ "//! A program\n\n" ++ "\n".intercalate ([least] ++ functions ++ [build]))
 

@@ -4,7 +4,7 @@ import Semantics.Sound
 Where a failure can get lost
 
 The checker asks that something reads each value that can hold a failure. That is not enough by itself: a read can stand on a way that does
-not run, and `.len()` reads a list without handing on what is in it. `careful` says what is missing. In careful code each failure that was
+not run, and `.first()` reads a list without handing on all that is in it. `careful` says what is missing. In careful code each failure that was
 made is inside of the value, or `dbg` said it, or a `match` took it by naming `Err`. The examples at the end are code that the checker
 accepts and that is not careful, one for each way to lose a failure
 -/
@@ -56,15 +56,15 @@ def Expr.sure (i : Nat) : Expr → Bool
   | .fold a s _ => a.sure i || s.sure i
   | .call .. => false
 
-/-- The stricter rule: every way reads a value that can hold a failure, and only a list without them is counted or gives its first element.
+/-- The stricter rule: every way reads a value that can hold a failure, and only a list without them gives its first element.
 Calls are left out, as a function that ends with one failure drops the others that it has -/
 def careful (sigs : List Sig) (can : Bool) : Expr → List Ty → Bool
   | .int _, _ | .bool _, _ | .var _, _ => true
   | .add a b, g | .less a b, g | .pair a b, g | .say a b, g => careful sigs can a g && careful sigs can b g
   | .ite c a b, g => careful sigs can c g && careful sigs can a g && careful sigs can b g
   | .bind a b, g => careful sigs can a g && (infer sigs can a g).all fun t => (!t.fails || b.sure 0) && careful sigs can b (t :: g)
-  | .least a _, g | .ok a, g | .try_ a, g => careful sigs can a g
-  | .first a, g | .count a, g => careful sigs can a g && (infer sigs can a g).all fun t => !t.fails
+  | .least a _, g | .ok a, g | .try_ a, g | .count a, g => careful sigs can a g
+  | .first a, g => careful sigs can a g && (infer sigs can a g).all fun t => !t.fails
   | .onRes a b c, g | .onOpt a b c, g =>
     careful sigs can a g && careful sigs can c g && match infer sigs can a g with
       | some (.res t) | some (.opt t) => (!t.fails || b.sure 0) && careful sigs can b (t :: g)
@@ -446,12 +446,15 @@ theorem nothing_lost {sigs fns} (hf : Fns sigs fns) (can : Bool) : ∀ (x : Expr
     simp only [infer] at ht
     split at ht
     · rename_i u h1
-      simp only [careful, h1, Option.all_some, Bool.and_eq_true, Bool.not_eq_true'] at hc
-      refine (Shows.andThen (safe h1 he) (iha _ _ _ hc.1 h1 he) (later := fun _ => False) fun x hx => ?_).fewer fun _ h => .inl h
-      refine (Shows.andThen (can := can) (.asList hx) .asList (later := fun _ => False) fun l hl => .value ?_).fewer fun _ h => h
-      rintro k (⟨w, hw, hk⟩ | h)
-      · simp [no_faults _ _ (hl w hw) hc.2] at hk
-      · exact h.elim
+      split at ht
+      · simp at ht
+      · rename_i hf
+        simp only [careful] at hc
+        refine (Shows.andThen (safe h1 he) (iha _ _ _ hc h1 he) (later := fun _ => False) fun x hx => ?_).fewer fun _ h => .inl h
+        refine (Shows.andThen (can := can) (.asList hx) .asList (later := fun _ => False) fun l hl => .value ?_).fewer fun _ h => h
+        rintro k (⟨w, hw, hk⟩ | h)
+        · simp [no_faults _ _ (hl w hw) (by simpa using hf)] at hk
+        · exact h.elim
     · simp at ht
   | each a b iha ihb =>
     intro g e t hc ht he
@@ -524,15 +527,14 @@ example : lost (.bind (.least (.int 0) 1) (.ite (.bool false) (.try_ (.var 0)) (
 example : lost (.bind (.least (.int 0) 1) (.onOpt (.first (.pair (.int 1) (.int 2))) (.int 1) (.try_ (.var 0)))) = true := by decide
 /-- `let r = least(0, ..); let l = for i in 0..0 { r? }; l.len()`: it stands in a loop without a round -/
 example : lost (.bind (.least (.int 0) 1) (.count (.upTo (.int 0) (.try_ (.var 1))))) = true := by decide
-/-- `[least(0, ..), least(0, ..)].len()`: a count hands nothing on -/
-example : lost (.count (.pair (.least (.int 0) 1) (.least (.int 0) 2))) = true := by decide
+/-- `[least(0, ..), least(0, ..)].len()` would be another one. The checker refuses it by its type -/
+example : infer [] true (.count (.pair (.least (.int 0) 1) (.least (.int 0) 2))) [] = none := by decide
 /-- `match [least(3, ..), least(0, ..)].first() { Some(r) => r?, None => 0 }`: one place hands the others not on -/
 example : lost (.onOpt (.first (.pair (.least (.int 3) 1) (.least (.int 0) 2))) (.try_ (.var 0)) (.int 0)) = true := by decide
 /-- None of them is careful -/
 example : [(.bind (.least (.int 0) 1) (.ite (.bool false) (.try_ (.var 0)) (.int 1)) : Expr),
     .bind (.least (.int 0) 1) (.onOpt (.first (.pair (.int 1) (.int 2))) (.int 1) (.try_ (.var 0))),
     .bind (.least (.int 0) 1) (.count (.upTo (.int 0) (.try_ (.var 1)))),
-    .count (.pair (.least (.int 0) 1) (.least (.int 0) 2)),
     .onOpt (.first (.pair (.least (.int 3) 1) (.least (.int 0) 2))) (.try_ (.var 0)) (.int 0)].all
       (fun x => !careful [] true x []) = true := by decide
 /-- `match least(0, ..) { Ok(x) => x, Err(_) => 0 }` is careful, as it names what it leaves out -/

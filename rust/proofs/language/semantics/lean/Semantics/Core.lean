@@ -139,7 +139,8 @@ def infer (sigs : List Sig) (can : Bool) : Expr → List Ty → Option Ty
     | _ => none
   | .count a, g =>
     match infer sigs can a g with
-    | some (.list _) => some .int
+    -- a count tells nothing of the failures in what it counts
+    | some (.list t) => if t.fails then none else some .int
     | _ => none
   | .each a b, g =>
     match infer sigs can a g with

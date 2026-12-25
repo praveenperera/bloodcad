@@ -276,9 +276,12 @@ theorem sound {sigs fns} (hf : Fns sigs fns) (can : Bool) : ∀ (x : Expr) (g : 
   | count a iha =>
     intro g e t h he
     simp only [infer] at h
-    split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
-    rename_i u h1; subst h
-    exact .andThen (iha g e _ h1 he) fun x hx => .andThen (.asList hx) fun l _ => .value trivial
+    split at h
+    · rename_i u h1
+      split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
+      subst h
+      exact .andThen (iha g e _ h1 he) fun x hx => .andThen (.asList hx) fun l _ => .value trivial
+    · simp at h
   | each a b iha ihb =>
     intro g e t h he
     simp only [infer] at h

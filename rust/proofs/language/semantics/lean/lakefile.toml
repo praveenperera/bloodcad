@@ -15,3 +15,10 @@ name = "Audit"
 [[lean_exe]]
 name = "programs"
 root = "Main"
+
+[[lean_lib]]
+name = "Dice"
+
+[[lean_exe]]
+name = "marks"
+root = "Marks"
