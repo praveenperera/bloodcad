@@ -211,6 +211,71 @@ fn a_design_refuses_what_does_not_go_together() {
 }
 
 #[test]
+fn a_part_has_bodies_with_names_of_their_own() {
+    let white = Filament::new(1, "PLA white", Color::rgb(255, 255, 255)).unwrap();
+    let body = |name| Body::new(name, &block(40.0, 20.0, 3.0), &white);
+    let sign = |bodies| Part::of_bodies("sign", bodies).unwrap_err();
+    let none = sign(vec![]);
+    assert_eq!(
+        (none.code, none.to_string().as_str()),
+        (
+            FaultCode::BadCount,
+            "sign: a part has at least one body [bad_count]"
+        )
+    );
+    let same = sign(vec![body("a").unwrap(), body("a").unwrap()]);
+    assert_eq!(
+        (same.code, same.to_string().as_str()),
+        (
+            FaultCode::NameTaken,
+            "sign: two of its bodies are called \"a\" [name_taken]"
+        )
+    );
+    let strange = body("The plate").unwrap_err();
+    assert_eq!(strange.code, FaultCode::BadName);
+    assert!(strange.to_string().contains("The plate"), "{strange}");
+}
+
+/// Why there is no design of a sign in white and red with a blue stand in the slot of the red
+fn taken_slot() -> bloodcad::Fault {
+    let ink = |slot, name, [r, g, b]: [u8; 3]| Filament::new(slot, name, Color::rgb(r, g, b));
+    let white = ink(1, "PLA white", [255, 255, 255]).unwrap();
+    let red = ink(2, "PLA red", [200, 20, 20]).unwrap();
+    let blue = ink(2, "PETG blue", [0, 0, 255]).unwrap();
+    let body = |name, ink| Body::new(name, &block(4.0, 10.0, 0.4), ink).unwrap();
+    let sign = Part::of_bodies("sign", vec![body("plate", &white), body("letters", &red)]);
+    let stand = Part::new("stand", &block(20.0, 20.0, 5.0)).unwrap();
+    let parts = vec![sign.unwrap(), stand.with_filament(&blue)];
+    Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap_err()
+}
+
+#[test]
+fn a_slot_stands_for_one_filament_in_all_of_a_design() {
+    let refused = taken_slot();
+    assert_eq!(
+        (refused.code, refused.subject.as_str()),
+        (FaultCode::BadSlot, "part stand")
+    );
+    assert!(refused.reason.starts_with("slot 2 has another name"));
+}
+
+#[test]
+#[ignore = "the refusal names neither the earlier part nor one of the two filaments"]
+fn a_slot_that_is_taken_is_refused_with_both_parts_and_their_filaments() {
+    let told = taken_slot().to_string();
+    for words in [
+        "stand",
+        "sign",
+        "PETG blue",
+        "#0000FF",
+        "PLA red",
+        "#C81414",
+    ] {
+        assert!(told.contains(words), "no {words} in {told}");
+    }
+}
+
+#[test]
 fn a_length_needs_so_many_pieces() {
     let printer = Printer::unmeasured();
     let pins = Joint::Pins(Pins {

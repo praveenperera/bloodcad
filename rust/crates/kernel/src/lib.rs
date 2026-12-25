@@ -57,6 +57,7 @@ mod offset;
 mod order;
 mod paint;
 mod path;
+mod pattern;
 mod pick;
 mod pipe;
 mod placement;
@@ -188,6 +189,7 @@ pub use path::{
     Arrival, Chain, ChainPen, Corner, CornerCut, EllipseOptions, Loop, Path, RectanglePosition,
     SmoothOptions, polyside_inner_radius, toward,
 };
+pub use pattern::{CopyCircle, CopyRow};
 pub use pick::FaceReach;
 pub use pipe::{PipeArm, PipeOptions, branched_pipe, rounded_branched_pipe};
 pub use placement::{Placement, PlacementError};

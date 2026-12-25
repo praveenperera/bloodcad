@@ -37,7 +37,7 @@ fn the_page_shows_a_right_model() {
 
 #[test]
 fn the_models_are_right() {
-    for (folder, least) in [("models", 13), ("models/ladder", 47)] {
+    for (folder, least) in [("models", 15), ("models/ladder", 47)] {
         let path = format!("{}/../../{folder}", env!("CARGO_MANIFEST_DIR"));
         let mut models = 0;
         for entry in std::fs::read_dir(path).expect("the models") {

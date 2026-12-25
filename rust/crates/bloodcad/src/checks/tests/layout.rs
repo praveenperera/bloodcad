@@ -113,6 +113,22 @@ fn the_layout_that_the_design_gets_leaves_room() {
     assert_eq!(gaps.len(), 1);
     assert_is(&gaps[0], Subject::PlateGap, Passed, 5.0);
     assert_eq!(found(all), []);
+
+    // also for brims of every width
+    let wide = |name: &str, brim| {
+        let flat = cube(40.0, 40.0, 2.0, v3(20.0, 20.0, 1.0));
+        part(name, &flat).with_brim(brim).unwrap()
+    };
+    let brims = [
+        wide("a", Brim::Width(mm(5.0))),
+        wide("b", Brim::Width(mm(20.0))),
+        wide("c", Brim::Auto),
+        wide("d", Brim::Width(mm(2.0))),
+    ];
+    let gaps = of(Subject::PlateGap, answers(brims.to_vec()));
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(outcome(&gaps[0]), Some(Passed), "{}", gaps[0]);
+    assert!(number(&gaps[0]) >= least(&gaps[0]), "{}", gaps[0]);
 }
 
 #[test]
