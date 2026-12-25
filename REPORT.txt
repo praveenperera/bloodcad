@@ -1,0 +1,148 @@
+THE REST OF THE SDK IN THE LANGUAGE
+
+SHA to merge: 376e1d7ccd5ee2cc6ec005392443b5d351b27f9f (branch cloud/bind-rest, the commit below this one)
+Most of it is on master already: 51f65bb8 merged this branch at 9be6616a. What is left to merge are the merges of master and
+two lines in docs/language.md, which put the funnel and the screw into the table of the models.
+It contains base/lang, the newest origin/try/lang (9067fe7b) and origin/master (7cc5c5d2).
+
+
+1. WHERE THE TWO BINDINGS DIFFERED
+
+The tests of the other branch now run against the names and options of base/lang. Each compares the solid of a program
+with the solid of the SDK, bit for bit. All results are the same. The two bindings differed in what they refuse and in
+what they hand out:
+
+- Springs. The other binding made the solid inside of `compression_spring`, `extension_spring` and `torsion_spring`, so a
+  spring whose solid fails had no lengths either, and every question about a length paid for the solid. base/lang gives a
+  `Spring`, and `solid()?` is a step of its own. The SDK has it so (`wind()` gives a `Spring`, `Spring::solid` a
+  `Result`), so base/lang is right. What `wind` refuses, such as coils that touch, both refuse at the same call
+- `loft([])`. The other one had a name of its own, `solid_loft`, so an empty list was the fault `EmptyList`. In base/lang
+  `loft` goes through sections or through wires, so the checker asks which list is meant. With
+  `let none: List<Section> = []` the fault of the SDK comes as before. Both are right, nothing passes in silence
+- Values without a name. base/lang asks for `on:` of `extrude_shaped`, `leave:` of `wire_tangent_arc`, `radius:` of `wire_bent`,
+  `bore:` of `pipe_arm`, `wall:` of `pipe` and `angle:` of `draft`, which the other one took bare. The other one asked for the
+  names of `size_at`, `from:` and `to:` where base/lang does not. Kept as in base/lang
+- Looking into options. `match` worked on a `LoftCourse` or a `SweepWall` of the other binding, and does not in base/lang,
+  where they are closed values. A model makes them and has no reason to ask them, so the one test of it was left out
+
+No call and no option of the other binding is without a counterpart. All fields of `LoftOptions`, `SweepOptions`,
+`ExtrudeOptions`, `PunchOptions`, `ThreadOptions` and `RidgeOptions` are there.
+
+
+2. WHAT WAS CARRIED OVER, FILE BY FILE (from cloud/bind-shapes-ready, none of its bindings)
+
+- crates/lang/tests/language/exact.rs, leaning.rs, springs.rs, threads.rs: the same names
+- its sweeps.rs is paths.rs here, as base/lang has a sweeps.rs with other tests
+- models/funnel.bcad and models/screw.bcad, their Rust twins crates/models/src/{funnel,screw}.rs and src/bin/{funnel,screw}.rs,
+  the two tests in crates/models/tests/models.rs, the two comparisons at random sizes in crates/cli/tests/reference.rs, the
+  list in crates/lang/tests/language/docs.rs and the links in docs/language.md. Only the funnel had to change, to
+  `loft([section(..)])`
+
+
+3. WHAT IS NEW IN THE LANGUAGE (20 calls and the type FreeSkin, a commit per group)
+
+- `join_all(drawings)`, `drawing.join_all(others)`, `drawing.cut_all(others)`: crates/lang/src/sdk.rs, tests in joined.rs
+- `path.on_skin(skin)`, `outline.on_skin(skin)`, `skin.bend()`: sdk/details.rs, tests in lines_on_faces.rs
+- `surface.skin_at(along, up, height)`, `surface.whole_skin(height)`, `size()` and `spot()` of a `FreeSkin`,
+  `solid.raised_free_texture(..)`, `solid.engraved_free_texture(..)`, `textured.skew()`: sdk/textures.rs and a row in kinds.rs,
+  tests in free_textures.rs
+- `direction.x()`, `.y()`, `.z()`, `font.has(character)`, and `color()`, `material()` and `triangle_count()` of a part of a mesh
+  file: sdk.rs and sdk/imports.rs, tests in told.rs
+
+Each has a line in docs/language.md, and `bloodcad calls` lists it, which the tests check. `bloodcad explain` explains codes
+of faults and no calls. The new calls bring no new code. Every call that can fail has a caught refusal.
+The others cannot fail in the SDK, so there is none to catch: `bend`, the three shares of a direction, `size`, `spot`,
+`skew`, and `color`, `material` and `triangle_count`.
+What is not known stays a `None`: a cylinder has no `bend`, an STL file no color and no material.
+
+
+4. DECISIONS
+
+- `font.has` takes a text, as the language has no single characters. A text of none or of several is the fault `BadCount`,
+  so it never says yes about a word of which it looked at one letter
+- `skew` is a call and no field like `cell` beside it, as the fields are in host.rs, which is not among the files of this
+  piece. It reads the same in a model: `textured.skew`
+- The height of a place on a free surface has to be written, as in the SDK. A default of 0mm would take the wrong side of a
+  wall in silence
+- crates/lang/src/sdk.rs was changed, although the brief names the folder sdk/. It is the root of the same tables
+- Three lines left crates/lang/tests/language/habits.rs. They asked for a hint about `cut_all` and `join_all` of
+  drawings, and those calls work now
+- crates/lang/tests/language/asks.rs: one expectation changed (19a90ae5), as 4458268e shows the arm that leaves a requirement out.
+  The owner of the checker has made the same repair since (9067fe7b), so nothing of it is left in the difference to master
+- docs/language.md has a table of the models on master now, so the funnel and the screw have their lines there
+- The four commits with new calls were pushed once in a garbled state, where they did not build one by one. They were made anew
+  and replaced on cloud/bind-rest with a force push (e2712647 became 427ce38c). Nobody else had worked on that branch
+- try/lang was merged at the start already, and not only at the end: base/lang at 7cd5fb3e failed six of its own tests
+
+
+5. LEFT OUT, AND WHY
+
+Others write it now
+- `Motion`, `Approach`, `Rest`, `Play`, `Stop`, `play_along`, `play_around`, `.motion()` of gears, planets and step drives: motion
+- `PlanetarySet::check`: a check of motion
+- `Sides` and options of fits: fits (cloud/fits)
+- `Painted`, `Solid::painted`, `ScannedPart::painted`, `StepBody::painted`, `Body::filament`, `Printer::with_bed`: parts and their
+  filaments (cloud/parts)
+- `Printer::first_layer_spread`, `Part::with_body_gap`, `Part::with_relief`, `Relief`: options of parts. They are on master since
+  today, without bindings
+- `Limits`, `Exceptions`, `Report`, `Answer`, `Verdict`, `Subject`, `Budget`: limits of the checks and of a run
+Needs a change in the checker
+- `ScannedPart::slot`: a second call named `slot` takes away the hint that `slot(length: .., width: ..)` gets, since the checker
+  gives hints on arguments only where a name has one call
+- `HeightMap::from_formula`, `FreeSurface::along`, `Wire::along`: a function is no value in the language. `for` makes the list for
+  `height_map`, `surface_through` and `wire_through`
+- `FreePatch::meeting`: the same, and nothing stands in for it
+The program that runs a model does it
+- `write_obj`, `write_stl_text`, `write_step`, `StepAssembly`, `WrittenStep`, `save`, `File`, `Project`, `Pictures`, `Verified::*`, `Refused::pieces`: a
+  model writes no files
+- `Printer::with_gap`, `with_hole_allowance`, `values`, `defaults`, `unmeasured`: the printer belongs to who runs the model
+- `Design::with_name`, `with_inputs`, `printer`, `digest`, `files_in`: set or asked by the run
+There is a way already
+- `Unrolled::turn_length`, `place`, `point`: the same calls of its `skin()`
+- `Solid::voxel_repair`: `voxel_repaired` of a part of a file
+- `Grip::ending`, `Inlay::with_lip`, `with_gap`, `Resize::and_x` and its like: named options of the one call
+- `Sampling::across`: `cell` is the one way to say it
+- `Solid::surface_count`: `summary()` has the bodies
+No use for who designs a part
+- `Move::is_rigid`, `ToothLean::mirrored`, `ToothLean::hand`, getters of `Seam` and `Part`: a model knows what it has written
+- `Font::bytes`, `Solid::kernel`: the inside of the engine
+- `Fault::measured`, `required`, `place`, `hints`: a program answers by `code`, and people read the rest in the message. A
+  quantity of any dimension has no type in the language either
+
+
+6. FAULTS FOUND
+
+- crates/lang/src/check/call.rs, the hints for `cut_all` and `join_all` of drawings and loops (`other_shape`, the three branches
+  with `is_flat` and `are_flat`) cannot come up any more, as the calls work. They can go. Not done, as it is the checker
+- crates/cli/tests/command.rs:633, `the_formatter_replaces_a_file_whole_or_not_at_all` fails for root, who may write into a
+  folder without rights. For any other user it passes. The code is right, only the test does not say so
+- crates/bloodcad/src/print/tests/save.rs:405, `a_failed_or_interrupted_save_loses_nothing`: the same
+- Nothing was found wrong in Blood or in the results of the SDK
+
+
+7. WHAT WAS RUN, on 376e1d7c unless a line says otherwise
+
+GitHub: the workflow Rust on master 7cc5c5d2 (run 51688868475), which has all of this work but the two lines of docs, passed in
+all five parts. The run of cloud/bind-rest-ready itself (51683173330) was cancelled while it waited in the queue, and since
+ede8d11e the workflow runs for master and pull requests alone.
+
+On this machine:
+
+- `cargo fmt --check`: no difference
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: no warning
+- bloodcad-lang: 258 passed, 0 failed, 0 ignored (251 of them the tests of the language)
+- bloodcad-models: 13 passed, 0 failed, 0 ignored
+- bloodcad-cli: 80 passed, 1 failed, 0 ignored. The one is the test of the formatter from part 6, as this machine works as root.
+  As another user it passed, on the build of 7d027a5b
+- On 7d027a5b, before the last merge of master: the engine (the workspace without stress, lang and cli) with 2708 passed, 1 failed,
+  13 ignored, where the one is the test of `save` from part 6, which passed as another user, and bloodcad-stress with 193
+  passed, 0 failed, 2 ignored
+- On ac72f915: bloodcad-trig and bloodcad-units for x86_64-unknown-linux-musl, 16 passed, 0 failed, 0 ignored
+- Each of the four commits with new calls compiles by itself, with its tests (`cargo check --tests`). Their tests ran together,
+  and not commit by commit
+- Not run here: the engine and bloodcad-stress on the last merge of master, which GitHub ran on master
+
+8. STILL OPEN
+
+- The functions that only branches have, such as sketches (try/curves), rows and grids (try/topology) and joints
+  (try/mechanisms), are not on master, so nothing here binds them
