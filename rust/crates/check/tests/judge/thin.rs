@@ -962,3 +962,230 @@ fn what_a_slot_leaves_of_two_faces_is_still_a_wall() {
     let deep = 0.1 * (43.0 * PI / 180.0).tan();
     expect_thin(&grooved_and_slotted(deep), 3.05 - deep);
 }
+
+#[test]
+fn multi_solid_part_still_finds_thin_walls_in_each_solid() {
+    // a disjoint second solid must not cause `is_free` to reject a solid's own groove or pocket wall
+    let far_block = block([10.0; 3], [100.0, 0.0, 0.0]);
+    for (name, thin_part, want) in [
+        ("grooved", grooved(0.3), 0.3),
+        (
+            "pocket",
+            // 3 mm plate with a 90-degree vertical-walled pocket leaving a 0.3 mm floor
+            plate(
+                &[vec![
+                    [0.0, 0.0],
+                    [20.0, 0.0],
+                    [20.0, 3.0],
+                    [15.0, 3.0],
+                    [15.0, 0.3],
+                    [5.0, 0.3],
+                    [5.0, 3.0],
+                    [0.0, 3.0],
+                ]],
+                [0.0, 12.0],
+            ),
+            0.3,
+        ),
+    ] {
+        let said = told(
+            &[("a", thin_part), ("b", far_block.clone())] as &Parts,
+            "part a + b\nwall min 1\n",
+        );
+        assert!(
+            said.contains("FAIL") && said.contains(&format!("a wall is only {want} mm")),
+            "{name}: {said}"
+        );
+    }
+
+    // when a second solid actually backs the groove floor at a joint, that wall is no longer in the open
+    let backing = block([40.0, 5.0, 20.0], [0.0, -5.0, 0.0]);
+    let said = told(
+        &[("a", grooved(0.3)), ("b", backing)] as &Parts,
+        "part a + b\nwall min 1\n",
+    );
+    assert!(
+        said.contains("????") && !said.contains("a wall is only 0.3 mm"),
+        "joined backing should not report an open 0.3 mm wall: {said}"
+    );
+}
+
+#[test]
+fn thick_slowly_tapering_wedges_are_still_found() {
+    // 1:20 wedges thicker than 3 mm must not be missed by `is_nothing_between` in `face_to_face`
+    for (long, high) in [(80.0, 4.0), (160.0, 8.0)] {
+        let w = wedge(long, high);
+        for limit in [0.5, 1.9, 3.9] {
+            for turn in TURNS {
+                let shape = turned(&w, turn);
+                let found = thinnest(&shape, limit);
+                assert!(
+                    found.is_some_and(|t| t <= 0.001),
+                    "wedge({long}, {high}) limit {limit} turn {turn:?}: {found:?}"
+                );
+            }
+        }
+    }
+
+    // a slowly sloping V-groove (1:20, fall < SLOW) whose floor rises from 0.0 to 4.0 mm
+    // over 80 mm must also be caught even though `way` at `ASIDE` is > NEAR thick
+    let points = [
+        [0.0, 0.0, 0.0],
+        [80.0, 0.0, 0.0],
+        [80.0, 20.0, 0.0],
+        [0.0, 20.0, 0.0],
+        [0.0, 0.0, 5.0],
+        [80.0, 0.0, 5.0],
+        [80.0, 20.0, 5.0],
+        [0.0, 20.0, 5.0],
+        [0.0, 7.0, 5.0],
+        [80.0, 7.0, 5.0],
+        [80.0, 13.0, 5.0],
+        [0.0, 13.0, 5.0],
+        [0.0, 10.0, 0.00005],
+        [80.0, 10.0, 4.0],
+    ];
+    let corners = [
+        [0, 3, 2],
+        [0, 2, 1],
+        [0, 1, 5],
+        [0, 5, 4],
+        [2, 3, 7],
+        [2, 7, 6],
+        [4, 5, 9],
+        [4, 9, 8],
+        [11, 10, 6],
+        [11, 6, 7],
+        [8, 9, 13],
+        [8, 13, 12],
+        [12, 13, 10],
+        [12, 10, 11],
+        [0, 4, 8],
+        [0, 8, 12],
+        [0, 12, 3],
+        [3, 12, 11],
+        [3, 11, 7],
+        [1, 9, 5],
+        [1, 13, 9],
+        [1, 2, 13],
+        [2, 10, 13],
+        [2, 6, 10],
+    ];
+    let groove = faces(&points, &corners);
+    for limit in [0.5, 1.9, 3.9] {
+        let found = thinnest(&groove, limit);
+        assert!(
+            found.is_some_and(|t| t <= 0.001),
+            "slow zero-thickness groove limit {limit}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn sloping_groove_edge_to_face_is_found_accurately() {
+    // a groove whose floor slopes from `low` to 4.0 mm exercises `along_line` where `way.thick != exact.thick`
+    let sloping = |low: f64| {
+        let p = |x, y, z| [x, y, z];
+        let points = [
+            p(0.0, 0.0, 0.0),
+            p(40.0, 0.0, 0.0),
+            p(40.0, 20.0, 0.0),
+            p(0.0, 20.0, 0.0),
+            p(0.0, 0.0, 5.0),
+            p(40.0, 0.0, 5.0),
+            p(40.0, 20.0, 5.0),
+            p(0.0, 20.0, 5.0),
+            p(0.0, 7.0, 5.0),
+            p(40.0, 7.0, 5.0),
+            p(40.0, 13.0, 5.0),
+            p(0.0, 13.0, 5.0),
+            p(0.0, 10.0, low),
+            p(40.0, 10.0, 4.0),
+        ];
+        let corners = [
+            [0, 3, 2],
+            [0, 2, 1],
+            [0, 1, 5],
+            [0, 5, 4],
+            [2, 3, 7],
+            [2, 7, 6],
+            [4, 5, 9],
+            [4, 9, 8],
+            [11, 10, 6],
+            [11, 6, 7],
+            [8, 9, 13],
+            [8, 13, 12],
+            [12, 13, 10],
+            [12, 10, 11],
+            [0, 4, 8],
+            [0, 8, 12],
+            [0, 12, 3],
+            [3, 12, 11],
+            [3, 11, 7],
+            [1, 9, 5],
+            [1, 13, 9],
+            [1, 2, 13],
+            [2, 10, 13],
+            [2, 6, 10],
+        ];
+        faces(&points, &corners)
+    };
+    expect_thin(&sloping(0.08), 0.08);
+
+    // with a second solid separated by a 0.01 mm air gap (10x JOINT), a mismatched `Way { thick, ..way }` in `is_free`
+    // would scale `past` by `way.thick / exact.thick` (~11x), hit the second solid, and falsely pass `wall min 0.01`
+    let nearby = block([40.0, 20.0, 5.0], [0.0, 0.0, -5.01]);
+    let said = told(
+        &[("a", sloping(0.002)), ("b", nearby)] as &Parts,
+        "part a + b\nwall min 0.01\n",
+    );
+    assert!(
+        said.contains("FAIL") && said.contains("a wall is only 0.002 mm"),
+        "nearby non-touching solid should not hide 0.002 mm sloping groove wall: {said}"
+    );
+}
+
+#[test]
+fn blunt_oblique_tapered_wall_is_found_within_curved_band() {
+    // a convex 50-degree diamond prism (all vertical wall angles >= 50 deg > 40 deg FACING, zero dents)
+    // with bottom z = 0 and sloped top z = 1.0 + 0.3*x has its unique 1.0 mm minimum at (0, 0) where both downhill edges
+    // have `through = sin(25 deg) ~ 0.4226 < 0.5`; without scaling the AT_ONCE cap by `through`, the walk exceeds
+    // AT_ONCE * thick, misclassifies the edge as Further::Same, and falsely passes `wall min 1.005`
+    let half = 10.0 * (25.0 * PI / 180.0).tan();
+    let points = [
+        // bottom z = 0 (CCW viewed from +z)
+        [0.0, 0.0, 0.0],
+        [10.0, -half, 0.0],
+        [20.0, 0.0, 0.0],
+        [10.0, half, 0.0],
+        // top z = 1.0 + 0.3 * x
+        [0.0, 0.0, 1.0],
+        [10.0, -half, 4.0],
+        [20.0, 0.0, 7.0],
+        [10.0, half, 4.0],
+    ];
+    let corners = [
+        // bottom (-z)
+        [0, 3, 1],
+        [1, 3, 2],
+        // top (+z)
+        [4, 5, 7],
+        [5, 6, 7],
+        // four vertical walls
+        [0, 1, 5],
+        [0, 5, 4],
+        [1, 2, 6],
+        [1, 6, 5],
+        [2, 3, 7],
+        [2, 7, 6],
+        [3, 0, 4],
+        [3, 4, 7],
+    ];
+    let shape = faces(&points, &corners);
+    let found = thinnest(&shape, 1.005);
+    assert!(
+        found.is_some_and(|t| (t - 1.0).abs() < 0.002),
+        "expected oblique blunt 1.0 mm wall to fail wall min 1.005, got {found:?}"
+    );
+    assert_eq!(thinnest(&shape, 0.998), None);
+}

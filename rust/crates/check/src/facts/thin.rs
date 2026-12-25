@@ -46,7 +46,7 @@ const STEP: f64 = 0.05;
 const LOW_STEP: f64 = 0.02;
 
 /// How far beside a wall without thickness there has to be air, in mm
-const NEAR: f64 = 0.01;
+pub(super) const NEAR: f64 = 0.01;
 
 /// How much work a search may take: cells and triangles that are looked at, and steps along a surface
 pub(super) const WORK: u64 = 1_500_000_000;
@@ -188,6 +188,8 @@ fn thinner(a: Best, b: Best) -> Best {
 
 struct Search<'a> {
     shape: &'a Shape<'a>,
+    /// Index of `surface.solid` inside `shape.solids`
+    solid: usize,
     /// Of one solid. A way ends where it comes out of it
     surface: Surface<'a>,
     asked: Asked,
@@ -211,12 +213,13 @@ pub(super) fn thinnest(
     let is_joined = has_joints(&shape.solids);
     let mut spent = 0;
     let mut found: Best = None;
-    for solid in &shape.solids {
+    for (index, solid) in shape.solids.iter().enumerate() {
         let Some(surface) = Surface::new(solid) else {
             return Searched::Unclear(found);
         };
         let search = Search {
             shape,
+            solid: index,
             surface,
             asked: Asked { most, within },
         };
@@ -414,8 +417,16 @@ impl Search<'_> {
             return true;
         }
         let past = (way.to - way.from) * (2.0 * JOINT / way.thick.max(NOTHING));
-        let is_open = |end: Point| !self.shape.holds(end) && self.shape.nearest(end).far > JOINT;
-        is_open(way.from - past) && is_open(way.to + past)
+        let limit = (JOINT * JOINT).next_up();
+        // check only other solids so a groove wall or pocket corner of this solid never hides its own thin wall
+        let touches_other = |end: Point| {
+            self.shape.solids.iter().enumerate().any(|(i, other)| {
+                i != self.solid
+                    && (other.tree.has_inside(end)
+                        || other.tree.distance2(end, limit) <= JOINT * JOINT)
+            })
+        };
+        !touches_other(way.from - past) && !touches_other(way.to + past)
     }
 
     /// Whether a way goes through what stands out of a surface by next to nothing, such as the rim that is left where two

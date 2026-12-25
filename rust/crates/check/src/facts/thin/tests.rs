@@ -202,7 +202,8 @@ fn thin_places_are_inside_of_their_piece() {
         };
         seen += 1;
         let places = thin_places(&piece, &slope, 1e-6);
-        for (_, at, _) in places {
+        for place in places {
+            let at = place.at;
             let room = piece.sides().map(|(a, b, _)| Half::left(a, b).of(at));
             let least = room.fold(f64::INFINITY, f64::min);
             assert!(least > 0.0, "{piece:?} {slope:?} {at:?} {least}");
@@ -316,5 +317,144 @@ fn where_a_low_step_changes_its_side_nothing_is_thin() {
         fan(&[h, g, d, high[1], high[0], b]);
         let block = solid(&all);
         assert_eq!(searched(&[&block], 5.0, WORK), Searched::AllThick, "{lean}");
+    }
+}
+
+/// `along_dents` continues into a wide triangle cut by the plane and keeps `along_faces` on the same plane
+#[test]
+fn along_dents_continues_across_a_wide_triangle_without_shifting_the_plane() {
+    // a stepped plate: a dent edge runs along y = 0, z = 5 from x = 0 to x = 4 (where an upper wall ends),
+    // and beyond x = 4 the flat top at z = 5 continues with a wide triangle extending to y = +40
+    let p = |x, y, z| Point::new(x, y, z);
+    let mut all = Vec::new();
+    // upper block sitting on y in [-10, 0], x in [0, 4], z in [5, 10]
+    // lower slab covering x in [0, 12], y in [-10, 40], z in [0, 5]
+    let d0 = p(0.0, 0.0, 5.0);
+    let d1 = p(4.0, 0.0, 5.0); // dent end (`end`)
+    let u0 = p(0.0, 0.0, 10.0);
+    let u1 = p(4.0, 0.0, 10.0);
+    let ub0 = p(0.0, -10.0, 10.0);
+    let ub1 = p(4.0, -10.0, 10.0);
+    let lb0 = p(0.0, -10.0, 5.0);
+    let lb1 = p(4.0, -10.0, 5.0);
+    let lb2 = p(12.0, -10.0, 5.0);
+    let f0 = p(0.0, 40.0, 5.0);
+    let f2 = p(12.0, 40.0, 5.0);
+    // bottom of slab at z = 0
+    let b_lb0 = p(0.0, -10.0, 0.0);
+    let b_lb2 = p(12.0, -10.0, 0.0);
+    let b_f0 = p(0.0, 40.0, 0.0);
+    let b_f2 = p(12.0, 40.0, 0.0);
+
+    // upper block faces (outward normals)
+    all.extend([
+        // front wall at y = 0 (+y): meets top of slab at dent edge d0->d1
+        [d0, u1, d1],
+        [d0, u0, u1],
+        // top at z = 10 (+z)
+        [u0, ub1, u1],
+        [u0, ub0, ub1],
+        // right wall at x = 4 (+x)
+        [d1, ub1, lb1],
+        [d1, u1, ub1],
+        // back wall at y = -10 (-y)
+        [lb0, ub1, ub0],
+        [lb0, lb1, ub1],
+        // left wall at x = 0 (-x)
+        [d0, ub0, u0],
+        [d0, lb0, ub0],
+    ]);
+    // slab top at z = 5 (+z), leaving out the upper block footprint [0..4] x [-10..0]:
+    // `[d1, lb2, f2]` crosses y = 0 cleanly toward +x while its centroid lies far off in +y (at y = +10)
+    all.extend([[d0, d1, f0], [d1, f2, f0], [d1, lb2, f2], [d1, lb1, lb2]]);
+    // slab outer sides and bottom
+    all.extend([
+        // left x = 0 (-x)
+        [b_lb0, lb0, d0],
+        [b_lb0, d0, f0],
+        [b_lb0, f0, b_f0],
+        // back y = -10 (-y)
+        [b_lb0, b_lb2, lb2],
+        [b_lb0, lb2, lb1],
+        [b_lb0, lb1, lb0],
+        // right x = 12 (+x)
+        [b_lb2, b_f2, f2],
+        [b_lb2, f2, lb2],
+        // front y = 40 (+y)
+        [b_f0, f0, f2],
+        [b_f0, f2, b_f2],
+        // bottom z = 0 (-z)
+        [b_lb0, b_f0, b_f2],
+        [b_lb0, b_f2, b_lb2],
+    ]);
+    let shape_solid = solid(&all);
+    assert!(
+        shape_solid.mesh.report().is_clean(),
+        "{:?}",
+        shape_solid.mesh.report()
+    );
+    let surface = Surface::new(&shape_solid).unwrap();
+    // find the dent side d0 -> d1
+    let first = (0..surface.solid.mesh.count())
+        .flat_map(|f| (0..3).map(move |k| Side::new(f, k)))
+        .find(|&s| surface.has_dent(s) && surface.ends(s) == [d0, d1])
+        .expect("dent edge d0 -> d1");
+    let plane = InPlane {
+        at: d0,
+        on: Point::new(1.0, 0.0, 0.0),
+        across: Point::new(0.0, 0.0, -1.0),
+        side: Point::new(0.0, 1.0, 0.0),
+        reach: 10.0,
+    };
+    let steps = AtomicU64::new(0);
+    let work = Work::new(&steps, 1 << 20);
+    let mut out = Vec::new();
+    let (face, at) = surface
+        .along_dents(&plane, first, &mut out, &work)
+        .expect("must continue across the wide triangle into the flat top");
+    assert_eq!(at, d1, "slicing plane must stay on end without shifting");
+    surface.along_faces(&plane, face, at, &mut out, &work);
+    let far = out.last().copied().unwrap()[0];
+    assert!(far >= 11.9, "outline should reach x = 12, got {out:?}");
+}
+
+/// `thin_places` scales the `AT_ONCE` inward cap by `through` on oblique downhill edges
+#[test]
+fn thin_places_scales_inward_cap_by_through_on_oblique_edges() {
+    // a sloped plate with downhill along -x, truncated by an oblique edge `(10, 2) -> (0, 0)` (`through ~ 0.196`)
+    let t = Triangle::new(
+        [
+            Point::new(0.0, 0.0, 0.0),
+            Point::new(10.0, 0.0, 0.0),
+            Point::new(10.0, 2.0, 0.0),
+        ],
+        [0, 1, 2],
+    );
+    let plate = Plate::new(&t).unwrap();
+    // downhill along -x with slope 0.3 (>= SLOW), thickness 1.0 at x = 0
+    let slope = Slope::new(
+        &plate,
+        Point::new(0.0, 0.0, -1.0),
+        -Point::new(0.3, 0.0, 1.0).unit(),
+    );
+    let places = thin_places(&plate.whole(), &slope, 1e-6);
+    assert!(!places.is_empty());
+    // measure in `plate`'s 2D frame where `thin_places` returns coordinates
+    let (a, b) = (plate.below(t.at[2]).0, plate.below(t.at[0]).0);
+    let side = [b[0] - a[0], b[1] - a[1]];
+    let size = (side[0] * side[0] + side[1] * side[1]).sqrt();
+    let out = [side[1] / size, -side[0] / size];
+    let on = plate.below(Point::new(-1.0, 0.0, 0.0)).0;
+    let through = out[0] * on[0] + out[1] * on[1];
+    assert!(through > 0.15 && through < 0.25, "{through}");
+    for p in places {
+        // distance from `p.at` to the oblique edge along the downhill direction `on`
+        let perp = (a[0] - p.at[0]) * out[0] + (a[1] - p.at[1]) * out[1];
+        let walk_along_on = perp / through;
+        assert!(
+            walk_along_on <= super::further::AT_ONCE * p.thick,
+            "walk {walk_along_on} > AT_ONCE * thick ({}) for through={through}",
+            super::further::AT_ONCE * p.thick
+        );
     }
 }

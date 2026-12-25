@@ -67,6 +67,10 @@ pub(super) struct Line {
 pub(super) struct Shortest {
     /// Exactly how thick the wall is
     pub thick: f64,
+    /// The way at the exact shortest share
+    pub exact: Way,
+    /// The exact shortest share on the stretch
+    pub exact_share: f64,
     /// The way there, or right beside it
     pub way: Way,
     pub share: f64,
@@ -124,6 +128,8 @@ impl Line {
             let way = self.at(middle);
             return Shortest {
                 thick: way.thick,
+                exact: way,
+                exact_share: middle,
                 way,
                 share: middle,
                 fall: 0.0,
@@ -154,6 +160,8 @@ impl Line {
         };
         Shortest {
             thick: exact.thick,
+            exact,
+            exact_share: share,
             way: self.at(near),
             share: near,
             fall,

@@ -4,7 +4,7 @@ use super::further::{AT_ONCE, NOTHING, SHARP, SLOW};
 use super::line::{BESIDE, End, Line, Shortest, Stretch};
 use super::plate::{Flat, Piece, Plate, Rim, Slope, long, mixed};
 use super::surface::Side;
-use super::{Best, FACING, Follow, Search, Start, Walls, Way, Work, holds};
+use super::{Best, FACING, Follow, NEAR, Search, Start, Thin, Walls, Way, Work, holds};
 use crate::point::{Bounds, Point};
 
 /// How far a way is moved off the border of what it is about, as a share of its size
@@ -189,9 +189,9 @@ impl<'a, 'b> Look<'a, 'b> {
         }
     }
 
-    fn keep(&mut self, way: Way) {
-        self.limit = way.thick;
-        self.best = Some(way.thin());
+    fn keep(&mut self, thin: Thin) {
+        self.limit = thin.thick;
+        self.best = Some(thin);
     }
 
     /// Whether a box has one of two places, or there is no box
@@ -210,7 +210,7 @@ impl<'a, 'b> Look<'a, 'b> {
         }
         let way = Way { from, to, thick };
         if self.search.blocker(way, self.work).is_none() && self.search.stands(way) {
-            self.keep(way);
+            self.keep(way.thin());
         }
     }
 
@@ -243,7 +243,13 @@ impl<'a, 'b> Look<'a, 'b> {
             }
             let mut places = thin_places(&piece, &slope, narrow);
             let mut has_step = false;
-            while let Some((thick, at, rim)) = places.pop() {
+            while let Some(place) = places.pop() {
+                let Place {
+                    thick,
+                    exact,
+                    at,
+                    rim,
+                } = place;
                 if thick >= self.limit || !self.work.take(1) {
                     break;
                 }
@@ -256,9 +262,23 @@ impl<'a, 'b> Look<'a, 'b> {
                     thick: depth,
                 };
                 if thick <= NOTHING {
-                    // two faces that meet slowly are a wall down to where they do, and others are a tip
-                    if long(slope.down) < SLOW && self.search.is_nothing_between(from, plate.out) {
-                        self.keep(Way { thick, ..way });
+                    // two faces that meet slowly are a wall down to where they do, and others are a tip.
+                    // keep probing strictly inside the piece, capped so thickness stays well below NEAR on thick wedges
+                    if long(slope.down) < SLOW {
+                        let probe = if depth > 0.1 * NEAR {
+                            let middle = piece.middle();
+                            let delta = slope.at(middle) - thick;
+                            let step = ((0.1 * NEAR - thick) / delta).min(ASIDE);
+                            plate.place(mixed(exact, middle, step))
+                        } else {
+                            from
+                        };
+                        if self.search.is_nothing_between(probe, plate.out) {
+                            self.keep(Thin {
+                                thick,
+                                at: plate.place(exact),
+                            });
+                        }
                     }
                     continue;
                 }
@@ -295,15 +315,26 @@ impl<'a, 'b> Look<'a, 'b> {
                     continue;
                 }
                 if self.search.stands(way) {
-                    self.keep(Way { thick, ..way });
+                    self.keep(Thin {
+                        thick,
+                        at: way.thin().at,
+                    });
                     break;
                 }
                 // the rest of the piece can stand out more
                 if !has_step {
                     has_step = true;
                     let middle = piece.middle();
-                    let others = piece.corners().map(|c| mixed(c, middle, 0.1));
-                    places.extend(others.map(|at| (slope.at(at), at, Rim::Side)));
+                    let others = piece.corners().map(|c| {
+                        let at = mixed(c, middle, 0.1);
+                        Place {
+                            thick: slope.at(at),
+                            exact: at,
+                            at,
+                            rim: Rim::Side,
+                        }
+                    });
+                    places.extend(others);
                     in_order(&mut places);
                 }
             }
@@ -514,8 +545,22 @@ impl<'a, 'b> Look<'a, 'b> {
                 continue;
             }
             if thick <= NOTHING {
-                if least.fall < SLOW && search.is_nothing_between(way.from, across) {
-                    self.keep(Way { thick, ..way });
+                if least.fall < SLOW {
+                    let probe = if way.thick > 0.1 * NEAR {
+                        let middle = (part.low + part.high) * 0.5;
+                        let delta = line.at(middle).thick - thick;
+                        let step = ((0.1 * NEAR - thick) / delta).min(ASIDE);
+                        line.at(least.exact_share + (middle - least.exact_share) * step)
+                            .from
+                    } else {
+                        way.from
+                    };
+                    if search.is_nothing_between(probe, across) {
+                        self.keep(Thin {
+                            thick,
+                            at: least.exact.thin().at,
+                        });
+                    }
                 }
                 continue;
             }
@@ -540,9 +585,12 @@ impl<'a, 'b> Look<'a, 'b> {
             // where the stretch is a step at its thinnest place, the rest of it can stand out more
             let others = [0.5, ASIDE, 1.0 - ASIDE]
                 .map(|share| line.at(part.low + (part.high - part.low) * share));
-            let own = Way { thick, ..way };
-            if search.stands(own) {
-                self.keep(own);
+            // pass `way` with its true segment length into `stands`, then report the exact endpoint thickness
+            if search.stands(way) {
+                self.keep(Thin {
+                    thick,
+                    at: way.thin().at,
+                });
                 continue;
             }
             let stands_out = |way: &Way| {
@@ -551,7 +599,7 @@ impl<'a, 'b> Look<'a, 'b> {
                     && search.stands(*way)
             };
             if let Some(way) = others.into_iter().find(stands_out) {
-                self.keep(way);
+                self.keep(way.thin());
             }
         }
     }
@@ -570,11 +618,20 @@ fn square_to_both([a, b]: [Point; 2], [c, d]: [Point; 2], beside: f64) -> Option
     (spread > 1e-6 && is_on(p, long) && is_on(q, far)).then(|| (a.along(u, p), c.along(v, q)))
 }
 
+/// A thin place on a piece, keeping both its exact minimum corner and the shifted probe inside the piece
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Place {
+    pub thick: f64,
+    pub exact: Flat,
+    pub at: Flat,
+    pub rim: Rim,
+}
+
 /// The places of a piece where a wall below it can be thinnest, each with the thickness there, a place right beside it and
 /// what it ends at. The thinnest one comes last
 ///
 /// `least` is how far inside of the piece that place has to be for rounding to change nothing
-pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64, Flat, Rim)> {
+pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<Place> {
     let [x, y] = slope.down;
     let steep = long(slope.down);
     let middle = piece.middle();
@@ -591,9 +648,19 @@ pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64,
             return Vec::new();
         };
         return vec![if slope.at(middle) - least < BESIDE {
-            (least, middle, Rim::Side)
+            Place {
+                thick: least,
+                exact: at,
+                at: middle,
+                rim: Rim::Side,
+            }
         } else {
-            (least, mixed(at, middle, ASIDE), rim)
+            Place {
+                thick: least,
+                exact: at,
+                at: mixed(at, middle, ASIDE),
+                rim,
+            }
         }];
     }
     let on = [-x / steep, -y / steep];
@@ -609,7 +676,7 @@ pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64,
         .map(|(a, b, _)| through(a, b))
         .fold(0.0, f64::max);
     let least_through = ASIDE.min(0.5 * most);
-    let mut out: Vec<(f64, Flat, Rim)> = piece
+    let mut out: Vec<Place> = piece
         .sides()
         .filter_map(|(a, b, rim)| {
             let side = [b[0] - a[0], b[1] - a[1]];
@@ -642,14 +709,19 @@ pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64,
             // corner, which it stands for
             let share = ASIDE * slope.at(low) / (thick - slope.at(low)).max(f64::MIN_POSITIVE);
             let near = mixed(low, high, share.min(2.0 * ASIDE));
-            // so near to the side that what ends there is seen to end at once
+            // so near to the side that the walk along `on` (distance `inside / through`) still ends at once
             let inside = (ASIDE / 2.0 * size * through)
                 .min(ASIDE * wide)
-                .min((AT_ONCE / 2.0 * slope.at(low)).max(least));
+                .min((AT_ONCE / 2.0 * slope.at(low) * through).max(least));
             // at a sharp corner that can lead out of the piece again
             let inside = inside.min(0.5 * room_behind(piece, near, out));
             let near = [near[0] - inside * out[0], near[1] - inside * out[1]];
-            Some((slope.at(low), near, rim))
+            Some(Place {
+                thick: slope.at(low),
+                exact: low,
+                at: near,
+                rim,
+            })
         })
         .collect();
     in_order(&mut out);
@@ -657,8 +729,8 @@ pub(super) fn thin_places(piece: &Piece, slope: &Slope, least: f64) -> Vec<(f64,
 }
 
 /// The thinnest place last, to be taken first
-fn in_order(places: &mut [(f64, Flat, Rim)]) {
-    places.sort_by(|a, b| b.0.total_cmp(&a.0));
+fn in_order(places: &mut [Place]) {
+    places.sort_by(|a, b| b.thick.total_cmp(&a.thick));
 }
 
 /// How far a piece goes on from a place of it, against a way out

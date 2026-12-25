@@ -64,7 +64,7 @@ impl Surface<'_> {
                 (side, way) = (s, way_of(s));
                 continue;
             }
-            // the dent ends, and a face may go on
+            // the dent ends, and a face may go on along the plane through `end`
             return self
                 .around(beyond)
                 .filter(|s| {
@@ -72,11 +72,21 @@ impl Surface<'_> {
                         .is_some_and(|n| n.dot(plane.across).abs() > FACING)
                 })
                 .filter_map(|s| {
-                    let t = self.face(s.face);
-                    let middle = (t.at[0] + t.at[1] + t.at[2]) * (1.0 / 3.0);
-                    let to = middle - end;
-                    let along = to.dot(plane.on) / to.len();
-                    (along > BEND).then(|| (along, (s.face, end.along(to, 1e-3))))
+                    // slice the edge opposite `end` with the plane through `end` so wide triangles are handled
+                    // identically to narrow ones and `along_faces` stays on the same slicing plane
+                    let [p, q] = self.ends(Side::new(s.face, (s.number + 1) % 3));
+                    let (dp, dq) = ((p - end).dot(plane.side), (q - end).dot(plane.side));
+                    if (dp > 0.0) == (dq > 0.0) {
+                        return None;
+                    }
+                    let exit = p.along(q - p, dp / (dp - dq));
+                    let to = exit - end;
+                    let long = to.len();
+                    if long <= 0.0 {
+                        return None;
+                    }
+                    let along = to.dot(plane.on) / long;
+                    (along > BEND).then_some((along, (s.face, end)))
                 })
                 .max_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, on)| on);
