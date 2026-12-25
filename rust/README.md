@@ -6,7 +6,28 @@ gap that its model asks for.
 
 ## Install
 
-[docs/install.md](docs/install.md) has one line that installs a release on Linux and macOS, and the way for Windows. There is no release yet.
+There is no release yet, so build the command once with stable [Rust](https://rustup.rs). It takes several minutes and up to 6 GB of memory:
+
+```sh
+cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli
+npx skills add praveenperera/feruscad --skill feruscad   # for a coding agent
+feruscad demo                                            # a finished clamp with its checks, files and 3D viewer
+```
+
+`feruscad init --printer bambu-p1s` then sets a folder up for your printer, and `feruscad init --list` shows the others.
+[docs/install.md](docs/install.md) has the installer for releases on Linux, macOS and Windows.
+
+## Tell your agent
+
+Paste this into `AGENTS.md`, or into a rule in `.cursor/rules`:
+
+```md
+- Model parts for 3D printing as `.fcad` files with FerusCAD. Before the first one, run `feruscad guide agents.md`
+- Never guess a call: `feruscad guide <task>`, `feruscad calls <word>` and `feruscad explain <code>` look things up
+- After each change run `feruscad check part.fcad --json`, and fix the model until no problem and no warning is left
+- To see it, run `feruscad look part.fcad --view iso --cut y=0` and open the PNG
+- At the end run `feruscad check part.fcad --ends` and `feruscad export part.fcad`, and say which fits are not measured
+```
 
 ## Build
 
@@ -42,6 +63,7 @@ feruscad-stress -- skins all 1 1000`.
 | know what a printer can do, and what no check tells you | [docs/limits.md](docs/limits.md) |
 | make parts as a coding assistant | [docs/agents.md](docs/agents.md) |
 | look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |
+| set up a printer | [docs/printers.md](docs/printers.md) |
 | look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
 | write a model in Rust | `cargo doc --open -p feruscad`, the pages in `docs/`, and the models in `crates/models` |
 | judge a finished file | [crates/check/README.md](crates/check/README.md) |

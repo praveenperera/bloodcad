@@ -1,0 +1,32 @@
+{
+  "name": "feruscad",
+  "owner": {
+    "name": "Praveen Perera",
+    "url": "https://github.com/praveenperera"
+  },
+  "metadata": {
+    "description": "Parametric CAD for 3D printing, built for AI agents"
+  },
+  "plugins": [
+    {
+      "name": "feruscad",
+      "source": "./skills/feruscad",
+      "strict": false,
+      "skills": [
+        "./"
+      ],
+      "description": "Design parts for 3D printing with FerusCAD: check .fcad models, look at them, and write files for a slicer",
+      "homepage": "https://github.com/praveenperera/feruscad",
+      "repository": "https://github.com/praveenperera/feruscad",
+      "license": "Apache-2.0",
+      "category": "design",
+      "keywords": [
+        "cad",
+        "3d-printing",
+        "stl",
+        "3mf",
+        "step"
+      ]
+    }
+  ]
+}
