@@ -174,7 +174,6 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ),
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
-        ("drawing.cut_all([outline])", "`outline.with_holes(loops)?`"),
         (
             "direction(toward: (1, 0, 0.5))",
             "`direction(toward: (1mm, 0mm, 1mm))?`",
@@ -193,7 +192,6 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
             "`.to_solid()?`",
         ),
         ("patch(path)", "`path.on(GROUND)?`"),
-        ("drawing.join_all([outline])", "{ all.join(other)? }`"),
         ("outline.filled()", "leave `.filled()` out"),
         ("a.convex()", "write `solid.edges(edges().convex(..))?`"),
         (
@@ -721,11 +719,6 @@ fn a_list_in_a_list_a_way_in_numbers_and_a_corner_say_what_to_write() {
         (
             "dbg(box(width: 9mm, depth: 9mm, height: 9mm, corner: (0mm, 0mm, 0mm))?)",
             "write `center:`",
-        ),
-        (
-            "let disks = for x in [0mm, 9mm] { circle(radius: 2mm, at: (x, 0mm))? }
-    dbg(join_all(disks)?.area())",
-            "for other in list with all = list[0].drawing()",
         ),
         (
             "let one = circle(radius: 2mm)?

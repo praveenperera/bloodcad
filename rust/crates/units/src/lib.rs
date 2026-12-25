@@ -38,5 +38,5 @@ pub use bounded::{Clearance, NotPositive, Positive};
 pub use dimension::{Dimension, TooManyPowers};
 pub use kinds::{Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume};
 pub use quantity::{Mismatch, Quantity, QuantityError};
-pub use text::{NumberError, ParseError, Scanned, scan_number};
+pub use text::{ParseError, Scanned, scan_number};
 pub use unit::{UNITS, Unit};

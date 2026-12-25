@@ -36,6 +36,14 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
   before a grid is asked for
 - **A blend finds its places before it takes memory for them** and stops at the first one too many
 - **The cells are always given.** Blood takes 48 across when a call leaves them out. `Sampling::STANDARD` is that number by its name
+- **The skin over a hole goes by the triangles and not by how they are grouped.** A place counts as inside when the triangles surround it by
+  more than one half, and far triangles count as one, in groups. In a mesh with holes that moves the number by up to 0.07, which put
+  places near one half on the wrong side and the skin elsewhere: a scan with twelve holes lost 2 % of its volume, and sheets around a
+  room gave two bodies for four. Every group now has a proven bound on its error. Where one half is within it, groups are opened until
+  the side is sure, and beside a skin until the number is within 0.002. All other places keep the quick number. On 360 hard meshes no
+  place is on another side than the sum of every triangle says (1,225 were). None of the 346 parts built from them has another number
+  of bodies than that sum gives (23 had), and their volumes are within 0.04 % of it (one was more than six times as large). Where no place is
+  near one half this takes no longer. An open scan of 182,000 triangles takes up to five times as long with small cells
 - **The budget of a run holds in the threads of a grid**, which stop when time is up
 - Names: `Implicit.box` is `Implicit::block`, and the ends of a sweep are `PathEnds::Open` or `Closed` and not `true`
 
