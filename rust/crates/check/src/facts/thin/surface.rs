@@ -316,7 +316,8 @@ impl<'a> Surface<'a> {
                 return false;
             };
             if worst.dot(way) <= 0.0 {
-                return true;
+                // at a peak with valleys the way has turned over and leads out
+                return way.dot(inward) > 0.0;
             }
             way = way.along(worst, -1.5 * worst.dot(way));
             if way.len() < 1e-6 {

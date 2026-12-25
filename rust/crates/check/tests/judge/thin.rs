@@ -758,6 +758,26 @@ fn a_low_peak_is_as_thick_as_it_is_high() {
     expect_thick(&peak(3.0), 5.0);
 }
 
+/// The same for a star, where ridges and valleys meet at the peak
+#[test]
+fn a_low_star_is_as_thick_as_it_is_high() {
+    for inner in [3.0, 4.0] {
+        for high in [0.6, 1.0, 1.2] {
+            let rim = (0..12).map(|k| {
+                let (y, x) = (PI * f64::from(k) / 6.0).sin_cos();
+                let far = if k % 2 == 0 { 5.0 } else { inner };
+                [far * x, far * y, 0.0]
+            });
+            let points: Vec<_> = rim.chain([[0.0; 3], [0.0, 0.0, high]]).collect();
+            let sides = (0..12).flat_map(|k| {
+                let next = (k + 1) % 12;
+                [[k, next, 13], [next, k, 12]]
+            });
+            expect_thin(&faces(&points, &sides.collect::<Vec<_>>()), high);
+        }
+    }
+}
+
 /// A block 10 mm wide with a rib 2 mm thick along it, which stands out by so much
 fn ribbed(out: f64) -> Shape {
     let side = vec![
