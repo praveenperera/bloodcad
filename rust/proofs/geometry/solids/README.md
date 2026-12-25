@@ -94,6 +94,8 @@ Each has a test that replays it. Those marked open are ignored tests, and fail w
 | --- | --- | --- |
 | A corner walks along a run of edges shorter than a speck, and takes the solid with it. Open | Grows with the run: 0.008 mm deep for 1,000 edges | `a_corner_stays_beside_a_run_of_short_edges` |
 | A result crosses itself along edges, and nothing but `verify` tells. Open | Less than a millionth of a millimeter deep in the one known case | `a_result_does_not_cross_itself_along_edges` |
+| A vanishing step thinner than a speck can leave a triangle carrying a neighbor face name. Open | Geometry is right; triangle lies 0.333 mm off its named face in the 3-box replay | `a_named_face_keeps_only_its_own_triangles` |
+| A stuck corner at an acute crease can let the second solid win a flush face. Open | Geometry is right; 0.158 mm² of a flush face takes the cutter's name | `the_first_solid_keeps_its_name_on_a_flush_face_beside_a_crease` |
 | Sheets under about two specks may count as nothing, and it can depend on the order | Up to 0.00004 mm thick | `sheets_under_two_specks_can_count_as_nothing_in_one_order` |
 
 Steps that each reach less than a speck farther than the last are ignored one by one, and the error adds up. After 100 such steps up to

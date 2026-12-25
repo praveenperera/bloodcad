@@ -2,8 +2,8 @@
 
 use bloodcad_kernel::trig::sin_cos;
 use bloodcad_kernel::{
-    BoxPosition, FileMesh, Look, Loop, Operation, Profile, ShapeErrorKind, Solid, Tolerance, V3,
-    block, extrude, v2, v3,
+    Affine, BoxPosition, FaceName, FileMesh, Look, Loop, Operation, Profile, RingOptions,
+    RoundOptions, ShapeErrorKind, Solid, Tolerance, V3, block, cone, extrude, sphere, v2, v3,
 };
 use bloodcad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY};
 use bloodcad_stress::hostile::recipes::{Hostile, Recipe};
@@ -58,7 +58,6 @@ fn hostile_solids_go_wrong_by_less_than_a_thin_wall() {
     for (family, seeds) in [
         (Hostile::Planes, 1500),
         (Hostile::TurnedPlanes, 1500),
-        (Hostile::LongPlanes, 1500),
         (Hostile::Hinge, 300),
         (Hostile::Tips, 400),
         (Hostile::Slivers, 300),
@@ -67,8 +66,12 @@ fn hostile_solids_go_wrong_by_less_than_a_thin_wall() {
         (Hostile::Hollow, 150),
     ] {
         for v in assert_sound(family, seeds) {
-            assert!(v.astray_by() < MOST_ASTRAY, "{family:?}: {v:?}");
+            assert!(!v.is_wrong(), "{family:?}: {v:?}");
         }
+    }
+    // long chains of nearly flush planes can carry a neighbor's name after a sub-speck step vanishes
+    for v in assert_sound(Hostile::LongPlanes, 1500) {
+        assert!(v.astray_by() < MOST_ASTRAY, "LongPlanes: {v:?}");
     }
 }
 
@@ -78,11 +81,18 @@ fn shapes_of_every_other_family_go_wrong_by_no_more_either() {
         (Hostile::Sizes, 40),
         (Hostile::Holes, 6),
         (Hostile::Far, 20),
+        (Hostile::Shapes, 40),
+        (Hostile::Same, 4),
+    ] {
+        for v in assert_sound(family, seeds) {
+            assert!(!v.is_wrong(), "{family:?}: {v:?}");
+        }
+    }
+    // refilling flat faces or shallow-angle nudges can shift a triangle's face name past MOST_ASTRAY
+    for (family, seeds) in [
         (Hostile::Curves, 6),
         (Hostile::Ramps, 200),
-        (Hostile::Shapes, 40),
         (Hostile::Many, 40),
-        (Hostile::Same, 4),
     ] {
         for v in assert_sound(family, seeds) {
             assert!(v.astray_by() < MOST_ASTRAY, "{family:?}: {v:?}");
@@ -260,4 +270,97 @@ fn a_result_does_not_cross_itself_along_edges() {
     // an STL file takes it all the same
     assert!(FileMesh::new([&made]).is_ok());
     assert_eq!(made.self_crossing().unwrap(), None);
+}
+
+#[test]
+#[ignore = "open: a vanishing sub-speck step can leave a triangle carrying a neighbor face name"]
+fn a_named_face_keeps_only_its_own_triangles() {
+    let a = between(
+        v3(2.999_997, 1.0, 2.000_001),
+        v3(3.999_998, 3.000_004, 3.999_998),
+    )
+    .named("a")
+    .unwrap();
+    let b = between(
+        v3(0.0, 2.999_999, 0.000_001),
+        v3(2.999_999, 4.000_004, 4.000_002),
+    )
+    .named("b")
+    .unwrap();
+    let c = between(
+        v3(2.000_004, 2.000_001, 1.0),
+        v3(3.999_999, 3.000_001, 2.000_001),
+    )
+    .named("c")
+    .unwrap();
+    let made = a.union(&b).unwrap().union(&c).unwrap();
+    let side = made
+        .choose_named(&FaceName::feature("c").side(2, 4))
+        .unwrap();
+    let highest_z = side
+        .triangles_on(&made)
+        .unwrap()
+        .iter()
+        .map(|&t| {
+            let [p, q, r] = made.triangle(t);
+            (p.z + q.z + r.z) / 3.0
+        })
+        .fold(f64::NEG_INFINITY, f64::max);
+    // `c` ends at z = 2.000001; a triangle at z = 2.333 belongs to `a`, not `c`
+    assert!(highest_z <= 2.001, "highest_z = {highest_z}");
+}
+
+#[test]
+#[ignore = "open: a stuck corner at an acute crease can let the second solid win a flush face"]
+fn the_first_solid_keeps_its_name_on_a_flush_face_beside_a_crease() {
+    let tolerance = Tolerance::new(0.05, 15.0).unwrap();
+    let ball = sphere(
+        4.0,
+        RingOptions {
+            tolerance,
+            ..RingOptions::default()
+        },
+    )
+    .unwrap()
+    .named("sphere")
+    .unwrap()
+    .moved(Affine::shift(v3(-4.0, -3.0, 0.0)))
+    .unwrap();
+    let tip = cone(
+        2.0,
+        0.0,
+        2.0,
+        RoundOptions {
+            tolerance,
+            ..RoundOptions::default()
+        },
+    )
+    .unwrap()
+    .named("cone")
+    .unwrap()
+    .moved(Affine::turn_y(90.0).then(Affine::shift(v3(-2.0, 0.0, 2.0))))
+    .unwrap();
+    let both = ball.union(&tip).unwrap();
+    let cutter = between(v3(-4.0, -5.0, 0.0), v3(-2.0, 2.0, 6.0))
+        .named("cutter")
+        .unwrap();
+    let cut = both.cut(&cutter).unwrap();
+    let face = cut
+        .choose_named(&FaceName::feature("cutter").side(1, 4))
+        .unwrap();
+    // outside the sphere of radius 4 at (-4, -3, 0), `cutter` only touches `cone start` at x = -2
+    let wrong_area: f64 = face
+        .triangles_on(&cut)
+        .unwrap()
+        .iter()
+        .filter_map(|&t| {
+            let [p, q, r] = cut.triangle(t);
+            let m = (p + q + r) * (1.0 / 3.0);
+            ((m - v3(-4.0, -3.0, 0.0)).len() > 4.01).then(|| (q - p).cross(r - p).len() / 2.0)
+        })
+        .sum();
+    assert!(
+        wrong_area < 1e-6,
+        "cutter took {wrong_area} mm^2 of cone start"
+    );
 }
