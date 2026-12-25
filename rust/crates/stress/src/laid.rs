@@ -11,6 +11,8 @@ use crate::dice::Dice;
 
 /// Lines along each side of a part, on which the room below overhangs is measured
 const LINES: i32 = 250;
+/// The same for a second look, as few lines can miss much of a narrow overhang
+const MORE_LINES: i32 = 2000;
 
 /// How far numbers may be apart that both sides compute exactly, in mm or mm²
 const CLOSE: f64 = 1e-6;
@@ -219,19 +221,19 @@ impl Lying {
     }
 
     /// The room below overhangs, from single upright lines through all triangles
-    fn support(&self) -> f64 {
+    fn support(&self, lines: i32) -> f64 {
         let size = self.high - self.low;
         let faces: Vec<([V3; 3], bool)> = self.faces.iter().map(|f| (*f, Self::hangs(f))).collect();
-        let share = |i: i32, off: f64| (f64::from(i) + off) / f64::from(LINES);
+        let share = |i: i32, off: f64| (f64::from(i) + off) / f64::from(lines);
         let mut sum = 0.0;
-        for i in 0..LINES {
+        for i in 0..lines {
             let x = self.low.x + size.x * share(i, 0.4142);
             let near: Vec<([V3; 3], bool)> = faces
                 .iter()
                 .filter(|(f, _)| f.iter().any(|p| p.x <= x) && f.iter().any(|p| p.x >= x))
                 .copied()
                 .collect();
-            for k in 0..LINES {
+            for k in 0..lines {
                 let at = v2(x, self.low.y + size.y * share(k, 0.5757));
                 let mut hits: Vec<(f64, bool)> = Vec::new();
                 for &([p, q, r], hangs) in &near {
@@ -255,7 +257,7 @@ impl Lying {
                 }
             }
         }
-        sum * size.x * size.y / f64::from(LINES * LINES)
+        sum * size.x * size.y / f64::from(lines * lines)
     }
 
     /// The angle that a body of one piece can lean by, from its center of gravity
@@ -462,8 +464,16 @@ pub fn laid_judge(family: LaidPart, seed: u64) -> LaidVerdict {
         v.faults.extend(look.faults_of(way));
     }
     for way in [all.best(), all.present()] {
-        let direct = Lying::new(&s, way.lay).support();
-        if !is_near(way.support, direct, 0.03 * direct + 0.004 * s.volume()) {
+        let there = Lying::new(&s, way.lay);
+        let is_right = |direct: f64| {
+            let room = 0.03 * direct + 0.004 * s.volume();
+            is_near(way.support, direct, room)
+        };
+        let mut direct = there.support(LINES);
+        if !is_right(direct) {
+            direct = there.support(MORE_LINES);
+        }
+        if !is_right(direct) {
             v.faults
                 .push(format!("support {} and not {direct}", way.support));
         }
