@@ -193,9 +193,12 @@ fn thin_places_are_inside_of_their_piece() {
             continue;
         };
         seen += 1;
+        for piece in [&piece, &plate.whole()] {
+            let is_thick = piece.corners().all(|c| slope.at(c) > SHARP);
+            let has_place = !thin_places(piece, &slope, 1e-6).is_empty();
+            assert!(has_place || !is_thick, "{piece:?} {slope:?}");
+        }
         let places = thin_places(&piece, &slope, 1e-6);
-        let is_thick = piece.corners().all(|c| slope.at(c) > SHARP);
-        assert!(!places.is_empty() || !is_thick, "{piece:?} {slope:?}");
         for (_, at, _) in places {
             let room = piece.sides().map(|(a, b, _)| Half::left(a, b).of(at));
             let least = room.fold(f64::INFINITY, f64::min);
@@ -210,23 +213,25 @@ fn thin_places_are_inside_of_their_piece() {
 #[test]
 fn the_air_over_a_shallow_valley_is_no_wall() {
     let [left, right] = [-5.0, 5.0];
-    let deep = 0.003;
-    for (x, y) in [
-        (0.0, 0.3),
-        (0.05, 0.02),
-        (0.09, 0.02),
-        (-0.2, 0.1),
-        (0.03, 0.05),
-    ] {
+    let mut dice = Dice(5);
+    for _ in 0..3000 {
+        // the foot of the step, how far it is above the end of the valley, and where the valley leads to
+        let half = 10.0_f64.powf(dice.between(-1.7, -0.5));
+        let deep = 10.0_f64.powf(dice.between(-4.0, -2.5));
+        let (x, y) = (
+            dice.between(-1.5, 1.5) * half,
+            dice.between(0.1, 2.0) * half,
+        );
+        let up = dice.between(-0.05, 0.1) * y;
         let p = |[x, y, z]: [f64; 3]| Point::new(1000.0 + x, y, z);
         let foot = [
             [left, 0.0, 5.0],
-            [-0.1, 0.0, 5.0],
-            [0.1, 0.0, 5.0],
+            [-half, 0.0, 5.0],
+            [half, 0.0, 5.0],
             [right, 0.0, 5.0],
         ];
         let end = [0.0, 0.0, 5.0 - deep];
-        let valley = [x, y, 5.0];
+        let valley = [x, y, 5.0 + up];
         let mut all = Vec::new();
         let mut fan = |around: [f64; 3], rim: &[[f64; 3]]| {
             for pair in rim.windows(2) {
@@ -270,7 +275,7 @@ fn the_air_over_a_shallow_valley_is_no_wall() {
         assert_eq!(
             searched(&[&block], 4.0, WORK),
             Searched::AllThick,
-            "{x} {y}"
+            "{half} {deep} {x} {y} {up}"
         );
     }
 }

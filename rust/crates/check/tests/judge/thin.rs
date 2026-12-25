@@ -733,6 +733,26 @@ fn two_low_ridges_that_cross_are_as_thick_as_they_are_apart() {
     expect_thick(&crossing(2.4), 5.0);
 }
 
+/// A low roof with four sides is as thick as it is below its peak, and all around it runs out in sharp edges
+#[test]
+fn a_low_peak_is_as_thick_as_it_is_high() {
+    let peak = |high: f64| {
+        let points = [
+            [-5.0, -5.0, 0.0],
+            [5.0, -5.0, 0.0],
+            [5.0, 5.0, 0.0],
+            [-5.0, 5.0, 0.0],
+            [0.3, -0.2, high],
+        ];
+        let sides = [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+        faces(&points, &[&sides[..], &[[0, 2, 1], [0, 3, 2]]].concat())
+    };
+    for high in [0.8, 1.5, 2.0] {
+        expect_thin(&peak(high), high);
+    }
+    expect_thick(&peak(3.0), 5.0);
+}
+
 /// A block 10 mm wide with a rib 2 mm thick along it, which stands out by so much
 fn ribbed(out: f64) -> Shape {
     let side = vec![
@@ -759,10 +779,10 @@ fn a_low_step_is_no_wall_and_a_rib_is_one() {
 /// A plate whose lower side falls by 0.08 along it and by 0.01 across, with a slot that leans by 45 degrees and cuts off a
 /// corner of it for 10 mm. The least that the upper and the lower face have between them is at that corner, where the slot is
 /// in between. The thinnest wall is right behind the end of the slot
-fn slotted(groove: Option<f64>) -> Shape {
+fn slotted() -> Shape {
     let below = |x: f64, y: f64| -(3.0 + 0.08 * x + 0.01 * y);
     let p = |x: f64, y: f64| [x, y, below(x, y)];
-    let mut points = vec![
+    let points = [
         // the upper face around the slot
         [0.0, 0.0, 0.0],
         [2.5, 0.0, 0.0],
@@ -783,7 +803,7 @@ fn slotted(groove: Option<f64>) -> Shape {
         p(20.0, 20.0),
         p(0.0, 20.0),
     ];
-    let mut corners = vec![
+    let corners = [
         // above, with one triangle beside the slot and behind it
         [0, 2, 7],
         [0, 1, 2],
@@ -812,43 +832,108 @@ fn slotted(groove: Option<f64>) -> Shape {
         [6, 14, 15],
         [6, 15, 7],
         [4, 11, 5],
+        // the lower face
+        [11, 12, 13],
+        [11, 13, 5],
+        [12, 15, 14],
+        [12, 14, 13],
     ];
-    match groove {
-        None => corners.extend([[11, 12, 13], [11, 13, 5], [12, 15, 14], [12, 14, 13]]),
-        Some(deep) => {
-            // along the way across, 1 mm from the end
-            for (x, up) in [(0.4, 0.0), (1.0, deep), (1.6, 0.0)] {
-                for y in [0.0, 20.0] {
-                    points.push([x, y, below(x, y) + up]);
-                }
-            }
-            corners.pop();
-            corners.retain(|t| *t != [6, 14, 15] && *t != [6, 15, 7]);
-            corners.extend([[4, 11, 18], [4, 18, 20], [4, 20, 13], [4, 13, 5]]);
-            corners.extend([[11, 12, 16], [11, 16, 18]]);
-            corners.extend([
-                [7, 6, 19],
-                [6, 21, 19],
-                [6, 14, 21],
-                [7, 19, 17],
-                [7, 17, 15],
-            ]);
-            for [a, b] in [[12, 16], [16, 18], [18, 20], [20, 13]] {
-                let behind = |k: usize| match k {
-                    12 => 15,
-                    13 => 14,
-                    k => k + 1,
-                };
-                corners.extend([[a, behind(a), behind(b)], [a, behind(b), b]]);
-            }
-        }
-    }
+    faces(&points, &corners)
+}
+
+/// A plate with a groove across its lower side, which nothing but its bottom edge is straight above, and with a slot that
+/// stands nearly upright and goes over that edge for 10 mm. The groove is nearest to the upper face at that end, and the
+/// thinnest wall is right behind the end of the slot
+fn grooved_and_slotted(deep: f64) -> Shape {
+    let below = |y: f64| -(3.0 + 0.005 * y);
+    // along each side of the slot, which leans by 1 in 10
+    let slot = |x: f64, y: f64| [x + 0.1 * below(y), y, below(y)];
+    let low = |x: f64, y: f64| [x, y, below(y)];
+    let points = [
+        [0.0, 0.0, 0.0],
+        [11.1, 0.0, 0.0],
+        [11.1, 10.0, 0.0],
+        [11.15, 10.0, 0.0],
+        [11.15, 0.0, 0.0],
+        [20.0, 0.0, 0.0],
+        [20.0, 20.0, 0.0],
+        [11.1, 20.0, 0.0],
+        [0.0, 20.0, 0.0],
+        // where the slot comes out below
+        slot(11.1, 0.0),
+        slot(11.1, 10.0),
+        slot(11.15, 10.0),
+        slot(11.15, 0.0),
+        low(0.0, 0.0),
+        low(20.0, 0.0),
+        low(20.0, 20.0),
+        low(0.0, 20.0),
+        // the groove at both of its ends
+        low(10.9, 0.0),
+        [11.0, 0.0, below(0.0) + deep],
+        low(11.1, 0.0),
+        low(10.9, 20.0),
+        [11.0, 20.0, below(20.0) + deep],
+        low(11.1, 20.0),
+    ];
+    let mut corners = vec![
+        // above
+        [0, 2, 7],
+        [0, 1, 2],
+        [0, 7, 8],
+        [2, 3, 7],
+        [3, 6, 7],
+        [3, 4, 5],
+        [3, 5, 6],
+        // the side that the slot begins at, and those to the left and to the right
+        [13, 9, 1],
+        [13, 1, 0],
+        [12, 17, 18],
+        [12, 18, 4],
+        [18, 5, 4],
+        [18, 14, 5],
+        [18, 19, 14],
+        [0, 8, 16],
+        [0, 16, 13],
+        [5, 14, 15],
+        [5, 15, 6],
+        // in the slot
+        [1, 9, 10],
+        [1, 10, 2],
+        [4, 11, 12],
+        [4, 3, 11],
+        [2, 10, 11],
+        [2, 11, 3],
+    ];
+    // below and at the far side, as seen from above and from the near one
+    let turned_away = [
+        [13, 9, 10],
+        [13, 10, 16],
+        [10, 20, 16],
+        [10, 11, 20],
+        [11, 12, 17],
+        [11, 17, 20],
+        [17, 18, 21],
+        [17, 21, 20],
+        [18, 19, 22],
+        [18, 22, 21],
+        [19, 14, 15],
+        [19, 15, 22],
+        [16, 20, 21],
+        [16, 21, 8],
+        [21, 7, 8],
+        [21, 6, 7],
+        [21, 15, 6],
+        [21, 22, 15],
+    ];
+    corners.extend(turned_away.map(|[a, b, c]| [b, a, c]));
     faces(&points, &corners)
 }
 
 #[test]
 fn what_a_slot_leaves_of_two_faces_is_still_a_wall() {
-    expect_thin(&slotted(None), 3.1);
-    // the same for the bottom of a shallow groove, which is nearest to the upper face where the slot is in between
-    expect_thin(&slotted(Some(0.1)), 3.0 + 0.08 + 0.1 - 0.1);
+    expect_thin(&slotted(), 3.1);
+    // sides of 43 degrees, which neither the upper face nor the slot has straight across from it
+    let deep = 0.1 * (43.0 * PI / 180.0).tan();
+    expect_thin(&grooved_and_slotted(deep), 3.05 - deep);
 }

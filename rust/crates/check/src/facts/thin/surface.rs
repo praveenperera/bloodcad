@@ -330,10 +330,15 @@ impl<'a> Surface<'a> {
     /// Whether all that is right beside a corner is at least as far along a way as the corner itself
     pub(super) fn is_nearest_corner(&self, s: Side, way: Point) -> bool {
         let at = self.ends(s)[0];
-        self.around(s).all(|e| {
-            let beside = self.ends(e)[1] - at;
-            beside.dot(way) >= -EVEN * beside.len() - 4.0 * self.rounding
-        })
+        // out of the material at the deepest corner of a dent, and into it at one of a curve. Where it is nearly flat, all
+        // beside it is about as far along the way to either side
+        let sign = if self.has_pit(s) { 1.0 } else { -1.0 };
+        let looks = |e: Side| self.normals[e.face].is_some_and(|n| n.dot(way) * sign > 0.0);
+        self.around(s).any(looks)
+            && self.around(s).all(|e| {
+                let beside = self.ends(e)[1] - at;
+                beside.dot(way) >= -EVEN * beside.len() - 4.0 * self.rounding
+            })
     }
 
     /// The same for an edge, whose own direction does not count
