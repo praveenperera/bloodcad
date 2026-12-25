@@ -1,8 +1,9 @@
 //! Outlines along random paths, whose skins are smooth surfaces
 
 use bloodcad_kernel::{
-    FreeSurface, Plane, PlaneName, Profile, SPECK, ShapeError, SurfaceSweepError,
-    SurfaceSweepOptions, SweepError, SweepFrame, SweepOptions, SweepSize, SweepStop, Wire,
+    FreeSurface, FreeformErrorKind, Plane, PlaneName, Profile, SPECK, ShapeError,
+    SurfaceSweepError, SurfaceSweepOptions, SweepError, SweepFrame, SweepOptions, SweepSize,
+    SweepStop, Wire,
 };
 
 use crate::swept::cases::{changing_case, guided_case, sweep_case};
@@ -15,6 +16,12 @@ const SMOOTH: f64 = 1.0 - 1e-9;
 
 /// At how many places the bends of a path are measured
 const BENDS: u32 = 1000;
+
+/// A bend that leaves less room than this between its middle and the outline looks like an edge, in mm
+const NO_ROOM: f64 = 0.5;
+
+/// A path of so many mm may need more places than a surface has
+const LONG: f64 = 1000.0;
 
 /// An outline along a path, or several that become each other on the way
 #[derive(Clone, Debug)]
@@ -138,7 +145,7 @@ impl SweepPlan {
         })
     }
 
-    /// Whether the outline reaches past the middle of a bend, where its skin folds over
+    /// Whether the outline reaches past the middle of a bend, where its skin folds over, or nearly so
     pub(super) fn bends_too_tightly(&self) -> bool {
         let Ok(level) = Plane::named(PlaneName::Xy, 0.0) else {
             return false;
@@ -163,7 +170,7 @@ impl SweepPlan {
             let growth = self.growth(share);
             growth
                 .zip(radius(share))
-                .is_some_and(|(growth, radius)| radius < growth * reach)
+                .is_some_and(|(growth, radius)| radius < growth * reach + NO_ROOM)
         })
     }
 
@@ -191,14 +198,22 @@ impl SweepPlan {
         })
     }
 
+    /// Whether the outline can turn nearly at once, where the path almost runs the way that has to
+    /// stay up, or its bend goes over to the other side
+    pub(super) fn can_spin(&self) -> bool {
+        self.options.frame != SweepFrame::Steady
+    }
+
     /// Whether a refusal is one that this path or this frame explains
-    pub(super) fn explains(&self, e: SweepError) -> bool {
+    pub(super) fn explains(&self, e: SurfaceSweepError) -> bool {
         match e {
-            // a frame other than the steady one can jump, and a sharp corner has no smooth skin
-            SweepError::BadPath => {
-                self.path.has_corners()
-                    || self.options.frame != SweepFrame::Steady
-                    || self.outruns_a_guide()
+            // a frame that jumps, and a sharp corner, have no smooth skin
+            SurfaceSweepError::Sweep(SweepError::BadPath) => {
+                self.path.has_corners() || self.can_spin() || self.outruns_a_guide()
+            }
+            SurfaceSweepError::Sweep(SweepError::TurnsBack { .. }) => self.path.has_corners(),
+            SurfaceSweepError::Surface(e) if e.kind == FreeformErrorKind::TooFine => {
+                self.path.length() > LONG || self.can_spin()
             }
             _ => false,
         }

@@ -718,10 +718,11 @@ fn free_campaign(family: Free, seeds: Seeds) -> Result<usize> {
     let bad = faulty().count();
     writeln!(
         out,
-        "{name}: {} surfaces, {} not built, {bad} wrong, {} solids, {} refused, {} places compared, {} without a side",
+        "{name}: {} surfaces, {} not built, {bad} wrong, {} solids, {} of them too thin for a file, {} refused, {} places compared, {} without a side",
         seeds.count,
         sum(|v| usize::from(v.is_unbuilt)),
         sum(|v| v.solids),
+        sum(|v| v.no_file),
         sum(|v| v.refused),
         sum(|v| v.samples),
         sum(|v| v.unclear),

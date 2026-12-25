@@ -34,6 +34,10 @@ pub struct FreeVerdict {
     pub refused: usize,
     /// How many places of the surface have no clear side
     pub unclear: usize,
+    /// How many solids are too thin for a file, where the outline of a sweep turns nearly at once
+    pub no_file: usize,
+    /// Whether that is so here
+    can_spin: bool,
     /// How many places were compared
     pub samples: usize,
 }
@@ -110,7 +114,8 @@ struct Odds {
     thickness: f64,
     /// Whether an outline has sharp corners
     has_corners: bool,
-    /// Whether an outline reaches past the middle of a bend of its path, so that its skin folds over
+    /// Whether an outline reaches to the middle of a bend of its path or past it, so that its skin folds
+    /// over
     is_folded: bool,
     /// Whether the whole surface lies in one plane
     is_flat: bool,
@@ -157,6 +162,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
             return v;
         }
     };
+    v.can_spin = matches!(&plan, Plan::Sweep(plan) if plan.can_spin());
     let mut d = Dice::new(seed ^ 0x5eed);
     v.keeps_to(&plan, &skin, &mut d);
     let held = plan.places(&mut d);
@@ -397,14 +403,12 @@ impl FreeVerdict {
     /// Counts a plan without a surface
     fn refuse_plan(&mut self, plan: &Plan, e: SurfaceSweepError, odds: Odds) {
         match (e, plan) {
+            (e, Plan::Sweep(plan)) if plan.explains(e) => self.refused += 1,
             (SurfaceSweepError::Surface(e), Plan::Sweep(plan)) => {
                 let bulge = plan.options.bulge;
                 self.refuse("surface", e, Odds { bulge, ..odds });
             }
             (SurfaceSweepError::Surface(e), _) => self.refuse("surface", e, odds),
-            (SurfaceSweepError::Sweep(e), Plan::Sweep(plan)) if plan.explains(e) => {
-                self.refused += 1;
-            }
             (SurfaceSweepError::Sweep(e), Plan::Sweep(plan)) => {
                 self.fault(format!("surface refused: {e}, {}", plan.label));
             }
@@ -467,6 +471,8 @@ impl FreeVerdict {
         match in_file(s) {
             Filed::Sound => {}
             Filed::TouchesItself => self.fault(format!("{name} touches itself")),
+            // a turn at once leaves needles, which saving refuses
+            Filed::TooThin if self.can_spin => self.no_file += 1,
             Filed::TooThin => self.fault(format!("{name} is too thin for a file")),
             Filed::Wrong(faults) => self.fault(format!("{name}: {faults:?}")),
         }

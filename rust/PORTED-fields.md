@@ -64,6 +64,9 @@ Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are
 several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,981 are
 the same. One refusal differs on purpose, and so do the corners of 18 parts, which stay in place (both below).
 
+Of 3,000 skins of sweeps, with the 7,320 solids and refusals that come from them, 7,304 are the same, once the place of a bulge in Blood is
+put on its path. The other 16 are refusals that name another one of several places.
+
 Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `SurfaceSweep`, `Solid::stretched`
 and `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
 
