@@ -15,7 +15,7 @@ use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
 use crate::report::{Answer, Limits, Note, Report, Subject, Verdict, in_order};
-use crate::require::{Requirement, Rule};
+use crate::require::{PartRule, Rule};
 
 /// The answers that a caller goes on without, by their names as [`Answer::id`] gives them. The
 /// report shows them
@@ -193,12 +193,11 @@ impl Design {
             Err(limit) => answers.push(not_judged(set, limit)),
         }
         for r in &self.requirements {
-            answers.extend(
-                self.parts
-                    .iter()
-                    .find(|p| p.name() == r.part())
-                    .map(|part| meets(part, r, set.taken_by_relief(part))),
-            );
+            answers.extend(r.moving_answers(&self.parts, &self.fits));
+            answers.extend(r.rule().and_then(|rule| {
+                let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
+                Some(meets(part, rule, set.taken_by_relief(part)))
+            }));
         }
         let missing = self.printer.defaults();
         let mut notes = Vec::new();
@@ -231,7 +230,7 @@ fn not_judged(set: &PieceSet, limit: Limit) -> Answer {
 
 /// Whether a part meets a requirement. `taken` is what the relief of its first layer takes away, if
 /// somebody knows
-fn meets(part: &Part, r: &Requirement, taken: Option<Volume>) -> Answer {
+fn meets(part: &Part, r: &PartRule, taken: Option<Volume>) -> Answer {
     let bodies = part.bodies();
     let modeled = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
     let volume = modeled - taken.unwrap_or(Volume::ZERO);

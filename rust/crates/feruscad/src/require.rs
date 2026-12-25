@@ -7,12 +7,16 @@ use feruscad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::joints::latch::LatchRule;
 use crate::measure::MaterialDensity;
+use crate::motion::play::PartPlay;
+use crate::motion::rule::MotionRule;
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
 use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
+use crate::report::Answer;
 use crate::text::tidy;
 
 pub use side::FitSide;
@@ -544,6 +548,11 @@ impl PartFit {
         self.names(Fault::new(FaultCode::BadOptions, "fit", reason))
     }
 
+    /// Whether the two hold each other by force
+    pub(crate) fn is_press(&self) -> bool {
+        matches!(self.rule, FitRule::Press | FitRule::PressBy { .. })
+    }
+
     /// The names of both parts, which are the same for two bodies of one part
     pub fn parts(&self) -> [&Name; 2] {
         [self.first.part(), self.second.part()]
@@ -555,9 +564,27 @@ impl PartFit {
     }
 }
 
-/// Something that has to hold for a part, beside what every part needs to print
+/// Something that has to hold for a part or for parts that move, beside what every part needs to
+/// print
+///
+/// [`Motion::keeps_clear`](crate::Motion::keeps_clear) and
+/// [`Motion::stays_down`](crate::Motion::stays_down) make those for parts that move,
+/// [`PartPlay`](crate::PartPlay) for how far a part can go, and
+/// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch
 #[derive(Clone, Debug, PartialEq)]
-pub struct Requirement {
+pub struct Requirement(Asked);
+
+#[derive(Clone, Debug, PartialEq)]
+enum Asked {
+    Part(PartRule),
+    Motion(Box<MotionRule>),
+    Play(PartPlay),
+    Latch(LatchRule),
+}
+
+/// What has to hold for one part
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PartRule {
     pub(crate) part: Name,
     pub(crate) rule: Rule,
 }
@@ -577,8 +604,23 @@ pub(crate) enum Rule {
 
 impl Digested for Requirement {
     fn digest_into(&self, d: &mut Digester) {
-        let Self { part, rule } = self;
-        d.all(&[part, rule]);
+        let Self(asked) = self;
+        match asked {
+            // this has no name of its own, as it was the only kind once
+            Asked::Part(PartRule { part, rule }) => d.all(&[part, rule]),
+            Asked::Motion(motion) => {
+                d.text("motion");
+                motion.digest_into(d);
+            }
+            Asked::Play(play) => {
+                d.text("play");
+                play.digest_into(d);
+            }
+            Asked::Latch(rule) => {
+                d.text("latch");
+                rule.digest_into(d);
+            }
+        }
     }
 }
 
@@ -614,10 +656,22 @@ fn limit<Q: Typed>(part: &Part, what: &str, value: Q) -> Result<Positive<Q>> {
 /// Every limit has to be a finite number above zero
 impl Requirement {
     fn of(part: &Part, rule: Rule) -> Self {
-        Self {
+        Self(Asked::Part(PartRule {
             part: part.name().clone(),
             rule,
-        }
+        }))
+    }
+
+    pub(crate) fn of_motion(rule: MotionRule) -> Self {
+        Self(Asked::Motion(Box::new(rule)))
+    }
+
+    pub(crate) fn of_play(play: PartPlay) -> Self {
+        Self(Asked::Play(play))
+    }
+
+    pub(crate) fn of_latch(rule: LatchRule) -> Self {
+        Self(Asked::Latch(rule))
     }
 
     /// The part has at most this much material
@@ -657,8 +711,45 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part
-    pub fn part(&self) -> &Name {
-        &self.part
+    /// The name of the part, or none for a motion, which is about several
+    pub fn part(&self) -> Option<&Name> {
+        match &self.0 {
+            Asked::Part(rule) => Some(&rule.part),
+            Asked::Play(play) => Some(play.part()),
+            Asked::Latch(rule) => Some(&rule.part),
+            Asked::Motion(_) => None,
+        }
+    }
+
+    /// All parts that a design needs for it
+    pub(crate) fn names(&self) -> Vec<&Name> {
+        match &self.0 {
+            Asked::Play(play) => play.names().collect(),
+            _ => self.part().into_iter().collect(),
+        }
+    }
+
+    /// The answers about parts that move, which are none for what is about one part at rest
+    pub(crate) fn moving_answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
+        match &self.0 {
+            Asked::Part(_) => Vec::new(),
+            Asked::Motion(motion) => motion.answers(parts, fits),
+            Asked::Play(play) => play.answers(parts, fits),
+            Asked::Latch(rule) => vec![rule.answer()],
+        }
+    }
+
+    pub(crate) fn rule(&self) -> Option<&PartRule> {
+        match &self.0 {
+            Asked::Part(rule) => Some(rule),
+            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+        }
+    }
+
+    pub(crate) fn motion(&self) -> Option<&MotionRule> {
+        match &self.0 {
+            Asked::Motion(motion) => Some(motion),
+            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) => None,
+        }
     }
 }

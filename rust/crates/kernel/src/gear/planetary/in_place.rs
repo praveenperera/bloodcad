@@ -1,15 +1,17 @@
 //! Planetary sets that print in one piece, already together
 
 use std::f64::consts::PI;
+use std::fmt;
 
 use super::{
     GivesWay, PlanetaryGear, PlanetaryGearOptions, PlanetarySpec, RingWall, TrainTeeth,
     planetary_gear, planetary_layout,
 };
 use crate::assembly::{Assembly, AssemblyError};
+use crate::error::ShapeError;
 use crate::gear::ring_fit::SLIP;
 use crate::gear::{GearError, GearGeometry, GearKind, Teeth, positive, radians};
-use crate::joint::{JOINT_OPEN, JointFault};
+use crate::joint::JOINT_OPEN;
 use crate::motion::{Motion, MotionError, MotionReport, PartMove};
 use crate::plane::Direction;
 use crate::tolerance::{REACH, Tolerance};
@@ -172,13 +174,45 @@ fn widened(
     Err(GearError::BadBacklash)
 }
 
+/// What is wrong with a planetary set that was made
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlanetaryFault {
+    /// The teeth do not keep the sun between the planets
+    SunSlips,
+    /// The teeth do not keep the planets in the ring
+    PlanetsSlip,
+    /// The gears meet or come too close as they turn, or that could not be checked
+    Motion(MotionError),
+}
+
+impl From<MotionError> for PlanetaryFault {
+    fn from(e: MotionError) -> Self {
+        Self::Motion(e)
+    }
+}
+
+impl From<ShapeError> for PlanetaryFault {
+    fn from(e: ShapeError) -> Self {
+        Self::Motion(e.into())
+    }
+}
+
+impl fmt::Display for PlanetaryFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SunSlips => write!(f, "the sun slides out of the planets"),
+            Self::PlanetsSlip => write!(f, "the planets slide out of the ring"),
+            Self::Motion(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PlanetaryFault {}
+
 impl PlanetarySet {
     /// Proves that the gears keep their gap while they turn, and that the teeth hold the sun and
     /// the planets in the ring
-    ///
-    /// [`JointFault::Slips`] tells that the sun falls out of the planets as hold 0, and the planets
-    /// out of the ring as hold 1
-    pub fn check(&self) -> Result<(), JointFault> {
+    pub fn check(&self) -> Result<(), PlanetaryFault> {
         self.check_gap()?;
         self.check_hold()
     }
@@ -186,10 +220,10 @@ impl PlanetarySet {
     fn check_gap(&self) -> Result<(), MotionError> {
         // rounding may take a little off
         let least = self.gap - 1e-6;
-        self.train.motion()?.check_clearance(least, self.gap / 10.0)
+        self.train.check_teeth(least, self.gap / 10.0)
     }
 
-    fn check_hold(&self) -> Result<(), JointFault> {
+    fn check_hold(&self) -> Result<(), PlanetaryFault> {
         let train = &self.train;
         let place = train.layout.planet_placements()[0].placement;
         let planet = train.planet.solid.moved(place.map())?;
@@ -198,14 +232,17 @@ impl PlanetarySet {
             along: Direction::Z,
             ratio: 1.0,
         };
-        let holds = [(&train.sun.solid, &planet), (&planet, &ring)];
-        for (hold, (inner, outer)) in holds.into_iter().enumerate() {
+        let holds = [
+            (&train.sun.solid, &planet, PlanetaryFault::SunSlips),
+            (&planet, &ring, PlanetaryFault::PlanetsSlip),
+        ];
+        for (inner, outer, slips) in holds {
             // a little more than the play, as teeth that only touch are not held yet
             let m = Motion::new(0.0, 1.1 * self.play)?
                 .with_part("inner", inner.clone(), &[pull])?
                 .with_part("outer", outer.clone(), &[])?;
             if !matches!(m.check(0.01)?, MotionReport::Collides(_)) {
-                return Err(JointFault::Slips { hold });
+                return Err(slips);
             }
         }
         Ok(())

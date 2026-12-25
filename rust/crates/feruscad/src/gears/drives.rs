@@ -10,7 +10,7 @@ use super::{
     check_undercut, least_rim,
 };
 use crate::assembly::Assembly;
-use crate::fault::{Fault, Result};
+use crate::fault::{Fault, FaultCode, Result};
 use crate::motion::Motion;
 use crate::part::Part;
 use crate::place::{Axis, Direction, Move};
@@ -85,17 +85,39 @@ impl GearDrive {
         })
     }
 
-    /// The drive in motion while the first part turns by one tooth, with the parts `first` and
-    /// `second`
+    /// The drive in motion while the first part turns from one angle to another, with the parts
+    /// `first` and `second`
     ///
-    /// Every tooth meets the other part in the same way, so this shows all that can happen. Add
-    /// your own parts to see whether they stay clear too
-    pub fn motion(&self) -> Result<Motion<Angle>> {
-        let range = [Angle::ZERO, Angle::degrees(self.made.tooth)];
+    /// Add your own parts to see whether they stay clear too. What is proven holds for that range and
+    /// no farther, so give all that the drive does in use: a whole turn where nothing stops it, and
+    /// for a rack the way that it travels, which [`GearDrive::turn_for`] tells as a turn.
+    /// [`GearDrive::check`] is enough for the teeth alone
+    pub fn motion(&self, from: Angle, to: Angle) -> Result<Motion<Angle>> {
         self.made
-            .motion()
-            .map(|m| Motion::of_kernel(m, range))
+            .motion(from.in_degrees(), to.in_degrees())
+            .map(|m| Motion::of_kernel(m, [from, to]))
             .map_err(|e| Fault::of_motion::<Angle>(e, Length::ZERO))
+    }
+
+    /// How far the first part turns while the second one slides so far, such as a rack. It fails for
+    /// a second part that turns
+    pub fn turn_for(&self, travel: Length) -> Result<Angle> {
+        self.made
+            .turn_for(travel.in_mm())
+            .map(Angle::degrees)
+            .ok_or_else(|| {
+                let reason = "the second part of this drive turns, so it does not travel";
+                Fault::new(FaultCode::BadOptions, "drive", reason)
+            })
+    }
+
+    /// Proves that the teeth keep this gap while they pass each other, for all of them
+    ///
+    /// It says nothing about parts beside the drive. For these, add them to
+    /// [`GearDrive::motion`] with the range that the drive has in use
+    pub fn check(&self, gap: Length) -> Result<()> {
+        let checked = self.made.check(gap.in_mm());
+        checked.map_err(|e| Fault::of_motion::<Angle>(e, gap))
     }
 
     /// Both parts in place, named after the drive, such as `lift-first` and `lift-second`
@@ -111,7 +133,7 @@ impl GearDrive {
 }
 
 /// Parts in their places, with names that start with that of the group
-pub(super) fn in_place(name: &str, parts: &[(&str, &Solid, Move)]) -> Result<Assembly> {
+pub(crate) fn in_place(name: &str, parts: &[(&str, &Solid, Move)]) -> Result<Assembly> {
     parts
         .iter()
         .try_fold(Assembly::group(name)?, |all, (own, solid, place)| {

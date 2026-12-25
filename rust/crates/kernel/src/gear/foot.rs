@@ -68,7 +68,7 @@ impl Mark {
 }
 
 /// The point at an angle in radians
-pub(super) fn polar(radius: f64, angle: f64) -> V2 {
+pub(crate) fn polar(radius: f64, angle: f64) -> V2 {
     let (s, c) = sin_cos(angle);
     v2(radius * c, radius * s)
 }

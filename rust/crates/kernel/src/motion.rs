@@ -14,20 +14,21 @@ mod rest;
 mod ring;
 mod search;
 mod skin;
+mod support;
 
+use std::fmt;
 use std::sync::Arc;
 
 use crate::affine::Affine;
-use crate::placement::Placement;
 use crate::solid::Solid;
 use crate::tolerance::REACH;
 use crate::vector::{ORIGIN, V3};
-use moves::map_of;
 use pair::{PartNumber, Together};
 use search::{EFFORT, Facets, Near, TOUCH};
 use skin::Skin;
 
 pub use error::MotionError;
+pub(crate) use moves::map_of;
 pub use moves::{PartMove, placement_at, screw_moves};
 pub use path::PartPath;
 pub use play::{Play, PlayStop, play_of};
@@ -40,17 +41,23 @@ const MOST_ACCURACY: f64 = 10.0;
 /// that touch reach into each other by about half as much
 const LEAST_DEEP: f64 = 0.02;
 
+/// Gaps are compared with what was asked for to within this, in mm, so that a gap that is modeled as
+/// large as the one asked for is enough
+const ROUNDING: f64 = 1e-6;
+
 /// How far joined parts may move against each other, in mm. A path is only right to within 0.004 mm
 const JOIN_SLIP: f64 = 0.02;
 
-/// Shares of a leg at which joined parts are compared. They have no common step, so that no whole
-/// number of turns hides between them
-const JOIN_LOOKS: [f64; 6] = [0.0, 0.137, 0.311, 0.548, 0.823, 1.0];
+/// Joined parts are looked at in at most this many stretches of the range. Two that make the same
+/// moves in the same order need none
+const MOST_JOIN_LOOKS: u32 = 1_000_000;
 
-/// How a part follows the drive over the range
+/// How a part of a [`Motion`] follows the drive over the range
 #[derive(Clone, Debug)]
-enum PartTrack {
+pub enum PartTrack {
+    /// By all of these, one after the other. Without any, it stays
     Moves(Vec<PartMove>),
+    /// From one place to the next
     Path(PartPath),
 }
 
@@ -97,6 +104,40 @@ pub struct Motion {
     bonds: Vec<Bond>,
     /// Most pairs of triangles that one search looks at
     effort: u64,
+}
+
+/// One part of a [`Motion`] as it was added
+#[derive(Clone, Copy)]
+pub struct MotionPart<'a> {
+    /// Its name
+    pub name: &'a str,
+    /// Its shape, where it is when the drive is at 0
+    pub solid: &'a Arc<Solid>,
+    /// How it moves
+    pub track: &'a PartTrack,
+}
+
+impl MotionPart<'_> {
+    /// Whether it goes along a [`PartPath`], which was only looked at in many places
+    pub fn is_on_path(&self) -> bool {
+        matches!(self.track, PartTrack::Path(_))
+    }
+}
+
+/// Without the triangles, which would fill pages
+impl fmt::Debug for MotionPart<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} {:?}", self.name, self.track)
+    }
+}
+
+/// What two parts of a [`Motion`] may do besides staying apart
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MayTouch {
+    /// They may be this deep in each other, in mm, which is never less than 0.02
+    UpTo(f64),
+    /// Something holds them together, and they are not compared
+    Joined,
 }
 
 /// Where two parts are nearest to each other
@@ -164,7 +205,8 @@ impl Motion {
 
     /// Adds a part that follows the drive along a path, such as a connecting rod
     ///
-    /// The path has to be for the range of this motion
+    /// The path has to be for the range of this motion. See [`PartPath::new`] for how short a bump
+    /// of it may stay unseen
     pub fn with_path(
         self,
         name: &str,
@@ -221,11 +263,12 @@ impl Motion {
 
     /// Makes two parts one, because a press fit, a screw or glue holds them together
     ///
-    /// They are not checked against each other. They have to move the same way to within 0.02 mm,
-    /// and fail with [`MotionError::Torn`] if they do not
+    /// They are not checked against each other. They have to move the same way to within 0.02 mm over
+    /// the whole range, which is proven, and fail with [`MotionError::Torn`] if they do not. The same
+    /// way written with other moves can be too long to follow, and is [`MotionError::Unproven`] then
     pub fn with_joined(mut self, first: &str, second: &str) -> Result<Self, MotionError> {
         let parts = [self.number(first)?, self.number(second)?];
-        if self.slips(parts) {
+        if self.slips(parts)? {
             return Err(MotionError::Torn {
                 first: first.to_owned(),
                 second: second.to_owned(),
@@ -238,34 +281,76 @@ impl Motion {
         Ok(self)
     }
 
-    /// Whether a part leaves its place on another one
-    fn slips(&self, [i, j]: [PartNumber; 2]) -> bool {
+    /// Its parts, in the order in which they were added
+    pub fn parts(&self) -> impl Iterator<Item = MotionPart<'_>> {
+        self.parts.iter().map(|p| MotionPart {
+            name: &p.name,
+            solid: &p.solid,
+            track: &p.track,
+        })
+    }
+
+    /// The pairs of parts that may touch
+    pub fn touching(&self) -> impl Iterator<Item = ([&str; 2], MayTouch)> {
+        self.pairs().filter_map(|pair| {
+            let may = match self.contact(pair)? {
+                Contact::Touch { deep } => MayTouch::UpTo(deep.max(LEAST_DEEP)),
+                Contact::Joined => MayTouch::Joined,
+            };
+            Some((pair.map(|i| &*self.part(i).name), may))
+        })
+    }
+
+    /// Whether a part leaves its place on another one at any time
+    ///
+    /// Between two looks no corner of the parts gets farther than its speed and the bend of its path
+    /// allow, so nothing slips through, however often the parts turn
+    fn slips(&self, [i, j]: [PartNumber; 2]) -> Result<bool, MotionError> {
         let both = self
             .part(i)
             .solid
             .bounds()
             .join(self.part(j).solid.bounds());
-        let seen = |share: f64| {
-            let there = Placement::of_rigid(self.pose(j, share)).inverse();
-            self.pose(i, share).then(there.map())
-        };
-        // the same motion can be written in two ways, such as a path and a slide, so places tell
-        // and not the moves
-        let start = seen(0.0);
+        let corners = both.corners();
         let (ends, legs) = self.legs(i, j);
-        ends.array_windows::<2>()
-            .zip(&legs)
-            .filter(|(_, leg)| leg.moves())
-            .flat_map(|([low, high], _)| JOIN_LOOKS.map(|look| low + (high - low) * look))
-            .any(|share| {
-                let there = seen(share);
-                let slip = |p| (there.point(p) - start.point(p)).len();
-                both.corners().into_iter().any(|p| slip(p) > JOIN_SLIP)
-            })
+        let first = legs.first().map(|leg| leg.frame(0.0, 0.0).map);
+        let start = first.unwrap_or(Affine::IDENTITY);
+        let mut left = MOST_JOIN_LOOKS;
+        for (&[low, high], leg) in ends.array_windows::<2>().zip(&legs) {
+            // the middle of each open stretch of the leg, and half of its length
+            let mut open = vec![(0.5, if leg.moves() { 0.5 } else { 0.0 })];
+            while let Some((middle, half)) = open.pop() {
+                let frame = leg.frame(middle, half);
+                let mut farthest = 0.0f64;
+                for &p in &corners {
+                    let there = frame.map.point(p);
+                    let off = (there - start.point(p)).len();
+                    if off > JOIN_SLIP {
+                        return Ok(true);
+                    }
+                    farthest = farthest.max(off + frame.speed(there) * half + frame.bend(p, 0.0));
+                }
+                if farthest <= JOIN_SLIP {
+                    continue;
+                }
+                left -= 1;
+                if left == 0 {
+                    let name = |i| self.part(i).name.clone();
+                    return Err(MotionError::Unproven {
+                        first: name(i),
+                        second: name(j),
+                        value: self.value(low + (high - low) * middle),
+                    });
+                }
+                let half = half / 2.0;
+                open.extend([(middle + half, half), (middle - half, half)]);
+            }
+        }
+        Ok(false)
     }
 
-    /// The gap between two parts where the drive starts, or `None` when they do not move against
-    /// each other
+    /// The gap between two parts where the drive starts, 0 if they meet or one is inside of the
+    /// other, or `None` when they do not move against each other
     ///
     /// It takes far less than [`Motion::check`], whose smallest gap is never larger by more than
     /// the accuracy
@@ -276,49 +361,54 @@ impl Motion {
         }
         let one = self.part(i).solid.moved(self.pose(i, 0.0))?;
         let two = self.part(j).solid.moved(self.pose(j, 0.0))?;
-        let closest = one.closest_points(&two)?;
-        Ok(Some(closest.distance))
+        Ok(Some(one.gap_to(&two)?.unwrap_or(0.0)))
     }
 
     /// Finds the first collision, or else the smallest gap, over the whole range
     ///
     /// Nothing slips between two positions: the check bounds how far the parts can come towards
-    /// each other between them, and looks closer until that is less than their gap. Touching counts
-    /// as meeting, and so may a gap below 0.0001 mm. The gap is that of the facets, and is right to
-    /// within `accuracy` mm, which has to be 0.0001 to 10
+    /// each other between them, and looks closer until that is less than their gap. Parts that come
+    /// nearer than 0.0001 mm touch, and touching counts as meeting. A gap within the last tenth of
+    /// that may count as either. The gap is that of the facets, and is right to within `accuracy`
+    /// mm, which has to be 0.0001 to 10
     ///
     /// Two parts that do not move against each other may touch, as they may be joined. They only
-    /// meet if they share a volume. An overlap too thin for the kernel to measure counts as contact
+    /// meet if they share a volume. An overlap in which no ball of 0.02 mm fits may count as contact
     ///
     /// Two parts that may touch meet where they go deeper into each other than they may. That is
-    /// proven for the whole range too, and no gap is told for them
+    /// proven for the whole range too, also when they stand still or move alike, and no gap is told
+    /// for them
     pub fn check(&self, accuracy: f64) -> Result<MotionReport, MotionError> {
         self.closest(accuracy, f64::INFINITY)
     }
 
     /// Proves that all parts that move against each other keep `clearance` mm apart over the whole
-    /// range, to within `accuracy` mm, and that no others share a volume
+    /// range, and that no others share a volume
+    ///
+    /// Only 0.000001 mm for rounding are left out of the clearance. One of 0.0001 mm or less asks
+    /// that no parts touch, as in [`Motion::check`]. The facets of round parts lie up
+    /// to 0.01 mm inside of them, and those of balls and rings up to 0.02 mm, so gaps around those are
+    /// that much off. A gap that is too small is told to within `accuracy` mm
     pub fn check_clearance(&self, clearance: f64, accuracy: f64) -> Result<(), MotionError> {
         let is_size = (0.0..=REACH).contains(&clearance);
         if !is_size {
             return Err(MotionError::BadSize);
         }
-        match self.closest(accuracy, clearance)? {
+        match self.closest(accuracy, (clearance - ROUNDING).max(0.0))? {
             MotionReport::Collides(a) => Err(MotionError::Collision(a)),
             MotionReport::Clear { closest: Some(a) } => Err(MotionError::TooClose(a)),
             MotionReport::Clear { closest: None } => Ok(()),
         }
     }
 
-    /// Proves that all parts that move against each other keep `gap` mm apart over the whole range
-    ///
-    /// A finer look than a tenth of the gap finds nothing that matters
-    pub(crate) fn check_gap(&self, gap: f64) -> Result<(), MotionError> {
+    /// Proves that all parts that move against each other keep `gap` mm apart over the whole range,
+    /// and tells one that is too small to within a tenth of it
+    pub fn check_gap(&self, gap: f64) -> Result<(), MotionError> {
         self.check_clearance(gap, (gap / 10.0).clamp(0.001, 1.0))
     }
 
-    /// The first collision, or else the smallest gap if it is below `limit`
-    fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
+    /// The first collision, or else the smallest gap if one is below `limit`. That limit is right to 1e-9 mm
+    pub(crate) fn closest(&self, accuracy: f64, limit: f64) -> Result<MotionReport, MotionError> {
         let is_size = (TOUCH..=MOST_ACCURACY).contains(&accuracy);
         if !is_size {
             return Err(MotionError::BadSize);
@@ -343,23 +433,22 @@ impl Motion {
             }
             let mut near = None;
             if collision.is_none() {
-                let least = closest.as_ref().map_or(limit, |c| c.gap);
-                near = match pair.overlap()? {
-                    Some(meets) => Some(meets),
-                    None => pair.nearest(accuracy, least.max(2.0 * TOUCH))?,
-                };
-                let Some(n) = near else { continue };
-                if n.gap > TOUCH {
-                    if n.gap < least {
+                near = pair.overlap()?;
+                // no gap below that counts, only a contact does, and that has a search of its own
+                if near.is_none() && limit > TOUCH {
+                    let known = closest.as_ref().map_or(f64::INFINITY, |c| c.gap);
+                    near = pair.nearest(accuracy, known, limit)?;
+                    let Some(n) = near else { continue };
+                    if !n.touches() {
                         closest = Some(self.approach([i, j], n));
+                        continue;
                     }
-                    continue;
                 }
             }
             let mut first = pair.first_contact(until)?;
             // two parts that were seen to meet never count as clear
             if first.is_none() && collision.is_none() {
-                first = near;
+                first = near.map(|n| Near { gap: 0.0, ..n });
             }
             if let Some(meets) = first {
                 until = meets.share;
@@ -381,9 +470,6 @@ impl Motion {
         deep: f64,
         until: f64,
     ) -> Result<Option<Near>, MotionError> {
-        if !pair.moves() {
-            return Ok(None);
-        }
         let [mut one, mut two] = parts.map(|i| Skin::of(&self.part(i).solid, skin_depth(deep)));
         pair.first_sink([&mut one, &mut two], [0.0, until])
     }

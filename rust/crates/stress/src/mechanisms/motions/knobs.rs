@@ -246,7 +246,7 @@ impl KnobCase {
             PartMove::Turn { .. } => self.reach * std::f64::consts::PI / 180.0,
         };
         let way = |value: f64| {
-            let way = Move::of("knob", self.going, value).expect("its axis is upright");
+            let way = Move::of("knob", &[self.going], value).expect("its axis is upright");
             format!("free {}\n", way.written(1.0))
         };
         if play.stop.is_none() {

@@ -464,6 +464,17 @@ impl Part {
         placed.bodies().step(&subject)
     }
 
+    /// All of its bodies together as modeled, before any cut into pieces
+    pub(crate) fn whole(&self) -> Result<Arc<kernel::Solid>> {
+        Ok(joined(self.name(), &self.bodies())?.0)
+    }
+
+    /// The same where it goes in the finished object
+    pub(crate) fn placed_whole(&self) -> Result<Arc<kernel::Solid>> {
+        let placed = self.whole()?.moved(self.options().place.0);
+        Ok(Arc::new(placed.step("place")?))
+    }
+
     /// The pieces of the part, for the printer of the design
     pub(crate) fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();

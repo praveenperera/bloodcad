@@ -1,15 +1,17 @@
 //! Two parts over the whole range, in legs without a corner of a path
 
 use super::leg::{Leg, Link};
-use super::search::{Facets, Goal, Near, Search, Stop, TOUCH};
+use super::play::SKIN;
+use super::search::{Facets, Goal, Near, Search, Stop};
 use super::skin::{self, Skin};
 use super::{Motion, MotionError, PartTrack};
+use crate::affine::Affine;
 use crate::bounds::Bounds;
 use crate::error::ShapeErrorKind::{Nothing, OverBudget};
 use crate::gap::Meeting;
 use crate::placement::Placement;
 use crate::solid::Solid;
-use crate::vector::V3;
+use crate::vector::{ORIGIN, V3};
 
 /// The longest step between two positions, as a share of the range
 const LONGEST_STEP: f64 = 1.0 / 72.0;
@@ -19,6 +21,33 @@ const MOST_POSITIONS: usize = 20_000;
 
 /// How often skins are cut where they meet without being deep, until a search gives up
 const MOST_CUTS: usize = 400;
+
+/// What two skins that are close to each other say at a place between them
+enum Met {
+    /// It is deep in both parts
+    Deep,
+    /// It is not, and the pieces of the skins that reached there are gone
+    Cut,
+    /// It is not, and nothing was left to cut
+    Stuck,
+}
+
+impl Met {
+    /// `map` moves the first part to where it is, and `place` is seen from the second one
+    fn of(skins: [&mut Skin<'_>; 2], map: Affine, place: V3) -> Self {
+        let seen = [Placement::of_rigid(map).inverse().point(place), place];
+        // a piece of a skin may reach into places that are not deep
+        let is_deep = [0, 1].map(|i| skins[i].holds(seen[i], skin::BETWEEN));
+        if is_deep == [true; 2] {
+            return Self::Deep;
+        }
+        let mut is_cut = false;
+        for i in 0..2 {
+            is_cut |= !is_deep[i] && skins[i].cut_at(seen[i]);
+        }
+        if is_cut { Self::Cut } else { Self::Stuck }
+    }
+}
 
 /// The number of a part of a motion
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +65,15 @@ pub(super) struct Together<'a> {
 }
 
 impl PartTrack {
+    /// The shares of the range where its path has a corner
+    pub(super) fn corners(&self) -> impl Iterator<Item = f64> {
+        let keys = match self {
+            Self::Moves(_) => &[],
+            Self::Path(path) => &path.keys[..],
+        };
+        keys.iter().map(|k| k.share)
+    }
+
     /// The steps of a part between two shares of the range that have no corner of its path between
     /// them
     fn links(&self, m: &Motion, [low, high]: [f64; 2]) -> Vec<Link> {
@@ -65,9 +103,7 @@ impl Motion {
     pub(super) fn legs(&self, first: PartNumber, second: PartNumber) -> (Vec<f64>, Vec<Leg>) {
         let mut ends = vec![0.0, 1.0];
         for part in [first, second] {
-            if let PartTrack::Path(path) = &self.part(part).track {
-                ends.extend(path.keys.iter().map(|k| k.share));
-            }
+            ends.extend(self.part(part).track.corners());
         }
         ends.sort_by(f64::total_cmp);
         ends.dedup();
@@ -81,6 +117,16 @@ impl Motion {
             })
             .collect();
         (ends, legs)
+    }
+
+    /// How a part moves by itself between shares of the range that have no corner of its path
+    /// between them
+    pub(super) fn own_legs(&self, i: PartNumber, ends: &[f64]) -> Vec<Leg> {
+        let leg = |&between: &[f64; 2]| {
+            let links = self.part(i).track.links(self, between);
+            Leg::new(between.map(|s| self.value(s)), links, Vec::new(), ORIGIN)
+        };
+        ends.array_windows::<2>().map(leg).collect()
     }
 
     pub(super) fn together<'a>(
@@ -156,18 +202,24 @@ impl Together<'_> {
     }
 
     /// Whether the parts share a volume at the start, and where
+    ///
+    /// Where the shared volume cannot be built, which is so for parts that only touch, the skins
+    /// tell whether a ball of 0.02 mm fits into both
     pub(super) fn overlap(&self) -> Result<Option<Near>, MotionError> {
         let [first, second] = self.solids();
         let start = first.moved(self.legs[0].frame(0.0, 0.0).map)?;
-        if let Meeting::Overlaps { .. } = start.meeting(second)? {
-            let place = start.intersect(second)?.centroid();
-            return Ok(Some(Near {
+        match start.meeting(second)? {
+            Meeting::Apart { .. } => Ok(None),
+            Meeting::Overlaps { .. } => Ok(Some(Near {
                 gap: 0.0,
                 share: 0.0,
-                place,
-            }));
+                place: start.intersect(second)?.centroid(),
+            })),
+            Meeting::Unclear => {
+                let [mut one, mut two] = [first, second].map(|s| Skin::of(s, SKIN));
+                self.deep_at([&mut one, &mut two], 0.0)
+            }
         }
-        Ok(None)
     }
 
     /// The first moment before `until` at which the parts meet, as a share of the whole range
@@ -199,10 +251,11 @@ impl Together<'_> {
     /// Something as deep as that is as wide too, so it is found however thin the parts are
     pub(super) fn first_sink(
         &self,
-        skins: [&mut Skin<'_>; 2],
+        mut skins: [&mut Skin<'_>; 2],
         [from, until]: [f64; 2],
     ) -> Result<Option<Near>, MotionError> {
-        if let Some(sink) = self.deep_at(skins.each_ref().map(|s| &**s), from)? {
+        let [one, two] = &mut skins;
+        if let Some(sink) = self.deep_at([one, two], from)? {
             return Ok(Some(sink));
         }
         if !self.moves() {
@@ -232,19 +285,11 @@ impl Together<'_> {
                     .map_err(|stop| self.told(ends, stop))?;
                 let Some(n) = hit else { continue };
                 let share = low + (high - low) * n.share;
-                let back = Placement::of_rigid(search.leg.frame(n.share, 0.0).map).inverse();
-                let seen = [back.point(n.place), n.place];
-                // a piece of a skin may reach into places that are not deep
-                let is_deep = [0, 1].map(|i| skins[i].holds(seen[i], skin::BETWEEN));
-                if is_deep == [true; 2] {
-                    return Ok(Some(Near { share, ..n }));
-                }
-                let mut is_cut = false;
-                for i in 0..2 {
-                    is_cut |= !is_deep[i] && skins[i].cut_at(seen[i]);
-                }
-                if !is_cut {
-                    return Err(self.unproven(share));
+                let [one, two] = &mut skins;
+                match Met::of([one, two], search.leg.frame(n.share, 0.0).map, n.place) {
+                    Met::Deep => return Ok(Some(Near { share, ..n })),
+                    Met::Cut => {}
+                    Met::Stuck => return Err(self.unproven(share)),
                 }
                 known = share;
                 continue 'cut;
@@ -256,21 +301,47 @@ impl Together<'_> {
 
     /// Whether the parts are that deep in each other at a share of the range
     ///
-    /// The skins meet then, unless something deep in one part is all inside of the other one
+    /// The skins meet then, unless something deep in one part is all inside of the other one. They
+    /// may meet anywhere, such as in the middle of two crossed bars, so all of them is compared
     pub(super) fn deep_at(
         &self,
-        skins: [&Skin<'_>; 2],
+        mut skins: [&mut Skin<'_>; 2],
         share: f64,
     ) -> Result<Option<Near>, MotionError> {
         let at = self.ends.partition_point(|&end| end <= share);
         let leg = at.clamp(1, self.legs.len()) - 1;
-        let [low, high] = [self.ends[leg], self.ends[leg + 1]];
-        let map = self.legs[leg].frame((share - low) / (high - low), 0.0).map;
+        let ends @ [low, high] = [self.ends[leg], self.ends[leg + 1]];
+        let within = (share - low) / (high - low);
+        let map = self.legs[leg].frame(within, 0.0).map;
         let [first, second] = self.solids();
         let there = first.moved(map)?;
-        let meeting = there.meeting(second)?;
-        if !matches!(meeting, Meeting::Overlaps { .. }) {
+        if matches!(there.meeting(second)?, Meeting::Apart { .. }) {
             return Ok(None);
+        }
+        let near = skin::MEET * skins[0].depth();
+        let mut cuts = 0;
+        loop {
+            let facets = [skins[0].facets(), skins[1].facets()];
+            if facets.iter().any(|f| f.triangles.is_empty()) {
+                return Ok(None);
+            }
+            let search = Search {
+                first: &facets[0],
+                second: &facets[1],
+                leg: &self.legs[leg],
+                effort: self.motion.effort,
+            };
+            let met = search
+                .meets_at(within, near)
+                .map_err(|stop| self.told(ends, stop))?;
+            let Some(n) = met else { break };
+            let [one, two] = skins;
+            match Met::of([&mut *one, &mut *two], map, n.place) {
+                Met::Deep => return Ok(Some(Near { share, ..n })),
+                Met::Cut if cuts < MOST_CUTS => cuts += 1,
+                Met::Cut | Met::Stuck => return Err(self.unproven(share)),
+            }
+            skins = [one, two];
         }
         let room = match there.intersect(second) {
             Ok(shared) => shared.bounds(),
@@ -288,7 +359,7 @@ impl Together<'_> {
             },
         };
         let back = Placement::of_rigid(map).inverse();
-        let [one, two] = skins;
+        let [one, two] = [&*skins[0], &*skins[1]];
         let own = one.places().map(|p| (p, map.point(p)));
         let others = two.places().map(|p| (back.point(p), p));
         let in_room = |p: &(V3, V3)| room.touches(Bounds::point(p.1));
@@ -303,18 +374,21 @@ impl Together<'_> {
         }))
     }
 
-    /// The smallest gap, if it is below `limit`, or any moment at which the parts meet. They must
-    /// not share a volume at the start, since one may be all inside of the other then
-    pub(super) fn nearest(&self, accuracy: f64, limit: f64) -> Result<Option<Near>, MotionError> {
+    /// The smallest gap, if it is below `limit`, or any moment at which the parts meet. A gap that
+    /// is smaller than `known` by less than the accuracy may be left out. The parts must not share
+    /// a volume at the start, since one may be all inside of the other then
+    pub(super) fn nearest(
+        &self,
+        accuracy: f64,
+        known: f64,
+        limit: f64,
+    ) -> Result<Option<Near>, MotionError> {
         if !self.moves() {
             return Ok(None);
         }
         let mut best: Option<Near> = None;
         for (ends @ [low, high], search) in self.legs_until(f64::INFINITY) {
-            let goal = Goal::SmallestGap {
-                best: best.map_or(limit, |b| b.gap),
-                accuracy,
-            };
+            let goal = Goal::smallest_gap(best.map_or(known, |b| b.gap), limit, accuracy);
             let found = search
                 .hunt(0.0, goal)
                 .map_err(|stop| self.told(ends, stop))?;
@@ -323,7 +397,7 @@ impl Together<'_> {
                     share: low + (high - low) * n.share,
                     ..n
                 });
-                if n.gap <= TOUCH {
+                if n.touches() {
                     break;
                 }
             }

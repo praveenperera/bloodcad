@@ -6,7 +6,7 @@ use std::f64::consts::PI;
 
 use super::{
     ExternalGearOptions, GearDrive, GearError, GearGeometry, GearHand, GearSpec, Teeth, ToothPlane,
-    external_gear, positive,
+    external_gear, positive, refuse_thicker,
 };
 use crate::affine::Affine;
 use crate::joint::{JOINT_EIGHTH, JOINT_FACET, JOINT_SLANT, lathe};
@@ -49,7 +49,7 @@ pub struct WormSpec {
     /// The extra depth of both roots in modules
     pub clearance: f64,
     /// The millimeters taken off each flank of both parts, along the worm. The gap on either side of
-    /// a tooth is twice that
+    /// a tooth is twice that. Not below 0
     pub flank_thinning: f64,
     /// The diameter of the hole in the worm
     pub worm_bore: Option<f64>,
@@ -123,6 +123,7 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
         return Err(GearError::TooFewTeeth);
     }
     let m = positive(spec.module, GearError::BadModule)?;
+    refuse_thicker(spec.flank_thinning)?;
     let radius = positive(spec.worm_diameter, GearError::BadWorm)? / 2.0;
     let length = positive(spec.worm_length, GearError::BadWorm)?;
     let starts = spec.starts as f64;

@@ -27,17 +27,18 @@ pub struct GearDrive {
 }
 
 impl GearDrive {
-    /// The drive in motion while the first part turns by one tooth, with the parts `first` and
-    /// `second`
+    /// The drive in motion while the first part turns from one angle to another, in degrees, with
+    /// the parts `first` and `second`
     ///
-    /// Every tooth meets the other part in the same way, so this shows all that can happen. Add
-    /// your own parts to see whether they stay clear too
-    pub fn motion(&self) -> Result<Motion, MotionError> {
+    /// What is proven with it holds for that range and no farther. So with parts of your own it has
+    /// to be all that the drive does in use: a whole turn where nothing stops it, and for a rack the
+    /// way that it travels, see [`GearDrive::turn_for`]. [`GearDrive::check`] is enough for the teeth
+    pub fn motion(&self, from: f64, to: f64) -> Result<Motion, MotionError> {
         let turn = PartMove::Turn {
             around: Axis::default(),
             ratio: 1.0,
         };
-        Motion::new(0.0, self.tooth)?
+        Motion::new(from, to)?
             .with_part("first", self.first.clone(), &[turn])?
             .with_part(
                 "second",
@@ -46,9 +47,21 @@ impl GearDrive {
             )
     }
 
+    /// How far the first part turns while the second one slides by `travel` mm, in degrees, or none
+    /// for a second part that turns
+    pub fn turn_for(&self, travel: f64) -> Option<f64> {
+        match self.follow {
+            PartMove::Slide { ratio, .. } => Some(travel / ratio),
+            PartMove::Turn { .. } => None,
+        }
+    }
+
     /// Proves that the teeth keep `gap` mm apart while they pass each other
+    ///
+    /// Every tooth meets the other part in the same way, so this looks at one of them. That says
+    /// nothing about parts beside the drive
     pub fn check(&self, gap: f64) -> Result<(), MotionError> {
-        self.motion()?.check_gap(gap)
+        self.motion(0.0, self.tooth)?.check_gap(gap)
     }
 
     /// Both parts in place, as an assembly that also knows how they print

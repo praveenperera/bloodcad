@@ -7,11 +7,12 @@ use feruscad_kernel::{
 
 mod motion {
     mod checks;
+    mod cured;
     mod drives;
     mod errors;
-    mod open;
     mod paths;
     mod plays;
+    mod promises;
     mod rests;
     mod ways;
 }

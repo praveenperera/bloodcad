@@ -1,7 +1,7 @@
 //! Why gears are refused, and what would work
 
-use feruscad_kernel::{AtLeast, GearError, JointError};
-use feruscad_units::{Force, Length, Quantity};
+use feruscad_kernel::{AtLeast, GearError};
+use feruscad_units::{Length, Quantity};
 
 use super::GearOptions;
 use crate::fault::{Fault, FaultCode};
@@ -100,32 +100,6 @@ impl Fault {
                 fault.measured(number(second.teeth as f64), number(least as f64))
             }
             _ => fault,
-        }
-    }
-
-    /// The fault for a size of a joint or a step drive
-    pub(crate) fn of_joint(step: &str, e: JointError) -> Self {
-        let reason = e.to_string();
-        let plain = |code: FaultCode| Self::new(code, step, reason.clone());
-        match e {
-            JointError::BadSize { .. } => plain(FaultCode::BadSize),
-            JointError::TooSmall { name, size, least } => plain(FaultCode::OutOfRange)
-                .at_least(Length::mm(size), Length::mm(least))
-                .hint(format!("make the {name} larger")),
-            JointError::TooLarge { name, size, most } => plain(FaultCode::OutOfRange)
-                .at_most(Length::mm(size), Length::mm(most))
-                .hint(format!("make the {name} smaller")),
-            JointError::NoHold { overlap, least } => {
-                plain(FaultCode::NoHold).at_least(Length::mm(overlap), Length::mm(least))
-            }
-            JointError::TooMuchStrain { strain, allowed } => plain(FaultCode::TooMuchStrain)
-                .measured(Quantity::number(strain), Quantity::number(allowed)),
-            JointError::WrongForce { force, least, most } => {
-                let nearest = force.clamp(least, most);
-                plain(FaultCode::WrongForce)
-                    .measured(Force::newtons(force), Force::newtons(nearest))
-            }
-            JointError::Shape(e) => Self::of_shape(step, e),
         }
     }
 }

@@ -65,6 +65,14 @@ pub enum Subject {
     Mass,
     /// The size of a part
     Size,
+    /// The gap that parts keep while they move
+    Motion,
+    /// How far loose parts climb while they move
+    Rest,
+    /// How far a part goes before another one stops it
+    Play,
+    /// What it takes to open a latch
+    Latch,
 }
 
 impl Subject {
@@ -96,6 +104,10 @@ impl Subject {
             Self::Volume => "volume",
             Self::Mass => "mass",
             Self::Size => "size",
+            Self::Motion => "motion",
+            Self::Rest => "rest",
+            Self::Play => "play",
+            Self::Latch => "latch",
         }
     }
 }
@@ -134,7 +146,13 @@ impl Group {
             | Subject::Slide
             | Subject::Fill => Self::Parts,
             Subject::Bed | Subject::Plates | Subject::PlateGap => Self::Layout,
-            Subject::Volume | Subject::Mass | Subject::Size => Self::Requirements,
+            Subject::Volume
+            | Subject::Mass
+            | Subject::Size
+            | Subject::Motion
+            | Subject::Rest
+            | Subject::Play
+            | Subject::Latch => Self::Requirements,
         }
     }
 }

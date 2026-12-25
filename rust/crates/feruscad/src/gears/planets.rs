@@ -1,8 +1,8 @@
 //! Planetary gears: a sun, planets around it and a ring
 
 use feruscad_kernel::{
-    self as kernel, GearWarning, GivesWay, JointFault, PlanetaryGearOptions, PlanetarySetSpec,
-    PlanetarySpec, RingWall, ToothPlane,
+    self as kernel, GearWarning, GivesWay, PlanetaryBase, PlanetaryFault, PlanetaryGearOptions,
+    PlanetarySetSpec, PlanetarySpec, RingWall, ToothPlane,
 };
 use feruscad_units::{Angle, Length, Pressure, Quantity, Torque};
 
@@ -271,16 +271,27 @@ pub struct PlanetaryGears {
 }
 
 impl PlanetaryGears {
-    /// The gears as somebody on the planet carrier sees them, while the sun turns by one tooth
-    ///
-    /// The planets then only turn around themselves, and the ring turns too. The parts are `sun`,
+    /// The gears in motion while the sun turns from one angle to another, with the parts `sun`,
     /// `planet-1` and so on, and `ring`
-    pub fn motion(&self) -> Result<Motion<Angle>> {
-        let tooth = 360.0 / self.made.layout.spec().sun_teeth as f64;
+    ///
+    /// Add your own parts to see whether they stay clear too. Those that you add as still are fixed to
+    /// `base`, such as a housing to the ring. The others take the move of what they are fixed to: with
+    /// the ring still, the carrier turns once while the sun turns `reduction` times. What is proven
+    /// holds for that range and no farther. [`PlanetaryGears::check`] is enough for the gears alone
+    pub fn motion(&self, base: PlanetaryBase, from: Angle, to: Angle) -> Result<Motion<Angle>> {
         self.made
-            .motion()
-            .map(|m| Motion::of_kernel(m, [Angle::ZERO, Angle::degrees(tooth)]))
+            .motion(base, from.in_degrees(), to.in_degrees())
+            .map(|m| Motion::of_kernel(m, [from, to]))
             .map_err(|e| Fault::of_motion::<Angle>(e, Length::ZERO))
+    }
+
+    /// Proves that all gears keep this gap while they turn, for all of their teeth
+    ///
+    /// It says nothing about parts beside them. For these, add them to [`PlanetaryGears::motion`] with
+    /// the range that the gears have in use
+    pub fn check(&self, gap: Length) -> Result<()> {
+        let checked = self.made.check(gap.in_mm());
+        checked.map_err(|e| Fault::of_motion::<Angle>(e, gap))
     }
 
     /// All gears in place, named after the group, such as `slow-sun`, `slow-planet-1` and
@@ -376,14 +387,15 @@ impl PlanetarySet {
     /// Proves that the gears keep their gap while they turn, and that their teeth hold the sun and
     /// the planets in the ring
     pub fn check(&self) -> Result<()> {
+        let slips = |parts| {
+            let reason = "the teeth let the gears slide out along their axes";
+            Fault::new(FaultCode::NoHold, parts, reason)
+                .hint("make the gears thicker, or let their teeth lean more")
+        };
         self.made.check().map_err(|e| match e {
-            JointFault::Motion(e) => Fault::of_motion::<Angle>(e, self.gap),
-            JointFault::Slips { hold } => {
-                let parts = ["sun, planet", "planet, ring"][hold.min(1)];
-                let reason = "the teeth let the gears slide out along their axes";
-                Fault::new(FaultCode::NoHold, parts, reason)
-                    .hint("make the gears thicker, or let their teeth lean more")
-            }
+            PlanetaryFault::Motion(e) => Fault::of_motion::<Angle>(e, self.gap),
+            PlanetaryFault::SunSlips => slips("sun, planet"),
+            PlanetaryFault::PlanetsSlip => slips("planet, ring"),
         })
     }
 

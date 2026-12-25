@@ -62,8 +62,9 @@ fn main() -> feruscad::Result<()> {
   place first
 - Mates that contradict each other are refused with the names of the two parts that miss each other by the most. The search
   can also miss a place that exists, above all in a loop. Then place the parts nearer to where they belong
-- `check_clearance` measures the parts as they print, so facets take up to 0.01 mm of the gap beside a round wall and 0.02 mm beside a ball or a
-  ring. Pairs that are meant to touch are named, and even those must not overlap
+- `check_clearance` measures the parts as they print, not as they are drawn. A facet lies up to 0.01 mm
+  under a true cylinder and up to 0.02 mm under a true ball or ring, so two cylinders can be 0.02 mm farther apart than drawn and two balls
+  0.04 mm. The facets of a hole reach into it by as much. Pairs that are meant to touch are named, and even those must not overlap
 
 ## Gears
 
@@ -113,7 +114,8 @@ fn main() -> feruscad::Result<()> {
 - `mate` makes a gear with teeth that lean the other way, and `ring_around` a ring whose tips pass the feet of the gear inside
 - A rim of less than 0.8 mm is refused, between the teeth and a hole as well as behind the teeth of a ring or rack
 - `BevelOptions` is for axes that meet, and `WormOptions` for a worm and its wheel. Both give a `GearDrive`: two parts, the place of the
-  second one and how it follows. `StepDrive` holds its wheel still between the steps
+  second one and how it follows. `StepDrive` holds its wheel still between the steps. Its pin ends
+  one `gap` below the far side of the wheel, to clear a plate there, and a wheel that the pin would hold by less than 0.8 mm is refused
 - `PlanetarySetOptions` makes a planetary gear that prints in one go, with a gap that all gears keep. `part` gives it as one part with
   the number of pieces that it falls into
 - `Torque` on a sun tells how much the teeth bend, to compare sizes. It is no promise that a printed tooth holds
@@ -160,7 +162,7 @@ fn main() -> feruscad::Result<()> {
     // drives know how they move, and take your own parts too
     let steps = StepDriveOptions::new(6, mm(40.0), mm(5.0), mm(0.3)).make()?;
     let housing = Solid::block(mm(80.0), mm(4.0), mm(20.0), Point3::new(mm(20.0), mm(50.0), mm(10.0)))?;
-    steps.motion()?.with_still("housing", &housing)?.check(mm(0.2))?;
+    steps.motion(degrees(0.0), degrees(360.0))?.with_still("housing", &housing)?.check(mm(0.2))?;
     Ok(())
 }
 ```
@@ -170,19 +172,91 @@ fn main() -> feruscad::Result<()> {
 - A positive turn goes counterclockwise when the axis points at you. Around z, x goes to y. Around y, z goes to x
 - `check` asks for a gap, `closest` gives the smallest one, and `collisions` the first contact of every pair. A fault names both parts,
   the place, and where the drive is
-- `with_path` takes a function for a part that no even turn or slide moves, such as a connecting rod. It is followed to within 0.004 mm
+- `with_path` takes a function for a part that no even turn or slide moves, such as a connecting rod. The function is looked at
+  in 4,000 even steps of the range, and in more where it bends, and the part is followed to within 0.004 mm at those places. The proof is
+  for the path as it was looked at: a bump that is shorter than 1/1000 of the range may stay unseen, so give such a stretch a `Motion` of
+  its own over a shorter range
 - `with_assembly` adds all parts of an `Assembly` under their names
 - Parts that slide on each other need `with_touching`, with how deep they may press into each other. That is proven for the whole way
-  as well. `with_joined` is for glue, screws and press fits
+  as well, and also for two parts that stand still or move alike. A rib that is thinner than this depth is never too deep. `with_joined` is
+  for glue, screws and press fits, and nothing is compared between the two
 - `play_along` and `play_around` tell how far a solid can go before another one stops it. It may slide along those that it touches
-- `check_rest` lets loose parts sink onto each other and proves that they do not climb on the way. Parts go straight down. They do not tilt
-  or roll, as the planets of a gearbox on its edge do
+- `check_rest` lets loose parts sink onto each other and proves for the whole way that none climbs by more than you allow, and that
+  something is always under each of them, however narrow a hole or a rib is. Parts go straight down. They do not tilt or roll, as the
+  planets of a gearbox on its edge do. The climb is that of the facets. Each round part puts it off by up to 0.01 mm, and a ball or a
+  ring by up to 0.02 mm
 - Parts are rigid. Nothing here tells about forces or wear
-- `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion`, and `PlanetarySet::check` also proves that its teeth hold it together
+- `GearDrive`, `StepDrive` and `PlanetaryGears` have a `motion` over the range that you tell, for your own parts beside them. What is
+  proven holds for that range and no farther: a rack or a part on a wheel may meet something a turn later. `turn_for` tells the turn that
+  moves a rack so far, and `PlanetaryBase` whether the ring or the carrier stands still. Their `check` proves the gap of the teeth alone,
+  for all of them
+- `PlanetarySet::check` also proves that its teeth hold it together
+
+A design can ask for a motion as it asks for a fit. The report then says the gap that was found, and there are no files without it:
+
+```rust
+use feruscad::{Axis, Design, Direction, Exceptions, Follow, Motion, Part, Point3, Printer, Solid, degrees, mm};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let flap = Solid::block(mm(30.0), mm(20.0), mm(2.0), Point3::new(mm(15.0), mm(0.0), mm(0.0)))?;
+    let wall = Solid::block(mm(2.0), mm(20.0), mm(20.0), Point3::new(mm(-4.0), mm(0.0), mm(10.0)))?;
+    let (flap, wall) = (Part::new("flap", &flap)?, Part::new("wall", &wall)?);
+    let hinge = Axis { through: Point3::ORIGIN, direction: -Direction::Y };
+    let opens = Motion::new(degrees(0.0), degrees(90.0))?
+        .with_part(&flap, &[Follow::around(hinge)])?
+        .with_part(&wall, &[])?;
+    let rules = vec![opens.keeps_clear(mm(0.5))?];
+    let design = Design::new(&Printer::unmeasured(), vec![flap, wall], vec![], rules)?;
+    let done = design.verify(&Exceptions::none())?;
+    // motion:flap+wall: 2mm (should be at least 0.5mm) from 0deg to 90deg, flap and wall come closest at 90deg
+    assert!(done.report().answers.iter().any(|a| a.id() == "motion:flap+wall"));
+    Ok(())
+}
+```
+
+- `with_part` adds a part of the design where it goes in the finished object. A motion that has another solid under the name of a part is
+  refused, so a proof is never about another shape than the one in the files
+- `keeps_clear` asks for a gap as `check` does, and `stays_down` for a climb as `check_rest` does. Exceptions name them `motion:flap+wall` and
+  `rest:sled+table`
+- `stays_down(&["base"], &[("standing", Direction::Z), ("on its back", Direction::Y)], mm(0.05))` looks at each way up in which the object is
+  used, and gives an answer for each. `skips_rest("the planets roll")` leaves that out, and its reason is a warning in the report
+- Parts with a `press` fit in the design are one in its motions, so they have to move alike. Say `with_touching` for two that slip
+- `with_bent` gives a part another shape for one motion, such as a box whose latch a finger holds open. Most of the part has to stay where it
+  is, and what bends keeps its volume
+- The report names the parts of the motion that are not in the design, such as a screw that you buy, and the parts of the design that the
+  motion does not have
+
+How far a part can go is a requirement too:
+
+```rust,no_run
+use feruscad::{Direction, Part, PartPlay, Reach, Requirement, SnapLatch, mm};
+
+fn rules(lid: &Part, screw: &Part, front: &Part, latch: &SnapLatch) -> Result<Vec<Requirement>, feruscad::Fault> {
+    Ok(vec![
+        // the screw holds the lid, which comes off without it and shifts by 0.5 mm at most to the side
+        PartPlay::along(lid, Direction::Z, Reach::AtMost(mm(1.0)))?.into(),
+        PartPlay::along(lid, Direction::Z, Reach::Free)?.without(&[screw])?.into(),
+        PartPlay::along(lid, Direction::X, Reach::Locked(mm(0.5)))?.without(&[screw])?.into(),
+        // the report says how hard a finger has to pull
+        latch.in_part(front),
+    ])
+}
+```
+
+- `Reach::Free` means that nothing stops the part: a slide takes it out of the object, and a turn goes all around. `AtMost` and `AtLeast` are a
+  limit for how far it goes, and `Locked` is one for both ways, which gives two answers
+- `PartPlay::around(part, axis, reach)` turns it. `with` names parts that go along, and `without` parts that were taken out before. All others
+  are in the way and stay where they are. A part that a `press` fit holds goes nowhere without the other one
+- It goes from where it is modeled, straight or in a circle. A part that has to tilt on its way out is not free here. Parts are rigid, so a
+  snap fit stops where its hook meets the edge
 
 What the proof counts as in the way:
 
-- Parts that may not touch: everything, down to a gap of 0.0001 mm
+- Parts that may not touch: everything that comes nearer than 0.0001 mm, and a part that lies wholly inside another one. That near counts
+  as touching from the first moment on, so it does not matter whether a place was written as 0.3 or summed from 0.1 and 0.2. Only a gap
+  between 0.00009 and 0.0001 mm may count as either. The gap that you ask for is a hard limit between the facets, which lie up to 0.01 mm
+  inside of round parts and up to 0.02 mm inside of balls and rings
+- Parts that move alike: what reaches 0.02 mm deep into both
 - Parts that may touch, and a part on its way in `play_along` and `play_around`: what reaches 0.02 mm deep into both. Anything thinner than
   that is contact, since facets of round parts reach into each other by about half as much. Something up to a tenth thinner can count
   as well

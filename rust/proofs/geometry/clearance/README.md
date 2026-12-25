@@ -16,8 +16,8 @@ types.
 | Claim | Model | Function |
 | --- | --- | --- |
 | In a stretch of a movement, no place of a part moves faster than the first sum of `bend`, and its velocity changes by no more than the second one. For any number of turns and slides one after the other, around any axes, near or far | [bend.rs](verus/bend.rs), `no_place_bends_more` | `Frame::bend` in `kernel/src/motion/leg.rs` |
-| When the search for the first contact tells of none, each pair of triangles was farther apart than the clearance at every moment of the way. When it tells of one, this holds up to an instant before it, and two triangles are as close as it says there. When it is only to look at the way before another contact, the last instant before that is left out | [decide.rs](verus/decide.rs), `decide` | `Search::hunt` in `kernel/src/motion/search.rs`, for its goal `FirstContact` |
-| When the search for the smallest gap tells of none, each pair was farther apart than the limit less the accuracy at every moment. When it tells of one, two triangles are that far apart at some moment, and no gap is smaller by the accuracy or more, unless the parts touch | [nearest.rs](verus/nearest.rs), `nearest` | the same, for its goal `SmallestGap` |
+| When the search for the first contact tells of none, each pair of triangles was farther apart than the clearance at every moment of the way. When it tells of one, this holds up to an instant before it, and two triangles are as close as it says there. When it is only to look at the way before another contact, the last instant before that is left out | [decide.rs](verus/decide.rs), `decide` | `Search::hunt` and its loop `Search::decide` in `kernel/src/motion/search.rs`, for the goal `FirstContact` |
+| When the search for the smallest gap tells of none, each pair was farther apart than the limit at every moment, but for 1e-9 mm of room. Without a limit, that is the gap to beat less the accuracy. When it tells of one, two triangles are that far apart at some moment, and no gap is smaller by the accuracy or more, unless the parts touch. No pair that comes closer than `NO_TOUCH` is ever left out | [nearest.rs](verus/nearest.rs), `nearest` | the same, for its goal `SmallestGap` |
 | An effort that is used up is told as such, and never as a free way | both | the same |
 | The least distance of two solids is that of all pairs of triangles, whatever branches were left out, unless one was near enough to stop | [pruned.rs](verus/pruned.rs), `least_gap` | `least_gap2` in `kernel/src/gap.rs` |
 | A short list of neighbors has all boxes that meet the probe, or says that it was cut. What `skips` names is all that may be missing | `collect_few` there | `collect_few` and `collect_unless` in `kernel/src/tree.rs` |
@@ -42,22 +42,9 @@ What the proofs take as given, as conditions that stand in the models and not as
 
 Each has a test that expects the right answer and is ignored until the fault is gone.
 
-- **The movement of a gear with its rack ends after one tooth.** `GearDrive::motion` says that this shows all that can
-  happen, also with parts of your own. A rack goes on, and so does all that moves with it. A stop 20 mm beyond the end of a
-  rack is told as clear, and the rack meets it after a sixth of a turn
-  (`a_rack_does_not_go_through_what_lies_in_its_way`)
-- **The tip of a dent that is a cone has no skin.** With `with_touching` a pin goes through the tip of a drilled hole
-  without a word when it is up to 1.2 times as wide as the depth that is allowed
-  (`a_pin_does_not_go_through_the_tip_of_a_drilled_dent`)
-- **`with_joined` accepts parts that turn against each other by whole thousands of turns.** It looks at thousandths of the
-  way, where they are always back in place (`parts_that_spin_against_each_other_are_never_joined`)
 - **A search that gives up calls an overlap thin.** `has_room` stops after 30,000 cells and answers as if no ball fitted. So
   when two bodies share a wide shell that is thinner than the rounding, a tooth that goes 1 mm deep beside it is not told
   (`a_deep_overlap_is_found_beside_a_wide_and_thin_one_that_is_round`)
-- **Parts less than 0.0001 mm apart can count as free.** They are to count as meeting, but a plane between them that shows any
-  gap at all drops them first. A block that slides on a floor meets it at once when both heights are 0.3 mm. When one is
-  written as 0.1 + 0.2, the contact is told far too late or not at all. Nothing goes into anything, so only the contact is
-  missing (`a_block_meets_the_floor_that_it_slides_on_however_its_height_was_added_up`)
 - **Two parts that stand too close hide two that overlap.** `check_plate` leaves out a pair when another one lacks more room
   than the boxes of the pair lack, also when these boxes are in each other. Nobody can choose the place of a part, so this
   only matters if the layout itself goes wrong
@@ -74,18 +61,21 @@ The corners between pressed walls are left out on purpose, as no limit for the w
 17 percent wider than the skin where two walls meet at a right angle, and 27 percent where a floor meets them too
 (`corners_between_pressed_walls_are_left_out`).
 
+Five more are cured, and their tests in `kernel/tests/motion/cured.rs` keep them so: a rack that ran into something after its
+first tooth, a pin through the tip of a drilled dent, joined parts that turn against each other by whole thousands of turns,
+a contact that was missed as its height was added up in another order, and a clearance of 0.0001 to 0.0002 mm that counted as
+kept when the parts came nearer.
+
 ## 4. What stays open
 
 - The models have exact numbers. That no rounding makes a pair of triangles look farther apart than it is, rests on the
   room that the code leaves (`CLEAR`, `MEET`, `TOUCH`) and on tests with random parts, and not on a proof
 - `decide.rs` and `nearest.rs` take the answers about two triangles as right. These are `look_into`,
   `unclear` and `keeps_off`
-- The search for the smallest gap leaves out what is smaller than the limit by less than its accuracy. So
-  `Motion::check` in the SDK, whose accuracy is a tenth of the gap, passes parts that come up to a tenth closer than asked for
 - Skins (`with_touching`, `with_joined`) and the ways down of loose parts (`at_rest`) have no model here
 - `slide_to` has a search of its own, which nothing here is about
-- Where a movement is given as a path, it starts from 37 pieces, and each is compared with the path at three places. A bump
-  between these places stays unseen
+- Where a movement is given as a path, it is compared with the path at 4,000 even steps and at three places of each piece. A
+  bump between these places stays unseen
 - When the kernel cannot tell what two pressed parts share, their overlap counts as 0 mm deep. None is known,
   and 20,000 random pairs that are pressed into each other had none
 
@@ -95,7 +85,7 @@ The corners between pressed walls are left out on purpose, as no limit for the w
 | --- | --- |
 | `no_place_leaves_its_line_by_more_than_the_bend` in `kernel/src/motion/tests/bounds.rs` | `Frame::bend` with where 20,000 random movements bring places of a part |
 | `the_model_for_verus_has_the_same_bend` there | the sums of `bend.rs` with those of the code |
-| `the_search_and_its_proven_copies_give_the_same_answers_after_the_same_looks` in `kernel/src/motion/tests/looks.rs` | `Search::hunt` with the text of `decide.rs` and `nearest.rs`, which is compiled there as ordinary code and asks the same two parts. Both have to give the same answer, to the last bit, after the same number of looks, and none with one look less. 160 random pairs with four goals each |
+| `the_search_and_its_proven_copies_give_the_same_answers_after_the_same_looks` in `kernel/src/motion/tests/looks.rs` | `Search::hunt` with the text of `decide.rs` and `nearest.rs`, which is compiled there as ordinary code and asks the same two parts. Both have to give the same answer, to the last bit, after the same number of looks, and none with one look less. 160 random pairs with five goals each |
 | `sampled_positions_never_come_closer_than_the_check_says` in `kernel/tests/motion/checks.rs` | the contact or gap that is told for random movements with 100 places of each |
 | `the_least_gap_of_two_bodies_is_that_of_all_pairs_of_triangles` in `kernel/src/gap.rs` | `least_gap2` with all pairs |
 | `a_short_list_is_whole_or_told_as_cut_and_only_what_is_skipped_is_left_out` in `kernel/src/tree/tests.rs` | the four searches in a tree with a look at every box |
@@ -112,7 +102,7 @@ In `rust/proofs/geometry/clearance/run`:
 
 ```sh
 cargo run --release -- prove          # 83 claims in four models as Verus counts them, a few seconds
-cargo run --release -- faults         # plants 24 mistakes in the models, and each has to be found
+cargo run --release -- faults         # plants 25 mistakes in the models, and each has to be found
 cargo run --release -- stamps         # tells which functions have changed since
 cargo run --release -- stamps --write # after a look at them
 ```

@@ -3,9 +3,9 @@
 use std::f64::consts::{PI, SQRT_2};
 
 use feruscad::{
-    Assembly, Axis, Direction, FaultCode, FaultPlace, Follow, Gear, GearOptions, Length, Motion,
-    Move, Part, PlanetaryOptions, PlanetarySetOptions, Point3, Pushed, Quantity, Solid,
-    StepDriveOptions, ToothLean, degrees, mm,
+    Assembly, Axis, BevelOptions, Direction, FaultCode, FaultPlace, Follow, Gear, GearOptions,
+    Length, Motion, Move, Part, PlanetaryBase, PlanetaryOptions, PlanetarySetOptions, Point3,
+    Pushed, Quantity, Solid, StepDriveOptions, ToothLean, degrees, mm,
 };
 use feruscad_trig::acos;
 
@@ -258,8 +258,8 @@ fn an_assembly_moves_with_the_names_that_it_has() {
     assert_eq!(missing.unwrap_err().code, FaultCode::UnknownPart);
     // the drive tells the same motion. The back of the rack is at 18 + 2.5 + 4 mm, behind the front of
     // this wall
-    let own = lift.motion().unwrap();
-    assert_eq!(own.check(mm(0.17)), Ok(()));
+    assert_eq!(lift.check(mm(0.17)), Ok(()));
+    let own = lift.motion(degrees(0.0), degrees(20.0)).unwrap();
     let wall = block([2.0, 60.0, 5.0], at(25.0, 0.0, 2.5));
     let met = own.with_still("wall", &wall).unwrap().check(mm(0.0));
     let fault = met.unwrap_err();
@@ -273,8 +273,8 @@ fn an_assembly_moves_with_the_names_that_it_has() {
 fn trains_sets_and_step_drives_prove_how_they_run() {
     let gears = PlanetaryOptions::new([18, 18], 3, mm(1.5), mm(5.0), mm(3.0));
     let train = gears.make(mm(0.2), None).unwrap();
-    assert_eq!(train.motion().unwrap().check(mm(0.17)), Ok(()));
-    let fault = train.motion().unwrap().check(mm(0.21)).unwrap_err();
+    assert_eq!(train.check(mm(0.17)), Ok(()));
+    let fault = train.check(mm(0.21)).unwrap_err();
     assert_eq!(fault.code, FaultCode::TooClose);
 
     let mut leaning = gears;
@@ -288,9 +288,8 @@ fn trains_sets_and_step_drives_prove_how_they_run() {
     let steps = StepDriveOptions::new(6, mm(40.0), mm(5.0), mm(0.3))
         .make()
         .unwrap();
-    let run = steps.motion().unwrap();
-    assert_eq!(run.check(mm(0.24)), Ok(()));
-    assert_eq!(run.check(mm(0.32)).unwrap_err().subject, "crank, wheel");
+    assert_eq!(steps.check(mm(0.24)), Ok(()));
+    assert_eq!(steps.check(mm(0.32)).unwrap_err().subject, "crank, wheel");
 }
 
 #[test]
@@ -334,4 +333,60 @@ fn motions_that_cannot_be_are_refused() {
         ),
         FaultCode::NameTaken
     );
+}
+
+#[test]
+fn a_drive_moves_over_the_range_that_is_asked_for() {
+    let size = GearOptions::new(20, mm(2.0), mm(0.2));
+    let gear = Gear::external(&size, mm(6.0), None).unwrap();
+    // a stop is 20 mm behind the end of a rack
+    let lift = gear.rack(12, mm(4.0)).unwrap();
+    let rack = lift.second.moved(lift.place).unwrap();
+    let end = rack.bounds().high().y;
+    let side = rack.bounds().low().x;
+    let stop = Solid::block(
+        mm(4.0),
+        mm(5.0),
+        mm(6.0),
+        Point3::new(side + mm(2.0), end + mm(22.5), mm(3.0)),
+    )
+    .unwrap();
+    let way = lift.turn_for(mm(20.0)).unwrap();
+    let run = |share: f64| {
+        lift.motion(degrees(0.0), way * share)
+            .and_then(|m| m.with_still("stop", &stop))
+            .unwrap()
+    };
+    assert_eq!(run(0.95).check(mm(0.1)), Ok(()));
+    let met = run(1.2).check(mm(0.1)).unwrap_err();
+    assert_eq!(
+        (met.code, &*met.subject),
+        (FaultCode::Collides, "second, stop")
+    );
+    // a wheel does not travel
+    let pair = BevelOptions::new(16, 24, mm(2.0), mm(8.0), mm(0.2))
+        .make()
+        .unwrap();
+    let fault = pair.drive.turn_for(mm(20.0)).unwrap_err();
+    assert_eq!(fault.code, FaultCode::BadOptions);
+}
+
+#[test]
+fn a_housing_stands_on_the_ring_or_on_the_carrier() {
+    let train = PlanetaryOptions::new([18, 18], 3, mm(1.0), mm(4.0), mm(3.0))
+        .make(mm(0.2), None)
+        .unwrap();
+    // a post between two planets, 18 mm from the axis
+    let post = block([1.0, 1.0, 20.0], at(-18.0, 0.0, 0.0));
+    let run = |base, to: f64| {
+        train
+            .motion(base, degrees(0.0), degrees(to))
+            .and_then(|m| m.with_still("post", &post))
+            .unwrap()
+            .check(mm(0.1))
+    };
+    assert_eq!(run(PlanetaryBase::Carrier, 720.0), Ok(()));
+    // the carrier goes a quarter as fast as the sun
+    let fault = run(PlanetaryBase::Ring, 360.0).unwrap_err();
+    assert_eq!(fault.code, FaultCode::Collides);
 }

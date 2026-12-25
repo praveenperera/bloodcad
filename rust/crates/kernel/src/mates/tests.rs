@@ -459,8 +459,32 @@ fn failure(m: &Mates) -> String {
         Err(MateFailure::Unanchored { nodes }) => format!("waiting {}", nodes.join(" ")),
         Err(MateFailure::OwnChild { stays, moves }) => format!("{stays} is part of {moves}"),
         Err(MateFailure::Conflict { stays, moves, miss }) => format!("{stays} {moves} {miss:.3}"),
+        Err(MateFailure::TooFar { node }) => format!("{node} too far"),
         Err(MateFailure::Shape(e)) => panic!("{e}"),
     }
+}
+
+#[test]
+fn a_place_that_is_out_of_reach_is_refused() {
+    // two planes that lean by a small angle cross far away
+    let two = |lean: f64| {
+        let leaning = Direction::new(v3(lean, 0.0, 1.0)).unwrap();
+        let touches = |at: V3, normal| {
+            let stays = face(at, normal);
+            MateRule::Coincident(MatePair::PlanePoint {
+                stays,
+                moves: ORIGIN,
+            })
+        };
+        group(&["a", "b"])
+            .fix("a")
+            .and_then(|m| m.mate("a", "b", touches(ORIGIN, Direction::Z)))
+            .and_then(|m| m.mate("a", "b", touches(v3(0.0, 0.0, 100.0), leaning)))
+            .unwrap()
+    };
+    assert_eq!(failure(&two(5e-5)), "b too far");
+    let near = two(5e-4).solve().unwrap();
+    assert!((pose(&near, "b").origin.x - 200_000.0).abs() < 1e-3);
 }
 
 #[test]

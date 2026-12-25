@@ -13,13 +13,22 @@ use crate::place::{Axis, Direction, Move};
 use crate::point::Point3;
 use crate::solid::Solid;
 
+pub(crate) mod play;
+pub(crate) mod rule;
+
 mod sealed {
-    use super::{Angle, Length, PartMove};
+    use super::rule::AnyMotion;
+    use super::{Angle, Drive, Length, Motion, PartMove};
 
     /// What the kernel counts for a drive
     pub trait Counted: Copy {
+        /// In degrees or mm
         fn count(self) -> f64;
         fn of_count(count: f64) -> Self;
+        /// The motion without its drive in the type
+        fn any(m: Motion<Self>) -> AnyMotion
+        where
+            Self: Drive;
     }
 
     impl Counted for Angle {
@@ -30,6 +39,10 @@ mod sealed {
         fn of_count(count: f64) -> Self {
             Self::degrees(count)
         }
+
+        fn any(m: Motion<Self>) -> AnyMotion {
+            AnyMotion::Turns(m)
+        }
     }
 
     impl Counted for Length {
@@ -39,6 +52,10 @@ mod sealed {
 
         fn of_count(count: f64) -> Self {
             Self::mm(count)
+        }
+
+        fn any(m: Motion<Self>) -> AnyMotion {
+            AnyMotion::Slides(m)
         }
     }
 
@@ -140,6 +157,7 @@ impl Pushed {
 pub struct Motion<D: Drive> {
     made: kernel::Motion,
     range: [D; 2],
+    bent: Vec<rule::Bent>,
 }
 
 /// Where two parts of a [`Motion`] come nearest to each other
@@ -212,11 +230,16 @@ impl<D: Drive> Motion<D> {
         Ok(Self {
             made,
             range: [from, to],
+            bent: Vec::new(),
         })
     }
 
     pub(crate) fn of_kernel(made: kernel::Motion, range: [D; 2]) -> Self {
-        Self { made, range }
+        Self {
+            made,
+            range,
+            bent: Vec::new(),
+        }
     }
 
     /// Adds a part that makes all of these moves, one after the other
@@ -239,7 +262,12 @@ impl<D: Drive> Motion<D> {
     /// Adds a part that no even turn or slide moves, such as the rod between a crank and a slider
     ///
     /// `place` gives where the part is for a place of the drive, starting from where it is modeled.
-    /// It is followed to within 0.004 mm, and refused if it jumps
+    /// It is looked at in 4,000 even steps of the range, and in more where it bends. The part is
+    /// followed to within 0.004 mm at those places, and a jump is refused
+    ///
+    /// Every answer of the motion is for the path as it was looked at. A bump that is shorter than
+    /// 1/1000 of the range, such as 0.1 mm of 100 mm, may stay unseen. Give such a stretch a motion
+    /// of its own over a shorter range
     pub fn with_path(self, name: &str, part: &Solid, place: impl Fn(D) -> Move) -> Result<Self> {
         let [from, to] = self.range.map(sealed::Counted::count);
         let bounds = part.kernel().bounds();
@@ -265,8 +293,11 @@ impl<D: Drive> Motion<D> {
 
     /// Lets two parts touch as they move, and go up to `deep` into each other
     ///
-    /// This is for parts that slide on each other without a gap, and for a press fit. Below 0.02 mm
-    /// nothing is told apart from touching, since facets of round parts reach into each other
+    /// This is for parts that slide on each other without a gap, and for a press fit. [`Motion::check`]
+    /// proves for the whole range that no ball larger than `deep` fits into what both share, also when
+    /// the two stand still or move alike. So something thinner than `deep`, such as a rib, is never
+    /// too deep. Below 0.02 mm nothing is told apart from touching, since facets of round parts reach
+    /// into each other
     pub fn with_touching(self, first: &str, second: &str, deep: Length) -> Result<Self> {
         self.changed(|m| m.with_touching(first, second, deep.in_mm()))
     }
@@ -280,13 +311,16 @@ impl<D: Drive> Motion<D> {
     /// Proves that all parts that move against each other keep this gap over the whole range, and
     /// that no others share material
     ///
-    /// With a gap of zero they only must not touch. A proof is much faster where there is some
-    /// more room than what is asked for
+    /// The gap is that of the facets, which lie up to 0.01 mm inside of round parts and up to
+    /// 0.02 mm inside of balls and rings. It is compared exactly: only 0.000001 mm are left for
+    /// rounding. With a gap of zero the parts only must not touch. A part that lies wholly inside
+    /// another one is in its way too. Parts that move alike may touch, and share no more than a ball
+    /// of 0.02 mm
+    ///
+    /// A proof is much faster where there is some more room than what is asked for
     pub fn check(&self, gap: Length) -> Result<()> {
-        // a finer look than a tenth of the gap finds nothing that matters
-        let accuracy = (gap.in_mm() / 10.0).clamp(0.001, 1.0);
         self.made
-            .check_clearance(gap.in_mm(), accuracy)
+            .check_gap(gap.in_mm())
             .map_err(|e| Fault::of_motion::<D>(e, gap))
     }
 
@@ -314,7 +348,15 @@ impl<D: Drive> Motion<D> {
     ///
     /// Loose parts close their gaps downward, and may then hit what they clear in the model. `held`
     /// names what a table, a hand or a screw keeps in place, and `up` points away from the ground.
-    /// Facets of round parts take 0.01 mm of the climb, which can be up to 10 mm. Parts go straight
+    ///
+    /// That is proven for the whole range: nothing lifts a part by more than `climb` above the deepest
+    /// place that it ever had, and something is always under it, however narrow a hole or a rib is.
+    /// Two parts count as lifted when they would be deeper in each other than [`Motion::with_touching`]
+    /// allows them. Where the climb is too near to the limit to tell, the fault is
+    /// [`FaultCode::Undecided`]
+    ///
+    /// The climb is that of the facets, and can be up to 10 mm. Each round part under or over another
+    /// one puts it off by up to 0.01 mm, and a ball or a ring by up to 0.02 mm. Parts go straight
     /// down. They do not tilt or roll
     pub fn check_rest(&self, held: &[&str], up: Direction, climb: Length) -> Result<Vec<Rest<D>>> {
         let rests = self.made.at_rest(held, up.0, climb.in_mm());
@@ -330,7 +372,9 @@ impl<D: Drive> Motion<D> {
                 format!("{}, {}", r.part, r.over),
                 format!(
                     "{} lies on {} and climbs over it when the drive is at {}",
-                    r.part, r.over, r.at
+                    r.part,
+                    r.over,
+                    D::of_count(rough(r.at.count()))
                 ),
             )
             .at(FaultPlace::Space(r.place))
@@ -343,9 +387,9 @@ impl<D: Drive> Motion<D> {
         self,
         by: impl FnOnce(kernel::Motion) -> std::result::Result<kernel::Motion, MotionError>,
     ) -> Result<Self> {
-        let range = self.range;
-        match by(self.made) {
-            Ok(made) => Ok(Self { made, range }),
+        let Self { made, range, bent } = self;
+        match by(made) {
+            Ok(made) => Ok(Self { made, range, bent }),
             Err(e) => Err(Fault::of_motion::<D>(e, Length::ZERO)),
         }
     }
@@ -410,11 +454,16 @@ impl Solid {
     }
 }
 
+/// A number of degrees or mm for a person to read, to a thousandth
+pub(crate) fn rough(count: f64) -> f64 {
+    (count * 1000.0).round() / 1000.0
+}
+
 impl Fault {
     /// `gap` is what the parts had to keep
     pub(crate) fn of_motion<D: Drive>(e: MotionError, gap: Length) -> Self {
         let pair = |a: &kernel::Approach| format!("{}, {}", a.first, a.second);
-        let at = D::of_count;
+        let at = |count| D::of_count(rough(count));
         let motion = |code, reason: &str| Self::new(code, "motion", reason);
         match e {
             MotionError::Collision(a) => Self::new(
@@ -455,6 +504,15 @@ impl Fault {
                 ),
             )
             .hint("leave a wider gap between them, or let them touch with `with_touching`"),
+            MotionError::CloseClimb { name, value } => Self::new(
+                FaultCode::Undecided,
+                &name,
+                format!(
+                    "{name} climbs by about as much as it may when the drive is at {}, which is too near to tell",
+                    at(value)
+                ),
+            )
+            .hint("allow a little more climb, or make the way under the part more even"),
             MotionError::Falls { name, value } => Self::new(
                 FaultCode::Falls,
                 &name,

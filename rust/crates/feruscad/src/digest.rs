@@ -3,7 +3,7 @@
 use std::fmt;
 
 use feruscad_kernel::{Affine, V3};
-use feruscad_units::{Area, Density, Length, Mass, Positive, Typed, Volume};
+use feruscad_units::{Angle, Area, Density, Force, Length, Mass, Positive, Typed, Volume};
 use sha2::{Digest as _, Sha256};
 
 /// The SHA-256 digest of everything that decides what files hold
@@ -135,6 +135,18 @@ impl<A: Digested, B: Digested> Digested for (A, B) {
 impl Digested for Length {
     fn digest_into(&self, d: &mut Digester) {
         d.number(self.in_mm());
+    }
+}
+
+impl Digested for Angle {
+    fn digest_into(&self, d: &mut Digester) {
+        d.number(self.in_degrees());
+    }
+}
+
+impl Digested for Force {
+    fn digest_into(&self, d: &mut Digester) {
+        d.number(self.in_newtons());
     }
 }
 

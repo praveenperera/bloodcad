@@ -150,7 +150,8 @@ codes! {
     OrderChanged = "order_changed",
     /// Another export is writing into the same folder
     Busy = "busy",
-    /// A face or an edge was picked on another solid
+    /// A face or an edge was picked on another solid, or a motion moves another solid than the part
+    /// of a design with the same name
     WrongSolid = "wrong_solid",
     /// A point of a sketch was used in another sketch
     WrongSketch = "wrong_sketch",
@@ -287,6 +288,10 @@ codes! {
     TooMuchStrain = "too_much_strain",
     /// A latch opens at less or more force than allowed
     WrongForce = "wrong_force",
+    /// The parts of a joint meet or come too close on their way in
+    CannotAssemble = "cannot_assemble",
+    /// Something is in the way of a hook, a rim or an arm that has to spring aside
+    SpringBlocked = "spring_blocked",
     /// Two parts run into each other as they move
     Collides = "collides",
     /// A part that rests on others is lifted by more than allowed as they move

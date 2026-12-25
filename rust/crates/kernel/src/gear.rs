@@ -26,14 +26,16 @@ pub use drive::GearDrive;
 pub use error::GearError;
 pub use pair::{GearMesh, mesh_gears};
 pub use planetary::{
-    GearWarning, GivesWay, PlanetPlacement, PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout,
-    PlanetarySet, PlanetarySetSpec, PlanetarySpec, RingWall, ToothStress, TrainStress,
-    planetary_gear, planetary_layout, print_in_place_planetary, validate_planetary,
+    GearWarning, GivesWay, PlanetPlacement, PlanetaryBase, PlanetaryFault, PlanetaryGear,
+    PlanetaryGearOptions, PlanetaryLayout, PlanetarySet, PlanetarySetSpec, PlanetarySpec, RingWall,
+    ToothStress, TrainStress, planetary_gear, planetary_layout, print_in_place_planetary,
+    validate_planetary,
 };
 pub use rack::{Rack, RackSpec, gear_rack, mesh_rack};
 pub use solid::{ExternalGearOptions, Gear, InternalGearOptions, external_gear, internal_gear};
 pub use worm::{WormDrive, WormSizes, WormSpec, worm_drive};
 
+pub(crate) use foot::polar;
 use foot::{Cutter, Foot};
 
 /// Which way the teeth lean. Gears side by side need opposite hands, and a gear in a ring the same
@@ -521,6 +523,16 @@ impl GearGeometry {
         self.spec.module == module
             && self.spec.pressure_angle == pressure_angle
             && (self.spec.plane == plane || self.helix == 0.0)
+    }
+}
+
+/// Refuses teeth that are thicker than their spaces, which run into each other in a pair. A single
+/// gear may have them, for another one that is thinner
+pub(crate) fn refuse_thicker(flank_thinning: f64) -> Result<(), GearError> {
+    if flank_thinning < 0.0 {
+        Err(GearError::BadBacklash)
+    } else {
+        Ok(())
     }
 }
 

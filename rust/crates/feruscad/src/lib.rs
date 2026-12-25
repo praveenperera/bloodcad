@@ -48,6 +48,7 @@ mod import;
 mod inexact;
 mod input;
 mod joint;
+mod joints;
 mod json;
 mod lap;
 mod machining;
@@ -110,7 +111,7 @@ pub use feature::{
 pub use feruscad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
 pub use feruscad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
 pub use feruscad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, PathEnds, ThinParts};
-pub use feruscad_kernel::{GearHand, GivesWay, InnerFacing, ToothPlane};
+pub use feruscad_kernel::{GearHand, GivesWay, InnerFacing, PlanetaryBase, ToothPlane};
 pub use feruscad_kernel::{Hand, SpringEnds};
 pub use feruscad_kernel::{RoundLetters, TextAlign};
 pub use feruscad_units::{
@@ -135,9 +136,20 @@ pub use import::{
 };
 pub use input::{Input, InputFile, InputValue};
 pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use joints::{
+    BallJointOptions, BallJointSizes, BayonetOptions, BayonetSizes, BearingOptions,
+    BoltLatchOptions, BoltLatchSizes, BoxHingeOptions, BoxHingeSizes, DovetailOptions,
+    DovetailSizes, FlatHingeOptions, FlatHingeRange, FlatHingeSizes, HingeOptions, HingePin,
+    HingeSizes, InsertOptions, InsertSizes, JointBend, JointExtra, JointHold, JointLean, JointPair,
+    JointSwing, JointTravel, JointWay, NutOptions, NutShape, NutSizes, NutWay, Pocket,
+    ScrewLidOptions, ScrewLidSizes, SnapFitOptions, SnapFitSizes, SnapLatch, SnapLatchOptions,
+    SnapLatchSizes, SnapRingOptions, SnapRingSizes, SnapTongue, SnapTongueOptions, SnapTongueSizes,
+    SpringMaterial,
+};
 pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};
 pub use measure::{Balance, MainBox, Unrolled};
+pub use motion::play::{PartPlay, Reach};
 pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;
 pub use painted::Painted;
@@ -197,6 +209,10 @@ struct FeaturesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/mechanisms.md")]
 struct MechanismsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/joints.md")]
+struct JointsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]

@@ -221,6 +221,16 @@ impl Leg {
         self.links.iter().any(|l| l.moves())
     }
 
+    /// How far a direction of the second part turns at most as the first one sees it, in radians for
+    /// the whole leg
+    pub(super) fn tilt(&self, way: V3) -> f64 {
+        let is_kept = |a: V3| a.cross(way).len() <= ONE_AXIS;
+        if self.axis.is_none_or(is_kept) && self.links.iter().all(|l| l.keeps(way)) {
+            return 0.0;
+        }
+        self.links.iter().map(|l| l.spin.len()).sum()
+    }
+
     /// The line that the parts turn around as the second one sees it, if nothing else moves them
     pub(super) fn axle(&self) -> Option<Axle> {
         let mut axle: Option<Axle> = None;
@@ -293,9 +303,13 @@ impl Frame<'_> {
         turn * self.half * self.half / 2.0
     }
 
-    /// How fast a point of the first part moves in the middle of that time
+    /// How a point of the first part moves in the middle of that time. `p` is where it is then
+    pub(super) fn velocity(&self, p: V3) -> V3 {
+        self.spin.cross(p) + self.drift
+    }
+
     pub(super) fn speed(&self, p: V3) -> f64 {
-        (self.spin.cross(p) + self.drift).len()
+        self.velocity(p).len()
     }
 
     /// The box around a box of the first part after its moves

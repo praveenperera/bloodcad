@@ -10,11 +10,13 @@ use std::path::Path;
 use color_eyre::eyre::{Context, Result, bail};
 
 /// Functions with a model: its name, the file, and how the function starts
-const MODELED: [(&str, &str, &str); 16] = [
+const MODELED: [(&str, &str, &str); 21] = [
     ("bend", "motion/leg.rs", "fn of_move("),
     ("bend", "motion/leg.rs", "fn frame("),
     ("bend", "motion/leg.rs", "fn bend("),
     ("decide", "motion/search.rs", "fn hunt("),
+    ("decide", "motion/search.rs", "fn decide("),
+    ("decide", "motion/search.rs", "fn enough("),
     ("decide", "motion/search.rs", "fn halves("),
     ("decide", "motion/search.rs", "fn step("),
     ("decide", "motion/search.rs", "fn look_into("),
@@ -22,6 +24,9 @@ const MODELED: [(&str, &str, &str); 16] = [
     ("decide", "motion/search.rs", "fn open_up("),
     ("decide", "motion/leg.rs", "fn keeps_off("),
     ("nearest", "motion/search.rs", "fn hunt("),
+    ("nearest", "motion/search.rs", "fn decide("),
+    ("nearest", "motion/search.rs", "fn enough("),
+    ("nearest", "motion/search.rs", "fn of_use("),
     ("pruned", "gap.rs", "fn least_gap2("),
     ("pruned", "tree.rs", "fn collect_unless("),
     ("pruned", "tree.rs", "fn collect_few("),

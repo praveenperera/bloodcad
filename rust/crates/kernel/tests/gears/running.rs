@@ -3,10 +3,11 @@
 
 use feruscad_kernel::trig::{atan, sin};
 use feruscad_kernel::{
-    Approach, Axis, BevelSpec, Direction, GearDrive, GenevaSpec, GivesWay, JointFault, Motion,
-    MotionError, MotionReport, ORIGIN, PartMove, PlanetaryGearOptions, PlanetarySet,
-    PlanetarySetSpec, PlanetarySpec, RackSpec, WormSizes, WormSpec, bevel_gears, gear_rack,
-    geneva_drive, mesh_rack, planetary_gear, print_in_place_planetary, worm_drive,
+    Approach, Axis, BevelSpec, BoxPosition, Direction, GearDrive, GenevaSpec, GivesWay, Motion,
+    MotionError, MotionReport, ORIGIN, PartMove, PlanetaryBase, PlanetaryFault,
+    PlanetaryGearOptions, PlanetarySet, PlanetarySetSpec, PlanetarySpec, RackSpec, WormSizes,
+    WormSpec, bevel_gears, block, gear_rack, geneva_drive, mesh_rack, planetary_gear,
+    print_in_place_planetary, v3, worm_drive,
 };
 
 use super::super::*;
@@ -25,7 +26,7 @@ fn assert_gap(m: &Motion, gap: f64, slack: f64) -> Approach {
 
 #[track_caller]
 fn assert_drive_gap(d: &GearDrive, gap: f64) {
-    let near = assert_gap(&d.motion().unwrap(), gap, 0.05 * gap);
+    let near = assert_gap(&d.motion(0.0, d.tooth).unwrap(), gap, 0.05 * gap);
     // the proof agrees on both sides of it
     assert_eq!(d.check(near.gap - 0.11 * gap), Ok(()));
     let close = d.check(near.gap + 0.11 * gap);
@@ -197,7 +198,9 @@ fn trains_with_teeth_of_full_height_keep_their_gap() {
             _ => (TWENTY, 0.0),
         };
         // the flanks set the gap, and no tip comes closer to a foot. A lean makes it narrower
-        let near = assert_gap(&g.motion().unwrap(), 0.2 * cos(square) * cos(helix), 0.012);
+        let tooth = 360.0 / sun as f64;
+        let run = g.motion(PlanetaryBase::Carrier, 0.0, tooth).unwrap();
+        let near = assert_gap(&run, 0.2 * cos(square) * cos(helix), 0.012);
         assert!(
             (0.0..=360.0 / sun as f64).contains(&near.value) && near.gap > g.gap - 0.01,
             "{near:?} and {}",
@@ -207,9 +210,17 @@ fn trains_with_teeth_of_full_height_keep_their_gap() {
 }
 
 /// The smallest gap of a gear and its ring while they turn past each other
-fn ring_gap(gear: GearSpec, ring: GearSpec) -> f64 {
-    let inner = spur(gear, 1.0);
-    let outer = internal_gear(ring, 1.0, InternalGearOptions::default()).unwrap();
+fn ring_gap(gear: GearSpec, ring: GearSpec, tolerance: Tolerance) -> f64 {
+    let options = ExternalGearOptions {
+        tolerance,
+        ..ExternalGearOptions::default()
+    };
+    let inner = external_gear(gear, 1.0, options).unwrap();
+    let options = InternalGearOptions {
+        tolerance,
+        ..InternalGearOptions::default()
+    };
+    let outer = internal_gear(ring, 1.0, options).unwrap();
     let mesh = mesh_gears(&inner.geometry, &outer.geometry, 1.0).unwrap();
     let drive = GearDrive {
         first: inner.solid,
@@ -219,7 +230,7 @@ fn ring_gap(gear: GearSpec, ring: GearSpec) -> f64 {
         tooth: 360.0 / gear.teeth as f64,
         contact: mesh.contact,
     };
-    match drive.motion().unwrap().check(0.001) {
+    match drive.motion(0.0, drive.tooth).unwrap().check(0.001) {
         Ok(MotionReport::Clear { closest: Some(a) }) => a.gap,
         met => panic!("{met:?}"),
     }
@@ -243,14 +254,43 @@ fn short_ring_teeth_with_a_wide_gap_still_tell_what_the_foot_takes_from_it() {
     assert!(relief > 0.01 && relief < 0.3);
     // both flanks together take 0.4 mm off along the pitch circle
     let wanted = 0.4 * cos(TWENTY);
-    let short = ring_gap(spec, ring);
+    let short = ring_gap(spec, ring, Tolerance::STANDARD);
     assert!(short < wanted - 0.005 && short > 0.94 * wanted, "{short}");
     let relieved = GearSpec {
         foot_relief: relief,
         ..spec
     };
-    let whole = ring_gap(relieved, ring);
+    let whole = ring_gap(relieved, ring, Tolerance::STANDARD);
     assert!(whole > wanted - 0.0015, "{whole}");
+}
+
+#[test]
+fn the_round_corners_of_a_ring_count_for_the_gap_that_is_told() {
+    // teeth of both, and what is taken off their flanks
+    for (teeth, around, thin, thin_around) in [
+        (20, 29, 0.2, 0.05),
+        (20, 29, 0.05, 0.2),
+        (18, 40, 0.1, 0.3),
+        (30, 41, 0.15, 0.15),
+        (12, 60, 0.2, 0.0),
+    ] {
+        let gear = GearSpec {
+            flank_thinning: thin,
+            ..GearSpec::new(teeth, 1.0)
+        };
+        let ring = GearSpec {
+            flank_thinning: thin_around,
+            ..GearSpec::new(around, 1.0)
+        };
+        let mesh = |ring| mesh_gears(&external(gear), &internal(ring), 1.0).unwrap();
+        let ring = GearSpec {
+            tip_cut: mesh(ring).tip_cut,
+            ..ring
+        };
+        // the told gap is that of smooth teeth
+        let fine = Tolerance::new(0.0005, 15.0).unwrap();
+        assert_near(mesh(ring).gap, ring_gap(gear, ring, fine), 0.0015);
+    }
 }
 
 /// A set of 9 teeth on sun and planets, 6 mm thick
@@ -275,13 +315,15 @@ fn a_set_that_prints_in_place_keeps_its_gap_and_holds_together() {
         play: 0.8 * s.play,
         ..s.clone()
     };
-    assert_eq!(early.check(), Err(JointFault::Slips { hold: 0 }));
+    assert_eq!(early.check(), Err(PlanetaryFault::SunSlips));
     let wide = PlanetarySet {
         gap: s.gap + 0.15,
         ..s
     };
     match wide.check() {
-        Err(JointFault::Motion(MotionError::TooClose(a))) => assert!(a.gap > 0.3 && a.gap < 0.45),
+        Err(PlanetaryFault::Motion(MotionError::TooClose(a))) => {
+            assert!(a.gap > 0.3 && a.gap < 0.45)
+        }
         met => panic!("{met:?}"),
     }
 }
@@ -333,10 +375,7 @@ fn the_wide_gap_of_a_set_reaches_down_to_the_feet() {
             ..PlanetarySetSpec::new(train, 1.6, 0.4)
         })
         .unwrap();
-        assert_eq!(
-            s.train.motion().unwrap().check_clearance(0.4 - 1e-6, 0.04),
-            Ok(())
-        );
+        assert_eq!(s.train.check(0.4 - 1e-6), Ok(()));
     }
 }
 
@@ -400,4 +439,65 @@ fn a_pin_that_is_too_thick_for_its_slot_meets_the_wheel() {
     // the slot of the wheel takes the pin at 180 - 60 degrees
     assert_eq!((&*a.first, &*a.second), ("crank", "wheel"));
     assert!((a.value - 120.0).abs() < 8.0, "{a:?}");
+}
+
+/// A rack that goes 20 mm past its end meets a block there, which one tooth of the gear does not show
+#[test]
+fn a_drive_is_only_proven_for_the_range_that_was_asked_for() {
+    let gear = spur(GearSpec::new(20, 2.0), 12.0);
+    let spec = RackSpec {
+        flank_thinning: 0.1,
+        ..RackSpec::new(20, 2.0)
+    };
+    let rack = mesh_rack(&gear, &gear_rack(spec, 12.0).unwrap()).unwrap();
+    let back = rack.second.moved(rack.place.map()).unwrap().bounds();
+    let stop = block(
+        v3(back.size().x, 5.0, 12.0),
+        BoxPosition::Corner(v3(back.low.x, back.high.y + 20.0, 0.0)),
+    )
+    .unwrap();
+    let with_stop = |to: f64| {
+        let m = rack.motion(0.0, to).unwrap();
+        m.with_part("stop", stop.clone(), &[]).unwrap()
+    };
+    assert_eq!(rack.check(0.05), Ok(()));
+    let way = rack.turn_for(20.0).unwrap();
+    // 20 of 40 pi mm
+    assert_near(way.abs(), 360.0 / (2.0 * std::f64::consts::PI), 1e-9);
+    assert_eq!(with_stop(way * 0.99).check_clearance(0.05, 0.01), Ok(()));
+    match with_stop(way * 1.5).check_clearance(0.05, 0.01) {
+        Err(MotionError::Collision(a)) => {
+            assert_eq!((&*a.first, &*a.second), ("second", "stop"));
+            assert_near(a.value, way, 0.01);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// With the ring still, the planets go around the sun and come by a post that stands between them
+#[test]
+fn planets_go_around_where_the_ring_stands_still() {
+    let train = PlanetarySpec::new(1.0, 18, 18, 3);
+    let g = planetary_gear(PlanetaryGearOptions {
+        backlash: 0.2,
+        ..PlanetaryGearOptions::new(train, 1.5)
+    })
+    .unwrap();
+    let near = |base, to| {
+        let run = g.motion(base, 0.0, to).unwrap().check(0.01).unwrap();
+        match run {
+            MotionReport::Clear { closest: Some(a) } => a.gap,
+            met => panic!("{met:?}"),
+        }
+    };
+    // seen from the ring or from the carrier, the gears are the same
+    let [one, two] = [PlanetaryBase::Carrier, PlanetaryBase::Ring].map(|base| near(base, 40.0));
+    assert_near(one, two, 0.021);
+    let post = block(v3(1.0, 1.0, 40.0), BoxPosition::Center(v3(-18.0, 0.0, 0.0))).unwrap();
+    let with_post = |base| {
+        let m = g.motion(base, 0.0, 1300.0).unwrap();
+        m.with_part("post", post.clone(), &[]).unwrap().collisions()
+    };
+    assert_eq!(with_post(PlanetaryBase::Carrier), Ok(vec![]));
+    assert_eq!(with_post(PlanetaryBase::Ring).unwrap().len(), 3);
 }

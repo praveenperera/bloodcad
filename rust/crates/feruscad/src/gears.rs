@@ -15,6 +15,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::place::Move;
 use crate::solid::Solid;
 
+pub(crate) use drives::in_place;
 pub use drives::{BevelGears, BevelOptions, Follow, GearDrive, WormGears, WormOptions};
 pub use planets::{
     PlanetaryGears, PlanetaryOptions, PlanetarySet, PlanetarySetOptions, ToothStress, TrainStress,

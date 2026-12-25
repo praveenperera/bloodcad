@@ -518,3 +518,40 @@ fn a_bore_that_is_too_wide_is_refused_with_the_one_that_fits() {
     let halves = |b| worm_drive(worm(b)).and_then(|w| w.worm_halves());
     assert!(widest(9.8, halves) < 9.8);
 }
+
+#[test]
+fn pairs_whose_teeth_are_thicker_than_their_spaces_are_refused() {
+    let wanted = Some(Refusal::Gear(GearError::BadBacklash));
+    for flank_thinning in [-0.3, -1e-6] {
+        let bevel = BevelSpec::new(12, 20, 2.0, 6.0);
+        let bevel = BevelSpec {
+            flank_thinning,
+            ..bevel
+        };
+        assert_eq!(refusal(bevel_gears(bevel)), wanted);
+        let worm = WormSpec {
+            flank_thinning,
+            ..worm()
+        };
+        assert_eq!(refusal(worm_drive(worm)), wanted);
+        let made = |thinning: f64| {
+            let gear = GearSpec {
+                flank_thinning: thinning,
+                ..GearSpec::new(16, 2.0)
+            };
+            spur(gear, 6.0)
+        };
+        let rack = gear_rack(
+            RackSpec {
+                flank_thinning,
+                ..RackSpec::new(8, 2.0)
+            },
+            6.0,
+        )
+        .unwrap();
+        assert_eq!(refusal(mesh_rack(&made(0.0), &rack)), wanted);
+        // a gear that is thinner by more than that makes room
+        let pair = mesh_rack(&made(0.1 - flank_thinning), &rack).unwrap();
+        pair.check(0.05).unwrap();
+    }
+}

@@ -29,8 +29,9 @@ pub struct Design {
 impl Design {
     /// Puts parts together, with the fits between them and what else has to hold
     ///
-    /// Names are unique, a slot stands for one filament, and every fit and requirement is about a part of this design. A clearance is large enough
-    /// on this printer to tell it from parts that touch
+    /// Names are unique, a slot stands for one filament, and every fit and requirement is about a part of this design. A
+    /// motion has a part of this design, and all of its parts with such a name are the same solids.
+    /// A clearance is large enough on this printer to tell it from parts that touch
     pub fn new(
         printer: &Printer,
         parts: Vec<Part>,
@@ -71,7 +72,7 @@ impl Design {
         let wanted = fits
             .iter()
             .flat_map(PartFit::parts)
-            .chain(requirements.iter().map(Requirement::part));
+            .chain(requirements.iter().flat_map(Requirement::names));
         for name in wanted {
             if !names.contains(name) {
                 let fault = Fault::new(
@@ -85,6 +86,9 @@ impl Design {
         for fit in &fits {
             fit.is_about(&parts)?;
             fit.limits(printer)?;
+        }
+        for motion in requirements.iter().filter_map(Requirement::motion) {
+            motion.check_parts(&parts, &fits)?;
         }
         Ok(Self {
             name: Name::new("design")?,

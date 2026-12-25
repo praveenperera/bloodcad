@@ -6,7 +6,7 @@ use crate::error::{ShapeError, ShapeErrorKind};
 use crate::path::Loop;
 use crate::profile::Profile;
 use crate::solid::Solid;
-use crate::sweep::revolve;
+use crate::sweep::{SweepError, revolve};
 use crate::tolerance::Tolerance;
 use crate::vector::V2;
 use crate::works::{AtLeast, AtMost};
@@ -37,6 +37,30 @@ pub enum JointError {
         /// What works
         most: f64,
     },
+    /// An angle that nothing works at, in degrees
+    BadAngle {
+        /// Which angle
+        name: &'static str,
+        /// What was asked for
+        angle: f64,
+        /// The least that works
+        least: f64,
+        /// The most that works
+        most: f64,
+    },
+    /// A number of knuckles, fingers or lugs that a joint cannot have
+    BadCount {
+        /// Of what
+        name: &'static str,
+        /// What was asked for
+        count: usize,
+        /// The least that works
+        least: usize,
+        /// The most that works
+        most: usize,
+        /// Whether only odd numbers work
+        is_odd: bool,
+    },
     /// The halves would slip apart, because they overlap by less than they need to, in mm
     NoHold {
         /// How much they overlap
@@ -63,11 +87,22 @@ pub enum JointError {
     },
     /// A solid of the joint cannot be made
     Shape(ShapeError),
+    /// A thread of the joint cannot be made
+    Thread(SweepError),
 }
 
 impl From<ShapeError> for JointError {
     fn from(e: ShapeError) -> Self {
         Self::Shape(e)
+    }
+}
+
+impl From<SweepError> for JointError {
+    fn from(e: SweepError) -> Self {
+        match e {
+            SweepError::Shape(e) => Self::Shape(e),
+            _ => Self::Thread(e),
+        }
     }
 }
 
@@ -95,6 +130,28 @@ impl fmt::Display for JointError {
                     most = AtMost(*most)
                 )
             }
+            Self::BadAngle {
+                name,
+                angle,
+                least,
+                most,
+            } => write!(
+                f,
+                "the {name} is {angle} degrees and has to be from {least} to {most} degrees"
+            ),
+            Self::BadCount {
+                name,
+                count,
+                least,
+                most,
+                is_odd,
+            } => {
+                let kind = if *is_odd { "an odd number " } else { "" };
+                write!(
+                    f,
+                    "the number of {name} is {count} and has to be {kind}from {least} to {most}"
+                )
+            }
             Self::NoHold { overlap, least } => write!(
                 f,
                 "the halves overlap by {overlap} mm and need {least} mm to hold each other",
@@ -109,6 +166,7 @@ impl fmt::Display for JointError {
                 "the latch opens at {force} N, which has to be from {least} to {most} N"
             ),
             Self::Shape(e) => e.fmt(f),
+            Self::Thread(e) => e.fmt(f),
         }
     }
 }
@@ -123,6 +181,8 @@ pub(crate) const JOINT_GAP: f64 = 0.05;
 pub(crate) const JOINT_OPEN: f64 = 0.2;
 /// Least overlap of two parts that hold each other
 pub(crate) const JOINT_HOLD: f64 = 0.3;
+/// How much of the thread or the press fit of a third part has to be left, as a share
+pub(super) const JOINT_BITTEN: f64 = 0.8;
 /// Largest size of a joint
 const JOINT_REACH: f64 = 1000.0;
 /// Facets of a hole reach into it by this much, so holes are that much larger
@@ -150,6 +210,25 @@ pub(crate) fn size_between(
     }
 }
 
+/// Refuses an angle in degrees outside of a range
+pub(super) fn angle_between(
+    name: &'static str,
+    angle: f64,
+    least: f64,
+    most: f64,
+) -> Result<(), JointError> {
+    if (least..=most).contains(&angle) {
+        Ok(())
+    } else {
+        Err(JointError::BadAngle {
+            name,
+            angle,
+            least,
+            most,
+        })
+    }
+}
+
 /// Refuses a size that is no number or below `least`
 pub(crate) fn size_from(name: &'static str, size: f64, least: f64) -> Result<(), JointError> {
     size_between(name, size, least, JOINT_REACH)
@@ -162,6 +241,11 @@ pub(crate) fn overlap(overlap: f64, least: f64) -> Result<(), JointError> {
     } else {
         Err(JointError::NoHold { overlap, least })
     }
+}
+
+/// Refuses halves that reach behind each other by too little to hold
+pub(super) fn joined(by: f64) -> Result<(), JointError> {
+    overlap(by, JOINT_HOLD)
 }
 
 /// A solid of revolution around the z axis, from corners as radius and height

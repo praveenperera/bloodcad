@@ -198,12 +198,17 @@ impl Solid {
 }
 
 impl Digested for Solid {
+    fn digest_into(&self, d: &mut Digester) {
+        self.kernel().digest_into(d);
+    }
+}
+
+impl Digested for kernel::Solid {
     /// Only of the triangles, which is all that files hold of it
     fn digest_into(&self, d: &mut Digester) {
-        let solid = self.kernel();
-        solid.points().as_slice().digest_into(d);
-        d.count(solid.corners().len());
-        for corner in solid.corners() {
+        self.points().as_slice().digest_into(d);
+        d.count(self.corners().len());
+        for corner in self.corners() {
             d.count(corner.row());
         }
     }

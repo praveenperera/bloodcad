@@ -1,20 +1,24 @@
 //! Assemblies and mechanisms against places and shapes that are known from how they were made
 
-use feruscad_stress::mechanisms::Mechanism;
+use feruscad_stress::mechanisms::{JointKind, Mechanism};
 use rayon::prelude::*;
 
 /// Judges the seeds of a family, and gives how many were refused and how many things were compared
 fn judged(family: Mechanism, seeds: std::ops::Range<u64>) -> (usize, usize) {
     let verdicts: Vec<_> = seeds
         .into_par_iter()
-        .map(|seed| {
-            let v = family.judge(seed);
-            assert_eq!(v.faults, [""; 0], "{family:?} {seed}");
-            (usize::from(v.refused.is_some()), v.compared)
-        })
+        .map(|seed| (seed, family.judge(seed)))
         .collect();
-    let sum = |of: fn(&(usize, usize)) -> usize| verdicts.iter().map(of).sum();
-    (sum(|v| v.0), sum(|v| v.1))
+    // the harness loses what a thread of the pool says as it panics
+    let faults: Vec<_> = verdicts
+        .iter()
+        .filter(|(_, v)| !v.faults.is_empty())
+        .map(|(seed, v)| (seed, &v.faults))
+        .collect();
+    assert!(faults.is_empty(), "{family:?}: {faults:#?}");
+    let refused = verdicts.iter().filter(|(_, v)| v.refused.is_some());
+    let compared = verdicts.iter().map(|(_, v)| v.compared);
+    (refused.count(), compared.sum())
 }
 
 #[test]
@@ -104,8 +108,77 @@ fn sleds_rest_on_the_highest_rib_under_them_and_run_into_no_other() {
     assert!(refused <= 114 && compared > 740, "{refused} {compared}");
 }
 
+/// Before the whole way was proven, 103 of 300 stills, 6 of 300 gaps, 19 of 300 stacks and 3 of 1,000
+/// hubs were told wrong
+#[test]
+fn an_answer_of_a_motion_promises_no_more_than_it_proved() {
+    let (refused, compared) = judged(Mechanism::Stills, 0..300);
+    assert!(refused == 0 && compared > 1_050, "{refused} {compared}");
+    let (refused, compared) = judged(Mechanism::Gaps, 0..300);
+    assert!(refused == 0 && compared > 440, "{refused} {compared}");
+    let (refused, compared) = judged(Mechanism::Stacks, 0..150);
+    assert!(refused <= 5 && compared > 1_300, "{refused} {compared}");
+    let (refused, compared) = judged(Mechanism::Hubs, 0..30);
+    assert!(refused <= 1 && compared > 80, "{refused} {compared}");
+}
+
+/// Before every way around a corner counted, 122 of 1,000 pins went through the ground under a dent
+#[test]
+fn a_pin_stops_at_the_tip_of_a_dent_however_little_its_facets_turn() {
+    let (refused, compared) = judged(Mechanism::Dents, 0..300);
+    assert!(refused == 0 && compared == 600, "{refused} {compared}");
+}
+
+/// Before the whole range was proven, 50 of 1,000 counted as joined while one part turned
+#[test]
+fn joined_parts_move_alike_over_the_whole_range() {
+    assert_eq!(judged(Mechanism::Joins, 0..300), (0, 300));
+}
+
 #[test]
 fn a_round_knob_goes_as_far_in_its_hole_as_the_judge_of_files_says() {
     let (refused, compared) = judged(Mechanism::Knobs, 2001..2013);
     assert!(refused == 0 && compared > 12, "{refused} {compared}");
+}
+
+/// Every kind of joint, and how many of 60 seeds have sizes that cannot be
+const JOINTS: [(JointKind, usize); 10] = [
+    (JointKind::Hinges, 28),
+    (JointKind::Flaps, 39),
+    (JointKind::Lids, 20),
+    (JointKind::Hooks, 28),
+    (JointKind::Slides, 13),
+    (JointKind::Balls, 19),
+    (JointKind::Lugs, 22),
+    (JointKind::Jars, 20),
+    (JointKind::Pockets, 12),
+    (JointKind::Latches, 22),
+];
+
+#[test]
+fn joints_of_random_sizes_print_without_support_and_keep_their_clearance() {
+    for (kind, none) in JOINTS {
+        let (refused, compared) = judged(Mechanism::Joints(kind), 0..60);
+        assert!(
+            refused == none && compared > 120,
+            "{kind:?}: {refused} {compared}"
+        );
+    }
+}
+
+#[test]
+fn a_ball_joint_swings_clear_of_its_posts_or_says_where_it_does_not() {
+    let (refused, compared) = judged(Mechanism::Leans, 0..12);
+    assert!(refused <= 4 && compared > 12, "{refused} {compared}");
+}
+
+#[test]
+fn proofs_of_joints_agree_with_the_judge_of_files() {
+    for (kind, _) in JOINTS {
+        // round parts in round sockets take the judge long
+        let is_round = matches!(kind, JointKind::Balls | JointKind::Lugs | JointKind::Jars);
+        let seeds = if is_round { 1..3 } else { 1..6 };
+        let (_, compared) = judged(Mechanism::Checked(kind), seeds);
+        assert!(compared > 10, "{kind:?}: {compared}");
+    }
 }

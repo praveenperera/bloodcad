@@ -40,7 +40,7 @@ impl Dice {
     fn link(&mut self) -> Link {
         let along = self.way();
         let m = if self.next(0.0, 1.0) < 0.7 {
-            let far = crate::trig::pow(10.0, self.next(0.0, 5.0));
+            let far = feruscad_trig::pow(10.0, self.next(0.0, 5.0));
             PartMove::Turn {
                 around: Axis {
                     through: self.place(far),
@@ -95,7 +95,7 @@ fn no_place_leaves_its_line_by_more_than_the_bend() {
         if !leg.moves() {
             continue;
         }
-        let half = 0.5 * crate::trig::pow(10.0, dice.next(-4.0, 0.0));
+        let half = 0.5 * feruscad_trig::pow(10.0, dice.next(-4.0, 0.0));
         let share = dice.next(half, 1.0 - half);
         let around = dice.next(0.0, 20.0);
         let beside = dice.place(1.0);

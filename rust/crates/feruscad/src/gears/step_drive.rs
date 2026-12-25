@@ -3,7 +3,7 @@
 use feruscad_kernel::{self as kernel, GenevaSpec};
 use feruscad_units::{Angle, Length};
 
-use super::drives::in_place;
+use super::in_place;
 use crate::assembly::Assembly;
 use crate::fault::{Fault, Result};
 use crate::motion::Motion;
@@ -102,16 +102,27 @@ impl StepDrive {
         Angle::degrees(self.made.wheel_turn(crank.in_degrees()))
     }
 
-    /// The drive in motion for one turn of the crank, with the parts `crank` and `wheel`
+    /// The drive in motion while the crank turns from one angle to another, with the parts `crank` and
+    /// `wheel`
     ///
-    /// Every step is the same, so this shows all that can happen. Add your own parts to see
-    /// whether they stay clear too
-    pub fn motion(&self) -> Result<Motion<Angle>> {
-        let range = [Angle::ZERO, Angle::degrees(360.0)];
+    /// Add your own parts to see whether they stay clear too. What is proven holds for that range and
+    /// no farther. The wheel is back where it began after as many turns of the crank as it has steps, so
+    /// something that moves along with the wheel takes all of these. [`StepDrive::check`] is enough for
+    /// the drive alone
+    pub fn motion(&self, from: Angle, to: Angle) -> Result<Motion<Angle>> {
         self.made
-            .motion()
-            .map(|m| Motion::of_kernel(m, range))
+            .motion(from.in_degrees(), to.in_degrees())
+            .map(|m| Motion::of_kernel(m, [from, to]))
             .map_err(|e| Fault::of_motion::<Angle>(e, Length::ZERO))
+    }
+
+    /// Proves that crank and wheel keep this gap at every step
+    ///
+    /// It says nothing about parts beside the drive. For these, add them to
+    /// [`StepDrive::motion`] with the range that the drive has in use
+    pub fn check(&self, gap: Length) -> Result<()> {
+        let checked = self.made.check(gap.in_mm());
+        checked.map_err(|e| Fault::of_motion::<Angle>(e, gap))
     }
 
     /// Both parts in place, named after the drive, such as `counter-crank` and `counter-wheel`

@@ -249,3 +249,147 @@ fn a_rest_without_sense_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_loose_part_beneath_a_shelf_falls_even_when_parts_may_touch() {
+    // empty air 0.2 mm under the shelf, nothing under the tab
+    let shelf = span((0.0, 20.0), (0.0, 10.0), (9.2, 10.0));
+    let tab = span((2.0, 8.0), (2.0, 8.0), (8.5, 9.0));
+    for moves in [&[][..], &[ALONG_X][..]] {
+        let m = against(0.0, 10.0, ("tab", &tab, moves), ("shelf", &shelf))
+            .with_touching("tab", "shelf", 1.5)
+            .unwrap();
+        assert!(
+            matches!(m.at_rest(&["shelf"], Direction::Z, 0.2), Err(MotionError::Falls { name, .. }) if name == "tab"),
+            "moving={}",
+            !moves.is_empty()
+        );
+    }
+
+    // with a floor far below the same shelf, the tab falls onto the floor instead of floating
+    let bracket = shelf
+        .union(&span((0.0, 20.0), (0.0, 10.0), (0.0, 1.0)))
+        .and_then(|s| s.union(&span((0.0, 1.0), (0.0, 10.0), (0.0, 10.0))))
+        .unwrap();
+    let m = against(0.0, 10.0, ("tab", &tab, &[ALONG_X]), ("bracket", &bracket))
+        .with_touching("tab", "bracket", 1.5)
+        .unwrap();
+    let rest = rest_of(&lying(&m, &["bracket"]), "tab");
+    assert_near(rest.sinks, 7.5, 1e-9);
+    assert_near(rest.climbs, 0.0, 1e-9);
+}
+
+#[test]
+fn support_must_reach_down_to_a_sunk_part_when_overlap_exceeds_motion_depth() {
+    // tab overlaps a thin shelf at [9.2, 9.5], but its bottom at 8.5 hangs in empty air below it
+    let shelf = span((0.0, 20.0), (0.0, 10.0), (9.2, 10.0));
+    let tab = span((2.0, 8.0), (2.0, 8.0), (8.5, 9.5));
+    let m = against(0.0, 10.0, ("tab", &tab, &[ALONG_X]), ("shelf", &shelf))
+        .with_touching("tab", "shelf", 1.5)
+        .unwrap();
+    assert!(matches!(
+        m.at_rest(&["shelf"], Direction::Z, 0.2),
+        Err(MotionError::Falls { name, .. }) if name == "tab"
+    ));
+
+    // a sunk block slides off a thick floor under a thin bridge whose top stays at 10.0 (far - near = 0.5 > deep)
+    let floor = span((-5.0, 15.0), (0.0, 10.0), (0.0, 10.0))
+        .union(&span((14.0, 35.0), (0.0, 10.0), (9.7, 10.0)))
+        .unwrap();
+    let sunk = span((0.0, 4.0), (2.0, 8.0), (9.5, 11.0));
+    let over_bridge = against(0.0, 25.0, ("sunk", &sunk, &[ALONG_X]), ("floor", &floor))
+        .with_touching("sunk", "floor", 0.6)
+        .unwrap();
+    assert!(matches!(
+        over_bridge.at_rest(&["floor"], Direction::Z, 0.2),
+        Err(MotionError::Falls { name, .. }) if name == "sunk"
+    ));
+
+    // on a solid floor that reaches down past 9.5 the whole way, the same sunk block stays supported
+    let solid = span((-5.0, 35.0), (0.0, 10.0), (0.0, 10.0));
+    let on_solid = against(0.0, 25.0, ("sunk", &sunk, &[ALONG_X]), ("solid", &solid))
+        .with_touching("sunk", "solid", 0.6)
+        .unwrap();
+    let rest = rest_of(&lying(&on_solid, &["solid"]), "sunk");
+    assert_near(rest.sinks, 0.0, 1e-9);
+    assert_near(rest.climbs, 0.0, 1e-9);
+
+    // a sunk tab with a narrow downward rib passing over a narrow thin shelf between consecutive
+    // looks must fall even though its upper body covers the shelf's top across the whole stretch
+    let narrow_shelf = span((0.0, 0.2), (2.0, 8.0), (9.2, 10.0));
+    let ribbed_tab = span((-73.0, 1.0), (2.0, 8.0), (9.4, 11.4))
+        .union(&span((-0.45, -0.05), (2.0, 8.0), (9.0, 11.4)))
+        .unwrap();
+    let over_narrow = against(
+        0.0,
+        72.0,
+        ("tab", &ribbed_tab, &[ALONG_X]),
+        ("shelf", &narrow_shelf),
+    )
+    .with_touching("tab", "shelf", 1.0)
+    .unwrap();
+    assert!(matches!(
+        over_narrow.at_rest(&["shelf"], Direction::Z, 0.2),
+        Err(MotionError::Falls { name, .. }) if name == "tab"
+    ));
+
+    // a sunk tab that dips below a thin shelf between two consecutive looks must fall, even though
+    // its body still covers the shelf's top throughout the dip
+    let thin = span((-20.0, 20.0), (-20.0, 20.0), (9.2, 10.0));
+    let dipper = span((-2.0, 2.0), (-2.0, 2.0), (9.4, 11.4));
+    let dip_path = PartPath::new(0.0, 72.0, dipper.bounds(), |t| {
+        let d = (t - 0.5) / 0.25;
+        let z = if d.abs() < 1.0 {
+            let s = 1.0 - d * d;
+            -0.3 * s * s
+        } else {
+            0.0
+        };
+        Affine::shift(v3(0.0, 0.0, z))
+    })
+    .unwrap();
+    let dipping = Motion::new(0.0, 72.0)
+        .and_then(|m| m.with_path("tab", dipper, dip_path))
+        .and_then(|m| m.with_part("shelf", thin, &[]))
+        .and_then(|m| m.with_touching("tab", "shelf", 1.0))
+        .unwrap();
+    assert!(matches!(
+        dipping.at_rest(&["shelf"], Direction::Z, 0.2),
+        Err(MotionError::Falls { name, .. }) if name == "tab"
+    ));
+
+    // coplanar undersides have no material below the tab to stop it from falling
+    let flush_shelf = span((0.0, 20.0), (0.0, 10.0), (8.5, 10.0));
+    let flush_tab = span((2.0, 8.0), (2.0, 8.0), (8.5, 10.5));
+    let coplanar = against(
+        0.0,
+        10.0,
+        ("tab", &flush_tab, &[ALONG_X]),
+        ("shelf", &flush_shelf),
+    )
+    .with_touching("tab", "shelf", 1.6)
+    .unwrap();
+    assert!(matches!(
+        coplanar.at_rest(&["shelf"], Direction::Z, 0.2),
+        Err(MotionError::Falls { name, .. }) if name == "tab"
+    ));
+
+    // an L-shelf with a solid wall beside a thin overhang still supports a sunk tab even when the
+    // overlap centroid sits over the thin overhang
+    let l_shelf = span((0.0, 2.0), (0.0, 15.0), (0.0, 10.0))
+        .union(&span((1.0, 10.0), (0.0, 15.0), (9.7, 10.0)))
+        .unwrap();
+    let wide_tab = span((0.0, 8.0), (1.0, 9.0), (9.5, 11.0));
+    let along_y = PartMove::Slide {
+        along: Direction::Y,
+        ratio: 1.0,
+    };
+    let on_l = Motion::new(0.0, 4.0)
+        .and_then(|m| m.with_part("tab", wide_tab, &[along_y]))
+        .and_then(|m| m.with_part("shelf", l_shelf, &[]))
+        .and_then(|m| m.with_touching("tab", "shelf", 0.6))
+        .unwrap();
+    let rest = rest_of(&lying(&on_l, &["shelf"]), "tab");
+    assert_near(rest.sinks, 0.0, 1e-9);
+    assert_near(rest.climbs, 0.0, 1e-9);
+}

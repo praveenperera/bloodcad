@@ -204,6 +204,12 @@ pub enum MateFailure {
         /// In mm and radians
         miss: f64,
     },
+    /// The mates put this node farther than [`REACH`](crate::REACH) from the origin, as two planes that
+    /// are nearly parallel do
+    TooFar {
+        /// Its name
+        node: String,
+    },
     /// The budget of the run is used up
     Shape(ShapeError),
 }
@@ -230,6 +236,10 @@ impl fmt::Display for MateFailure {
             Self::Conflict { stays, moves, miss } => write!(
                 f,
                 "found no place that satisfies every mate. The one between {stays} and {moves} misses by {miss} mm or radians"
+            ),
+            Self::TooFar { node } => write!(
+                f,
+                "the mates only hold where {node} is farther than 1 km from the origin"
             ),
             Self::Shape(e) => e.fmt(f),
         }
@@ -388,16 +398,22 @@ impl Mates {
             }
         }
         self.check_misses(&links, &places)?;
-        let solved = self.nodes.numbered().map(|(i, n)| SolvedNode {
-            name: n.name.clone(),
-            world: bodies[i]
-                .offset
-                .then(Placement::of_rigid(places[bodies[i].node])),
-            is_own: bodies[i].node == i,
-            freedom: each[bodies[i].node],
+        let solved = self.nodes.numbered().map(|(i, n)| {
+            let above = Placement::of_rigid(places[bodies[i].node]);
+            let world = bodies[i].offset.then(above);
+            if !world.map().origin.is_in_reach() {
+                let node = n.name.clone();
+                return Err(MateFailure::TooFar { node });
+            }
+            Ok(SolvedNode {
+                name: n.name.clone(),
+                world,
+                is_own: bodies[i].node == i,
+                freedom: each[bodies[i].node],
+            })
         });
         Ok(MateSolution {
-            nodes: solved.collect(),
+            nodes: solved.collect::<Result<_, _>>()?,
             total,
         })
     }

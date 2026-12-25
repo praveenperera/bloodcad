@@ -17,7 +17,7 @@ use crate::plane::{Axis, Direction};
 use crate::tolerance::Tolerance;
 use crate::trig::pow;
 
-pub use in_place::{PlanetarySet, PlanetarySetSpec, print_in_place_planetary};
+pub use in_place::{PlanetaryFault, PlanetarySet, PlanetarySetSpec, print_in_place_planetary};
 pub use layout::{
     PlanetPlacement, PlanetaryLayout, PlanetarySpec, planetary_layout, validate_planetary,
 };
@@ -358,17 +358,35 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> Result<PlanetaryGear, Ge
     })
 }
 
+/// What of planetary gears stands still, together with everything that is fixed to it
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanetaryBase {
+    /// The carrier. The planets only turn around themselves, and the ring turns against the sun
+    Carrier,
+    /// The ring. The planets go around the sun with their carrier, which is the usual way to use such
+    /// gears
+    Ring,
+}
+
 impl PlanetaryGear {
-    /// The gears as seen by somebody who sits on the planet carrier, while the sun turns by one
-    /// tooth
+    /// The gears in motion while the sun turns from one angle to another, in degrees, with the parts
+    /// `sun`, `planet-1` and so on, and `ring`
     ///
-    /// The planets then only turn around themselves, and the ring turns too. All gears meet as
-    /// they do in use. The parts are `sun`, `planet-1` and so on, and `ring`
-    pub fn motion(&self) -> Result<Motion, MotionError> {
+    /// What is proven with it holds for that range and no farther, and for parts of your own that
+    /// stand on `base` or that you give the move of the gear that they are fixed to. With such parts
+    /// it takes all that the gears do in use. The gears alone meet in the same way at every tooth
+    pub fn motion(&self, base: PlanetaryBase, from: f64, to: f64) -> Result<Motion, MotionError> {
         let spec = self.layout.spec();
         let sun = spec.sun_teeth as f64;
+        let ring = self.layout.ring_teeth() as f64;
         let turn = |around: Axis, ratio: f64| PartMove::Turn { around, ratio };
-        let mut m = Motion::new(0.0, 360.0 / sun)?.with_part(
+        // how far the carrier goes for each degree of the sun, and the sun as seen from there
+        let carried = match base {
+            PlanetaryBase::Carrier => 0.0,
+            PlanetaryBase::Ring => sun / (sun + ring),
+        };
+        let seen = 1.0 - carried;
+        let mut m = Motion::new(from, to)?.with_part(
             "sun",
             self.sun.solid.clone(),
             &[turn(Axis::default(), 1.0)],
@@ -378,13 +396,39 @@ impl PlanetaryGear {
                 through: p.center,
                 direction: Direction::Z,
             };
-            let ratio = -sun / spec.planet_teeth as f64;
+            let own = turn(around, -sun / spec.planet_teeth as f64 * seen);
+            let moves = [own, turn(Axis::default(), carried)];
+            let moves = match base {
+                PlanetaryBase::Carrier => &moves[..1],
+                PlanetaryBase::Ring => &moves,
+            };
             let planet = self.planet.solid.moved(p.placement.map())?;
-            m = m.with_part(&format!("planet-{}", i + 1), planet, &[turn(around, ratio)])?;
+            m = m.with_part(&format!("planet-{}", i + 1), planet, moves)?;
         }
-        let ring = self.ring.solid.moved(self.ring_placement.map())?;
-        let ratio = -sun / self.layout.ring_teeth() as f64;
-        m.with_part("ring", ring, &[turn(Axis::default(), ratio)])
+        let own = self.ring.solid.moved(self.ring_placement.map())?;
+        let against = [turn(Axis::default(), -sun / ring)];
+        m.with_part(
+            "ring",
+            own,
+            match base {
+                PlanetaryBase::Carrier => &against,
+                PlanetaryBase::Ring => &[],
+            },
+        )
+    }
+
+    /// Proves that the gears keep `gap` mm apart while they turn
+    ///
+    /// All teeth meet in the same way, so this looks at one tooth of the sun. That says nothing about
+    /// parts beside the gears
+    pub fn check(&self, gap: f64) -> Result<(), MotionError> {
+        self.check_teeth(gap, (gap / 10.0).clamp(0.001, 1.0))
+    }
+
+    pub(crate) fn check_teeth(&self, gap: f64, accuracy: f64) -> Result<(), MotionError> {
+        let tooth = 360.0 / self.layout.spec().sun_teeth as f64;
+        let run = self.motion(PlanetaryBase::Carrier, 0.0, tooth)?;
+        run.check_clearance(gap, accuracy)
     }
 
     /// The train as named parts in their places

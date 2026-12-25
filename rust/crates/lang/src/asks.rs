@@ -8,7 +8,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::iter;
 
 use feruscad::{Design, Name, Part, PartFit, Requirement};
 
@@ -97,7 +96,10 @@ impl Ask {
                 )
             }
             Self::Requirement(own) => (
-                format!("the requirement on `{}`", own.part()),
+                own.part().map_or_else(
+                    || "the requirement on a motion".into(),
+                    |part| format!("the requirement on `{part}`"),
+                ),
                 "requirements: [..]",
             ),
         }
@@ -216,7 +218,7 @@ impl OfParts for PartFit {
 
 impl OfParts for Requirement {
     fn names(&self) -> impl Iterator<Item = &Name> {
-        iter::once(self.part())
+        self.part().into_iter()
     }
 }
 

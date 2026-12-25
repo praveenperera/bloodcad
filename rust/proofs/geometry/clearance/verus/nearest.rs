@@ -3,8 +3,9 @@
 //! A model of `Search::hunt` in `kernel/src/motion/search.rs` for its goal `SmallestGap`. The loops,
 //! the order of the list and every place where a pair is dropped are those of the function. What it
 //! asks the geometry is a trait: each answer has to be true, and nothing more is known of it.
-//! `below` is a limit that counts exactly. The function has none yet, which is the same as one
-//! above all gaps, and so is a `best` that is infinite
+//! A gap counts when it is under `below`, and without one all are proven to be above `kept`. No
+//! pair that comes closer than `clear` is ever left out. A `best` that is infinite is the same as one
+//! above all gaps
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
 #[cfg(verus_keep_ghost)]
@@ -96,19 +97,19 @@ pub open spec fn min(a: real, b: real) -> real {
 }
 
 /// Parts farther apart than this need no closer look
-pub open spec fn enough_of(best: real, below: real, accuracy: real) -> real {
-    let least = min(best - accuracy, below);
-    if least >= 0real { least } else { 0real }
+pub open spec fn enough_of(best: real, kept: real, accuracy: real, clear: real) -> real {
+    let least = min(best - accuracy, kept);
+    if least >= clear { least } else { clear }
 }
 
 /// Everything that the function asks about the two parts and their way
 pub trait Parts {
     spec fn world(&self) -> World;
 
-    /// `(best - accuracy).min(below).max(0.0)`
-    fn enough(&self, best: Num, below: Num, accuracy: Num) -> (r: Num)
+    /// `(best - accuracy).min(kept).max(NO_TOUCH)`
+    fn enough(&self, best: Num, kept: Num, accuracy: Num, clear: Num) -> (r: Num)
         ensures
-            r.is() == enough_of(best.is(), below.is(), accuracy.is()),
+            r.is() == enough_of(best.is(), kept.is(), accuracy.is(), clear.is()),
     ;
 
     /// `best.min(below)`
@@ -229,15 +230,16 @@ pub open spec fn is_known_within(
 }
 
 /// With an exact limit, no answer means that all gaps are above it. Without one it only means that
-/// they are above the limit less the accuracy
-proof fn what_no_answer_means(best: real, below: real, accuracy: real)
+/// they are above the limit less the accuracy. In both cases they are above `clear`
+proof fn what_no_answer_means(best: real, kept: real, accuracy: real, clear: real)
     requires
-        below >= 0real,
+        kept >= clear,
         accuracy >= 0real,
-        best >= accuracy,
+        best - accuracy >= clear,
     ensures
-        best - accuracy >= below ==> enough_of(best, below, accuracy) == below,
-        best <= below ==> enough_of(best, below, accuracy) == best - accuracy,
+        best - accuracy >= kept ==> enough_of(best, kept, accuracy, clear) == kept,
+        best <= kept ==> enough_of(best, kept, accuracy, clear) == best - accuracy,
+        enough_of(best, kept, accuracy, clear) >= clear,
 {
 }
 
@@ -246,7 +248,7 @@ proof fn what_no_answer_means(best: real, below: real, accuracy: real)
 /// The same questions without what is proven about them, for the tests that run this on real parts
 #[cfg(not(verus_keep_ghost))]
 pub trait Parts {
-    fn enough(&self, best: Num, below: Num, accuracy: Num) -> Num;
+    fn enough(&self, best: Num, kept: Num, accuracy: Num, clear: Num) -> Num;
     fn of_use(&self, best: Num, below: Num) -> Num;
     fn is_most(&self, a: Num, b: Num) -> bool;
     fn halves(&self, middle: Num, half: Num) -> (Num, Num, Num);
@@ -279,26 +281,32 @@ fn copy_of(pairs: &Vec<Pair>) -> Vec<Pair> {
     out
 }
 
-/// The function. `touch` and `zero` are the constants of its file, `most` is its effort
+/// The function. `clear`, `touch` and `zero` are the constants of its file, `most` is its effort
 ///
 /// Without a gap, all pairs are farther apart than what was enough from the start. With one, two
 /// triangles are that far apart at a moment of the way, and no gap is smaller by the accuracy or
-/// more, unless the parts touch
+/// more, or smaller than `clear`, unless the parts touch
+///
+/// Neither the limit nor the gap to beat may be smaller than `clear`, as `is_kept` drops what stays
+/// farther apart than those
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     requires
         zero.is() == 0real,
-        best_at_first.is() >= 0real,
-        below.is() >= 0real,
+        best_at_first.is() >= clear.is(),
+        below.is() >= clear.is(),
+        below.is() >= kept.is(),
+        touch.is() >= clear.is(),
         accuracy.is() >= 0real,
+        clear.is() >= 0real,
         forall|i: int| 0 <= i < first@.len() ==> is_part(#[trigger] first@[i], from.is()),
-        is_known(parts.world(), first@, from.is(), enough_of(best_at_first.is(), below.is(), accuracy.is())),
+        is_known(parts.world(), first@, from.is(), enough_of(best_at_first.is(), kept.is(), accuracy.is(), clear.is())),
     ensures
         r matches Ok(None) ==> forall|k: int, t: real|
-            from.is() <= t <= 1real ==> #[trigger] (parts.world().gap)(k, t) > enough_of(best_at_first.is(), below.is(), accuracy.is()),
+            from.is() <= t <= 1real ==> #[trigger] (parts.world().gap)(k, t) > enough_of(best_at_first.is(), kept.is(), accuracy.is(), clear.is()),
         r matches Ok(Some(gap)) ==> gap.is() < min(best_at_first.is(), below.is()),
         r matches Ok(Some(gap)) ==> exists|t: real| from.is() <= t <= 1real && #[trigger] is_seen(parts.world(), gap.is(), t),
         r matches Ok(Some(gap)) ==> gap.is() > touch.is() ==> forall|k: int, t: real|
-            from.is() <= t <= 1real ==> #[trigger] (parts.world().gap)(k, t) > enough_of(gap.is(), below.is(), accuracy.is()),
+            from.is() <= t <= 1real ==> #[trigger] (parts.world().gap)(k, t) > enough_of(gap.is(), kept.is(), accuracy.is(), clear.is()),
 ))]
 pub fn nearest<P: Parts>(
     parts: &P,
@@ -306,7 +314,9 @@ pub fn nearest<P: Parts>(
     from: Num,
     best_at_first: Num,
     below: Num,
+    kept: Num,
     accuracy: Num,
+    clear: Num,
     touch: Num,
     zero: Num,
     most: u64,
@@ -322,15 +332,18 @@ pub fn nearest<P: Parts>(
         invariant
             w == parts.world(),
             zero.is() == 0real,
-            best.is() >= 0real,
-            below.is() >= 0real,
+            best.is() >= clear.is(),
+            below.is() >= clear.is(),
+            below.is() >= kept.is(),
+            touch.is() >= clear.is(),
+            clear.is() >= 0real,
             accuracy.is() >= 0real,
             done <= most,
             found is None ==> best.is() == best_at_first.is(),
             found matches Some(gap) ==> gap.is() == best.is() && gap.is() < min(best_at_first.is(), below.is()) && exists|t: real|
                 from.is() <= t <= 1real && #[trigger] is_seen(w, gap.is(), t),
             forall|i: int| 0 <= i < open@.len() ==> is_part(#[trigger] open@[i], from.is()),
-            is_known(w, open@, from.is(), enough_of(best.is(), below.is(), accuracy.is())),
+            is_known(w, open@, from.is(), enough_of(best.is(), kept.is(), accuracy.is(), clear.is())),
         // each step is counted, and a stretch without pairs only leaves the list
         decreases most - done, open@.len(),
     ))]
@@ -365,9 +378,9 @@ pub fn nearest<P: Parts>(
             let ghost before = done;
         }
         proof! {
-            assert(is_known_within(w, rest, span, now.pairs@, left@, from.is(), enough_of(best.is(), below.is(), accuracy.is()))) by {
+            assert(is_known_within(w, rest, span, now.pairs@, left@, from.is(), enough_of(best.is(), kept.is(), accuracy.is(), clear.is()))) by {
                 assert forall|k: int, t: real|
-                    from.is() <= t <= 1real implies #[trigger] (w.gap)(k, t) > enough_of(best.is(), below.is(), accuracy.is())
+                    from.is() <= t <= 1real implies #[trigger] (w.gap)(k, t) > enough_of(best.is(), kept.is(), accuracy.is(), clear.is())
                     || is_open(w, rest, k, t) || (within(span, t) && span.half.is() > 0real && (is_in(w, k, now.pairs@) || is_in(w, k, left@))) by {
                     if is_open(w, all, k, t) {
                         let i = choose|i: int|
@@ -385,8 +398,11 @@ pub fn nearest<P: Parts>(
             invariant
                 w == parts.world(),
                 zero.is() == 0real,
-                best.is() >= 0real,
-                below.is() >= 0real,
+                best.is() >= clear.is(),
+                below.is() >= clear.is(),
+                below.is() >= kept.is(),
+                touch.is() >= clear.is(),
+                clear.is() >= 0real,
                 accuracy.is() >= 0real,
                 before <= done <= most,
                 open@ == rest,
@@ -397,7 +413,7 @@ pub fn nearest<P: Parts>(
                 found matches Some(gap) ==> gap.is() == best.is() && gap.is() < min(best_at_first.is(), below.is()) && exists|t: real|
                     from.is() <= t <= 1real && #[trigger] is_seen(w, gap.is(), t),
                 left@.len() > 0 ==> done > before,
-                is_known_within(w, rest, span, now.pairs@, left@, from.is(), enough_of(best.is(), below.is(), accuracy.is())),
+                is_known_within(w, rest, span, now.pairs@, left@, from.is(), enough_of(best.is(), kept.is(), accuracy.is(), clear.is())),
             decreases most - done,
         ))]
         while !now.pairs.is_empty() {
@@ -405,10 +421,10 @@ pub fn nearest<P: Parts>(
                 let ghost had = now.pairs@;
             }
             proof_decl! {
-                let ghost kept = left@;
+                let ghost waiting = left@;
             }
             proof_decl! {
-                let ghost earlier = enough_of(best.is(), below.is(), accuracy.is());
+                let ghost earlier = enough_of(best.is(), kept.is(), accuracy.is(), clear.is());
             }
             let pair = now.pairs.pop().unwrap();
             proof! {
@@ -418,7 +434,7 @@ pub fn nearest<P: Parts>(
                 return Err(Stop::TooMuch);
             }
             done += 1;
-            let mut enough = parts.enough(best, below, accuracy);
+            let mut enough = parts.enough(best, kept, accuracy, clear);
             let of_use = parts.of_use(best, below);
             proof_decl! {
                 let ghost mut is_done = false;
@@ -469,7 +485,7 @@ pub fn nearest<P: Parts>(
                                 if parts.is_most(gap, touch) {
                                     return Ok(found);
                                 }
-                                enough = parts.enough(best, below, accuracy);
+                                enough = parts.enough(best, kept, accuracy, clear);
                             }
                             if !is_still {
                                 if !parts.stays_apart(middle, half, pair, enough) {
@@ -483,8 +499,8 @@ pub fn nearest<P: Parts>(
                 }
             }
             proof! {
-                assert(is_known_within(w, rest, span, now.pairs@, left@, from.is(), enough_of(best.is(), below.is(), accuracy.is()))) by {
-                    let least = enough_of(best.is(), below.is(), accuracy.is());
+                assert(is_known_within(w, rest, span, now.pairs@, left@, from.is(), enough_of(best.is(), kept.is(), accuracy.is(), clear.is()))) by {
+                    let least = enough_of(best.is(), kept.is(), accuracy.is(), clear.is());
                     assert(least <= earlier);
                     assert forall|k: int, t: real|
                         from.is() <= t <= 1real implies #[trigger] (w.gap)(k, t) > least || is_open(w, rest, k, t) || (within(span, t)
@@ -492,9 +508,9 @@ pub fn nearest<P: Parts>(
                         if !((w.gap)(k, t) > least) && !is_open(w, rest, k, t) {
                             assert(!((w.gap)(k, t) > earlier));
                             assert(within(span, t) && span.half.is() > 0real);
-                            if is_in(w, k, kept) {
-                                let i = choose|i: int| 0 <= i < kept.len() && #[trigger] (w.holds)(kept[i]).contains(k);
-                                assert(left@[i] == kept[i]);
+                            if is_in(w, k, waiting) {
+                                let i = choose|i: int| 0 <= i < waiting.len() && #[trigger] (w.holds)(waiting[i]).contains(k);
+                                assert(left@[i] == waiting[i]);
                             } else {
                                 let i = choose|i: int| 0 <= i < had.len() && #[trigger] (w.holds)(had[i]).contains(k);
                                 if i < had.len() - 1 {
@@ -503,7 +519,7 @@ pub fn nearest<P: Parts>(
                                     assert(had[i] == pair);
                                     assert((w.holds)(pair).contains(k));
                                     assert(!is_done);
-                                    if left@.len() > kept.len() {
+                                    if left@.len() > waiting.len() {
                                         assert(left@[left@.len() - 1] == pair);
                                     }
                                 }
@@ -514,7 +530,7 @@ pub fn nearest<P: Parts>(
             }
         }
         proof_decl! {
-            let ghost least = enough_of(best.is(), below.is(), accuracy.is());
+            let ghost least = enough_of(best.is(), kept.is(), accuracy.is(), clear.is());
         }
         if !left.is_empty() {
             let (late, early, quarter) = parts.halves(middle, half);
@@ -570,7 +586,7 @@ pub fn nearest<P: Parts>(
         }
     }
     proof_decl! {
-        let ghost least = enough_of(best.is(), below.is(), accuracy.is());
+        let ghost least = enough_of(best.is(), kept.is(), accuracy.is(), clear.is());
     }
     proof! {
         assert forall|k: int, t: real| from.is() <= t <= 1real implies #[trigger] (w.gap)(k, t) > least by {

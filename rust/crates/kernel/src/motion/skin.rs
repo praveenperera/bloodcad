@@ -28,6 +28,14 @@ const TURN: f64 = 0.5;
 /// middle of the gap is half of that share of the depth away from both
 const SMALL_TURN: f64 = 2.0 * OFF;
 
+/// A corner needs pieces of a ball when the ways into the material around it do not fit into a ball
+/// of this size, however little each of its edges turns
+///
+/// What a corner adds to the skin lies between these ways. A point between some points in a ball is
+/// no farther than its radius from one of them, and the round surface is no farther than half of
+/// the square of it from there. Both together are less than `OFF`
+const SMALL_CONE: f64 = 0.038;
+
 /// An edge that turns by less is flat, in radians
 const FLAT: f64 = 1e-9;
 
@@ -140,16 +148,23 @@ impl<'a> Skin<'a> {
     /// Adds round pieces along hollow edges and around their ends. Elsewhere the moved triangles
     /// cross each other and leave no hole
     ///
+    /// Each place on the skin belongs to the triangle, the edge or the corner that is the nearest to
+    /// it. So it is enough that each of these has pieces within `OFF` of all of its own places, and
+    /// many small turns behind each other do not add up
+    ///
     /// Gives the zones along these edges that are too near to be on the skin
     fn wrap_edges(&self, inward: &Ways, out: &mut Vec<[V3; 3]>) -> Vec<Zone> {
         let near = self.depth * (1.0 - OFF);
         let mut zones = Vec::new();
         let s = self.solid;
         let mut is_hollow = Table::filled(s.points().len(), false);
+        let cones = self.cones(inward);
         for (h, &back) in s.pair().numbered() {
-            let (Some(m), Some(n)) = (inward[h.triangle()], inward[back.triangle()]) else {
-                continue;
-            };
+            let (own, other) = (inward[h.triangle()], inward[back.triangle()]);
+            // a triangle without an area hides how the surface turns on its other side
+            let is_hidden = other.is_none();
+            let Some(m) = own else { continue };
+            let n = other.unwrap_or(m * -1.0);
             let (from, to) = (s.corner(h), s.corner(back));
             if (to - from).len() == 0.0 {
                 continue;
@@ -157,16 +172,15 @@ impl<'a> Skin<'a> {
             let axis = (to - from).unit();
             let turn = atan2(axis.dot(m.cross(n)), m.dot(n));
             // the two sides of a slit without a width may look away from each other or not
-            let is_slit = turn.abs() > PI - 1e-3;
+            let is_slit = is_hidden || turn.abs() > PI - 1e-3;
             if turn > -FLAT && !is_slit {
                 continue;
             }
             let has_gap = turn < -SMALL_TURN || is_slit;
-            if has_gap {
-                is_hollow[s.corners()[h]] = true;
-                is_hollow[s.corners()[back]] = true;
+            for end in [h, back].map(|h| s.corners()[h]) {
+                is_hollow[end] |= has_gap || cones[end].size().len() / 2.0 > SMALL_CONE;
             }
-            if h > back {
+            if h > back && !is_hidden {
                 continue;
             }
             let ways: &[f64] = if is_slit { &[-PI, PI] } else { &[turn] };
@@ -192,6 +206,18 @@ impl<'a> Skin<'a> {
         }
         self.wrap_corners(inward, &is_hollow, out);
         zones
+    }
+
+    /// How far the ways into the material spread around each corner
+    fn cones(&self, inward: &Ways) -> Table<PointId, Bounds> {
+        let s = self.solid;
+        let mut cones = Table::filled(s.points().len(), Bounds::NONE);
+        for (h, &at) in s.corners().numbered() {
+            if let Some(m) = inward[h.triangle()] {
+                cones[at] = cones[at].with(m);
+            }
+        }
+        cones
     }
 
     fn wrap_corners(

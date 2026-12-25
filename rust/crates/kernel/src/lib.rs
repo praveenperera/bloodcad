@@ -156,11 +156,11 @@ pub use gap::{Closest, Meeting, triangle_gap2};
 pub use gear::{
     BevelGears, BevelSpec, ExternalGearOptions, Gear, GearDrive, GearError, GearGeometry, GearHand,
     GearKind, GearMesh, GearSpec, GearWarning, GivesWay, InternalGearOptions, PlanetPlacement,
-    PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout, PlanetarySet, PlanetarySetSpec,
-    PlanetarySpec, Rack, RackSpec, RingWall, Teeth, ToothPlane, ToothStress, TrainStress,
-    WormDrive, WormSizes, WormSpec, bevel_gears, external_gear, gear_rack, internal_gear,
-    mesh_gears, mesh_rack, planetary_gear, planetary_layout, print_in_place_planetary,
-    validate_planetary, worm_drive,
+    PlanetaryBase, PlanetaryFault, PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout,
+    PlanetarySet, PlanetarySetSpec, PlanetarySpec, Rack, RackSpec, RingWall, Teeth, ToothPlane,
+    ToothStress, TrainStress, WormDrive, WormSizes, WormSpec, bevel_gears, external_gear,
+    gear_rack, internal_gear, mesh_gears, mesh_rack, planetary_gear, planetary_layout,
+    print_in_place_planetary, validate_planetary, worm_drive,
 };
 pub use geneva::{GenevaDrive, GenevaSpec, geneva_drive};
 pub use heal::RemoveError;
@@ -172,7 +172,18 @@ pub use implicit::{Implicit, PathEnds};
 pub use in_file::{JoinedInFile, PlaceOrder, join_in_file, point_in_file};
 pub use inspect_error::{InspectError, InspectErrorKind};
 pub use interference::{Clash, Interference};
-pub use joint::{JointError, JointFault};
+pub use joint::{
+    BallJointSizes, BallJointSpec, BayonetSizes, BayonetSpec, BearingSpec, BoltLatchSizes,
+    BoltLatchSpec, BoxHingeSizes, BoxHingeSpec, DovetailSizes, DovetailSpec, FlatHingeRange,
+    FlatHingeSizes, FlatHingeSpec, HingePin, HingeSizes, HingeSpec, InsertSizes, InsertSpec, Joint,
+    JointBend, JointError, JointExtra, JointFault, JointForced, JointHalf, JointHold, JointLean,
+    JointSwing, JointTravel, LatchChange, NutShape, NutSizes, NutSpec, NutWay, Pocket,
+    ScrewLidSizes, ScrewLidSpec, SnapFitSizes, SnapFitSpec, SnapLatch, SnapLatchSizes,
+    SnapLatchSpec, SnapRingSizes, SnapRingSpec, SnapTongue, SnapTongueSizes, SnapTongueSpec,
+    SpringMaterial, ball_joint, bayonet, bearing_seat, bolt_latch, box_hinge, dovetail, flat_hinge,
+    insert_pocket, nut_pocket, pin_hinge, print_in_place_hinge, screw_lid, snap_fit, snap_latch,
+    snap_ring, snap_tongue, split_bearing_seat,
+};
 pub use lap::{LapError, LapGaps, LapPieces, LapSpec};
 pub use machining::{
     DrillHead, DrillOptions, FeatureError, FeatureErrorKind, ReliefOptions, relief,
@@ -181,8 +192,8 @@ pub use mass::{Inertia, LinearProps, MainBox, MaterialDensity, SurfaceProps, Vol
 pub use mates::{MateError, MateFailure, MateGeometry, MatePair, MateRule, MateSolution, Mates};
 pub use mesh::Mesh;
 pub use motion::{
-    Approach, Motion, MotionError, MotionReport, PartMove, PartPath, PartRest, Play, PlayStop,
-    placement_at, play_of, screw_moves,
+    Approach, MayTouch, Motion, MotionError, MotionPart, MotionReport, PartMove, PartPath,
+    PartRest, PartTrack, Play, PlayStop, placement_at, play_of, screw_moves,
 };
 pub use nearest::Nearby;
 pub use nearest::closest_on_triangle;

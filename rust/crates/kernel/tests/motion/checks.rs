@@ -262,7 +262,7 @@ fn parts_that_ride_on_another_one_are_checked_against_it() {
     // a slightly thicker post is hit, and the thin gap of the pin is never the reason
     let thick = train
         .with_part("thick", pin(2.1, 10.0, post), &[])
-        .and_then(|m| m.with_touching("post", "thick", 0.05))
+        .and_then(|m| m.with_joined("post", "thick"))
         .unwrap();
     let met = hit(&thick);
     assert_eq!((&*met.first, &*met.second), ("wheel", "thick"));
