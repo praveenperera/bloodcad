@@ -1,4 +1,4 @@
-//! Names of faces through rounds, shells, offsets, stretches and removed parts
+//! Names of faces through rounds, shells, offsets, drafts, stretches and removed parts
 
 use std::f64::consts::PI;
 
@@ -62,7 +62,7 @@ fn a_tray_keeps_the_names_of_its_outside() {
 }
 
 #[test]
-fn names_stay_through_offsets_and_stretches() {
+fn names_stay_through_offsets_drafts_and_stretches() {
     let block = named_box("block", ORIGIN, v3(20.0, 20.0, 10.0));
     let of = feature("block");
     let end = of.end();
@@ -76,16 +76,20 @@ fn names_stay_through_offsets_and_stretches() {
     assert_eq!(flat_of(&longer, &of.side(3, 4)).1.x, -1.0);
     let shorter = block.stretched(across(15.0), -7.0).unwrap();
     assert_near(area_of(&shorter, &end), 13.0 * 20.0, 1e-6);
+    let ground = Plane::named(PlaneName::Xy, 0.0).unwrap();
+    let wall = of.side(0, 4);
+    let chosen = block.choose_named(&wall).unwrap();
+    let leaning = block.draft(&chosen, ground, 5.0).unwrap();
+    // the sine of 5 degrees
+    assert_near(flat_of(&leaning, &wall).1.z, 0.087_155_742_747_658_17, 1e-9);
     // a grown solid and a plate have new faces
     let grown = block.offset(2.0, STANDARD).unwrap();
     let shrunk = block.offset(-2.0, STANDARD).unwrap();
     let plate = block.thicken(&top, 2.0, STANDARD).unwrap();
     for made in [grown, shrunk, plate] {
         let gone = made.named_surface(&end).unwrap_err();
-        assert!(
-            !matches!(gone.kind, FaceNameErrorKind::Joined { .. }),
-            "{gone}"
-        );
+        assert!(matches!(gone.kind, FaceNameErrorKind::Gone), "{gone}");
+        assert_eq!(gone.name, end);
     }
     // the inside of a wall around a solid lies where the solid was, as after a cut
     let wall = block.shell_around(&top, 2.0, STANDARD).unwrap();

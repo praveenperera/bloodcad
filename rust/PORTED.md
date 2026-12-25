@@ -4,10 +4,10 @@ This table is for people who port the rest of the kernel, and for people who com
 for each file of the Blood package `cad` which module of `crates/kernel/src` holds it, and in what it differs. Whoever ports
 a function changes its row in the same commit.
 
-Seven areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs
+Eight areas have tables of their own: [choosing, measuring and features](PORTED-topology.md), [rounds, shells, sweeps, springs
 and threads](PORTED-curves.md), [fields, lattices and free-form surfaces](PORTED-fields.md), [files of other
 programs](PORTED-files.md), [surface detail](PORTED-detail.md), [assemblies, gears, joints and
-motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
+motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of parts](PORTED-kit.md).
 
 - **Ported**: every function that something ported needs is there, with the same method, constants and order of steps.
   What is missing of such a file stands in its row
@@ -41,7 +41,7 @@ motion](PORTED-mechanisms.md), and [pictures](PORTED-pictures.md).
 | Blood file | Rust module | State |
 | --- | --- | --- |
 | `affine` | `affine.rs` | Ported |
-| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. A Boolean cleans a draft in place, and walks only around points beside new triangles instead of around all. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
+| `boolean` | `boolean.rs`, `boolean/seams.rs`, `boolean/which.rs`, `clip.rs` (`settle_joins`) | Changed: the two solids are told apart by a type instead of flags, and the budget is asked between tries and every 4096 triangles. A Boolean cleans a draft in place, and walks only around points beside new triangles instead of around all. A wall or floor thinner than 0.00002 mm that a Boolean would leave opens, as no file can hold it. Blood keeps such a floor. `BOTH_WAYS` left out: a test compares the results with and without shortcuts from outside. `union_of_pieces` not yet |
 | `boolean_clean` | `boolean/clean.rs`, `boolean/clean/{merge,crumbs,untangle}.rs` | Ported |
 | `boolean_cross` | `boolean/cross.rs` | Ported |
 | `boolean_flatten` | `boolean/clean/{flatten,outline}.rs` | Ported |
@@ -121,8 +121,6 @@ These files have no Rust code yet. They stand by what they are for.
 | --- | --- |
 | Curves and paths | `path_noisy`, `path_text` |
 | Sketches with rules, shadows and drawings from wires | `sketch`, `sketch_shadow`, `sketch_wire` |
-| Edits of a feature | `drag`, `feature`, `feature_drill`, `feature_edit`, `feature_join`, `feature_pick`, `feature_remove`, `feature_roof` |
-| Rows and mirrors of a part | `pattern` |
 | Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Measuring and printing | `printing_direction` |

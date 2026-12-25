@@ -59,11 +59,16 @@ impl Overlap {
         }
         let whole = a.bounds.join(b.bounds).size().len();
         let mut strokes = Vec::new();
-        let (mut volume, mut wide): (f64, f64) = (0.0, 0.0);
+        let (mut best, mut wide) = (Common::default(), 0.0_f64);
         for toward in [v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0)] {
             let rays = Rays::through(window, Camera::from(toward), whole);
             wide = wide.max(rays.cell);
-            volume = volume.max(rays.common(&a.mesh, &b.mesh, &mut strokes)?);
+            let common = rays.common(&a.mesh, &b.mesh, &mut strokes)?;
+            // the direction that sees the largest side measures best, as only one or two rows of
+            // rays go through a thin layer from its edge
+            if common.stretches > best.stretches {
+                best = common;
+            }
         }
         if strokes.is_empty() {
             return Ok(None);
@@ -74,11 +79,20 @@ impl Overlap {
             second: b.name.clone(),
             middle: around.center(),
             size: around.size(),
-            volume,
+            volume: best.volume,
             strokes,
             spacing: 2.0 * wide,
         }))
     }
+}
+
+/// What the rays of one direction find in both parts at once
+#[derive(Clone, Copy, Default)]
+struct Common {
+    /// How many stretches of rays run through both
+    stretches: usize,
+    /// In mm³
+    volume: f64,
 }
 
 /// Where a ray passes the surface of a part
@@ -133,8 +147,8 @@ impl Rays {
         }
     }
 
-    /// Adds the stretches of rays that run through both parts, and returns their volume
-    fn common(&self, a: &Mesh, b: &Mesh, strokes: &mut Vec<[V3; 2]>) -> Result<f64, SheetError> {
+    /// Adds the stretches of rays that run through both parts, and returns what they measure
+    fn common(&self, a: &Mesh, b: &Mesh, strokes: &mut Vec<[V3; 2]>) -> Result<Common, SheetError> {
         // the hits of a ray lie side by side, so each has its place before any is kept
         let mut start = vec![0; self.width * self.height + 1];
         for m in [a, b] {
@@ -210,14 +224,15 @@ impl Rays {
                     .iter()
                     .all(|&k| flagged[k])
         };
-        let mut volume = 0.0;
+        let mut common = Common::default();
         for (k, from, to) in found {
             let (x, y) = (k % self.width, k / self.width);
             let around = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
             if !around.iter().any(|&(x, y)| is_square(x, y)) {
                 continue;
             }
-            volume += (from - to) * self.cell * self.cell;
+            common.stretches += 1;
+            common.volume += (from - to) * self.cell * self.cell;
             // every second ray is enough to mark the place, and a square of four always holds one
             if x % 2 == 1 || y % 2 == 1 {
                 continue;
@@ -227,6 +242,6 @@ impl Rays {
                 + c.up * (self.top - (y as f64 + 0.5) * self.cell);
             strokes.push([from, to].map(|z| place + c.toward * z));
         }
-        Ok(volume)
+        Ok(common)
     }
 }

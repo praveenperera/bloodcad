@@ -60,7 +60,21 @@ fn spaces_and_indents_follow_one_rule() {
 
 #[test]
 fn the_models_have_the_usual_look() {
-    for name in ["starter", "nameplate", "channel", "bassinet"] {
+    for name in [
+        "starter",
+        "nameplate",
+        "channel",
+        "bassinet",
+        "bracket",
+        "crank",
+        "duct",
+        "handle",
+        "knob",
+        "label",
+        "measure",
+        "sensorbox",
+        "vase",
+    ] {
         let path = format!("{}/../../models/{name}.bcad", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(path).expect("the model is there");
         assert_eq!(formatted(&text), text, "{name}");
@@ -113,5 +127,55 @@ fn a_space_behind_the_dot_of_a_case_changes_once() {
         "fn f(x: E) -> Int {\n    match x {\n        . A => 1\n        . B => 2\n    }\n}\n";
     let neat = "fn f(x: E) -> Int {\n    match x {\n        .A => 1\n        .B => 2\n    }\n}\n";
     assert_eq!(formatted(written), neat);
+    assert_eq!(formatted(neat), neat);
+}
+
+#[test]
+fn a_comment_stands_above_the_line_that_it_is_about() {
+    let text = "fn f(own: Solid) -> Result<Solid> {
+// first
+let long =
+// one
+1mm + // two
+// three
+2mm
+own
+// a hole
+// for the screw
+.cut(own)?
+/* and a rim */
+.chamfer(
+// all of them
+edges(),
+long
+// no more
+)?
+// the end
+}
+// behind
+";
+    let neat = "fn f(own: Solid) -> Result<Solid> {
+    // first
+    let long =
+        // one
+        1mm + // two
+        // three
+        2mm
+    own
+        // a hole
+        // for the screw
+        .cut(own)?
+        /* and a rim */
+        .chamfer(
+            // all of them
+            edges(),
+            long
+            // no more
+        )?
+    // the end
+}
+// behind
+";
+    assert_eq!(formatted(text), neat);
     assert_eq!(formatted(neat), neat);
 }

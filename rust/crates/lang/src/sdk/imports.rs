@@ -7,7 +7,7 @@ use bloodcad::{
     MeshFile, Path, PictureChannel, ScaleSource, ScannedPart, StepBody, StepFile,
 };
 
-use super::Describe;
+use super::{Color, Describe};
 use crate::host::{List, Registry};
 
 /// The bytes of a file that an input names. The call that takes them says which format they have
@@ -214,6 +214,24 @@ fn meshes(all: &mut Registry) {
         "the name that the file gives it",
         ["part"],
         |own: ScannedPart| own.name().to_owned(),
+    );
+    all.function(
+        "color",
+        "the color of its largest area, if the file gives it one",
+        ["part"],
+        |own: ScannedPart| own.color().map(Color::from),
+    );
+    all.function(
+        "material",
+        "the name of its material in a 3MF file, if it has one",
+        ["part"],
+        |own: ScannedPart| own.material().map(str::to_owned),
+    );
+    all.function(
+        "triangle_count",
+        "how many triangles it has",
+        ["part"],
+        |own: ScannedPart| own.triangle_count(),
     );
     all.function(
         "bounds",

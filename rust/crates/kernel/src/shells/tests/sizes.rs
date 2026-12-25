@@ -2,6 +2,7 @@
 
 use std::f64::consts::PI;
 
+use super::round_to_oval;
 use crate::chosen::ChosenFaces;
 use crate::error::ShapeErrorKind;
 use crate::mesh::Mesh;
@@ -128,6 +129,12 @@ fn pieces_that_take_minutes_to_join_are_refused_where_there_is_another_way() {
         grown(&s, 2.4).unwrap_err(),
         OffsetError::NoExactWall(refused)
     );
+    let to_oval = round_to_oval(22.0, Tolerance::new(0.05, 10.0).unwrap());
+    let e = grown(&to_oval, 2.4).unwrap_err();
+    let OffsetError::NoExactWall(refused) = &e else {
+        panic!("{e:?}");
+    };
+    assert_eq!(refused.instead, GridWall::Offset(2.4));
     // the limit changes nothing for others
     let b = stood(10.0, 10.0, 10.0, ORIGIN);
     let want = b.offset(1.0, STANDARD).unwrap().volume();

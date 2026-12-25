@@ -220,6 +220,42 @@ fn a_requirement_that_does_not_reach_the_design_ends_the_run() {
             "volume_at_most(own, 1cm3)",
             "one that the model tried before does not count",
         ),
+        // an earlier shape of the part, of which the design asks nothing
+        (
+            "fn build() -> Result<Design> {
+    let first = lid()?
+    let limits = [volume_at_most(first, 9cm3)?]
+    if printer.gap(.Snug) > 5mm { return design(parts: [first], requirements: limits) }
+    let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 25mm))?)?
+    design(parts: [own])
+}",
+            "volume_at_most(first, 9cm3)",
+            "lacks the requirement on `lid`, which was made for an earlier shape, so nothing would check it",
+        ),
+        // the design asks something else of the last shape
+        (
+            "fn build() -> Result<Design> {
+    let first = lid()?
+    let limits = [volume_at_most(first, 9cm3)?]
+    dbg(limits)
+    let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 25mm))?)?
+    design(parts: [own], requirements: [volume_at_least(own, 1cm3)?])
+}",
+            "volume_at_most(first, 9cm3)",
+            "finish the part first, ask for it then, and hand it on with `design(.., requirements: [..])`",
+        ),
+        // one of two parts has another shape
+        (
+            "fn build() -> Result<Design> {
+    let (top, low) = (lid()?, tray()?)
+    let gaps = [clearance(top, low, gap: 1mm)?]
+    dbg(gaps)
+    let top = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 24.5mm))?)?
+    design(parts: [top, low], fits: [press(top, low)?])
+}",
+            "clearance(top, low, gap: 1mm)",
+            "the fit between `lid` and `tray`, which was made for an earlier shape",
+        ),
         // one tuple of a list, and one side of a record in a record
         (
             "fn build() -> Result<Design> {
@@ -295,20 +331,6 @@ fn build() -> Result<Design> {
             "volume_at_most(own, 1cm3)",
             "the requirement on `lid`",
         ),
-        // a step behind it fails, and the model goes on without both
-        (
-            "fn limits(own: Part) -> Result<List<Requirement>> {
-    let light = volume_at_most(own, 1cm3)?
-    [light, volume_at_least(own, 0cm3)?]
-}
-fn build() -> Result<Design> {
-    let own = lid()?
-    let limits = match limits(own) { Ok(all) => all, Err(_) => [] }
-    design(parts: [own], requirements: limits)
-}",
-            "volume_at_most(own, 1cm3)",
-            "the requirement on `lid`",
-        ),
         // another design has it, and nobody makes files of that one
         (
             "fn limited(own: Part) -> Result<Design> { design(parts: [own], requirements: [volume_at_most(own, 1cm3)?]) }
@@ -363,8 +385,7 @@ fn a_requirement_can_be_given_up_and_a_search_leaves_others_behind() {
         "fn build() -> Result<Design> {
     let own = lid()?
     let _light = volume_at_most(own, 1cm3)?
-    let _ = volume_at_most(own, 2cm3)?
-    let (own, _, _small) = (own, volume_at_most(own, 3cm3)?, [volume_at_most(own, 3.5cm3)?])
+    let (own, _small) = (own, [volume_at_most(own, 3.5cm3)?])
     design(parts: [own])
 }",
         "let own = lid()?
@@ -411,17 +432,16 @@ fn build() -> Result<Design> {
     let own = lid()?
     let limits = [Limit.Light(own: volume_at_most(own, 1cm3)?), .None, .Small(own: volume_at_most(own, 2cm3)?)]
     let count = for limit in limits with count = 0 {
-        match limit { .None => count, .Light(_) | .Small(_) => count + 1 }
+        match limit { .None => count, .Light(_light) => count + 1, .Small(_small) => count + 1 }
     }
-    let more = match Some(volume_at_most(own, 3cm3)?) { Some(_) => 1, None => 0 }
     let last = match Some(volume_at_most(own, 3cm3)?) { Some(_last) => 1, None => 0 }
-    ensure(count + more + last == 4, \"there are {count}, {more} and {last}\")?
+    ensure(count + last == 3, \"there are {count} and {last}\")?
     design(parts: [own])
 }",
         "fn build() -> Result<Design> {
     let own = lid()?
     let limits = for i in 1..=3 { volume_at_most(own, i * 1cm3)? }
-    let count = for _ in limits with count = 0 { count + 1 }
+    let count = for _limit in limits with count = 0 { count + 1 }
     ensure(count == 3, \"there are three\")?
     design(parts: [own])
 }",
@@ -443,6 +463,16 @@ fn build() -> Result<Design> {
     let best = tries[1]
     design(parts: [best.lid, low], fits: [best.gap], requirements: [best.limit])
 }",
+        // the function that made it failed behind it, so the model goes on as if it had not tried
+        "fn limits(own: Part) -> Result<List<Requirement>> {
+    let light = volume_at_most(own, 1cm3)?
+    [light, volume_at_least(own, 0cm3)?]
+}
+fn build() -> Result<Design> {
+    let own = lid()?
+    let limits = match limits(own) { Ok(all) => all, Err(_) => [] }
+    design(parts: [own], requirements: limits)
+}",
         // the first design does not hold, and nobody asks for its gap in the second one
         "fn build() -> Result<Design> {
     let (top, low) = (lid()?, tray()?)
@@ -453,13 +483,28 @@ fn build() -> Result<Design> {
         Err(_) => design(parts: [top, low], fits: [clearance(top, low, gap: 10mm)?])
     }
 }",
-        // the part got another solid afterwards, so it counts as another part. The page names this limit
+        // the part got another shape afterwards, and the design asks the same of that one, with whatever limit
         "fn build() -> Result<Design> {
     let first = lid()?
     let limits = [volume_at_most(first, 1cm3)?]
     dbg(limits)
     let own = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 25mm))?)?
-    design(parts: [own])
+    design(parts: [own], requirements: [volume_at_most(own, 9cm3)?])
+}",
+        // a gap is the same from both sides
+        "fn build() -> Result<Design> {
+    let (top, low) = (lid()?, tray()?)
+    let gaps = [clearance(top, low, gap: 1mm)?]
+    dbg(gaps)
+    let top = part(\"lid\", box(width: 20mm, depth: 20mm, height: 9mm, center: (0mm, 0mm, 24.5mm))?)?
+    design(parts: [top, low], fits: [clearance(low, top, gap: 10mm)?])
+}",
+        // one of the parts is in no design
+        "fn build() -> Result<Design> {
+    let (top, low) = (lid()?, tray()?)
+    let gaps = [clearance(top, low, gap: 1mm)?]
+    dbg(gaps)
+    design(parts: [low])
 }",
         // the part is in no design
         "fn build() -> Result<Design> {
@@ -488,62 +533,222 @@ fn build() -> Result<Design> {
     assert_eq!(design.requirements().len(), 1);
 }
 
+/// Two lids of 4 cm³, of which the first may have only 3
+const LIDS: &str = "fn lids() -> Result<List<(Part, Requirement)>> {
+    for i in 1..=2 {
+        let own = part(\"lid-{i}\", box(width: 20mm, depth: 20mm, height: 10mm, center: (i * 30mm, 0mm, 5mm))?)?
+        (own, volume_at_most(own, i * 3cm3)?)
+    }
+}
+";
+
 #[test]
-fn a_requirement_that_an_arm_leaves_out_is_refused_before_anything_runs() {
-    for (lines, at, words) in [
-        (
-            "fn build() -> Result<Design> {
+fn a_line_that_does_not_need_a_requirement_does_not_give_it_up() {
+    let both = |lines: &str| format!("{LIDS}{lines}");
+    let one = |lines: &str| {
+        format!(
+            "struct Side {{ part: Part, limit: Option<Requirement> }}
+enum Lid {{ Loose, Held(part: Part, light: Requirement) }}
+fn all(own: Lid) -> List<Requirement> {{ match own {{ .Held(light, ..) => [light], .Loose => [] }} }}
+fn build() -> Result<Design> {{
     let own = lid()?
-    let some = Some(volume_at_most(own, 1cm3)?)
-    match some { Some => design(parts: [own]), None => design(parts: [own]) }
+    {lines}
+}}"
+        )
+    };
+    let first = "volume_at_most(own, i * 3cm3)";
+    let light = "volume_at_most(own, 1cm3)";
+    for (lines, at) in [
+        // a loop, which another one with a name for the limit does not make good
+        (
+            both(
+                "fn build() -> Result<Design> {
+    let all = lids()?
+    let limits = for (_, limit) in all { limit }
+    design(parts: for (own, _) in all { own }, requirements: [limits[1]])
 }",
-            "Some",
-            "write `Some(value)` and hand it on to `design`. `Some(_value)` says that it does not have to hold",
+            ),
+            first,
         ),
         (
-            "fn build() -> Result<Design> {
-    let own = lid()?
-    match volume_at_most(own, 1cm3) { Ok => design(parts: [own]), Err(fault) => Err(fault) }
+            both(
+                "fn build() -> Result<Design> {
+    let all = lids()?
+    design(parts: for (own, _) in all { own })
 }",
-            "Ok",
-            "write `Ok(value)`",
+            ),
+            first,
         ),
         (
-            "enum Lid { Loose, Held(part: Part, light: Requirement) }
-fn all(own: Lid) -> List<Requirement> { match own { .Held(light, ..) => [light], .Loose => [] } }
+            one("let limits = [volume_at_most(own, 1cm3)?]
+    let count = for _ in limits with count = 0 { count + 1 }
+    ensure(count == 1, \"there is one\")?
+    design(parts: [own])"),
+            light,
+        ),
+        // a `let`, also of a tuple
+        (
+            one("let _ = volume_at_most(own, 1cm3)?
+    design(parts: [own])"),
+            light,
+        ),
+        // the failure is given up, and what the step made is not
+        (
+            one("let _ = volume_at_most(own, 1cm3)
+    design(parts: [own])"),
+            light,
+        ),
+        (
+            one("let (top, _) = (own, volume_at_most(own, 1cm3)?)
+    design(parts: [top])"),
+            light,
+        ),
+        // a parameter
+        (
+            both(
+                "fn finished(own: Part, _: Requirement) -> Result<Design> { design(parts: [own]) }
 fn build() -> Result<Design> {
     let own = lid()?
-    match Lid.Held(part: own, light: volume_at_most(own, 1cm3)?) {
+    finished(own, volume_at_most(own, 1cm3)?)
+}",
+            ),
+            light,
+        ),
+        // a case
+        (
+            one(
+                "let side = Side(part: own, limit: volume_at_most(own, 1cm3)?)
+    let words = match side.limit { Some(_) => \"limited\", None => \"free\" }
+    dbg(words)
+    design(parts: [side.part])",
+            ),
+            light,
+        ),
+        // what a pattern leaves out
+        (
+            one(
+                "match Some(volume_at_most(own, 1cm3)?) { Some => design(parts: [own]), None => design(parts: [own]) }",
+            ),
+            light,
+        ),
+        (
+            one(
+                "match volume_at_most(own, 1cm3) { Ok => design(parts: [own]), Err(fault) => Err(fault) }",
+            ),
+            light,
+        ),
+        (
+            one(
+                "match Lid.Held(part: own, light: volume_at_most(own, 1cm3)?) {
         .Held(part, ..) => design(parts: [part])
         .Loose => design(parts: [own])
-    }
-}",
-            "Held",
-            "write `.Held(light, ..)` and hand it on to `design`. `.Held(light: _light, ..)`",
+    }",
+            ),
+            light,
         ),
     ] {
-        let (code, place, text) = refusal(lines);
+        let (code, place, text) = refusal(&lines);
         assert_eq!(
             (code.as_str(), place.as_str()),
-            ("must_be_used", at),
+            ("lost_requirement", at),
             "{text}"
         );
-        assert!(text.contains(words), "{text}");
+        assert!(
+            text.contains("A name such as `_limit` says that it does not have to hold, which `_` alone does not"),
+            "{text}"
+        );
     }
-    // the arm before has taken every one, so nothing is left out
-    let (source, outcome) = made(
-        "fn build() -> Result<Design> {
-    let own = lid()?
-    match Some(Some(volume_at_most(own, 100cm3)?)) {
-        Some(Some(light)) => design(parts: [own], requirements: [light])
-        Some => design(parts: [own])
-        None => design(parts: [own])
-    }
+
+    // the same lines are fine where the design gets every one, or a name gives up the one that it does not get
+    for (lines, count) in [
+        (
+            both(
+                "fn build() -> Result<Design> {
+    let all = lids()?
+    design(parts: for (own, _) in all { own }, requirements: for (_, limit) in all { limit })
 }",
-    );
-    let told: Vec<String> = errors(&outcome)
-        .iter()
-        .map(|own| own.render(&source))
-        .collect();
-    assert!(outcome.design.is_some(), "{}", told.join("\n"));
+            ),
+            2,
+        ),
+        (
+            both(
+                "fn build() -> Result<Design> {
+    let all = lids()?
+    let (_, _limit) = all[0]
+    let (_, limit) = all[1]
+    design(parts: for (own, _) in all { own }, requirements: [limit])
+}",
+            ),
+            1,
+        ),
+        (
+            one("let light = volume_at_most(own, 9cm3)?
+    let _ = light
+    let (top, _) = (own, light)
+    let side = Side(part: top, limit: light)
+    let limited = match side.limit { Some(_) => 1, None => 0 }
+    let also = match side.limit { Some => 1, None => 0 }
+    let held = Lid.Held(part: top, light: light)
+    let last = match held { .Held(part, ..) => part, .Loose => own }
+    ensure(limited + also == 2, \"it has a limit\")?
+    design(parts: [last], requirements: all(held))"),
+            1,
+        ),
+        (
+            one(
+                "match Lid.Held(part: own, light: volume_at_most(own, 1cm3)?) {
+        .Held(part, light: _light) => design(parts: [part])
+        .Loose => design(parts: [own])
+    }",
+            ),
+            0,
+        ),
+    ] {
+        let (source, outcome) = made(&lines);
+        let told: Vec<String> = errors(&outcome)
+            .iter()
+            .map(|own| own.render(&source))
+            .collect();
+        let Some(design) = outcome.design else {
+            panic!("{lines}\n{}", told.join("\n"));
+        };
+        assert_eq!(design.requirements().len(), count, "{lines}");
+    }
+}
+
+#[test]
+fn a_function_that_failed_takes_only_its_own_requirements_along() {
+    // one from before the call, one of an argument, and one from after it
+    for (before, argument, after) in [
+        ("1cm3", "9cm3", "9cm3"),
+        ("9cm3", "1cm3", "9cm3"),
+        ("9cm3", "9cm3", "1cm3"),
+    ] {
+        let lines = format!(
+            "fn tried(own: Part, _limits: List<Requirement>) -> Result<Requirement> {{
+    let _inside = volume_at_most(own, 2cm3)?
+    let inside = [volume_at_most(own, 3cm3)?]
+    dbg(inside)
+    volume_at_least(own, 0cm3)
+}}
+fn both(limits: List<Requirement>) -> List<Requirement> {{ dbg(limits) }}
+fn build() -> Result<Design> {{
+    let own = lid()?
+    let before = both([volume_at_most(own, {before})?])
+    dbg(before)
+    let argument = [volume_at_most(own, {argument})?]
+    let found = match tried(own, _limits: []) {{ Ok(own) => [own], Err(_) => argument }}
+    dbg(found)
+    let after = [volume_at_most(own, {after})?]
+    dbg(after)
+    design(parts: [own], requirements: [volume_at_most(own, 9cm3)?])
+}}"
+        );
+        let (code, place, text) = refusal(&lines);
+        assert_eq!(
+            (code.as_str(), place.as_str()),
+            ("lost_requirement", "volume_at_most(own, 1cm3)"),
+            "{text}"
+        );
+    }
 }

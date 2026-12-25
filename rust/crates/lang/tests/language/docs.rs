@@ -37,28 +37,18 @@ fn the_page_shows_a_right_model() {
 
 #[test]
 fn the_models_are_right() {
-    for (name, text) in [
-        ("starter", include_str!("../../../../models/starter.bcad")),
-        (
-            "nameplate",
-            include_str!("../../../../models/nameplate.bcad"),
-        ),
-        ("channel", include_str!("../../../../models/channel.bcad")),
-        ("bassinet", include_str!("../../../../models/bassinet.bcad")),
-    ] {
-        assert_right(name, text);
-    }
-
-    let ladder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models/ladder");
-    let mut parts = 0;
-    for entry in std::fs::read_dir(ladder).expect("the parts of the ladder") {
-        let path = entry.expect("a part").path();
-        if path.extension().is_none_or(|end| end != "bcad") {
-            continue;
+    for (folder, least) in [("models", 15), ("models/ladder", 47)] {
+        let path = format!("{}/../../{folder}", env!("CARGO_MANIFEST_DIR"));
+        let mut models = 0;
+        for entry in std::fs::read_dir(path).expect("the models") {
+            let path = entry.expect("a model").path();
+            if path.extension().is_none_or(|end| end != "bcad") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("a text");
+            assert_right(&path.display().to_string(), &text);
+            models += 1;
         }
-        let text = std::fs::read_to_string(&path).expect("a text");
-        assert_right(&path.display().to_string(), &text);
-        parts += 1;
+        assert!(models >= least, "{models} models in {folder}");
     }
-    assert!(parts >= 47, "{parts} parts");
 }

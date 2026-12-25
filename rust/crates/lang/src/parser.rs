@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use bloodcad_units::{Quantity, Unit};
+use bloodcad_units::Unit;
 
 use crate::diagnostic::{Code, Diagnostic};
 use crate::lexer::{Comment, CommentKind, Kind, Lexed, Sign, Token, Word, lex};
@@ -1409,12 +1409,10 @@ impl<'a> Parser<'a> {
     fn primary(&mut self) -> Read<Expr> {
         let token = self.token();
         let kind = match token.kind {
-            Kind::Real(count, unit) => {
+            Kind::Real(quantity) => {
                 self.bump();
                 self.loose_unit(token)?;
-                ExprKind::Real(
-                    unit.map_or(Quantity::number(count), |unit| Quantity::of(count, unit)),
-                )
+                ExprKind::Real(quantity)
             }
             Kind::Whole(count) => {
                 self.bump();
@@ -1722,7 +1720,14 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 let name = self.name(STATE)?;
-                self.need(Sign::Equals, "and its start")?;
+                if !self.is(Sign::Equals) {
+                    let hint = format!(
+                        "write `with {0} = {0}` to start with the `{0}` from outside of the loop",
+                        name.text
+                    );
+                    return Err(self.expected_hint("`=` and its start", Some(&hint)));
+                }
+                self.bump();
                 state = Some((name, self.bracketed(false, Self::expr)?));
             } else {
                 break;

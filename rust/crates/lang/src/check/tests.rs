@@ -10,6 +10,8 @@ use crate::host::Registry;
 use crate::sdk;
 use crate::source::Source;
 
+mod names;
+
 /// Types whose lists, `Option`s and pairs are tried as well
 const HELD: [&str; 12] = [
     "Number", "Int", "Length", "Angle", "Bool", "Text", "Point2", "Point3", "Loop", "Drawing",
