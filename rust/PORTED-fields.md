@@ -78,8 +78,9 @@ put on its path. The other 16 are refusals that name another one of several plac
 Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `SurfaceSweep`, `Solid::stretched`
 and `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
 
-`stress free` judges walls, blocks and filled solids of eight kinds of surfaces by points that the kernel does not see, on the
-exact surface and on both sides of a wall: 2,400 surfaces, 0 wrong. `stress stretched` compares each part place by place with the one
+`stress free` judges walls, blocks and filled solids of eleven kinds of surfaces by points that the kernel does not see, on the
+exact surface and on both sides of a wall: 2,400 surfaces of the first eight kinds and 15,000 skins of sweeps (5,000 each of one
+outline, of changing outlines and of guides), 0 wrong and each refusal explained. `stress stretched` compares each part place by place with the one
 before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right only where a piece ends in the slab.
 
 ### Changed on purpose
