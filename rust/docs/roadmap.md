@@ -12,11 +12,15 @@ What the [language](language.md) may get after the first release. Nothing here w
   gaps and refusals, never for numbers of faces
 - **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a
   number, samples, or nothing. An answer from samples can never pass for a proof, and an unknown never for a yes
+- **Geometry certificates for stationary checks.** An opt-in mode that produces an independently checkable certificate for supported clearance
+  and contact claims, returning an explicit unsupported result outside that set so standard checks stay fast
 - **Frames.** A point belongs to the frame of its part or its assembly, and points of two frames do not mix without a move between them. That is
   the mistake that units cannot find
 
 ## Later
 
+- **Motion verification over whole ranges.** Extending geometry certification from stationary positions to continuous motion ranges, with clear
+  coverage limits showing which motions and claims are covered and which are not
 - **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
   and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
 - **Search for the best sizes.** Sizes that make a part lighter or faster to print while every requirement holds. Each result is
