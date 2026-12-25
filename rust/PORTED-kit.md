@@ -21,8 +21,9 @@ options of a part and what a report says of them. "Same" means the same meaning,
 - **A place without room for it is refused** with its width and where it is, and so is a relief that would lose a whole area or
   hole. A part never loses a foot without a word. Nothing is left out when the search for narrow places ends early: that is a
   fault too
-- **Thin walls are measured after it**, since the narrower layer is what a slicer gets. Blood measures them before. A limit from
-  `least_width` is about the wall, so the first layer may be narrower by twice the relief
+- **Thin walls without `least_width` are measured after it**, so a relieved first layer narrower than the slicer's line still warns.
+  An explicit `least_width` measures the unrelieved bodies, as in Blood, so an untouched inlay or a leaning foot does not inherit a
+  weaker or mismatched first-layer limit
 - **Overhangs are those before it.** The first layer spreads over the step again, so nothing hangs there. This is as in Blood
 - **A relief of zero is none**, and gives the same digest and the same files as a part without one
 

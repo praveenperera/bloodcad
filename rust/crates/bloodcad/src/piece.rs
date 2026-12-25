@@ -242,6 +242,8 @@ impl PieceSet {
 pub(crate) struct Unrelieved {
     /// The way it prints, on z = 0
     pub(crate) lying: Arc<kernel::Solid>,
+    /// Its bodies before the relief, each lying the way it prints
+    pub(crate) bodies: Vec<Body>,
     /// How much narrower the first layer is now on each side
     pub(crate) width: Length,
 }
@@ -282,6 +284,7 @@ impl Piece {
         Ok(Self {
             before: Some(Unrelieved {
                 lying: whole.lying,
+                bodies: whole.bodies,
                 width: step.width(),
             }),
             ..narrowed

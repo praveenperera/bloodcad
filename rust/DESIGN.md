@@ -129,9 +129,10 @@ Inputs (declared sizes with ranges) + Printer
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
 - A relief narrows the first layer before anything is judged, so checks, pictures, files and requirements are about the part that
-  prints. Its step is no overhang, as the layer spreads over it again. It takes the outline through the middle of the layer, as a
-  slicer does, so a bevel or a round foot loses no more than an upright wall. Blood takes only what lies flat on the bed, and measures
-  thin walls before the relief
+  prints. Its step is no overhang, as the layer spreads over it again, and an explicit `least_width` checks the walls before the
+  relief while the default slicer-line check warns on what actually prints. It takes the outline through the middle of the layer,
+  as a slicer does, so a bevel or a round foot loses no more than an upright wall. Blood takes only what lies flat on the bed, and
+  measures all thin walls before the relief
 - `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
   looked for in the solid as it was made, since rounding tilts flat faces
 - Two proofs that share no code tell whether the triangles of a part are closed and free of crossings, and whether bodies share
