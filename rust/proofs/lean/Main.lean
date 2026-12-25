@@ -191,9 +191,47 @@ def gaps : Exact.Dice (List String) := do
       out := line "gap" said [Triangles.triangleGap thin (at_ 0) (at_ 1) (at_ 2) (at_ 3) (at_ 4) (at_ 5)] :: out
   return out.reverse
 
+def pocket : Exact.Dice (List String) := do
+  let mut out := []
+  for _ in List.range 200 do
+    let a ← Exact.float (-20) 8
+    let b ← Exact.float (-20) 8
+    let far ← Exact.float (-1074) (-900)
+    let a := if (← Exact.below 6) = 0 then far else a
+    let (hi, lo) := if a.abs < b.abs then (b, a) else (a, b)
+    let (fx, fy) := (Float.fastTwoSum Float.even hi lo).getD (0, 0)
+    let (sx, sy) := (Float.twoSum Float.even a b).getD (0, 0)
+    out := s!"fast {Exact.numbers [hi, lo]} = {Exact.numbers [fx, fy]}" :: out
+    out := s!"sum {Exact.numbers [a, b]} = {Exact.numbers [sx, sy]}" :: out
+  for i in List.range 260 do
+    let wide := [2, 3, 5, 7].getD (i % 4) 3
+    let n0 ← small wide
+    let n1 ← small wide
+    let n2 ← small wide
+    let n3 ← small wide
+    let l0 : Rat := ((← Exact.below 19 : Nat) : Rat) - 9
+    let l1 : Rat := ((← Exact.below 19 : Nat) : Rat) - 9
+    let l2 : Rat := ((← Exact.below 19 : Nat) : Rat) - 9
+    let l3 : Rat := ((← Exact.below 19 : Nat) : Rat) - 9
+    let way ← small wide
+    if Pocket.span n0 n1 n2 n3 ≠ 0 then
+      let s0 : Pocket.Plane := ⟨n0, l0⟩
+      let s1 : Pocket.Plane := ⟨n1, l1⟩
+      let s2 : Pocket.Plane := ⟨n2, l2⟩
+      let s3 : Pocket.Plane := ⟨n3, l3⟩
+      if let some (p, r) := Pocket.touching s0 s1 s2 s3 then
+        let planes := V3.list n0 ++ [l0] ++ V3.list n1 ++ [l1] ++ V3.list n2 ++ [l2] ++ V3.list n3 ++ [l3]
+        out := line "touching" planes (V3.list p ++ [r]) :: out
+      let (w0, w1, w2, w3) := Pocket.taken n0 n1 n2 n3 ⟨0, 0, 0⟩
+      let (t0, t1, t2, t3) := Pocket.taken n0 n1 n2 n3 way
+      let ways := V3.list n0 ++ V3.list n1 ++ V3.list n2 ++ V3.list n3
+      out := line "taken" (ways ++ V3.list ⟨0, 0, 0⟩) [w0, w1, w2, w3] :: out
+      out := line "taken" (ways ++ V3.list way) [t0, t1, t2, t3] :: out
+  return out.reverse
+
 def main (args : List String) : IO UInt32 := do
   let [folder] := args | do IO.eprintln "usage: examples FOLDER"; return 2
   IO.FS.createDirAll folder
-  for (name, lines) in [("exact", (Exact.lines.run 1).1), ("maps", maps), ("solids", solids), ("cells", cells), ("gaps", (gaps.run 7).1)] do
+  for (name, lines) in [("exact", (Exact.lines.run 1).1), ("maps", maps), ("solids", solids), ("cells", cells), ("gaps", (gaps.run 7).1), ("pocket", (pocket.run 11).1)] do
     IO.FS.writeFile s!"{folder}/{name}.txt" ("\n".intercalate lines ++ "\n")
   return 0

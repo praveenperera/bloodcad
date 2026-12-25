@@ -136,6 +136,7 @@ fn a_look_tries_the_places_of_the_proofs() {
         for (a, b) in [0.0].iter().chain(&stops).zip(stops.iter().chain(&[1.0])) {
             assert!(b - a <= APART + 1e-9, "stops too far apart: {stops:?}");
         }
+        assert_eq!(APART, 0.1, "APART is no longer 0.1");
         for (&p, &q) in on.iter().zip(&deep) {
             let off = [
                 above(&t, q) + 0.3,

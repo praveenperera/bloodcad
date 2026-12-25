@@ -38,7 +38,8 @@ fn main() -> bloodcad::Result<()> {
 ```
 
 - A round is the surface that a ball leaves which rolls along both faces. The facets of a round are within 0.01 mm of that surface along a
-  straight edge and within 0.02 mm along a curved one. At a corner of a box they can be 0.03 mm off, and at the tip of a slim spike 0.2 mm
+  straight edge and within 0.02 mm along a curved one. At a corner of a box they can be 0.03 mm off, and at the tip of a slim spike more
+  than 0.2 mm, with no fixed limit
 - An edge that goes on smoothly is one edge, so the rim of a hole or the outline of a rounded box needs one place only. It ends where one of
   its two faces ends, however little the next one leans, and the round runs out over that one. Only in a part from a file, whose faces are
   not known, facets that turn by less than 20 degrees count as one face
