@@ -1,0 +1,40 @@
+//! Two involute spur gears that mesh on the pins of a frame
+
+/// Of the larger gear
+input teeth: Int = 36 in 24..=60
+/// Along the axes
+input thickness: Length = 8mm in 5mm..=15mm
+
+let bore = 8mm
+/// Of the frame
+let floor = 4mm
+
+fn build() -> Result<Design> {
+    let small = gear(teeth: 18, module: 2mm, backlash: 0.2mm, thickness, bore)?
+    let large = small.mate(teeth, bore)?
+    // this proves that both turn freely, and tells where the second one goes
+    let mesh = small.mesh(large)?
+    let far = mesh.center_distance
+
+    // the pins end 1 mm above the gears
+    let pin = bore / 2 - printer.gap(.Loose)
+    let pins = for x in [0mm, far] {
+        let pin = cylinder(radius: pin, height: floor + thickness + 1mm, at: (x, 0mm, 0mm))?
+        pin.chamfer(edges().beside(faces().facing(Z)), size: 0.6mm)?
+    }
+    let frame = rounded_rectangle(width: far + 22mm, height: 22mm, radius: 11mm, at: (far / 2, 0mm))?.extrude(floor)?
+    let frame = part("frame", frame.join_all(pins)?)?
+
+    // round windows make the larger gear lighter
+    let web = teeth * 1mm / 2 + 1mm
+    let windows = for i in 0..6 { cylinder(radius: web / 4, height: thickness + 2mm, at: across(web, 60deg * i))? }
+    let wheel = large.solid().cut_all(windows)?.moved(mesh.place)?
+
+    let up = Z * floor
+    let pinion = part("pinion", small.solid().moved(up)?)?
+    let wheel = part("wheel", wheel.moved(up)?)?
+    design(parts: [frame, pinion, wheel], fits: [rests_on(pinion, frame)?, rests_on(wheel, frame)?])
+}
+
+/// A place below the wheel, around its axis
+fn across(radius: Length, angle: Angle) -> Point3 { (radius * cos(angle), radius * sin(angle), -1mm) }

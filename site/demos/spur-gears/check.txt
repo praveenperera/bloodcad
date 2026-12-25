@@ -1,0 +1,43 @@
+printer with defaults, as no printer.json lies beside the model
+part frame: size (76mm, 22mm, 13mm), from (-11mm, -11mm, 0mm), volume 7034.847mm3
+part pinion: size (39.984mm, 39.574mm, 8mm), from (-19.992mm, -19.787mm, 4mm), volume 7457.918mm3
+part wheel: size (75.813mm, 75.813mm, 8mm), from (16.094mm, -37.906mm, 4mm), volume 28256.226mm3
+holds closed:frame: 0 (should be at most 0) open edges and flat triangles in the file
+holds crossing:frame: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together
+holds closed:pinion: 0 (should be at most 0) open edges and flat triangles in the file
+holds crossing:pinion: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together
+holds closed:wheel: 0 (should be at most 0) open edges and flat triangles in the file
+holds crossing:wheel: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together
+holds bodies:frame: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 76 x 22 x 13 mm around (27, 0, 6.5), with the part turned the way it prints
+holds hollows:frame: 0 (should be at most 0) sealed, so nobody sees them and no support can leave
+holds contact:frame: 1567.6998mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side
+holds foot:frame: 35.5089mm (should be at least 2.6mm) wide is the square foot that would hold as well as what lies on the bed, inside 76 x 22 x 0 mm around (27, 0, 0), with the part turned the way it prints. The part is 13 mm high
+holds overhang:frame: 0mm2 (should be at most 1mm2) faces down within 40 degrees of level, and 0 mm2 of it may need supports. `print` turns the part another way up, and `supports` turns them on in the 3MF file.
+holds mid-air:frame: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so
+holds body-width:frame: (should be at least 0.5mm) no wall or stroke is narrower, seen from above
+holds bodies:pinion: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 39.983723 x 39.574406 x 8 mm around (0, 0, 4), with the part turned the way it prints
+holds hollows:pinion: 0 (should be at most 0) sealed, so nobody sees them and no support can leave
+holds contact:pinion: 932.2398mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side
+holds foot:pinion: 32.3579mm (should be at least 1.6mm) wide is the square foot that would hold as well as what lies on the bed, inside 39.983723 x 39.574406 x 0 mm around (0, 0, 0), with the part turned the way it prints. The part is 8 mm high
+holds overhang:pinion: 0mm2 (should be at most 1mm2) faces down within 40 degrees of level, and 0 mm2 of it may need supports. `print` turns the part another way up, and `supports` turns them on in the 3MF file.
+holds mid-air:pinion: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so
+holds body-width:pinion: (should be at least 0.5mm) no wall or stroke is narrower, seen from above
+holds bodies:wheel: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 75.812622 x 75.812622 x 8 mm around (54, 0, 4), with the part turned the way it prints
+holds hollows:wheel: 0 (should be at most 0) sealed, so nobody sees them and no support can leave
+holds contact:wheel: 3532.0282mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side
+holds foot:wheel: 64.6709mm (should be at least 1.6mm) wide is the square foot that would hold as well as what lies on the bed, inside 75.812622 x 75.812622 x 0 mm around (54, 0, 0), with the part turned the way it prints. The part is 8 mm high
+holds overhang:wheel: 0mm2 (should be at most 1mm2) faces down within 40 degrees of level, and 0 mm2 of it may need supports. `print` turns the part another way up, and `supports` turns them on in the 3MF file.
+holds mid-air:wheel: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so
+holds body-width:wheel: (should be at least 0.5mm) no wall or stroke is narrower, seen from above
+holds overlap:frame+pinion+wheel: 0mm3 (should be at most 0mm3) no two parts share material in the finished object, except for pressed ones
+holds rests-on:pinion+frame: 0mm (should be at most 0.05mm) towards -z until the two meet at (18.4956, 7.1343, 3.99)
+holds rests-on:wheel+frame: 0mm (should be at most 0.05mm) towards -z until the two meet at (17.5883, -9.9789, 3.99)
+holds bed:frame: 0mm (should be at most 0mm) over the edge. The part is 76 x 22 x 13 mm on plate 1, and the bed 256 x 256 mm, 256 mm high
+holds bed:pinion: 0mm (should be at most 0mm) over the edge. The part is 39.983723 x 39.574406 x 8 mm on plate 1, and the bed 256 x 256 mm, 256 mm high
+holds bed:wheel: 0mm (should be at most 0mm) over the edge. The part is 75.812622 x 75.812622 x 8 mm on plate 1, and the bed 256 x 256 mm, 256 mm high
+holds plate-gap:frame+pinion: 6.1968mm (should be at least 1mm) between the two closest parts on plate 1. They may stick together when they are too close
+holds plates: the parts take 1 plate
+note nobody has measured these values of the printer, so they are defaults: bed_mm.width, bed_mm.depth, bed_mm.height, fits_mm.press, fits_mm.snug, fits_mm.sliding, fits_mm.loose, hole_allowance_mm, first_layer.relief_mm, first_layer.height_mm
+digest f0607f6204d28d159c6e0c8f4ed71decb64620beb1a66f3ddecf7b4f4b0fa527
+35 hold
+ok, checked in 1.9 ms, built in 48 ms, verified in 286 ms

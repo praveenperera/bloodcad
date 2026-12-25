@@ -1,0 +1,49 @@
+//! A wall bracket with a gusset and countersunk holes for M4 screws
+
+/// Along the wall
+input width: Length = 44mm in 40mm..=100mm
+/// How far the arm reaches out from the wall
+input reach: Length = 55mm in 45mm..=80mm
+/// How far the back goes up the wall
+input height: Length = 65mm in 55mm..=100mm
+
+/// Of the back and the arm
+let thick = 5mm
+/// Of the gusset between them
+let web = 6mm
+/// From the end of each plate to its screws
+let inset = 10mm
+
+fn build() -> Result<Design> {
+    let plates = join(upright(width)?, gusset()?)?
+    // the inside corner is where a bracket breaks first
+    let body = plates.fillet(edges().along(X).concave().at((width / 3, -thick, thick)), radius: 4mm)?
+
+    let hole = printer.hole(4.3mm) / 2
+    let head = DrillHead.Countersink(radius: 4.2mm, angle: 90deg)
+    let body = for x in [-width / 2 + inset, width / 2 - inset] with body = body {
+        // through the back into the wall, and down through the arm
+        let body = body.drill(at: (x, -thick, height - inset), way: Y, radius: hole, head)?
+        body.drill(at: (x, inset - reach, thick), way: -Z, radius: hole, head)?
+    }
+    // the back lies on the bed, so that it needs no supports
+    design(parts: [part("bracket", body, print: turn(-90deg, around: X))?])
+}
+
+/// The back at y = 0 and the arm on the ground, as one angle
+fn upright(width: Length) -> Result<Solid> {
+    let side = [(0mm, 0mm), (reach, 0mm), (reach, thick), (thick, thick), (thick, height), (0mm, height)]
+    profile(side, width)
+}
+
+/// A web that begins inside of both plates, and leaves room for a screwdriver
+fn gusset() -> Result<Solid> {
+    let side = [(1mm, 1mm), (reach - 6mm, 1mm), (reach - 6mm, thick), (thick, height - 6mm), (1mm, height - 6mm)]
+    profile(side, web)
+}
+
+/// A shape that is seen from the side, away from the wall and up, around the middle
+fn profile(side: List<Point2>, width: Length) -> Result<Solid> {
+    let side = for (out, up) in side { (-out, up) }
+    polygon(side)?.extrude(width, on: SIDE.moved((-width / 2, 0mm, 0mm))?)
+}
