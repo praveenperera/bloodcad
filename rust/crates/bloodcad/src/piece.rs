@@ -10,7 +10,7 @@ use bloodcad_units::{Length, Volume};
 
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
-use crate::filament::Color;
+use crate::filament::{Color, Filament};
 use crate::name::Name;
 use crate::part::{Body, Brim, Part, PartOptions, Supports, check_bed};
 use crate::plates::Plates;
@@ -325,10 +325,15 @@ impl Piece {
 
     /// The filament slots of its bodies, each once and in order
     fn slots(&self) -> Vec<u32> {
-        let slots = self.bodies.iter();
-        let slots: BTreeSet<u32> = slots
-            .map(|b| b.filament().map_or(UNCHOSEN_SLOT, Filament::slot))
-            .collect();
+        let mut slots = BTreeSet::new();
+        for body in &self.bodies {
+            let used = body.filaments();
+            if used.is_empty() {
+                slots.insert(UNCHOSEN_SLOT);
+            } else {
+                slots.extend(used.into_iter().map(Filament::slot));
+            }
+        }
         slots.into_iter().collect()
     }
 
