@@ -46,29 +46,37 @@ fn built(source: &Source, case: &Case, time: Duration) -> (Ended, Option<Design>
         return (Ended::Made(design.digest().to_string()), Some(design));
     }
     let codes = outcome.checked.problems.iter().filter(|own| own.is_error());
-    let codes: Vec<(String, String)> = codes
-        .map(|own| (own.code_text().into(), own.render(source)))
+    let codes: Vec<(String, String, String)> = codes
+        .map(|own| {
+            (
+                own.code_text().into(),
+                own.message.clone(),
+                own.render(source),
+            )
+        })
         .collect();
     // the clock of the geometry and the one of the language are two, and each has words of its own
-    let is_time = |(code, text): &(String, String)| {
-        code == "budget" || (code == "too_many_steps" && is_lang_time_limit(text))
+    let is_time = |(code, message, _): &(String, String, String)| {
+        code == "budget" || (code == "too_many_steps" && is_lang_time_limit(message))
     };
     if codes.iter().any(is_time) {
         return (Ended::Stopped, None);
     }
     (
-        Ended::Made(codes.into_iter().map(|(_, text)| text).collect()),
+        Ended::Made(codes.into_iter().map(|(_, _, text)| text).collect()),
         None,
     )
 }
 
 /// Matches the language clock timeout message for any whole number of seconds
-fn is_lang_time_limit(text: &str) -> bool {
-    let Some((_, rest)) = text.split_once("the model takes more than ") else {
+fn is_lang_time_limit(message: &str) -> bool {
+    let Some(secs) = message
+        .strip_prefix("the model takes more than ")
+        .and_then(|rest| rest.strip_suffix(" s"))
+    else {
         return false;
     };
-    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-    digits > 0 && rest[digits..].starts_with(" s")
+    !secs.is_empty() && secs.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn judged(design: &Design, time: Duration) -> Ended {
@@ -185,9 +193,13 @@ mod tests {
 
     #[test]
     fn lang_time_limit_matches_any_seconds() {
-        assert!(is_lang_time_limit("error: the model takes more than 0 s"));
-        assert!(is_lang_time_limit("error: the model takes more than 1 s\n"));
+        assert!(is_lang_time_limit("the model takes more than 0 s"));
+        assert!(is_lang_time_limit("the model takes more than 1 s"));
         assert!(is_lang_time_limit("the model takes more than 120 s"));
+        assert!(!is_lang_time_limit(
+            "the model takes more than 2000000 steps"
+        ));
+        assert!(!is_lang_time_limit("the model takes more than 1 second"));
         assert!(!is_lang_time_limit("the model takes more than s"));
         assert!(!is_lang_time_limit("the model takes more than 5 ms"));
         assert!(!is_lang_time_limit("too many steps"));
