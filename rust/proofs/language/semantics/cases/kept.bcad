@@ -1,0 +1,157 @@
+//# case the-first-size-that-works
+//# expect design
+//! A model
+
+fn attempt(size: Length) -> Result<Part> {
+    ensure(size > 14mm, "too small")?
+    part("lid", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)
+}
+
+fn build() -> Result<Design> {
+    let none: Option<Part> = None
+    let found = for i in 1..=6 with found = none {
+        match found { Some(own) => Some(own), None => match attempt(i * 5mm) { Ok(own) => Some(own), Err(_) => None } }
+    }
+    design(parts: [found.ok_or("no size works")?])
+}
+
+//# case all-checks-in-a-loop
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let checks = for i in 1..=5 { ensure(i > 0, "size {i} is none") }
+    for check in checks { check? }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case a-check-made-into-words
+//# expect dbg words = narrow
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let wide = ensure(2mm > 3mm, "it is narrow")
+    let words = match wide { Ok(_) => "wide", Err(_) => "narrow" }
+    dbg(words)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case the-same-failure-read-twice
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let thin = ensure(2mm > 3mm, "it is thin")
+    let all = [thin, thin]
+    let count = for one in all with count = 0 { match one { Ok(_) => count, Err(_) => count + 1 } }
+    ensure(count == 2, "both are thin")?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case the-same-one-made-twice
+//# expect design
+//! A model
+
+struct Side { part: Part, limit: Requirement }
+
+fn side() -> Result<Side> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    Side(part: own, limit: volume_at_most(own, 9cm3)?)
+}
+
+fn build() -> Result<Design> { design(parts: [side()?.part], requirements: [side()?.limit]) }
+
+//# case the-default-of-an-option
+//# expect design
+//! A model
+
+fn whole(own: Part, limit: Option<Requirement>) -> Result<Design> {
+    design(parts: [own], requirements: [limit.or(volume_at_most(own, 9cm3)?)])
+}
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    whole(own, limit: volume_at_most(own, 5cm3)?)
+}
+
+//# case the-best-of-a-search
+//# expect design
+//! A model
+
+struct Tried { part: Part, limit: Requirement, size: Volume }
+
+fn tried(height: Length) -> Result<Tried> {
+    let body = box(width: 20mm, depth: 20mm, height: height, center: (0mm, 0mm, height / 2))?
+    let own = part("lid", body)?
+    Tried(part: own, limit: volume_at_most(own, 9cm3)?, size: body.volume())
+}
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=5 { tried(i * 4mm)? }
+    let best = for one in all with best = all[0] { if one.size < 5cm3 && one.size > best.size { one } else { best } }
+    design(parts: [best.part], requirements: [best.limit])
+}
+
+//# case turned-around-and-put-together
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limits = [[volume_at_most(own, 9cm3)?], [volume_at_least(own, 1cm3)?].reversed()]
+    design(parts: [own], requirements: limits[1].concat(limits[0]))
+}
+
+//# case handed-on-after-it-was-looked-at-with-a-label
+//# expect dbg match side.limit { Some(_) => "limited", None => "free" } = limited
+//# expect design
+//! A model
+
+struct Side { part: Part, limit: Option<Requirement> }
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let side = Side(part: own, limit: volume_at_most(own, 9cm3)?)
+    dbg(match side.limit { Some(_) => "limited", None => "free" })
+    design(parts: [side.part], requirements: match side.limit { Some(limit) => [limit], None => [] })
+}
+
+//# case one-of-two-that-is-chosen
+//# expect design
+//! A model
+
+/// Whether the limit is a strict one
+input is_strict: Bool = true
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limit = if is_strict { volume_at_most(own, 5cm3)? } else { volume_at_most(own, 9cm3)? }
+    design(parts: [own], requirements: [limit])
+}
+
+//# case the-design-that-was-tried-before
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limit = volume_at_most(own, 9cm3)?
+    let first = design(parts: [own], requirements: [limit])?
+    let more = part("tray", box(width: 20mm, depth: 20mm, height: 10mm, center: (30mm, 0mm, 5mm))?)?
+    let _second = design(parts: [own, more], requirements: [limit, volume_at_most(more, 9cm3)?])?
+    first
+}
+
+//# case the-other-one-of-or-is-only-made-when-it-is-needed
+//# expect dbg own.volume() = 4.155749mm3
+//# expect design
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let own = [ball(1mm)].first().or(ball(0mm))?
+    dbg(own.volume())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}

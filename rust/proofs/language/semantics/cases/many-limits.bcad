@@ -1,0 +1,9 @@
+//# case many-limits ms=2000
+//# expect design
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limits = for i in 1..=60000 { volume_at_most(own, 9cm3 + i * 1mm3)? }
+    design(parts: [own], requirements: limits)
+}

@@ -1,0 +1,31 @@
+//# case a-variable-that-takes-a-later-place
+//# expect error unnamed_argument 7:21
+//! A model
+
+fn plate(width: Length, depth: Length) -> Result<Solid> { box(width: width, depth: depth, height: 10mm, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let width = 40mm
+    let own = plate(20mm, width)?
+    dbg(own.bounds())
+    design(parts: [part("lid", own)?])
+}
+
+//# case count-in-a-division
+//# expect error unnamed_argument 5:13
+//! A model
+
+fn build() -> Result<Design> {
+    let count = 2
+    dbg(div(7, count))
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case clamp-the-other-way-round
+//# expect error nothing_between 4:9
+//! A model
+
+fn build() -> Result<Design> {
+    dbg(clamp(7mm, 10mm, 2mm))
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}

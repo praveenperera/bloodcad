@@ -1,0 +1,122 @@
+//# case in-a-text
+//# expect error type_mismatch 7:11
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    dbg("{r}")
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case compared
+//# expect error ignored_failure 7:9
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    dbg(r == bad())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case loop-variable
+//# expect error must_be_used 7:17
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let l = [bad()]
+    let s = for one in l with n = 0 { n + 1 }
+    dbg(s)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case field-of-a-case
+//# expect error must_be_used 9:16
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+enum E { A(r: Result<Solid>, n: Int), B }
+
+fn build() -> Result<Design> {
+    let e = E.A(r: bad(), n: 1)
+    match e { .A(n, ..) => dbg(n), .B => dbg(2) }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case named-arm
+//# expect error must_be_used 5:47
+//! A model
+
+fn build() -> Result<Design> {
+    let tried = sphere(radius: 0mm, center: (0mm, 0mm, 0mm))
+    let own = match tried { Ok(good) => good, other => box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))? }
+    design(parts: [part("lid", own)?])
+}
+
+//# case as-an-option
+//# expect error ignored_failure 8:11
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn f(a: Option<Solid>) -> Int { match a { Some(_) => 1, None => 0 } }
+
+fn build() -> Result<Design> {
+    dbg(f(bad()))
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case same-name-again
+//# expect error must_be_used 6:9
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let r = bad()
+    let r = sphere(radius: 1mm, center: (0mm, 0mm, 0mm))
+    dbg(r?.volume())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case other-last-step
+//# expect error ignored_failure 5:24
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn f() -> Result<()> { bad() }
+
+fn build() -> Result<Design> {
+    f()?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case loop-as-a-step
+//# expect error unused_value 6:5
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    for i in 0..2 { ensure(false, "no") }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case match-as-a-step
+//# expect error ignored_failure 6:5
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    match 1 { 1 => ensure(false, "no"), _ => ensure(true, "") }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+

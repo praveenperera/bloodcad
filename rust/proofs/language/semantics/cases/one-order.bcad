@@ -1,0 +1,27 @@
+//# case types-that-hold-each-other
+//# expect error recursion 4:25
+//# expect error recursion 6:26
+//! A model
+
+struct Alpha { b: Option<Beta> }
+struct Beta { a: Option<Alpha> }
+struct Gamma { a: Option<Delta> }
+struct Delta { a: Option<Gamma> }
+
+fn build() -> Result<Design> { Err(fault("no")) }
+
+//# case same-name-of-a-case
+//# expect error cannot_infer 8:14
+//# expect error unknown_call 9:13
+//! A model
+
+enum Aa { Same }
+enum Bb { Same }
+enum Cc { Same }
+
+fn build() -> Result<Design> {
+    let x = .Same
+    let y = Lengthh(1)
+    Err(fault("no"))
+}
+
