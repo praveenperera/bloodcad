@@ -55,6 +55,7 @@ mod name;
 mod painted;
 mod part;
 mod path;
+mod pattern;
 mod pictures;
 mod piece;
 mod pieces;
@@ -64,6 +65,7 @@ mod plates;
 mod point;
 mod print;
 mod printer;
+mod relief;
 mod repair;
 mod report;
 mod require;
@@ -134,6 +136,7 @@ pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
+pub use pattern::Row;
 pub use pictures::Pictures;
 pub use piece::PrintedPiece;
 pub use pieces::{Halves, Resize};
@@ -142,6 +145,7 @@ pub use place::{Axis, Direction, Move, Plane};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, Skipped, save};
 pub use printer::{Bed, Fit, Gap, Printer};
+pub use relief::Relief;
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
@@ -234,6 +238,10 @@ struct SurfacesGuide;
 struct StretchGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/patterns.md")]
+struct PatternsGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
 
@@ -248,6 +256,10 @@ struct SpringsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/pictures.md")]
 struct PicturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/printers.md")]
+struct PrintersGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/editing.md")]

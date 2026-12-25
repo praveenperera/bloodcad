@@ -6,7 +6,7 @@ use bloodcad::{
 };
 
 use super::{Describe, Description, combined_conditions, conditions};
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// A description of features
 pub type FeatureFinder = Description<bloodcad::FeatureFinder>;
@@ -33,10 +33,6 @@ impl Describe for Bore {
         )
     }
 }
-
-impl Opaque for FeatureFinder {}
-impl Opaque for Feature {}
-impl Opaque for Bore {}
 
 pub(super) fn register(all: &mut Registry) {
     descriptions(all);
@@ -174,7 +170,8 @@ fn questions(all: &mut Registry) {
         "whether both are the same feature of equal solids",
         ["feature", "other"],
         |own: Feature, other: Feature| own.is_same(&other),
-    );
+    )
+    .in_order();
 
     all.function(
         "axis",

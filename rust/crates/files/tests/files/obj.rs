@@ -35,8 +35,12 @@ fn named_solids_come_back_as_parts() {
     let parts = read(text);
     let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["base plate", "foot", "rod"]);
-    for (part, volume) in parts.iter().zip([400.0, 50.0, rod.volume()]) {
-        assert_near(only(part).volume(), volume, 1e-3);
+    // the corners of the boxes are whole numbers, and those of the rod have 32 bits
+    let wanted = [(400.0, 1e-9), (50.0, 1e-9), (rod.volume(), 1e-3)];
+    for (part, (volume, off)) in parts.iter().zip(wanted) {
+        let s = only(part);
+        assert_near(s.volume(), volume, off);
+        assert_eq!(s.self_crossing().unwrap(), None);
     }
     assert_eq!(write_obj(&[]), Err(FileError::Empty));
 }

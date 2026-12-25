@@ -1,18 +1,22 @@
 //! A verified design becomes a folder of files, which `bloodcad-check` reads as any other program
 //! would and judges without the code that wrote them
 
+use std::fmt::Debug;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use bloodcad::{
     Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
-    FaultCode, Filament, FilesIn, Fit, Joint, Length, Mass, Move, Part, Plane, Point3, Printer,
-    Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
+    FaultCode, Filament, FilesIn, Fit, Joint, Length, Loop, Mass, Move, Part, Plane, Point2,
+    Point3, Printer, Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
+    write_obj, write_stl_text,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
+    read_project,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 /// A block with the lowest corner of its box at a place
@@ -761,6 +765,61 @@ fn a_design_has_a_free_name_and_brims_that_print() {
     }
 }
 
+#[test]
+fn the_files_carry_the_supports_and_the_brim_that_the_parts_ask_for() {
+    // a plate with a post, and a larger plate on top
+    let top = block([30.0, 20.0, 5.0], [-10.0, -10.0, 0.0])
+        .join(&block([10.0, 10.0, 26.0], [-5.0, -5.0, 4.0]))
+        .and_then(|s| s.join(&block([60.0, 20.0, 5.0], [-40.0, -10.0, 30.0])))
+        .unwrap();
+    let table = Part::new("table", &top).unwrap();
+    let table = table.with_supports(Supports::Everywhere);
+    let table = table.with_brim(Brim::Width(mm(3.0))).unwrap();
+    let plain = Part::new("plain", &block([20.0, 20.0, 5.0], [100.0, 0.0, 0.0])).unwrap();
+    let ink = Filament::new(1, "white", Color::rgb(255, 255, 255)).unwrap();
+    let half = |name, z| Body::new(name, &block([20.0, 20.0, 5.0], [200.0, 0.0, z]), &ink).unwrap();
+    let pair = Part::of_bodies("pair", vec![half("low", 0.0), half("high", 5.0)]).unwrap();
+    let pair = pair.with_supports(Supports::Off);
+    let folder = TempDir::new().unwrap();
+    export(vec![table, plain, pair], folder.path()).unwrap();
+
+    let wanted = [
+        (
+            "table",
+            json!({"supports": "everywhere", "brim": "width", "brim_mm": 3.0}),
+            vec![
+                ("brim_type", "outer_only"),
+                ("brim_width", "3"),
+                ("enable_support", "1"),
+                ("support_on_build_plate_only", "0"),
+            ],
+        ),
+        ("plain", json!({}), vec![]),
+        (
+            "pair",
+            json!({"supports": "off"}),
+            vec![("enable_support", "0")],
+        ),
+    ];
+    let listed = json(&folder.path().join("parts.json"));
+    for (part, (name, asked, _)) in listed["parts"].as_array().unwrap().iter().zip(&wanted) {
+        assert_eq!(part["id"], *name);
+        for key in ["supports", "brim", "brim_mm"] {
+            assert_eq!(part.get(key), asked.get(key), "{name}: {key}");
+        }
+    }
+    for file in ["design.3mf", "plate-1.3mf"] {
+        let project = read_project(&folder.path().join(file), &Limits::USUAL).unwrap();
+        assert_eq!(project.items.len(), wanted.len());
+        for (item, (name, _, settings)) in project.items.iter().zip(&wanted) {
+            assert_eq!(item.name, *name);
+            let own = item.settings.iter().filter(|(key, _)| *key != "name");
+            let own: Vec<_> = own.map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            assert_eq!(own, *settings, "{file}: {name}");
+        }
+    }
+}
+
 /// The files that the report counts, so all but the pictures
 fn counted(files: Vec<PathBuf>) -> Vec<PathBuf> {
     let is_picture = |f: &PathBuf| f.extension().is_some_and(|e| e == "png");
@@ -920,4 +979,67 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
     assert!(!none.exists());
     fs::write(&none, "a file").unwrap();
     assert_eq!(ten.files_in(&none).unwrap_err().code, FaultCode::File);
+}
+
+/// The triangles of a file by the bits of their corners, each from its lowest corner on
+fn by_bits(all: Vec<[[f32; 3]; 3]>) -> Vec<[[u32; 3]; 3]> {
+    let from_lowest = |t: [[f32; 3]; 3]| {
+        let mut t = t.map(|p| p.map(f32::to_bits));
+        let low = (0..3).min_by_key(|&i| t[i]).unwrap();
+        t.rotate_left(low);
+        t
+    };
+    let mut all: Vec<_> = all.into_iter().map(from_lowest).collect();
+    all.sort_unstable();
+    all
+}
+
+/// The numbers behind a word at the start of each line that has it
+fn numbers<T: FromStr<Err: Debug>>(text: &str, word: &str) -> Vec<[T; 3]> {
+    let line = |l: &str| {
+        let mut words = l.strip_prefix(word)?.split_whitespace();
+        Some([(); 3].map(|()| {
+            let number = words.next().unwrap().split('/').next().unwrap();
+            number.parse().unwrap()
+        }))
+    };
+    text.lines().filter_map(line).collect()
+}
+
+#[test]
+fn a_triangle_that_rounding_takes_away_is_missing_in_every_file() {
+    // two corners are 0.00002 mm apart, around a number that a file has
+    let small = 7.2e-6;
+    let corners = [
+        [160.0, 160.0],
+        [200.0, 160.0],
+        [200.0 + small, 200.0 - small],
+        [200.0 - small, 200.0 + small],
+        [160.0, 200.0],
+    ];
+    let outline = Loop::polygon(&corners.map(|[x, y]| Point2::new(mm(x), mm(y)))).unwrap();
+    let solid = outline.extrude(mm(5.0)).unwrap();
+    assert_eq!(solid.triangle_count(), 16);
+
+    let folder = TempDir::new().unwrap();
+    export(vec![Part::new("plate", &solid).unwrap()], folder.path()).unwrap();
+    let exported = &read(&folder.path().join("assembled/plate.stl"))[0];
+    sound(exported);
+    let faces = exported.mesh.faces();
+    let exported = by_bits(
+        faces
+            .map(|t| t.map(|p| [p.x as f32, p.y as f32, p.z as f32]))
+            .collect(),
+    );
+    assert_eq!(exported.len(), 12);
+
+    let stl = write_stl_text(std::slice::from_ref(&solid), "plate").unwrap();
+    let corners: Vec<[f32; 3]> = numbers(&stl, "vertex");
+    assert_eq!(by_bits(corners.as_chunks().0.to_vec()), exported);
+
+    let obj = write_obj(&[("plate", solid)]).unwrap();
+    let (points, triangles) = (numbers::<f32>(&obj, "v "), numbers::<usize>(&obj, "f "));
+    assert_eq!(points.len(), 8);
+    let triangles = triangles.iter().map(|t| t.map(|p| points[p - 1]));
+    assert_eq!(by_bits(triangles.collect()), exported);
 }

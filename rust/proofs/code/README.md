@@ -24,7 +24,8 @@ there is.
 | A box has room exactly when it reaches over no side of the bed and not above it | `over_the_edge` in `checks/layout.rs` | finite numbers, and a bed with sizes above zero. A box below the bed is not asked about |
 | Boxes with a gap between them share no point | `box_gap` in `checks.rs` | finite numbers |
 | The checker calls a surface clean only when every question passed, and faulty whenever something was found | `Report::verdict` in `check/src/report.rs` | all answers, with one fault of each kind |
-| A point is rounded to single precision once, or refused when it is too far away or not a number, and equal bits mean the same place | `single`, `bits` in `print/mesh.rs` | any numbers |
+| A point is rounded to single precision once, or refused when it is too far away or not a number | `is_in_reach` in `print/mesh.rs`, `point_in_file` in `kernel/src/in_file.rs` | any numbers |
+| Points become one in a file exactly when their rounded coordinates are equal | `bits` in `kernel/src/in_file/joined.rs` | any numbers but NaN |
 | Rounding for a file changes nothing the second time, turns no two numbers around, and knows one zero | `round32` in `kernel/src/in_file.rs` | any numbers but NaN |
 | The mirror image of a closed surface has its sides in pairs | `Solid::mirrored` in `kernel/src/solid.rs` | two triangles. The function looks at each side by itself, so by reading, more triangles add nothing new |
 | Copies of triangles that were neighbors stay neighbors | `Copied::side` in `boolean/assembly.rs` | any triangle |
@@ -44,7 +45,14 @@ there is.
 | The checker reads a binary STL file as it stands, or refuses it | `binary` in `check/src/read/stl.rs` | a file of 134 bytes, which is one triangle |
 | A table of a font lies in the file, and a search finds the last entry up to the wanted one | `Span`, `Data::search` in `kernel/src/font/data.rs` | parts of 14 bytes, read two at a time. Sorted lists of up to 5 entries with 4 bytes each, from the third byte on, with short and long keys |
 | Products, quotients, powers and roots of dimensions are exact or refused | `units/src/dimension.rs` | powers up to 12 in what goes in, which is all that they may be, and any exponent |
+| A whole number times a power of two becomes the nearest `f64`, and the even one of two that are as near | `rounded` in `units/src/unit.rs`, the last step from inches and feet | any number of 64 to 128 bits, any power that an `f64` meets there |
 | `Positive` and `Clearance` hold only finite values above zero | `units/src/bounded.rs` | any numbers |
+| Sums, differences and the order of quantities take like dimensions and no others, and a result is finite or refused | `plus`, `minus`, `compare` in `units/src/quantity.rs` | any finite numbers, any dimension within the limit |
+| A product and a quotient carry the dimension that they have, or are refused | `times`, `over` in `quantity.rs` | any dimensions, with three pairs of values. Zero over zero is left out |
+| A quantity becomes a type such as `Length` only when it is one | `Quantity::typed` | `Length`, `Angle` and `Pressure`, any finite number |
+| The smaller and the larger one of two, signs, sums and differences are those of the stored numbers | `units/src/kinds.rs` | `Length`, as one macro writes all ten types. Sums and differences of finite numbers |
+| Millimeters and degrees are stored as they are | `Length::mm`, `Angle::degrees` | any number but NaN |
+| A step of a model gives a finite number or ends the run, no zero has a sign, a whole number stays exact as a fraction, and a rest is at least 0 and below its size | `lang/src/machine/real.rs` | any number, and whole ones up to 2^53. The file itself is built in [a small crate](../language/units/real), as the crate of the language needs too much memory |
 
 ### On models, with Verus 0.2026.12.20
 
@@ -94,8 +102,8 @@ All of them are repaired since.
 - **Budgets.** That every long loop asks for its budget, and in time, and that threads that work for each other keep to
   the right one
 - **What comes before a verdict.** How sizes, volumes and boxes are measured
-- **Shared material.** `judged` in `checks/file.rs` asks the checker whether bodies share material in one file. No proof says that its
-  search finds every such place
+- **Shared material.** `judged` and `sharing_bodies` in `checks/file.rs` ask the checker whether bodies share material, in one file
+  and between the files of one part. No proof says that its search finds every such place
 - **Limits of the language.** Its steps, letters and elements are counted down with `checked_sub`. That is read, not proven
 - **Readers.** Whole archives, XML, JSON, STEP and the text form of STL
 - **Other searches of the tree.** `collect_few`, which gives up after some steps, `collect_unless` when it skips nodes,
@@ -131,12 +139,13 @@ cargo run --release --manifest-path proofs/code/run/Cargo.toml -- stamps
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults verus
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults tests
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
+cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults lean
 ```
 
 `kani` takes about 10 minutes and `faults kani` about 15, on two cores and with 3 GB of memory. The others take a minute
 or two. A name behind them picks some. `kani` also tells when a condition of a proof can never be met, and when a proof
 was left out.
 
-`faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
-that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 59 are found. After
+`faults lean` is about the [proofs of units](../language/units/README.md). `faults` changes one place in a copy of the code or of a model, and the proof or test has to refuse it for the reason
+that is written beside it in [the list](run/src/faults/list.rs). Each proof has at least one, and all 95 are found. After
 a look at a changed function and its model, `stamps --write` records it.

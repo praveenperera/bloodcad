@@ -2,7 +2,8 @@
 
 use super::{assert_near, beside, by_grid, exact_layer, held, oval, rod, round_to_oval};
 use crate::affine::Affine;
-use crate::shells::{WallUse, Walled};
+use crate::pick::FaceReach;
+use crate::shells::{WallUse, WallWay, Walled};
 use crate::solid::Solid;
 use crate::sweep::{LoftCourse, LoftOptions, Section, loft_shaped};
 use crate::tolerance::Tolerance;
@@ -22,7 +23,7 @@ fn slanted_branch(less: f64) -> Solid {
 /// Checks that a part is in one piece that a file can hold, with nothing missing
 #[track_caller]
 fn assert_good(made: &Walled) {
-    assert!(made.solid.fits_file());
+    assert!(made.solid.keeps_every_triangle_in_file());
     assert_eq!(made.solid.shell_count(), 1);
     assert_eq!(by_grid(made).left_out, 0.0);
 }
@@ -38,7 +39,13 @@ fn a_shell_of_a_pipe_with_a_slanted_branch() {
         slanted_branch(1.2).volume(),
         30.0,
     );
-    let wall = held(&s, &open, WallUse::Wall, [1.2, 0.4], None);
+    // no grid takes part where the exact way works
+    let top = s.faces_at(&[v3(0.0, 0.0, 40.0)], FaceReach::Smooth);
+    let any = s.any_shell(&top.unwrap(), 1.2, Tolerance::STANDARD, None);
+    let any = any.unwrap();
+    assert!(matches!(any.way, WallWay::Exact), "{:?}", any.way);
+    assert_near(any.solid.volume(), shell.volume(), 1e-9);
+    let wall = held(&s, &open, WallUse::Wall, [1.2, 0.3], None);
     assert_good(&wall);
     assert_near(wall.solid.volume(), shell.volume(), 0.01 * shell.volume());
 }
@@ -46,7 +53,7 @@ fn a_shell_of_a_pipe_with_a_slanted_branch() {
 #[test]
 fn an_offset_of_a_pipe_with_a_slanted_branch() {
     let s = slanted_branch(0.0);
-    let less = held(&s, &s.all_kept(), WallUse::Shrunk, [1.2, 0.4], None);
+    let less = held(&s, &s.all_kept(), WallUse::Shrunk, [1.2, 0.3], None);
     assert_good(&less);
     // the shrunk part ends 1.2 mm below the open top
     let bounds = less.solid.bounds();

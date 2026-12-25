@@ -1,20 +1,24 @@
 //! Functions for any quantity and any list, which no Rust function with fixed types could be
 
+use std::collections::BTreeMap;
+
+use bloodcad_trig::{acos, asin, atan, atan2, exp, hypot, ln, pow};
 use bloodcad_units::{Angle, Dimension};
 
 use super::call::Receiver;
 use super::expr::{element_kind, same_kind};
+use super::show::written;
 use super::{Checked, Checker, Told, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::kinds::{
     AnyCode, Code, Elements, Kind, KindId, Record as RecordValue, Text, Variant, each, of_element,
     of_kind,
 };
-use crate::machine::{Cause, GrowingList, Machine, Raised, Real, whole};
+use crate::machine::{Cause, GrowingList, Machine, Raised, Real, halt, whole};
 use crate::place::Place;
 use crate::source::Span;
 use crate::syntax::{Argument, Expr, ExprKind};
-use crate::types::Type;
+use crate::types::{MustUse, Type};
 
 /// A function of the language itself
 #[derive(Clone, Copy, Debug)]
@@ -103,7 +107,7 @@ core! {
     Quantity Does::Abs, "abs" "abs(x: Q) -> Q" "without its sign";
     Quantity Does::Min, "min" "min(a: Q, b: Q) -> Q" "the smaller one";
     Quantity Does::Max, "max" "max(a: Q, b: Q) -> Q" "the larger one";
-    Quantity Does::Clamp, "clamp" "clamp(x: Q, low: Q, high: Q) -> Q" "the nearest value within the two";
+    Quantity Does::Clamp, "clamp" "clamp(x: Q, low: Q, high: Q) -> Q" "the nearest value from `low` to `high`, where `low` is not above `high`";
     Quantity Does::Sqrt, "sqrt" "sqrt(x: Q^2) -> Q" "the square root, so the side of a square with an area";
     Quantity Does::Squared, "squared" "squared(x: Q) -> Q^2" "times itself";
     Quantity Does::Cubed, "cubed" "cubed(x: Q) -> Q^3" "times itself twice";
@@ -169,15 +173,17 @@ impl CoreFunction {
 
     /// The names of its parameters
     pub(super) fn names(&self) -> impl Iterator<Item = &'static str> {
+        self.parameters().map(|(name, _)| name)
+    }
+
+    /// The names of its parameters with their types as the signature writes them
+    fn parameters(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
         let inside = self
             .signature
             .split_once('(')
             .and_then(|(_, rest)| rest.split_once(')'))
             .map_or("", |(inside, _)| inside);
-        inside
-            .split(", ")
-            .filter_map(|one| one.split_once(':'))
-            .map(|(name, _)| name)
+        inside.split(", ").filter_map(|one| one.split_once(": "))
     }
 }
 
@@ -211,8 +217,10 @@ impl Checker<'_> {
             arguments,
             &mut open,
         );
-        let mut left: Vec<&Expr> = Vec::new();
-        for (argument, place) in arguments.iter().zip(places) {
+        let mut left: Vec<usize> = Vec::new();
+        // variables that go by their name to another place than the one they stand at
+        let mut elsewhere: Vec<(usize, usize)> = Vec::new();
+        for (index, (argument, place)) in arguments.iter().zip(places).enumerate() {
             let of_variable = match &argument.value.kind {
                 ExprKind::Name(name) if argument.name.is_none() => {
                     names.iter().position(|own| *own == &*name.text)
@@ -223,13 +231,28 @@ impl Checker<'_> {
                 Some(at) => {
                     open[at] = false;
                     values[at] = Some(&argument.value);
+                    if argument.name.is_none() && at != index + first {
+                        elsewhere.push((index, at));
+                    }
                 }
-                None => left.push(&argument.value),
+                None => left.push(index),
             }
         }
         let mut left = left.into_iter();
-        for (value, _) in values.iter_mut().zip(&open).filter(|(_, open)| **open) {
-            *value = left.next();
+        let types: Vec<&str> = function.parameters().map(|(_, ty)| ty).collect();
+        // values that could change places with such a variable, and those variables
+        let mut unclear: BTreeMap<usize, &str> = BTreeMap::new();
+        for at in (0..names.len()).filter(|at| open[*at]) {
+            let Some(index) = left.next() else { break };
+            values[at] = Some(&arguments[index].value);
+            for (variable, own) in elsewhere.iter().filter(|(_, own)| types[*own] == types[at]) {
+                unclear.extend([(index, types[at]), (*variable, types[*own])]);
+            }
+        }
+        if !unclear.is_empty() && left.len() == 0 {
+            let refused =
+                self.unnamed_core(function, &names, arguments, &unclear, &elsewhere, first);
+            return Err(refused);
         }
         let values: Vec<&Expr> = values.into_iter().flatten().collect();
         let wrong_name = self.has_error_since(before);
@@ -255,6 +278,34 @@ impl Checker<'_> {
                 .mismatch(count.to_string(), (arguments.len() + first).to_string())
                 .hint(format!("the call is `{}`", function.signature)),
         ))
+    }
+
+    /// Refuses values that go to other places than they stand at, though a reader could take one for another
+    fn unnamed_core(
+        &mut self,
+        function: &CoreFunction,
+        names: &[&str],
+        arguments: &[Argument],
+        unclear: &BTreeMap<usize, &str>,
+        elsewhere: &[(usize, usize)],
+        first: usize,
+    ) -> Told {
+        let all: Vec<(usize, Vec<usize>)> = unclear
+            .iter()
+            .map(|(index, ty)| {
+                let alike = function.parameters().enumerate().skip(first);
+                let alike = alike.filter(|(_, (_, own))| own == ty);
+                (*index, alike.map(|(at, _)| at).collect())
+            })
+            .collect();
+        let open: Vec<bool> = (0..names.len())
+            .map(|at| {
+                let has_name =
+                    |own: &Argument| own.name.as_ref().is_some_and(|own| &*own.text == names[at]);
+                at >= first && !arguments.iter().any(has_name)
+            })
+            .collect();
+        self.unnamed(function.name, names, arguments, &all, &open, elsewhere)
     }
 
     /// Values that have to be of one type, which the first one says that is no bare zero. Whole numbers stay whole among each other
@@ -343,6 +394,12 @@ impl Checker<'_> {
         rest: &[&Expr],
         span: Span,
     ) -> Checked {
+        if let Does::List(OfList::Len | OfList::IsEmpty) | Does::IsSome | Does::IsNone =
+            function.does
+            && let Some(what) = receiver.value.ty.must_use()
+        {
+            return Err(self.tell(only_counted(function.name, what, receiver)));
+        }
         // these bring all of their values to one type, and the others need to know what they work on
         let value = match (function.does, function.on) {
             (Does::Min | Does::Max | Does::Clamp | Does::Hypot | Does::Atan2, _) => {
@@ -375,15 +432,15 @@ impl Checker<'_> {
                     .code::<Real>()
                     .map(|code| Kind::any(code.map(|value: Real| value.abs()))),
             },
-            Does::Min | Does::Max | Does::Clamp => {
-                let does = function.does;
+            Does::Min | Does::Max => {
+                let is_least = function.does == Does::Min;
                 let (ty, codes) = self.alike(receiver, rest, &place)?;
                 let codes: Option<Vec<AnyCode>> = codes.into_iter().collect();
                 let code = codes.and_then(|codes| {
                     if ty == Type::Whole {
-                        limit::<i64>(does, codes)
+                        nearest_end::<i64>(is_least, codes)
                     } else {
-                        limit::<Real>(does, codes)
+                        nearest_end::<Real>(is_least, codes)
                     }
                 });
                 Typed { ty, code }
@@ -403,12 +460,27 @@ impl Checker<'_> {
                 self.computed_real(real(own), Type::Quantity(root), span, f64::sqrt)
             }
             Does::Squared | Does::Cubed => {
-                let power = if function.does == Does::Squared { 2 } else { 3 };
+                let is_squared = function.does == Does::Squared;
+                let power = if is_squared { 2 } else { 3 };
                 let dimension = own.ty.dimension().unwrap_or(Dimension::NONE);
                 let ty = self.combined(span, dimension.power(power))?;
                 self.computed_real(real(own), ty, span, move |value| {
-                    value.powi(i32::from(power))
+                    let square = value * value;
+                    if is_squared { square } else { square * value }
                 })
+            }
+            Does::Clamp => {
+                let (ty, codes) = self.alike(receiver, rest, &place)?;
+                let codes: Option<Vec<AnyCode>> = codes.into_iter().collect();
+                let code = codes.and_then(|codes| {
+                    let codes: [AnyCode; 3] = codes.try_into().ok()?;
+                    if ty == Type::Whole {
+                        clamped::<i64>(&ty, codes, span)
+                    } else {
+                        clamped::<Real>(&ty, codes, span)
+                    }
+                });
+                Typed { ty, code }
             }
             Does::Hypot | Does::Atan2 => {
                 let (ty, codes) = self.alike(receiver, rest, &place)?;
@@ -426,9 +498,9 @@ impl Checker<'_> {
                         let (a, b) = (a.run(machine)?.get(), b.run(machine)?.get());
                         Real::new(
                             if angle {
-                                a.atan2(b).to_degrees()
+                                atan2(a, b).to_degrees()
                             } else {
-                                a.hypot(b)
+                                hypot(a, b)
                             },
                             span,
                         )
@@ -508,7 +580,7 @@ impl Checker<'_> {
                     .and_then(Real::known);
                 let code = real(own).zip(exponent).map(|(a, b)| {
                     Code::new(move |machine: &mut Machine| {
-                        Real::new(a.run(machine)?.get().powf(b.run(machine)?.get()), span)
+                        Real::new(pow(a.run(machine)?.get(), b.run(machine)?.get()), span)
                     })
                 });
                 Typed {
@@ -516,21 +588,21 @@ impl Checker<'_> {
                     code: code.map(Kind::any),
                 }
             }
-            Does::Exp => self.computed_real(real(own), Type::NUMBER, span, f64::exp),
-            Does::Ln => self.computed_real(real(own), Type::NUMBER, span, f64::ln),
+            Does::Exp => self.computed_real(real(own), Type::NUMBER, span, exp),
+            Does::Ln => self.computed_real(real(own), Type::NUMBER, span, ln),
             Does::Asin => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
-                    value.asin().to_degrees()
+                    asin(value).to_degrees()
                 })
             }
             Does::Acos => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
-                    value.acos().to_degrees()
+                    acos(value).to_degrees()
                 })
             }
             Does::Atan => {
                 self.computed_real(real(own), Type::Quantity(Dimension::ANGLE), span, |value| {
-                    value.atan().to_degrees()
+                    atan(value).to_degrees()
                 })
             }
             Does::Sin => self.computed_real(real(own), Type::NUMBER, span, |value| {
@@ -611,8 +683,7 @@ impl Checker<'_> {
                         let own = own.run(machine)?;
                         if own.tag != Variant::SOME {
                             let reason = reason.run(machine)?;
-                            let fault = Raised::new(Cause::Own(reason), span);
-                            return Ok(Variant::of(Variant::ERR, fault));
+                            return Raised::new(Cause::Own(reason), span).into_value(machine, span);
                         }
                         of_kind!(kind, K => Ok(Variant::of(Variant::OK, own.only::<K>()?)))
                     }))
@@ -793,6 +864,26 @@ impl Checker<'_> {
     }
 }
 
+/// A count tells nothing of what it counts, so nothing would look at a failure in there, and no design would get a requirement
+fn only_counted(function: &str, what: MustUse, counted: &Receiver<'_>) -> Diagnostic {
+    let (message, hint) = match what {
+        MustUse::Failure => (
+            format!("a step in this can have failed, and `{function}` does not tell"),
+            "write `?` behind each step that is in it, or count what `for one in all { one? }` gives",
+        ),
+        MustUse::Ask => (
+            format!("this asks something of a part, and `{function}` hands nothing on to a design"),
+            "hand it on to `design(..)`, and count the parts in its place",
+        ),
+    };
+    Diagnostic::new(ErrorCode::MustBeUsed, counted.expr.span, message)
+        .mismatch(
+            "values without a failure, a fit or a requirement in them",
+            counted.value.ty.to_string(),
+        )
+        .hint(hint)
+}
+
 /// A case that holds what the record in it holds
 fn unwrapped(own: Code<Variant>) -> Code<Variant> {
     Code::new(move |machine| {
@@ -819,36 +910,49 @@ fn flat(inner: KindId, code: Code<Elements<RecordValue>>, span: Span) -> AnyCode
     })))
 }
 
-/// The code of `min`, `max` and `clamp`
-fn limit<K: Kind + PartialOrd + Copy>(does: Does, codes: Vec<AnyCode>) -> Option<AnyCode> {
+/// The code of `min` and `max`
+fn nearest_end<K: Kind + PartialOrd + Copy>(
+    is_least: bool,
+    codes: Vec<AnyCode>,
+) -> Option<AnyCode> {
     let codes: Vec<Code<K>> = codes.into_iter().map(K::known).collect::<Option<_>>()?;
+    let (first, others) = codes.split_first()?;
+    let (first, others) = (first.clone(), others.to_vec());
     Some(Kind::any(Code::<K>::new(move |machine| {
-        let values = codes
-            .iter()
-            .map(|code| code.run(machine))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(limited(does, &values))
+        others.iter().try_fold(first.run(machine)?, |own, other| {
+            let other = other.run(machine)?;
+            let is_nearer = if is_least { other < own } else { other > own };
+            Ok(if is_nearer { other } else { own })
+        })
     })))
 }
 
-fn limited<T: PartialOrd + Copy>(does: Does, values: &[T]) -> T {
-    let mut values = values.iter().copied();
-    let Some(first) = values.next() else {
-        unreachable!("a call has a first value")
-    };
-    match does {
-        Does::Min => values.fold(first, |a, b| if b < a { b } else { a }),
-        Does::Max => values.fold(first, |a, b| if b > a { b } else { a }),
-        _ => {
-            let low = values.next().unwrap_or(first);
-            let high = values.next().unwrap_or(first);
-            if first < low {
-                low
-            } else if first > high {
-                high
-            } else {
-                first
-            }
+/// The code of `clamp`. With its ends in the wrong order no value lies between them, so the run ends
+fn clamped<K: Kind + PartialOrd + Copy>(
+    ty: &Type,
+    codes: [AnyCode; 3],
+    span: Span,
+) -> Option<AnyCode> {
+    let [value, low, high] = codes.map(K::known);
+    let (value, low, high, ty) = (value?, low?, high?, ty.clone());
+    Some(Kind::any(Code::<K>::new(move |machine| {
+        let (value, low, high) = (value.run(machine)?, low.run(machine)?, high.run(machine)?);
+        if low > high {
+            let (low, high) = (written(&ty, &low)?, written(&ty, &high)?);
+            let message =
+                format!("no value lies from {low} to {high}, so `clamp` has none to give");
+            return halt(
+                Diagnostic::new(ErrorCode::NothingBetween, span, message)
+                    .mismatch(format!("a `high` of {low} or more"), high)
+                    .hint("`low` comes first. Where the sizes can cross, say which one counts, as in `min(max(x, low), high)`"),
+            );
         }
-    }
+        Ok(if value < low {
+            low
+        } else if value > high {
+            high
+        } else {
+            value
+        })
+    })))
 }

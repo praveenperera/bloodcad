@@ -8,11 +8,14 @@ mod core;
 mod expr;
 mod fit;
 mod input;
+mod named;
 mod operator;
 mod pattern;
 mod show;
+#[cfg(test)]
+mod tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::slice;
 
@@ -22,17 +25,19 @@ use bloodcad_units::{Dimension, Unit};
 pub use self::call::habit;
 pub use self::core::CORE;
 pub use self::input::{InputKind, ProgramInput};
+use self::named::Declared;
 
+use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic, Severity};
 use crate::host::{Parameter, Registry};
-use crate::kinds::{AnyCode, Code, Kind, KindId, Variant, each};
+use crate::kinds::{AnyCode, Code, Kind, KindId, Shared, Variant, each};
 use crate::lexer::{Kind as LexedKind, Sign, Word, lex};
 use crate::machine::{Flow, Machine};
 use crate::nearest::nearest;
 use crate::place::{Place, Places, Step, Variable, framed};
 use crate::source::{Source, Span};
 use crate::syntax::{Binding, Field, File, Function, Item, Name, Target, TypeKind, TypeName};
-use crate::types::{Choice, Record, Type};
+use crate::types::{Choice, MustUse, Record, Type};
 
 /// Functions that call each other, from the first to the last
 const MOST_CALLS: u32 = 50;
@@ -145,8 +150,8 @@ struct Local {
 enum IfUnread {
     /// Somebody meant to read it
     Tell,
-    /// It is part of the shape of a function, so only a failure that it hides matters
-    TellFailure,
+    /// It is part of the shape of a function, so it matters only if a call hands on what has to be used
+    TellParameter,
     /// Nobody was to read it
     Nothing,
 }
@@ -247,7 +252,7 @@ struct TypeItem {
     progress: Progress<Type>,
     // the parts that some place of the model reads, by case and field. A struct is its own only case. Nothing if no place looks
     // into a value of it, so that whoever drops such a value is to blame, and not the declaration
-    read: Option<HashSet<(usize, usize)>>,
+    read: Option<BTreeSet<(usize, usize)>>,
 }
 
 /// A model that is ready to run
@@ -280,9 +285,9 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
     let mut checker = Checker {
         source,
         registry,
-        functions: HashMap::new(),
-        globals: HashMap::new(),
-        types: HashMap::new(),
+        functions: Declared::default(),
+        globals: Declared::default(),
+        types: Declared::default(),
         input_items: Vec::new(),
         inputs: Vec::new(),
         global_places: Places::default(),
@@ -292,7 +297,7 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
         body: Body::new(Faults::EndTheRun),
         problems: parsed.problems,
     };
-    // names that a broken piece of the text declares are not known here, and that says nothing
+    // names that a broken piece of the text declares are not known here, and that says nothing. `_` declares none
     let broken = !checker.problems.is_empty();
     let program = checker.file(parsed.file, broken);
     let mut problems = checker.problems;
@@ -308,7 +313,7 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
         });
     }
     // a piece with a problem of its own may be the one that reads a name
-    let is_unread = |problem: &Diagnostic| problem.code == ErrorCode::UnreadFailure;
+    let is_unread = |problem: &Diagnostic| problem.code == ErrorCode::MustBeUsed;
     if problems.iter().any(|own| own.is_error() && !is_unread(own)) {
         problems.retain(|problem| !is_unread(problem));
     }
@@ -335,9 +340,9 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
 }
 
 /// All names that some place of the text declares, also in pieces that could not be read
-fn declared(source: &Source) -> HashSet<&str> {
+fn declared(source: &Source) -> BTreeSet<&str> {
     let tokens = lex(source.text(), 0).tokens;
-    let mut names = HashSet::new();
+    let mut names = BTreeSet::new();
     let mut takes = false;
     for token in &tokens {
         match token.kind {
@@ -351,7 +356,10 @@ fn declared(source: &Source) -> HashSet<&str> {
                 | Word::With,
             ) => takes = true,
             LexedKind::Name | LexedKind::BigName if takes => {
-                _ = names.insert(source.slice(token.span))
+                let name = source.slice(token.span);
+                if name != "_" {
+                    _ = names.insert(name);
+                }
             }
             // `let (a, b) = ..`, and the parameters of a function
             LexedKind::Sign(Sign::Equals | Sign::OpenCurly) | LexedKind::Word(_) => takes = false,
@@ -364,9 +372,9 @@ fn declared(source: &Source) -> HashSet<&str> {
 struct Checker<'a> {
     source: &'a Source,
     registry: &'a Registry,
-    functions: HashMap<Rc<str>, FunctionItem>,
-    globals: HashMap<Rc<str>, Global>,
-    types: HashMap<Rc<str>, TypeItem>,
+    functions: Declared<FunctionItem>,
+    globals: Declared<Global>,
+    types: Declared<TypeItem>,
     input_items: Vec<Rc<crate::syntax::Input>>,
     inputs: Vec<Option<ProgramInput>>,
     // places in the bank of the outermost level
@@ -445,7 +453,7 @@ impl Checker<'_> {
                 Item::Enum(own) => self.add_type(&own.name.clone(), item),
             }
         }
-        let types: Vec<Rc<str>> = self.types.keys().cloned().collect();
+        let types: Vec<Rc<str>> = self.types.names().cloned().collect();
         for name in types {
             let _ = self.model_type(&name, Span::default());
         }
@@ -459,11 +467,11 @@ impl Checker<'_> {
         for global in self.globals.values().filter(|global| !global.used) {
             let name = self.source.slice(global.span);
             if let Progress::Done(Ok(ready)) = &global.progress
-                && ready.ty.can_hold_failure()
+                && let Some(what) = ready.ty.must_use()
                 && !name.starts_with('_')
             {
-                self.problems
-                    .push(unread_failure(name, global.span, &ready.ty));
+                let problem = unread_value(what, name, global.span, &ready.ty);
+                self.problems.push(problem);
                 continue;
             }
             let what = if matches!(global.item, GlobalItem::Input(_)) {
@@ -491,7 +499,7 @@ impl Checker<'_> {
             outermost: std::mem::take(&mut self.global_places),
             globals: std::mem::take(&mut self.global_steps),
             build: build?,
-            build_span: self.functions["build"].syntax.name.span,
+            build_span: self.functions.get("build")?.syntax.name.span,
         })
     }
 
@@ -605,7 +613,9 @@ impl Checker<'_> {
             .ok()?
             .code?;
         if signature.result == design {
-            return Some(Design::known(call)?.map(|design| Variant::of(Variant::OK, design)));
+            return Some(
+                <Shared<Design>>::known(call)?.map(|design| Variant::of(Variant::OK, design)),
+            );
         }
         Variant::known(call)
     }
@@ -735,7 +745,7 @@ impl Checker<'_> {
                 }
                 let parameters = signature.parameters.iter().zip(&syntax.parameters);
                 let parameters = parameters.map(|(parameter, field)| {
-                    own.declare(&field.name, &parameter.ty, IfUnread::TellFailure)
+                    own.declare(&field.name, &parameter.ty, IfUnread::TellParameter)
                 });
                 let parameters = parameters.collect();
                 (
@@ -791,7 +801,11 @@ impl Checker<'_> {
                 });
                 value.map(|value| {
                     let variable = self.outermost(&value.ty);
-                    let code = value.code.map(|code| framed(code, body.places));
+                    let code = value.code.map(|code| match &**name {
+                        given if given.starts_with('_') => given_up(&value.ty, code, own_span),
+                        _ => code,
+                    });
+                    let code = code.map(|code| framed(code, body.places));
                     // without a step there is a problem, and nothing runs
                     self.global_steps
                         .extend(code.and_then(|code| variable.takes(code)));
@@ -963,7 +977,7 @@ impl Checker<'_> {
                 return Ok(part.result());
             }
         }
-        if self.types.contains_key(&name.text) {
+        if self.types.contains(&name.text) {
             return self.model_type(&name.text, name.span);
         }
         if own == "Fault" {
@@ -997,7 +1011,7 @@ impl Checker<'_> {
                 let known = geometry
                     .iter()
                     .map(String::as_str)
-                    .chain(self.types.keys().map(|name| &**name));
+                    .chain(self.types.names().map(|name| &**name));
                 let found = nearest(
                     own,
                     known.chain(Type::plain_names().map(|name| -> &str { name })),
@@ -1103,7 +1117,7 @@ impl Checker<'_> {
         }
     }
 
-    /// Tells about failures in fields that no place of the model reads, while others of the same value are read
+    /// Tells about fields that have to be used and that no place of the model reads, while others of the same value are read
     fn unread_fields(&mut self) {
         for item in self.types.values() {
             let (Some(read), Progress::Done(Ok(ty)), Some(syntax)) =
@@ -1122,11 +1136,11 @@ impl Checker<'_> {
                 for (at, ((name, ty), field)) in
                     record.fields.iter().zip(&written.fields).enumerate()
                 {
-                    if ty.can_hold_failure()
+                    if let Some(what) = ty.must_use()
                         && !name.starts_with('_')
                         && !read.contains(&(case, at))
                     {
-                        let problem = unread_field(&record.name, name, field.name.span, ty);
+                        let problem = unread_field(what, &record.name, name, field.name.span, ty);
                         self.problems.push(problem);
                     }
                 }
@@ -1151,26 +1165,23 @@ impl Checker<'_> {
 
     // variables
 
-    /// Gives a value a name
-    fn keep(
-        &mut self,
-        name: &Name,
-        value: Typed,
-        steps: &mut Steps,
-        if_unread: IfUnread,
-    ) -> Variable {
-        let variable = Variable::Local(self.declare(name, &value.ty, if_unread));
-        steps.store(value.code, variable);
+    /// Gives a value a name of the model. One that begins with `_` says that nobody has to use the value
+    fn keep(&mut self, name: &Name, value: Typed, steps: &mut Steps) -> Variable {
+        let variable = Variable::Local(self.declare(name, &value.ty, IfUnread::Tell));
+        let code = match value.code {
+            Some(code) if name.text.starts_with('_') => Some(given_up(&value.ty, code, name.span)),
+            code => code,
+        };
+        steps.store(code, variable);
         variable
     }
 
-    /// Keeps a value that no name reads
+    /// Keeps a value that has no name in the model, for steps that read it. It gets a place in the frame alone, so no name of the model,
+    /// whatever its letters, can lead to it
     fn keep_hidden(&mut self, value: Typed, steps: &mut Steps) -> Variable {
-        let name = Name {
-            text: "_".into(),
-            span: Span::default(),
-        };
-        self.keep(&name, value, steps, IfUnread::Nothing)
+        let variable = Variable::Local(self.body.places.next(value.ty.kind()));
+        steps.store(value.code, variable);
+        variable
     }
 
     /// Makes a variable known, and gives the place where its value goes
@@ -1187,6 +1198,9 @@ impl Checker<'_> {
     }
 
     fn add_local(&mut self, name: &Name, value: Option<(Type, Variable)>, if_unread: IfUnread) {
+        if name.is_nothing() {
+            return;
+        }
         self.body.locals.push(Local {
             name: Rc::clone(&name.text),
             span: name.span,
@@ -1217,12 +1231,14 @@ impl Checker<'_> {
                 continue;
             }
             if let Some((ty, _)) = &local.value
-                && ty.can_hold_failure()
+                && let Some(what) = ty.must_use()
             {
-                self.problems.push(match local.if_unread {
-                    IfUnread::TellFailure => unread_parameter(&local.name, local.span, ty),
-                    _ => unread_failure(&local.name, local.span, ty),
-                });
+                let tell = match local.if_unread {
+                    IfUnread::TellParameter => unread_parameter,
+                    _ => unread_value,
+                };
+                let problem = tell(what, &local.name, local.span, ty);
+                self.problems.push(problem);
                 continue;
             }
             if local.if_unread != IfUnread::Tell {
@@ -1253,62 +1269,94 @@ impl Checker<'_> {
     }
 }
 
-/// A failure that has a name, so that the step alone does not tell of it
-fn unread_failure(name: &str, span: Span, ty: &Type) -> Diagnostic {
-    let step = if matches!(ty, Type::Result(_)) {
-        "the step"
-    } else {
-        "each step in it that can fail"
+/// A value with a name that nothing reads, so that nobody would hear of what is in it
+fn unread_value(what: MustUse, name: &str, span: Span, ty: &Type) -> Diagnostic {
+    let (message, hint) = match (what, ty) {
+        (MustUse::Failure, Type::Result(_)) => (
+            format!("this can have failed, and nothing reads `{name}`"),
+            "write `?` behind the step".to_string(),
+        ),
+        (MustUse::Failure, _) => (
+            format!("this can have failed, and nothing reads `{name}`"),
+            "write `?` behind each step in it that can fail".to_string(),
+        ),
+        (MustUse::Ask, _) => (
+            format!("nothing reads `{name}`, so no design is checked for what it asks"),
+            handed_on(name, ty),
+        ),
     };
-    Diagnostic::new(
-        ErrorCode::UnreadFailure,
-        span,
-        format!("this can have failed, and nothing reads `{name}`"),
-    )
-    .mismatch("a value that something reads", ty.to_string())
-    .hint(format!(
-        "write `?` behind {step}, or name it `_{name}` if a failure does not matter"
-    ))
+    unread(what, span, message, hint, name, ty)
 }
 
-/// A failure in a value that the model looks into, but not there
-fn unread_field(holder: &str, name: &str, span: Span, ty: &Type) -> Diagnostic {
-    let hint = match ty {
-        Type::Result(value) => {
-            format!("write `{name}: {value}` here and `?` behind the step that makes it")
-        }
-        _ => {
-            "take the value without the failure, and write `?` behind the step that makes it".into()
-        }
+/// A value that the model looks into, but not where something has to be used
+fn unread_field(what: MustUse, holder: &str, name: &str, span: Span, ty: &Type) -> Diagnostic {
+    let (message, hint) = match (what, ty) {
+        (MustUse::Failure, Type::Result(value)) => (
+            format!("a `{holder}` can hold a failure here, and nothing reads `{name}`"),
+            format!("write `{name}: {value}` here and `?` behind the step that makes it"),
+        ),
+        (MustUse::Failure, _) => (
+            format!("a `{holder}` can hold a failure here, and nothing reads `{name}`"),
+            "take the value without the failure, and write `?` behind the step that makes it"
+                .to_string(),
+        ),
+        (MustUse::Ask, _) => (
+            format!(
+                "a `{holder}` asks something of its parts here, and nothing reads `{name}`, so no design is checked for it"
+            ),
+            handed_on(name, ty),
+        ),
     };
-    Diagnostic::new(
-        ErrorCode::UnreadFailure,
-        span,
-        format!("a `{holder}` can hold a failure here, and nothing reads `{name}`"),
-    )
-    .mismatch("a value that something reads", ty.to_string())
-    .hint(format!(
-        "{hint}, or name it `_{name}` if a failure does not matter"
-    ))
+    unread(what, span, message, hint, name, ty)
 }
 
-/// A failure that a function takes and never looks at, so a call would hide it
-fn unread_parameter(name: &str, span: Span, ty: &Type) -> Diagnostic {
-    let hint = match ty {
-        Type::Result(value) => {
-            format!("take `{name}: {value}` and write `?` behind the step in the call")
-        }
-        _ => "take the value without the failure, and write `?` in the call".to_string(),
+/// A parameter that a function never looks at, so a call would hide what has to be used
+fn unread_parameter(what: MustUse, name: &str, span: Span, ty: &Type) -> Diagnostic {
+    let (message, hint) = match (what, ty) {
+        (MustUse::Failure, Type::Result(value)) => (
+            format!("a call can hand on a failure here, and nothing reads `{name}`"),
+            format!("take `{name}: {value}` and write `?` behind the step in the call"),
+        ),
+        (MustUse::Failure, _) => (
+            format!("a call can hand on a failure here, and nothing reads `{name}`"),
+            "take the value without the failure, and write `?` in the call".to_string(),
+        ),
+        (MustUse::Ask, _) => (
+            format!(
+                "a call can ask something of a part here, and nothing reads `{name}`, so no design is checked for it"
+            ),
+            handed_on(name, ty),
+        ),
     };
-    Diagnostic::new(
-        ErrorCode::UnreadFailure,
-        span,
-        format!("a call can hand on a failure here, and nothing reads `{name}`"),
-    )
-    .mismatch("a value that something reads", ty.to_string())
-    .hint(format!(
-        "{hint}, or name it `_{name}` if a failure does not matter"
-    ))
+    unread(what, span, message, hint, name, ty)
+}
+
+/// What to do with a fit or a requirement
+fn handed_on(name: &str, ty: &Type) -> String {
+    match ty {
+        Type::Geometry(KindId::PartFit) => format!("write `design(.., fits: [{name}])`"),
+        Type::Geometry(KindId::Requirement) => {
+            format!("write `design(.., requirements: [{name}])`")
+        }
+        _ => "hand the fits and requirements in it on to `design`".to_string(),
+    }
+}
+
+fn unread(
+    what: MustUse,
+    span: Span,
+    message: String,
+    hint: String,
+    name: &str,
+    ty: &Type,
+) -> Diagnostic {
+    let way_out = match what {
+        MustUse::Failure => "a failure does not matter",
+        MustUse::Ask => "it does not have to hold",
+    };
+    Diagnostic::new(ErrorCode::MustBeUsed, span, message)
+        .mismatch("a value that something reads", ty.to_string())
+        .hint(format!("{hint}, or name it `_{name}` if {way_out}"))
 }
 
 /// `a Length` or `an Angle`

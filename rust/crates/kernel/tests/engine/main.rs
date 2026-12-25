@@ -1,6 +1,7 @@
 //! What the engine promises, one module for each part of it, measured against what arithmetic says
 
 mod budgets;
+mod contacts;
 mod corners;
 mod curves;
 mod faces;

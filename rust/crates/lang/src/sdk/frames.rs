@@ -3,7 +3,7 @@
 use bloodcad::{Bar, FrameBodies, FrameOptions, Length, Point3, Solid};
 
 use super::{Describe, corner};
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 impl Describe for Bar {
     fn describe(&self) -> String {
@@ -16,15 +16,14 @@ impl Describe for Bar {
     }
 }
 
-impl Opaque for Bar {}
-
 pub(super) fn register(all: &mut Registry) {
     all.function(
         "bar",
         "a round bar whose middle line runs from one point to another, for a `frame`",
         ["from", "to", "!radius"],
         |from: Point3, to: Point3, radius: Length| Bar::new(from, to, radius),
-    );
+    )
+    .in_order();
     all.function(
         "solid",
         "the bar alone, with flat ends",

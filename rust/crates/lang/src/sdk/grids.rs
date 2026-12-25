@@ -8,7 +8,7 @@ use bloodcad::{
 };
 
 use super::Describe;
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// The most shapes that one may be put together from
 ///
@@ -81,9 +81,6 @@ impl Describe for Graded {
     }
 }
 
-impl Opaque for Implicit {}
-impl Opaque for Graded {}
-
 /// Cells of a size, or as many as the SDK takes by itself
 pub(super) fn cells(cell: Option<Length>) -> Result<Sampling> {
     cell.map_or(Ok(Sampling::STANDARD), Sampling::cell)
@@ -108,7 +105,8 @@ fn solids(all: &mut Registry) {
             let how = cell.into_iter().fold(how, Blend::on_cells);
             solid.blend(&other, &how)
         },
-    );
+    )
+    .in_order();
     all.function(
         "infilled",
         "replaces the inside by a lattice, with a closed wall around it. Walls and gaps need two cells. Without `cell`, 48 cells go along the longest side",
@@ -144,19 +142,22 @@ fn solids(all: &mut Registry) {
         "everything in either solid, for two that `join` refuses",
         ["solid", "other", "!cell"],
         |solid: Solid, other: Solid, cell: Option<Length>| solid.voxel_join(&other, cells(cell)?),
-    );
+    )
+    .in_order();
     all.function(
         "voxel_cut",
         "what is left without the other, for two that `cut` refuses",
         ["solid", "other", "!cell"],
         |solid: Solid, other: Solid, cell: Option<Length>| solid.voxel_cut(&other, cells(cell)?),
-    );
+    )
+    .in_order();
     all.function(
         "voxel_common",
         "what is in both, for two that `common` refuses",
         ["solid", "other", "!cell"],
         |solid: Solid, other: Solid, cell: Option<Length>| solid.voxel_common(&other, cells(cell)?),
-    );
+    )
+    .in_order();
     all.function(
         "grid_error",
         "how far a grid may have put a point of the surface off. Zero if none had a part in it",
@@ -280,19 +281,22 @@ fn mixtures(all: &mut Registry) {
         "everything in either shape",
         ["shape", "other"],
         |own: Implicit, other: Implicit| own.with(&other, |own, other| Ok(own.join(other))),
-    );
+    )
+    .in_order();
     all.function(
         "cut",
         "what is left without the other",
         ["shape", "other"],
         |own: Implicit, other: Implicit| own.with(&other, |own, other| Ok(own.cut(other))),
-    );
+    )
+    .in_order();
     all.function(
         "common",
         "what is in both",
         ["shape", "other"],
         |own: Implicit, other: Implicit| own.with(&other, |own, other| Ok(own.common(other))),
-    );
+    )
+    .in_order();
     all.function(
         "smooth_join",
         "everything in either shape, with inner corners filled over a width",
@@ -303,7 +307,8 @@ fn mixtures(all: &mut Registry) {
                 own.shape.smooth_join(&other.shape, width.length)
             })
         },
-    );
+    )
+    .in_order();
     all.function(
         "smooth_cut",
         "what is left without the other, with outer edges rounded off over a width",
@@ -311,7 +316,8 @@ fn mixtures(all: &mut Registry) {
         |own: Implicit, other: Implicit, width: Length| {
             own.with(&other, |own, other| own.smooth_cut(other, width))
         },
-    );
+    )
+    .in_order();
     all.function(
         "smooth_common",
         "what is in both, with outer edges rounded off over a width",
@@ -319,7 +325,8 @@ fn mixtures(all: &mut Registry) {
         |own: Implicit, other: Implicit, width: Length| {
             own.with(&other, |own, other| own.smooth_common(other, width))
         },
-    );
+    )
+    .in_order();
     all.function(
         "offset",
         "grows a shape by a distance and rounds its outer edges, or shrinks it for one below zero",

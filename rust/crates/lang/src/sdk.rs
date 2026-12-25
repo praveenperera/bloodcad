@@ -11,10 +11,13 @@ mod features;
 mod frames;
 mod gears;
 mod grids;
+mod hulls;
 mod imports;
 mod inlays;
 mod repairs;
+mod springs;
 mod surfaces;
+mod sweeps;
 mod textures;
 mod walls;
 
@@ -24,13 +27,14 @@ use bloodcad::{
     Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
     Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
     Fit, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2, Point3,
-    Printer, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface, TextAlign,
-    TextOptions, TextRoom, Verified, Volume,
+    Printer, Relief, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports, Surface,
+    TextAlign, TextOptions, TextRoom, Verified, Volume,
 };
 
+use crate::asks::{About, Asked};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault};
-use crate::machine::{Cause, Flow, Machine, Raised, halt};
+use crate::machine::{Cause, Flow, Machine, Raised, Shared, halt};
 use crate::source::Span;
 use crate::types::Type;
 
@@ -40,6 +44,8 @@ pub use editing::DrillHead;
 pub use features::FeatureFinder;
 pub use grids::{Graded, Implicit};
 pub use imports::File;
+pub use springs::SpringTip;
+pub use sweeps::Section;
 pub use textures::{CutGrip, LaidTexture, Reach};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
@@ -119,6 +125,12 @@ impl Color {
     }
 }
 
+impl From<bloodcad::Color> for Color {
+    fn from(own: bloodcad::Color) -> Self {
+        Self([own.red, own.green, own.blue].map(i64::from))
+    }
+}
+
 /// The most conditions of one description, those of the descriptions in it included
 const MOST_CONDITIONS: usize = 1000;
 
@@ -169,13 +181,13 @@ impl<F: Clone + 'static> Outcome for Wider<F>
 where
     Description<F>: Opaque,
 {
-    type Held = Description<F>;
+    type Held = <Description<F> as Opaque>::Kept;
 
     fn ty() -> Type {
         <Description<F> as Given>::ty()
     }
 
-    fn held(self, machine: &mut Machine, span: Span) -> Flow<Description<F>> {
+    fn held(self, machine: &mut Machine, span: Span) -> Flow<Self::Held> {
         let Size { conditions, listed } = self.size;
         if conditions > MOST_CONDITIONS {
             let message = format!("this description has more than {MOST_CONDITIONS} conditions");
@@ -186,10 +198,11 @@ where
             );
         }
         machine.elements(conditions.saturating_add(listed), span)?;
-        Ok(Description {
+        let wider = Description {
             finder: Rc::new((self.make)()),
             size: self.size,
-        })
+        };
+        Ok(wider.keep())
     }
 }
 
@@ -291,8 +304,6 @@ impl<T: 'static> Load for Among<T> {
 
 macro_rules! described {
     ($($name:ident)*) => {$(
-        impl Opaque for $name {}
-
         impl Describe for $name {
             fn describe(&self) -> String {
                 self.finder.to_string()
@@ -317,6 +328,12 @@ fn counted(what: &str, count: i64) -> Result<usize> {
 pub trait Describe {
     /// In a few words
     fn describe(&self) -> String;
+}
+
+impl<T: Describe> Describe for Shared<T> {
+    fn describe(&self) -> String {
+        T::describe(self)
+    }
 }
 
 macro_rules! describe {
@@ -355,7 +372,7 @@ fn way(own: Direction) -> String {
 }
 
 describe! {
-    Raised: own => own.cause.to_string();
+    Raised: own => own.cause().to_string();
     Path: own => format!("Path(end: {}, heading: {:.3})", flat_corner(own.end()), own.heading());
     Loop: own => format!("Loop({}, area: {:.3})", own.bounds().describe(), own.area());
     Drawing: own => format!("Drawing({}, area: {:.3}, areas: {})", own.bounds().describe(), own.area(), own.area_count());
@@ -371,12 +388,13 @@ describe! {
     Seam: own => format!("Seam({}, {:?})", own.plane().describe(), own.joint());
     Supports: own => format!("{own:?}");
     Brim: own => format!("{own:?}");
+    Relief: own => match own { Relief::ByPrinter => "ByPrinter".into(), Relief::By(width) => format!("By({width})") };
     Color: own => format!("rgb({}, {}, {})", own.0[0], own.0[1], own.0[2]);
     Filament: own => format!("Filament(slot: {}, name: {:?}, color: {})", own.slot(), own.name(), own.color());
     Body: own => format!("Body({}, {})", own.name(), own.solid().describe());
     Part: own => format!("Part({}, {} bodies, {} seams)", own.name(), own.bodies().len(), own.seams().len());
-    PartFit: own => format!("PartFit({}, {})", own.parts()[0], own.parts()[1]);
-    Requirement: own => format!("{own:?}");
+    Asked<PartFit>: own => format!("PartFit({}, {})", own.ask.parts()[0], own.ask.parts()[1]);
+    Asked<Requirement>: own => format!("{:?}", own.ask);
     Printer: own => format!("Printer({})", own.name().unwrap_or("not measured"));
     Design: own => format!("Design({} parts, {} fits, {} requirements)", own.parts().len(), own.fits().len(), own.requirements().len());
     Verified: own => format!("Verified({} answers)", own.report().answers.len());
@@ -390,13 +408,10 @@ describe! {
     Edges: _own => "Edges".into();
 }
 
-macro_rules! opaque {
-    ($($ty:ty)*) => { $(impl Opaque for $ty {})* };
-}
-
-opaque! {
-    Raised Path Loop Drawing Solid Direction Axis Plane Move Bounds2 Bounds3 Gap Joint Seam Supports Brim Color Filament Body Part PartFit
-    Requirement Printer Design Verified Font Order FaceName Face Edge Corner Faces Edges
+/// What the elements of a list ask for, or nothing where it is left out
+fn asks<T>(all: Option<List<Asked<T>>>) -> Vec<T> {
+    let all = all.map(|own| own.0).unwrap_or_default();
+    all.into_iter().map(|own| own.ask).collect()
 }
 
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
@@ -413,6 +428,8 @@ struct Wishes {
     least_width: Option<Length>,
     supports: Option<Supports>,
     brim: Option<Brim>,
+    body_gap: Option<Gap>,
+    relief: Option<Relief>,
     filament: Option<Filament>,
 }
 
@@ -435,7 +452,9 @@ impl Wishes {
             (None, None) => part,
             (Some(plate), None) => part.with_plate(plate)?,
             (Some(plate), Some(spot)) => part.with_spot(plate, spot)?,
-            (None, Some(_)) => {
+            (None, Some(spot)) => {
+                // a part that can have no spot at all says so first, before anybody adds a plate in vain
+                part.with_spot(1, spot)?;
                 let subject = format!("part {}", part.name());
                 let fault = Fault::new(FaultCode::BadOptions, subject, "its spot is on no plate");
                 return Err(fault.hint("name the plate too, as in `plate: 1`"));
@@ -455,6 +474,10 @@ impl Wishes {
             Ok(part.with_supports(supports))
         })?;
         let part = also(part, self.brim, |part, brim| part.with_brim(brim))?;
+        let part = also(part, self.body_gap, |part, gap| {
+            part.with_body_gap(gap.parse()?)
+        })?;
+        let part = also(part, self.relief, Part::with_relief)?;
         also(part, self.filament, |part, filament| {
             Ok(part.with_filament(&filament))
         })
@@ -467,10 +490,11 @@ macro_rules! part_call {
         $registry.function(
             $name,
             $doc,
-            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "filament"],
+            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "body_gap", "relief", "filament"],
             |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
-             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, filament: Option<Filament>| {
-                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, filament };
+             most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>,
+             body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>| {
+                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, body_gap, relief, filament };
                 wishes.apply($make?)
             },
         )
@@ -500,6 +524,9 @@ pub fn registry() -> Registry {
     gears::register(&mut all);
     editing::register(&mut all);
     repairs::register(&mut all);
+    sweeps::register(&mut all);
+    hulls::register(&mut all);
+    springs::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
     printing(&mut all);
@@ -512,13 +539,13 @@ fn values(all: &mut Registry) {
         "code",
         "which fault it is, for a `match` with cases such as `.NothingLeft`. One of the model's own is `.Refused`",
         ["fault"],
-        |fault: Raised| match &*fault.cause {
+        |fault: Raised| match fault.cause() {
             Cause::Step(fault) => WhichFault::Step(fault.code),
             Cause::Own(_) => WhichFault::Refused,
         },
     );
     all.function("reason", "what a fault says", ["fault"], |fault: Raised| {
-        fault.cause.to_string()
+        fault.cause().to_string()
     });
     all.function("polar", "the point at a distance from the origin, in a direction that turns counterclockwise from +x", ["radius", "angle"], bloodcad::polar);
     all.function(
@@ -526,13 +553,15 @@ fn values(all: &mut Registry) {
         "how far two points of a drawing are apart",
         ["from", "to"],
         |a: Point2, b: Point2| a.distance_to(b),
-    );
+    )
+    .in_order();
     all.function(
         "distance_to",
         "how far two points are apart",
         ["from", "to"],
         |a: Point3, b: Point3| a.distance_to(b),
-    );
+    )
+    .in_order();
 }
 
 fn drawings(all: &mut Registry) {
@@ -678,7 +707,8 @@ fn drawings(all: &mut Registry) {
         "the smallest distance to another drawing",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.distance_to(&other),
-    );
+    )
+    .in_order();
     all.function(
         "moved",
         "moves it in its plane",
@@ -714,19 +744,43 @@ fn drawings(all: &mut Registry) {
         "everything in either drawing",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.join(&other),
-    );
+    )
+    .in_order();
     all.function(
         "cut",
         "what is left without the other",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.cut(&other),
+    )
+    .in_order();
+    all.function(
+        "join_all",
+        "everything in any of the drawings, in one step, as in `join_all(for x in places { circle(radius: 2mm, at: (x, 0mm))? })?`. A list needs at least one",
+        ["drawings"],
+        |drawings: List<Drawing>| Drawing::join_all(&drawings.0),
+    );
+    all.function(
+        "join_all",
+        "it with all of the others, in one step",
+        ["drawing", "others"],
+        |drawing: Drawing, mut others: List<Drawing>| {
+            others.0.insert(0, drawing);
+            Drawing::join_all(&others.0)
+        },
+    );
+    all.function(
+        "cut_all",
+        "what is left without any of the others, in one step. A loop takes many holes with `with_holes`",
+        ["drawing", "others"],
+        |drawing: Drawing, others: List<Drawing>| drawing.cut_all(&others.0),
     );
     all.function(
         "common",
         "everything that is in both",
         ["drawing", "other"],
         |drawing: Drawing, other: Drawing| drawing.common(&other),
-    );
+    )
+    .in_order();
     all.function(
         "offset",
         "moves all edges outward, or inward by a negative distance",
@@ -763,6 +817,22 @@ fn drawings(all: &mut Registry) {
             )
         },
     );
+}
+
+/// The one character of a text
+fn only_character(text: &str) -> Result<char> {
+    let mut all = text.chars();
+    match (all.next(), all.next()) {
+        (Some(only), None) => Ok(only),
+        _ => Err(Fault::new(
+            FaultCode::BadCount,
+            "character",
+            format!(
+                "a text of one character is needed, and this has {}",
+                text.chars().count()
+            ),
+        )),
+    }
 }
 
 fn text(all: &mut Registry) {
@@ -827,6 +897,12 @@ fn text(all: &mut Registry) {
         },
     );
     all.function(
+        "has",
+        "whether the font has a letter for a character, which is a text of one",
+        ["font", "character"],
+        |font: Font, character: String| font.has(only_character(&character)?),
+    );
+    all.function(
         "capital_height",
         "how tall flat capitals such as H are at a size",
         ["font", "size"],
@@ -881,13 +957,15 @@ fn solids(all: &mut Registry) {
         "everything in either solid",
         ["solid", "other"],
         |solid: Solid, other: Solid| solid.join(&other),
-    );
+    )
+    .in_order();
     all.function(
         "cut",
         "what is left without the other",
         ["solid", "other"],
         |solid: Solid, other: Solid| solid.cut(&other),
-    );
+    )
+    .in_order();
     all.function(
         "join_all",
         "everything in any of the solids, in one step. A list needs at least one",
@@ -909,7 +987,8 @@ fn solids(all: &mut Registry) {
         "everything that is in both",
         ["solid", "other"],
         |solid: Solid, other: Solid| solid.common(&other),
-    );
+    )
+    .in_order();
     all.function(
         "moved",
         "moves it by three lengths, or as a `turn`, `mirror` or `stretch` says",
@@ -1017,6 +1096,25 @@ fn places(all: &mut Registry) {
         "the angle between two directions, from 0deg to 180deg",
         ["direction", "other"],
         |direction: Direction, other: Direction| direction.angle_to(other),
+    )
+    .in_order();
+    all.function(
+        "x",
+        "how much of it goes to the right, from -1 to 1. The squares of its three shares add up to 1",
+        ["direction"],
+        |direction: Direction| direction.x(),
+    );
+    all.function(
+        "y",
+        "how much of it goes to the back, from -1 to 1",
+        ["direction"],
+        |direction: Direction| direction.y(),
+    );
+    all.function(
+        "z",
+        "how much of it goes up, from -1 to 1",
+        ["direction"],
+        |direction: Direction| direction.z(),
     );
     all.function(
         "direction",
@@ -1173,19 +1271,22 @@ macro_rules! combined_conditions {
             concat!($word, " that do not fit the other description"),
             ["finder", "other"],
             |own: $finder, other: $finder| own.with(other, |own, other| own.not(other)),
-        );
+        )
+        .in_order();
         $all.function(
             "and",
             concat!($word, " that fit both descriptions"),
             ["finder", "other"],
             |own: $finder, other: $finder| own.with(other, |own, other| own.and(other)),
-        );
+        )
+        .in_order();
         $all.function(
             "or",
             concat!($word, " that fit this description or the other one"),
             ["finder", "other"],
             |own: $finder, other: $finder| own.with(other, |own, other| own.or(other)),
-        );
+        )
+        .in_order();
     };
 }
 
@@ -1538,7 +1639,8 @@ fn parts_of_solids(all: &mut Registry) {
         "whether both are the same face of equal solids",
         ["face", "other"],
         |face: Face, other: Face| face.is_same(&other),
-    );
+    )
+    .in_order();
     all.function(
         "shape",
         "the curve that it follows, for a `match` with cases such as `.Straight(along)`",
@@ -1576,14 +1678,16 @@ fn parts_of_solids(all: &mut Registry) {
         "whether both are the same edge of equal solids",
         ["edge", "other"],
         |edge: Edge, other: Edge| edge.is_same(&other),
-    );
+    )
+    .in_order();
     all.function("at", "its place", ["corner"], |corner: Corner| corner.at());
     all.function(
         "is_same",
         "whether both are the same corner of equal solids",
         ["corner", "other"],
         |corner: Corner, other: Corner| corner.is_same(&other),
-    );
+    )
+    .in_order();
 }
 
 fn printing(all: &mut Registry) {
@@ -1633,6 +1737,12 @@ fn printing(all: &mut Registry) {
         "the height of the first layer",
         ["printer"],
         |printer: Printer| printer.first_layer(),
+    );
+    all.function(
+        "first_layer_spread",
+        "how much wider the first layer comes out on each side",
+        ["printer"],
+        |printer: Printer| printer.first_layer_spread(),
     );
     all.function(
         "pieces_for",
@@ -1697,6 +1807,13 @@ fn printing(all: &mut Registry) {
     all.case::<Brim, _, _>("Auto", "as the slicer sees fit", [], || Brim::Auto);
     all.case::<Brim, _, _>("Width", "so wide", ["width"], Brim::Width);
     all.case::<Brim, _, _>("Off", "none", [], || Brim::Off);
+    all.case::<Relief, _, _>(
+        "ByPrinter",
+        "as much as the first layer of the printer spreads",
+        [],
+        || Relief::ByPrinter,
+    );
+    all.case::<Relief, _, _>("By", "so much on each side", ["width"], Relief::By);
 
     all.function(
         "rgb",
@@ -1751,60 +1868,76 @@ fn designs(all: &mut Registry) {
         |name: String, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
     );
 
-    all.function("clearance", "a gap between two parts: a class, or a length above 0.02mm, as parts that touch would pass below. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| {
+    all.function("clearance", "a gap between two parts: a class, or a length above 0.02mm, as parts that touch would pass below. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| -> Result<About<PartFit>> {
         let fit = PartFit::clearance(&first, &second, gap.parse()?)?;
         let fit = pulled.map_or(Ok(fit.clone()), |by| fit.pulled(by))?;
         let fit = match within {
             Some(within) => fit.within(clearance(within)?)?,
             None => fit,
         };
-        if round_hole == Some(true) { fit.in_round_hole() } else { Ok(fit) }
-    });
+        let fit = if round_hole == Some(true) { fit.in_round_hole()? } else { fit };
+        Ok(About::new(fit, [&first, &second]))
+    })
+    .in_order();
     all.function(
         "fit_of",
         "what a class of fit asks for, for a class that is an input: `press` for `.Press`, and a clearance with the second part `pulled` before the gap is measured for any other",
         ["first", "second", "class", "!pulled"],
         |first: Part, second: Part, class: Fit, pulled: Point3| {
-            PartFit::of_class(&first, &second, class, pulled)
+            let fit = PartFit::of_class(&first, &second, class, pulled);
+            fit.map(|fit| About::new(fit, [&first, &second]))
         },
-    );
+    )
+    .in_order();
     all.function(
         "press",
         "parts that go together with force",
         ["first", "second"],
-        |first: Part, second: Part| PartFit::press(&first, &second),
-    );
+        |first: Part, second: Part| {
+            PartFit::press(&first, &second).map(|fit| About::new(fit, [&first, &second]))
+        },
+    )
+    .in_order();
     all.function(
         "rests_on",
         "the first part lies on the second one",
         ["upper", "lower"],
-        |upper: Part, lower: Part| PartFit::rests_on(&upper, &lower),
-    );
+        |upper: Part, lower: Part| {
+            PartFit::rests_on(&upper, &lower).map(|fit| About::new(fit, [&upper, &lower]))
+        },
+    )
+    .in_order();
     all.function(
         "volume_at_most",
         "the part has at most this much material",
         ["part", "limit"],
-        |part: Part, limit: Volume| Requirement::volume_at_most(&part, limit),
+        |part: Part, limit: Volume| {
+            Requirement::volume_at_most(&part, limit).map(|own| About::new(own, [&part]))
+        },
     );
     all.function(
         "volume_at_least",
         "the part has at least this much material",
         ["part", "limit"],
-        |part: Part, limit: Volume| Requirement::volume_at_least(&part, limit),
+        |part: Part, limit: Volume| {
+            Requirement::volume_at_least(&part, limit).map(|own| About::new(own, [&part]))
+        },
     );
     all.function(
         "mass_at_most",
         "the part weighs at most this much, printed without hollows",
         ["part", "limit", "density"],
         |part: Part, limit: Mass, density: Density| {
-            Requirement::mass_at_most(&part, limit, density)
+            Requirement::mass_at_most(&part, limit, density).map(|own| About::new(own, [&part]))
         },
     );
     all.function(
         "fits_in",
         "the part as modeled is no larger than this along x, y and z",
         ["part", "size"],
-        |part: Part, size: Point3| Requirement::fits_in(&part, size),
+        |part: Part, size: Point3| {
+            Requirement::fits_in(&part, size).map(|own| About::new(own, [&part]))
+        },
     );
     all.function(
         "design",
@@ -1812,14 +1945,9 @@ fn designs(all: &mut Registry) {
         ["printer", "parts", "fits", "requirements"],
         |printer: Printer,
          parts: List<Part>,
-         fits: Option<List<PartFit>>,
-         requirements: Option<List<Requirement>>| {
-            Design::new(
-                &printer,
-                parts.0,
-                fits.map(|own| own.0).unwrap_or_default(),
-                requirements.map(|own| own.0).unwrap_or_default(),
-            )
+         fits: Option<List<Asked<PartFit>>>,
+         requirements: Option<List<Asked<Requirement>>>| {
+            Design::new(&printer, parts.0, asks(fits), asks(requirements))
         },
     )
     .with_printer();

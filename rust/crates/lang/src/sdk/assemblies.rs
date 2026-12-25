@@ -5,7 +5,7 @@ use bloodcad::{
 };
 
 use super::Describe;
-use crate::host::{List, Opaque, Registry};
+use crate::host::{List, Registry};
 
 /// A part or a group of an assembly, by its name
 #[derive(Clone, Debug)]
@@ -61,13 +61,6 @@ impl Describe for Mate {
         format!("{self:?}")
     }
 }
-
-impl Opaque for Member {}
-impl Opaque for MemberPair {}
-impl Opaque for Assembly {}
-impl Opaque for Mated {}
-impl Opaque for Seat {}
-impl Opaque for Mate {}
 
 pub(super) fn register(all: &mut Registry) {
     groups(all);
@@ -134,7 +127,8 @@ fn groups(all: &mut Registry) {
         "two parts, by themselves or by their names",
         ["first", "second"],
         |first: Member, second: Member| MemberPair([first, second]),
-    );
+    )
+    .in_order();
     all.widening(|part: Part| Member(part.name().to_string()));
     all.widening(|name: String| Member(name));
 

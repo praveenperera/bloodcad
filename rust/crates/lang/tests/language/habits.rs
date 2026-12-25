@@ -174,7 +174,6 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
         ),
         ("face.normal()", "face.outward()"),
         ("a.cylinder()", "write `solid.faces(faces().cylinder(..))?`"),
-        ("drawing.cut_all([outline])", "`outline.with_holes(loops)?`"),
         (
             "direction(toward: (1, 0, 0.5))",
             "`direction(toward: (1mm, 0mm, 1mm))?`",
@@ -193,7 +192,6 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
             "`.to_solid()?`",
         ),
         ("patch(path)", "`path.on(GROUND)?`"),
-        ("drawing.join_all([outline])", "{ all.join(other)? }`"),
         ("outline.filled()", "leave `.filled()` out"),
         ("a.convex()", "write `solid.edges(edges().convex(..))?`"),
         (
@@ -665,7 +663,7 @@ fn a_name_whose_value_cannot_be_read_says_nothing_more() {
 #[test]
 fn a_short_name_is_not_taken_for_another_word() {
     // each is two letters away from a call, and none of them was meant
-    for call in ["hull(1mm)", "knob(1mm)", "a.hull()"] {
+    for call in ["husk(1mm)", "knob(1mm)", "a.husk()"] {
         let told = errors(&format!("dbg({call})"));
         let [(Code::UnknownCall, hint)] = &told[..] else {
             panic!("`{call}` gives one unknown call: {told:?}");
@@ -723,11 +721,6 @@ fn a_list_in_a_list_a_way_in_numbers_and_a_corner_say_what_to_write() {
             "write `center:`",
         ),
         (
-            "let disks = for x in [0mm, 9mm] { circle(radius: 2mm, at: (x, 0mm))? }
-    dbg(join_all(disks)?.area())",
-            "for other in list with all = list[0].drawing()",
-        ),
-        (
             "let one = circle(radius: 2mm)?
     dbg(for x in [1mm, 2mm] with all = one { all.join(circle(radius: x)?)? })",
             "start with `one.drawing()`",
@@ -747,4 +740,54 @@ fn a_case_behind_an_unknown_value_says_nothing_of_its_own() {
     let told = errors("dbg(square(2mm)?.fit(.Diamond, true))");
     let codes: Vec<Code> = told.iter().map(|(code, _)| *code).collect();
     assert_eq!(codes, [Code::UnknownCall], "{told:?}");
+}
+
+#[test]
+fn a_function_that_hides_a_call_of_the_language_is_told_as_the_cause() {
+    let told = |function: &str, line: &str| {
+        let text =
+            model(line).replace("fn f(x: Length)", &format!("{function}\n\nfn f(x: Length)"));
+        let source = Source::new("example.bcad", text);
+        let checked = check_only(&source);
+        let mut errors = checked.problems.iter();
+        let error = errors
+            .find(|own| own.severity == Severity::Error)
+            .expect("the call is refused");
+        assert!(errors.all(|own| own.severity != Severity::Error), "{line}");
+        assert_eq!(source.slice(error.notes[0].span), "size", "{line}");
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("for the `size` of the language, give the function of the model another name"),
+            "{line}"
+        );
+        (error.code.text(), source.slice(error.span).to_string())
+    };
+    for (function, line) in [
+        (
+            "fn size() -> Length { 1mm }",
+            "dbg((a.bounds().size(), size()))",
+        ),
+        (
+            "fn size(x: Length) -> Length { x }",
+            "dbg((a.bounds().size(), size(1mm)))",
+        ),
+        (
+            "fn size() -> Length { 1mm }",
+            "dbg((a.bounds().size, size()))",
+        ),
+    ] {
+        assert_eq!(told(function, line), ("type_mismatch", "a.bounds()".into()));
+    }
+
+    // without a dot, the names tell which one was meant
+    let text = model("dbg(sphere(radius: 1mm, center: place)?)").replace(
+        "fn f(x: Length)",
+        "fn sphere(wide: Length) -> Result<Text> { \"{wide}\" }\n\nfn f(x: Length)",
+    );
+    let found = errors_of(text);
+    assert_eq!(found.len(), 2, "one for each call of `sphere`: {found:?}");
+    for (code, hint) in found {
+        assert_eq!(code.text(), "unknown_argument");
+        assert!(hint.contains("another name"), "{hint}");
+    }
 }

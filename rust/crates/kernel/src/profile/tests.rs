@@ -43,24 +43,34 @@ fn strips_thinner_than_the_chord_get_enough_facets() {
     let half = (4.0f64 - 1.996 * 1.996).sqrt();
     let mut path = Path::start(v2(half, 1.996)).unwrap();
     path.arc_through(v2(0.0, 2.0), v2(-half, 1.996)).unwrap();
-    let cap = Profile::new(path.close().unwrap()).unwrap();
+    let drawn = Profile::new(path.close().unwrap()).unwrap();
+    // the same, cut out of the circle by a square that ends at that line
+    let disc = Drawing::from(Profile::new(circle(2.0)).unwrap());
+    let square = Loop::rectangle(10.0, 10.0, RectanglePosition::Center(v2(0.0, -3.004)));
+    let square = Drawing::from(Profile::new(square.unwrap()).unwrap());
+    let left = disc.cut(&square).unwrap();
+    assert_eq!(left.profiles().len(), 1);
     let area = 4.0 * asin(half / 2.0) - 1.996 * half;
-    assert!((cap.area() - area).abs() < 1e-9);
     assert!((area - 0.004 * half * 4.0 / 3.0).abs() < 1e-5);
-    // the facets only have to stay within 0.01 mm
-    let part = extrude(&cap, 1.0, Tolerance::STANDARD).unwrap();
-    assert_eq!(part.self_crossing().unwrap(), None);
-    assert!(part.volume() > 0.7 * area && part.volume() < area);
-    // two profiles with 0.003 mm between them, where facets that turn by 8 degrees reach across
-    let ring = Profile::with_holes(circle(5.0), vec![circle(4.0)]).unwrap();
-    let inner = Profile::new(turned_circle(3.997, 3.0)).unwrap();
-    let both = Drawing::checked(vec![ring, inner]).unwrap();
-    let (wanted, off) = (both.area(), 0.01 * both.edge_length());
-    let tight = raised(both);
-    // each body gets its facets on its own, so these two can still cross. Only the file is sure to
-    // refuse that
-    assert_eq!(tight.shell_count(), 2);
-    assert!((tight.volume() - wanted).abs() < off);
+    for cap in [&drawn, &left.profiles()[0]] {
+        assert!((cap.area() - area).abs() < 1e-9);
+        // the facets only have to stay within 0.01 mm
+        let part = extrude(cap, 1.0, Tolerance::STANDARD).unwrap();
+        assert_eq!(part.self_crossing().unwrap(), None);
+        assert!(part.volume() > 0.7 * area && part.volume() < area);
+    }
+    // two profiles with 0.003 mm and less between them, where facets that turn by 8 degrees reach
+    // across. The facets of both get finer until they stay apart
+    for gap in [0.003, 0.001, 0.0001] {
+        let ring = Profile::with_holes(circle(5.0), vec![circle(4.0)]).unwrap();
+        let inner = Profile::new(turned_circle(4.0 - gap, 3.0)).unwrap();
+        let both = Drawing::checked(vec![ring, inner]).unwrap();
+        let (wanted, off) = (both.area(), 0.01 * both.edge_length());
+        let tight = raised(both);
+        assert_eq!(tight.shell_count(), 2);
+        assert_eq!(tight.self_crossing().unwrap(), None, "{gap}");
+        assert!((tight.volume() - wanted).abs() < off);
+    }
     // real crossings are still found
     let out = aside(&circle(1.0), 1.0001);
     assert_eq!(

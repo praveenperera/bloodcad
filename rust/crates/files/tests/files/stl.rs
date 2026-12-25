@@ -2,7 +2,7 @@ use bloodcad_files::{
     FilePlace, FileUnit, ImportError, ImportErrorKind, PartName, read_stl, read_stl_facets,
     write_stl_text,
 };
-use bloodcad_kernel::{FileMesh, Mesh, ORIGIN, ShapeErrorKind, Solid, v3};
+use bloodcad_kernel::{FileError, FileMesh, Mesh, ORIGIN, ShapeErrorKind, Solid, v3};
 
 use super::support::{assert_near, cube, on_line, plate, rod, stood};
 
@@ -210,6 +210,19 @@ fn a_file_may_hold_solids_that_overlap() {
         assert_near(volumes[0], 8.0, 1e-5);
         assert_near(volumes[1], 8.0, 1e-5);
     }
+}
+
+#[test]
+fn text_is_refused_where_the_binary_form_is() {
+    // two cubes that share an edge
+    let touching = [cube(2.0, 0.0, 0.0, 0.0), cube(2.0, 2.0, 2.0, 0.0)];
+    let refused = |solids: &[Solid]| {
+        let text = write_stl_text(solids, &PartName::default()).unwrap_err();
+        assert_eq!(FileMesh::new(solids).unwrap_err(), text);
+        text
+    };
+    assert_eq!(refused(&touching), FileError::TouchingSurfaces);
+    assert_eq!(refused(&[]), FileError::Empty);
 }
 
 #[test]

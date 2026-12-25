@@ -32,7 +32,20 @@ it does not know of files that no export has named. Only a changed picture just 
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
 The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
-[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot.
+[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot. A loft makes the
+[funnel](../models/funnel.bcad), and the [screw](../models/screw.bcad) turns in its nut.
+
+| Model | It shows |
+| --- | --- |
+| [bracket](../models/bracket.bcad) | an outline with an arc, holes with a countersink, and a bevel along one edge |
+| [crank](../models/crank.bcad) | parts that turn and slide on each other, and the gaps between them |
+| [duct](../models/duct.bcad) | a sweep from a round outline to a flat one, and a fault in words of its own |
+| [handle](../models/handle.bcad) | a grip through ovals with a round end |
+| [knob](../models/knob.bcad) | a grip and letters around a round part, and a check that a nozzle can draw them |
+| [label](../models/label.bcad) | a sign that grows with its text, raised and engraved |
+| [measure](../models/measure.bcad) | an STL file as an input, and what its faces are |
+| [sensorbox](../models/sensorbox.bcad) | a tray with posts, vents and raised letters on its floor |
+| [vase](../models/vase.bcad) | a turned part with a hollow, and a picture from a formula all the way around |
 
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
@@ -94,11 +107,15 @@ from the folder of the model. A path that the caller gives goes from where the c
 
 ## Values and types
 
-- `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`)
+- `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`).
+  A literal and a size of the caller are the nearest number to what they say, so `3in == 76.2mm`. Only `rad` can be off in its last digits
 - Quantities: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Time`, `Temperature`, `Force`, `Pressure`, `Density`, `Torque`. A product or
-  a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`
+  a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`.
+  No power goes past 12, up or down, and no step on the way to a result may either. So with `a: Length^12`, `a * 1mm / 1mm` is refused
+  and `a * (1mm / 1mm)` is not. `*` and `/` of up to four quantities with a name never get there, and a power can, as `volume.cubed().squared()`
 - An `Angle` is no number. `turn.radians()` makes one, and `sin(turn)` takes the angle itself
 - `Int` fits where a `Number` is expected. `/` always gives a `Number`, so `i / 7` is exact. `a.div(b)` and `a % b` stay whole. A list fits where its elements do
+- `a % b` is at least 0 and below the size of `b`, so `-10deg % 360deg` is `350deg`. A zero has no sign, and `-0mm` is `0mm`
 - A bare `0` fits every quantity, since zero of any unit is the same. As a factor it is a plain number like any
   other: `0 * 5mm` is a `Length`. A name for it fits none: `let x = 0` is an `Int`
 - `(x, y)` is a `Point2` and `(x, y, z)` a `Point3`, both of lengths. Points add, subtract and scale, and have `.x`, `.y`, `.z`
@@ -113,24 +130,29 @@ Types are written at the borders of functions and on inputs. Inside, they follow
 `f(x, more)` and `x.f(more)` are the same call. Arguments have names, as in `box(width: 20mm, depth: 10mm, height: 5mm, center: (0mm, 0mm, 0mm))`. A name can be left out for
 
 - the value before the dot, or the first argument of a function of your own
-- a variable that is named like the parameter: `circle(radius)`
-- a parameter whose type no other parameter of the call has: `drawing.extrude(5mm)`
+- a variable that is named like the parameter: `circle(radius)`. It goes there wherever it stands, so a value beside it needs its name where it could
+  be meant for the same parameter: with `let count = 2`, `div(7, count)` is refused, and `div(count: 7, by: count)` or `7.div(count)` is right
+- a value that only one parameter of the call could take: `drawing.extrude(5mm)`. An `Option<Length>` takes a length too, a `Number` a whole number,
+  a `Drawing` a `Loop`, and a bare `0` can be any quantity
+- the values of a few calls whose words say the order, as in `cut(plate, hole)`, `distance_to(a, b)` or `rgb(255, 80, 0)`
 
-So two lengths cannot be swapped without a word. The sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be
-meant as the diameter. `bloodcad calls circle` shows the names. The three parts of `rgb(255, 80, 0)` go in order. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
+So two lengths cannot be swapped without a word: in another order, the values give the same call, or an error that says which names to write. The
+sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be meant as the diameter. `bloodcad calls circle`
+shows the names. Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and cases are made the same way:
 `Hole(at: (0mm, 0mm), radius: 2mm)`, `.Countersink(radius: 3mm, angle: 90deg)`.
 
 ## Drawings and solids
 
 - `rectangle`, `circle`, `rounded_rectangle`, `regular(sides: 6, across: 7mm)?`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
   the origin, or around a point as in `circle(radius: 2mm, at: (9mm, 0mm))?`. Loops and drawings join and cut each other,
-  and `outline.with_holes(loops)?` takes many holes at once
+  and `outline.with_holes(loops)?` takes many holes at once. `join_all(drawings)?` and `drawing.cut_all(others)?` take a list of either in one step
 - `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
   upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a
   drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there
 - `half.revolve(around: Z, on: FRONT)?` makes a turned part from half of its section, with the distance from the axis as x and the height as y
 - `cylinder` and `cone` stand upright at a point. `cylinder_along(from: a, to: b, radius: 2mm)?` lies or leans, as for a hole from the side
-- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions
+- `at + Z * 5mm` is the point 5 mm above another, and `axis.at(5mm)` one along an axis. `way.angle_to(other)` is the angle between two directions,
+  and `way.x()`, `way.y()` and `way.z()` are its shares, from -1 to 1
 - `solid.moved((0mm, 0mm, 5mm))?` shifts, `solid.moved(turn(30deg, around: Z))?` turns, and `mirror(through: plane)` mirrors
 
 ## Steps that can fail
@@ -140,8 +162,29 @@ also when it has a name that nothing reads or lies in a list or record. The same
 that takes a `Result` and never looks at it, and for a field that no place of the model reads while it reads others beside it. That goes by
 the type: where the field is read from one value, nothing is said about another value of the same type whose field nobody reads. A name that
 begins with `_` says that a failure does not matter.
+
+To count is not to look. `len`, `is_empty`, `is_some` and `is_none` are refused for a list or an `Option` whose values can hold a failure, a fit
+or a requirement. Write `?` behind the steps first, as in `for one in all { one? }`, and count what that gives. In a `match`, a `_` that could take a failure is refused unless an arm before it names that
+failure: `Err(_) => ..` says that it is meant. What an arm leaves out, as in `Some => ..` or `.Slot(size, ..)`, counts as
+a `_` at the name of its case. A fit or a requirement cannot be left out either: `.Held(light: _light, ..)` gives it up.
+
+The checker promises that every name, field and parameter that can hold a failure is read in some line, by more than a count. It does not see
+whether that line runs: the `?` may stand in a branch that is not taken or in a loop without rounds, and `all[1]?` says nothing of a failed
+`all[0]`. So a run ends with a warning, `unanswered_failure`, for each place whose step failed and had no answer. The files are written all the same.
+An answer is a `?` that ends the run or whose function has a caller that answers, a `match` that comes to its `Err`, or a name with `_` in front.
+`dbg` is none. So no failure passes without a word.
+
+The same rules hold for a fit and a requirement, and for a list or a record with one in it: only a design that has it is checked for it. What the
+checker cannot see, such as one element of a list that is left out, ends the run with `lost_requirement`. So the design that `build` returns
+has every fit and requirement that the model made about its parts, each with all that it asks for: a loose limit does not stand for a strict one.
+A design that the model tried and replaced does not count, so what it asked for goes into the new one or is given up. A name with `_` in front
+gives up all fits and requirements in its value, however deep they lie, as a `let`, a parameter, a field or in a pattern. A `_` alone for all other
+cases of a `match` gives up nothing. A fit or a requirement about a part that is not in the design, as in a search over sizes, may stay behind.
+A part is known by its name and its solids there. So a requirement that was made before the solid changed is about another part, and the run does not
+tell that it stayed behind. Finish the part first, and ask for its limits then.
+
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
-that do not go together, and `return Err(fault("why"))` ends a function anywhere. A value that may be missing, an
+that do not go together, and `return Err(fault("why"))` ends a function early, as the last line of an `if`. A value that may be missing, an
 `Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a
 fault, `match` it:
 
@@ -247,10 +290,34 @@ fn build() -> Result<Design> {
   then a grid: `.solid` is the part, and `.way` says how far off it is
 - Round edges behind the hollow, or take rounds larger than the wall. A smaller round leaves a sharp edge inside
 
+## Sweeps, lofts and hulls
+
+- `drawing.sweep(path)?` moves a drawing along a `Wire`, with its origin on the path. `wire_bent(corners, radius: 12mm)?` bends a path like a
+  tube, and `wire_helix(radius: 8mm, pitch: 4mm, height: 20mm, around: Z)?` winds it. The y of the drawing points to `up` at the start, which is `Z`
+  if it is not named. `frame`, `twist: 90deg`, `size: .To(0.5)` and `wall: .Inside(1.2mm)` do more on the way
+- `sweep_between([drawing_at(0, square), drawing_at(1, round)], path)?` goes from one drawing to others
+- `loft([section(square, on: GROUND), section(round, on: high)])?` is the solid through drawings on planes. `course: .Smooth(1mm)` bends its walls,
+  and `end: tip` closes it in a point
+- `drawing.extrude_shaped(20mm, taper: 5deg)?` leans the walls of a prism, or turns it with `twist`. `extrude_beveled` takes the edges off both ends,
+  and `extrude_to(solid, into: 0.2mm)?` goes on until it meets another part
+- `part.punch(drawing, on: plane, depth: 18mm, draft: 5deg)?` is a hole whose walls lean. `part.draft(faces, angle: 2deg, neutral: GROUND)?` tilts walls
+  that are there, for a mold
+- `hull(solids)?` is the smallest solid without dents around others, and `a.grown_by(tool)?` what a tool covers while it moves through `a`
+- `pipe([pipe_arm(run, bore: 10mm), pipe_arm(branch, bore: 6mm)], wall: 1.5mm)?` has one open passage through all arms, and `rounded_pipe` rounds
+  where they meet
+- `part.halved(plane)?` gives both sides in `front` and `back`, and `wall.split_lap(..)?` cuts a wall so that a tongue joins it again
+
+## Threads and springs
+
+- `threaded_rod(diameter: 12mm, pitch: 1.75mm, length: 20mm, clearance: 0.4mm)?` stands on the origin. Cut `thread_cutter(..)` with the same sizes from
+  a part for its nut, and both fit. `thread_ridge(radius: 20mm, pitch: 4mm, height: 8mm)?` is the ridge alone, for a cap or a jar
+- `compression_spring(wire: 2mm, coil: 16mm, turns: 5, rise: .Length(40mm))?` gives a `Spring`, whose `solid()?` is the part. `free_length()` and
+  `solid_length()` tell how far it can go. `extension_spring` has loops, and `torsion_spring` two legs
+
 ## Changes of a finished part
 
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
-  enters, or as deep as `depth: 6mm`. `.Counterbore(4mm, 3mm)` is the step for a cap screw
+  enters, or as deep as `depth: 6mm`. `.Counterbore(radius: 4mm, depth: 3mm)` is the step for a cap screw
 - `part.pocket(face, drawing, depth: 3mm)?` and `part.boss(face, drawing, height: 6mm)?` put the origin of the drawing into the middle of the face
 - `part.push_faces(faces().facing(-Z), distance: 2mm)?` moves faces, and rounds, chamfers and countersinks beside them follow.
   `part.move_feature(hole, by: (5mm, 0mm, 0mm))?`, `part.resize_feature(hole, radius: 2.5mm)?` and
@@ -308,6 +375,9 @@ fn build() -> Result<Design> {
 - `solid.gripped(on: skin, length: 16mm)?` cuts grooves for a hand around a knob, `.Diamond(30deg)`, `.Straight` or `.Diagonal(angle)`.
   `raised_texture(map, on: skin, span: .Around(12), height)?` and `engraved_texture` lay a picture of heights on a face. The map is a
   `height_map(rows)` of numbers from 0 to 1, or a picture. The part is the `solid` of what they give
+- `path.on_skin(skin)?` and `outline.on_skin(skin)?` lay a line on a face as a `Wire`, for a `sweep` or a surface that starts there. A slanted
+  line on a cylinder becomes a screw line, and may go around several times
+- `skin.bend()` is the `bend` of a text that stays level around a cone, as in `font.draw(name, size: 6mm, bend: skin.bend())?`. Other faces have none
 - `solid.unrolled_at(at, up)?` gives the edge of a face as a flat `outline()`, and its `skin()` lays a changed one back
 - `solid.balance(1.24g/cm3)?` has the `mass()`, the `center()` and `inertia_around(axis)`, and `balance_of([a, b])?` takes two materials as one
 - `STANDARD_NOZZLE.check_drawing(drawing)?` refuses strokes and gaps that a printer leaves out. `check_relief(0.6mm, .Upright)?`, `check_grip(grip)?`
@@ -337,6 +407,9 @@ fn build() -> Result<Design> {
 - `surface_through(rows)?` goes through a grid of points, as in `for j in 0..4 { for i in 0..6 { (10mm * i, 10mm * j, height(i, j)) } }`.
   `surface_near(rows, within: 0.2mm)?` is for measured points, and `patch(ring, points: [top])?` closes a loop like a skin
 - `side.filled()?` is the solid inside, `side.with_thickness(1.6mm, .Back)?` a wall and `side.down_to(GROUND)?` a block. A bend that is too tight for the wall is refused
+- `surface.skin_at(along: 0.5, up: 0.5, height: 0mm)?` is a place on such a surface, and `surface.whole_skin(height: 0mm)?` one for all of it, with its `size()`.
+  `wall.raised_free_texture(map, on: place, span, height)?` and `engraved_free_texture` lay a picture of heights there. `height` of the place is where
+  the face lies in front of the surface: -1.6mm is the back of `.with_thickness(1.6mm, .Back)`. `skew()` of what they give tells how slanted the cells are
 - A `Wire` comes from a drawing with `outline.on(plane)`, or from `wire(points)?`, `wire_arc(from, through, to)?`, `wire_circle(radius, around: Z)?` and `wire_through(points)?`
 - `frame(bars, trim: above)?` joins a list of `bar(from, to, radius: 2mm)` into one solid, with a ball at each point where they end. Bars have to end at
   the very same point to meet
@@ -361,6 +434,8 @@ room: a printed pocket needs about 0.3 mm on every side.
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
 out, such as texts. A mesh that is open or passes through itself is refused, and nothing is repaired in silence.
 
+- A part of a mesh file has a `name()`, and tells its `color()` and its `material()` where the file gives them.
+  `triangle_count()` says how dense it is
 - `file.parts()[0].repaired()?` makes a sound solid of a broken mesh. `.solid` is the part, and `.report` says what was changed: `.told` in words,
   `.holes` and `.dropped` one by one. It closes holes up to 10 mm wide. `close_holes: 30mm` allows wider ones, and `cut_at: plane` cuts the
   ragged bottom of a scan flat and keeps what lies in front of the plane
@@ -416,10 +491,19 @@ Parts keep 5 mm between the boxes around them. Some can lie closer, such as fram
 the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
 when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `split` part have none in common.
 
+## How a part prints
+
+- `part("lid", lid, print: turn(180deg, around: X), brim: .Width(5mm))?` turns it on the bed and asks for a brim. `supports:` and limits such as
+  `most_overhang:` go there too. A `split` and a `part_of_bodies` take the same
+- `relief: .ByPrinter` narrows the first layer by what the printer spreads it, `printer.first_layer_spread()`, and `.By(0.2mm)` by so much. Fits,
+  contact and files are those of the narrower part, and a place without room for it is refused. Leave it out if the slicer does the same
+- Pieces that print in one part need `pieces: 2` and a gap. `body_gap:` is the least one, a class such as `.Loose` or a length. Without it
+  a sliding fit counts
+
 ## Text and long parts
 
 - `font.draw(text, size, align: .Center)?` gives a `Drawing` from an `input font: Font = "file.ttf"`. Let raised letters begin a little inside of
-  the part, and engraved ones end a little outside of its face
+  the part, and engraved ones end a little outside of its face. `font.has("é")?` tells whether it has a letter for a character
 - `split("rail", solid, seams: solid.seams(along: X, pieces: 3, joint)?)?` cuts a part that is longer than the bed. A `joint` is `.Pins()`,
   `.Dovetails(slide: Z)` or `.Flat`, and `printer.pieces_for(length, joint)` counts the pieces
 - `solid.cut_all(tools)?` and `join_all(solids)?` take a list in one step, which is faster for many small ones
@@ -431,18 +515,69 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - `for i in 0..7 { hole(i)? }` gives the list of its values. `for x in xs if x > 0mm { x }` leaves some out
 - Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
   gives the last `body`. A later `let` may use a name again
+- `_` alone throws a value away: it is no name, so nothing can read it. `_made` is a name like any other, which may be read or not, and
+  nobody is told if it is not
 - Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length
   needs its type: `let start: (Int, Length) = (0, 0mm)`
 - A function cannot call itself, also not through another one
-- `dbg(x)` prints a value with its line, and gives it back. A long value is cut and ends in ` ..`. A step that can fail still needs its `?`:
+- `dbg(x)` prints a value with its line, and gives it back. The line is cut after 400 bytes and the value after 4000, with ` ..` at the end. A step that can fail still needs its `?`:
   `dbg(circle(radius: 4mm)?)`
+
+## Rules in detail
+
+Numbers
+
+- From loose to tight: `||`, `&&`, comparisons, `+ -`, `* / %`, then `-` and `!` in front, then `.name`, calls, `[]` and `?`. So `-7.div(2)` is
+  `-(7.div(2))`. `&&` and `||` look at their right side only where the left one does not decide
+- The rest of `%` is never negative, and `div` goes with it: `(-7).div(2)` is -4 and `-7 % 2` is 1. `round` goes away from zero from the middle:
+  `2.5.round()` is 3 and `(-2.5).round()` is -3
+- `abs`, `min`, `max`, `clamp` and `sum` keep an `Int`. `sqrt`, `squared`, `cubed` and `hypot` give a `Number`. An `Int` goes to 2^53 on both sides, and
+  one beyond it ends the run with `whole_too_large`. `_` may stand between its digits: `10_000`
+- A division by zero, the root of a negative number and `tan(90deg)` end the run with `not_finite`. `clamp` ends it with `nothing_between` where `low` is
+  above `high`
+- Angles are kept in degrees, and `x rad` is `x * 180 / pi` of them
+- A bare `0` also fits every quantity as the value of a bracket, a block, an `if` or an element of a list. After any step it is a plain number: `-0`,
+  `0 + 0` and `max(0, 0)`
+- A `List<Int>` fits a `List<Number>`. A named `Option`, tuple or `Result` of `Int` does not fit one of `Number`, so write its type where it is made
+- The first element of a list, and the first branch of an `if` or `match`, says what the others are taken for. An `Int` that is all of it becomes a
+  `Number` beside one, and a bare `None`, `[]` or `Err(..)` waits for the others. So `[1, 1.5]` and `[(1.5, 2), (1, 2)]` are right,
+  `[(1, 2), (1.5, 2)]` is refused at `1.5`, and `[(1, None), (1, Some(2))]` at `None`
+- `==` compares numbers, quantities, `Bool`, `Text`, and enums whose cases hold no values
+- `dbg` and texts show a number with six places after its point at most, and calculate with all of them: `0.1 + 0.2` shows as `0.3`, but is not
+  equal to it, and `0.0000001` shows as `0`. Print `x * 1000000` to see more
+
+Order and names
+
+- Values outside of functions run once, before `build`, in the order of the file, and one that reads another runs after it. `let (a, b) = ..` stands
+  only in a function
+- Arguments run in the order of the parameters. The other value of `or` and the reasons of `ok_or` and `ensure` run only where they are needed
+- A value and a function may have the same name, as a call always means the function. `printer` is taken
+- A function of the model goes before a call of the language with the same name: with a `fn size` of your own, `bounds.size()` means yours
+- The default and the range of an input may do arithmetic and call functions, and `dbg` is an error in them
+- On the command line, the case of an enum goes with or without its dot, in letters of any size: `mouth=plain`
+- `printer.hole(4mm)` is 4 mm and the hole allowance of the profile, which is 0.2 mm where nobody measured it
+
+Ends and patterns
+
+- `return x` stands at the end of a function, or of an `if`, a block or an arm that is itself such an end. An `if` without `else` that ends in
+  `return x` may also stand before that end: `if a > 1 { return 2 }`, and what follows is for all others. Inside of a loop or of another `if` in the
+  middle of a function only `return Err(..)` does so. In an arm, `return x` needs braces. It is no value: `let a = return Err(..)` is refused
+- A place outside of a list, `sizes[9]`, is no fault: it ends the run with `bad_index`. `first()` and `last()` give an `Option`
+- A line ends a statement, unless the next one begins with `.` or a sign that needs a left side. `(` and `[` at the start of a line begin a new
+  statement
+- Lines and arms of a `match` may also end in `;`
+- A case that holds one value can leave out its name: `enum Way { By(Length) }`. The value is called `value` then, as in `.By(value: a)`
+- A pattern holds whole numbers, texts, `true`, `false`, cases and names, and no quantity, tuple, range or condition
+- What nothing reads is an error in the case of an enum as in the field of a record, where it can hold a failure, a fit or a requirement
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit. A number
-that grows past what a computer can hold stops it too. A type holds at most 100 values, counted all the way down
-through tuples and records, with a list as one more than what one element has, and a `match` is refused
-when its cases are too many to look through. The clock, the network
+A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
+`too_many_steps`, `list_too_long` or `text_too_long`. A second name for a large value, or a list that holds it 300 times, takes no more memory than the
+value itself. A type holds at most 100 values, counted all the way down, at most 32 levels deep. A tuple, a record
+and a list count as one more than what they hold, an enum as one more than
+its largest case holds. Functions call each other at most 50 deep, and brackets, blocks and calls lie in each other about 80 deep,
+where a block counts twice. A `match` is refused when its cases are too many to look through. The clock, the network
 and chance cannot be reached. A model reads only the files that its inputs name.
 
 ## Errors
