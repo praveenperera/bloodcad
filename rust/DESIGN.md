@@ -129,6 +129,9 @@ Inputs (declared sizes with ranges) + Printer
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and
   no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
   built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
+- The part of a link after `#` chooses what `viewer.html` shows. It stands for a whole state and not for a change of one, so the same
+  link always shows the same. The page leaves out what it cannot read, as a link may be older or newer than the page. How far
+  parts move apart is worked out once, in `view::explode_steps`, and not again in the script
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

@@ -22,6 +22,7 @@
 mod camera;
 mod crowd;
 mod error;
+mod explode;
 mod font;
 mod ink;
 mod layer;
@@ -39,6 +40,7 @@ mod words;
 
 pub use camera::{Cut, View};
 pub use error::{MeshError, SheetError};
+pub use explode::explode_steps;
 pub use mesh::{MOST_TRIANGLES, Mesh};
 pub use overlap::{LEAST_OVERLAP, Overlap};
 pub use pane::Pane;

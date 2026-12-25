@@ -471,7 +471,7 @@ input[type="range"]::-moz-range-thumb {
       color: p.color,
       size: p.size,
       assembledBounds: p.assembledBounds || DATA.assembledBounds,
-      assembledCenter: p.assembledCenter,
+      explode: p.explode,
       assembledMat: new Float32Array(p.assembledMat),
       plate: p.plate,
       plateMat: p.plateMat ? new Float32Array(p.plateMat) : null,
@@ -568,23 +568,6 @@ input[type="range"]::-moz-range-thumb {
     }
   }, false);
 
-  // Compute explode directions from assembled bounds center
-  var aB = DATA.assembledBounds;
-  var aCenter = [(aB[0] + aB[3]) * 0.5, (aB[1] + aB[4]) * 0.5, (aB[2] + aB[5]) * 0.5];
-  var aDiag = Math.hypot(aB[3] - aB[0], aB[4] - aB[1], aB[5] - aB[2]) || 10;
-  var explodeDirs = gpuParts.map(function (p, idx) {
-    var dx = p.assembledCenter[0] - aCenter[0];
-    var dy = p.assembledCenter[1] - aCenter[1];
-    var dz = p.assembledCenter[2] - aCenter[2];
-    var len = Math.hypot(dx, dy, dz);
-    if (len < 1e-3) {
-      var ang = (idx / Math.max(gpuParts.length, 1)) * Math.PI * 2;
-      return [Math.cos(ang) * aDiag * 0.35, Math.sin(ang) * aDiag * 0.35, (idx % 2 ? 1 : -1) * aDiag * 0.15];
-    }
-    var scale = 1.2 + (aDiag * 0.25) / len;
-    return [dx * scale, dy * scale, dz * scale];
-  });
-
   // Index existing plates by number (supports sparse or large plate numbers without empty gaps)
   var plateList = Array.isArray(DATA.plates) ? DATA.plates : [];
   var plateByNumber = {};
@@ -594,6 +577,7 @@ input[type="range"]::-moz-range-thumb {
 
   // Camera math (Z-up)
   var FOV = 40 * Math.PI / 180;
+  var ISO_YAW = 0.62, ISO_PITCH = 0.46;
 
   // Application state
   var state = {
@@ -604,8 +588,8 @@ input[type="range"]::-moz-range-thumb {
     cutAxis: 1,
     cutFrac: 0.5,
     cutFlip: true,
-    yaw: 0.62,
-    pitch: 0.46,
+    yaw: ISO_YAW,
+    pitch: ISO_PITCH,
     dist: 100,
     target: [0, 0, 0],
     dark: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches,
@@ -632,7 +616,7 @@ input[type="range"]::-moz-range-thumb {
 
   function explodeOffset(idx) {
     if (state.mode !== "assembled" || state.explode <= 0 || !isMultiPart) return [0, 0, 0];
-    var d = explodeDirs[idx];
+    var d = gpuParts[idx].explode;
     return [d[0] * state.explode, d[1] * state.explode, d[2] * state.explode];
   }
 
@@ -661,8 +645,16 @@ input[type="range"]::-moz-range-thumb {
     return (lo - pad) + ((hi - lo) + pad * 2) * state.cutFrac;
   }
 
+  function cutFraction(b, pos) {
+    var lo = b[state.cutAxis], hi = b[state.cutAxis + 3];
+    var pad = Math.max((hi - lo) * 0.002, 0.05);
+    return Math.max(0, Math.min(1, (pos - lo + pad) / (hi - lo + pad * 2)));
+  }
+
+  // The cut takes away what is nearer to the viewer. Seen edge-on, it takes +X, -Y or +Z as in the pictures
   function defaultCutFlipForAxis(axis) {
-    return cameraBasis().back[axis] < 0;
+    var toward = cameraBasis().back[axis];
+    return Math.abs(toward) < 1e-9 ? axis === 1 : toward < 0;
   }
 
   function fitDistance(r) {
@@ -684,9 +676,62 @@ input[type="range"]::-moz-range-thumb {
     var sx = b[3] - b[0], sy = b[4] - b[1], sz = b[5] - b[2];
     var r = Math.hypot(sx, sy, sz) * 0.5 || 10;
     state.target = [cx, cy, cz];
-    state.yaw = 0.62;
-    state.pitch = 0.46;
+    state.yaw = ISO_YAW;
+    state.pitch = ISO_PITCH;
     state.dist = fitDistance(r);
+    state.dirty = true;
+  }
+
+  // Deep links such as #view=front&cut=z:12&explode=0.4&hide=lid,pin
+  var HASH_VIEWS = {
+    front: [0, 0], right: [Math.PI / 2, 0], back: [Math.PI, 0], left: [-Math.PI / 2, 0],
+    top: [0, Math.PI / 2], bottom: [0, -Math.PI / 2], iso: [ISO_YAW, ISO_PITCH]
+  };
+
+  // What a link asks for. Unknown keys and values that cannot be read are left out
+  function parseHash(hash) {
+    var out = {};
+    String(hash || "").replace(/^#/, "").split("&").forEach(function (pair) {
+      var at = pair.indexOf("=");
+      if (at < 1) return;
+      var key = pair.slice(0, at).toLowerCase(), raw = pair.slice(at + 1), text;
+      try { text = decodeURIComponent(raw).trim(); } catch (e) { return; }
+      if (key === "view" && /^(front|back|left|right|top|bottom|iso)$/i.test(text)) {
+        out.view = text.toLowerCase();
+      } else if (key === "cut") {
+        var cut = /^([xyz]):([+-]?(?:\d+\.?\d*|\.\d+))(?:mm)?$/i.exec(text);
+        if (cut) out.cut = { axis: "xyz".indexOf(cut[1].toLowerCase()), at: Number(cut[2]) };
+      } else if (key === "explode" && /^(?:\d+\.?\d*|\.\d+)$/.test(text)) {
+        out.explode = Math.min(1, Number(text));
+      } else if (key === "hide") {
+        // names are split before they are decoded, so %2C is a comma inside of one
+        out.hide = raw.split(",").map(function (n) { return decodeURIComponent(n).trim(); }).filter(Boolean);
+      }
+    });
+    return out;
+  }
+
+  // Shows exactly what the link says, on the assembled object. A link without any known key changes nothing
+  function applyHash() {
+    var want = parseHash(window.location.hash);
+    if (Object.keys(want).length === 0) return;
+    state.mode = "assembled";
+    state.explode = isMultiPart ? want.explode || 0 : 0;
+    explodeRange.value = String(Math.round(state.explode * 100));
+    explodeVal.textContent = explodeRange.value + "%";
+    resetCamera();
+    var angles = HASH_VIEWS[want.view || "iso"];
+    state.yaw = angles[0];
+    state.pitch = angles[1];
+    state.cutOn = Boolean(want.cut);
+    if (want.cut) {
+      state.cutAxis = want.cut.axis;
+      state.cutFrac = cutFraction(activeCutBounds(), want.cut.at);
+      state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
+      cutRange.value = String(Math.round(state.cutFrac * 1000));
+    }
+    gpuParts.forEach(function (p) { p.visible = (want.hide || []).indexOf(p.name) < 0; });
+    updateModeUI();
     state.dirty = true;
   }
 
@@ -923,20 +968,10 @@ input[type="range"]::-moz-range-thumb {
       state.target[1] - state.dist * cp * cy,
       state.target[2] + state.dist * sp
     ];
-    var zx = eye[0] - state.target[0];
-    var zy = eye[1] - state.target[1];
-    var zz = eye[2] - state.target[2];
-    var zl = Math.hypot(zx, zy, zz) || 1;
-    zx /= zl; zy /= zl; zz /= zl;
-    // right = normalize(cross([0,0,1], z)) = normalize([-zy, zx, 0])
-    var xx = -zy, xy = zx, xz = 0;
-    var xl = Math.hypot(xx, xy) || 1;
-    xx /= xl; xy /= xl;
-    // up = cross(z, right)
-    var yx = zy * xz - zz * xy;
-    var yy = zz * xx - zx * xz;
-    var yz = zx * xy - zy * xx;
-    return { eye: eye, right: [xx, xy, xz], up: [yx, yy, yz], back: [zx, zy, zz] };
+    // from the angles and not from eye - target, so that straight views from above and below keep their right side
+    var z = [cp * sy, -cp * cy, sp], x = [cy, sy, 0];
+    var up = [-sp * sy, sp * cy, cp]; // cross(z, x)
+    return { eye: eye, right: x, up: up, back: z };
   }
 
   function mat4Perspective(fovy, aspect, near, far) {
@@ -1357,6 +1392,8 @@ input[type="range"]::-moz-range-thumb {
   resetCamera();
   state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
   updateModeUI();
+  applyHash();
+  window.addEventListener("hashchange", applyHash);
   requestAnimationFrame(frame);
 })();
 </script>

@@ -38,10 +38,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+## Links into viewer.html
+
+The part of a link after `#` says what `viewer.html` shows, so somebody who opens it sees the place that you mean. No server is needed:
+
+```text
+out/box/viewer.html#view=front&cut=z:12&explode=0.4&hide=lid
+```
+
+| Key | Value |
+| --- | --- |
+| `view` | `front`, `back`, `left`, `right`, `top`, `bottom` or `iso`, which is the usual one from a corner |
+| `cut` | `x:`, `y:` or `z:` and a place in mm. What is nearer to the viewer than the cut goes away |
+| `explode` | how far the parts are pulled away from each other, from 0 to 1 |
+| `hide` | names of parts with a comma between them. `%2C` is a comma inside of a name |
+
+- A link says all of it: what it leaves out is as usual, and it shows the assembled object. The page follows a link that changes, too
+- Unknown keys and values that cannot be read are left out. A link without any known key changes nothing
+- Some programs drop the part after `#` when they open a file. Paste the link into the address bar then
+
 ## Pictures of files
 
 `feruscad-view` draws finished files as one PNG with several views and a cut through the middle, or writes a self-contained offline 3D
 HTML viewer when `-o` ends in `.html`. It needs no graphics card, window or network.
+
 ```sh
 feruscad-view base.stl lid.stl -o parts.png                    # six views of two files
 feruscad-view out/box -o plate.png --plate 1                   # a folder with parts.json, as it lies on the plate

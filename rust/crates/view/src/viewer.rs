@@ -6,6 +6,7 @@ use feruscad_kernel::{Affine, Bounds, Color, V3, check_budget, v3};
 use serde::Serialize;
 
 use crate::error::SheetError;
+use crate::explode::explode_steps;
 use crate::paint::part_color;
 use crate::part::Part;
 use crate::scene::Bed;
@@ -119,6 +120,7 @@ impl Viewer {
 
         let groups = group_parts(&self.parts);
         let mut assembled_bounds = Bounds::NONE;
+        let mut boxes: Vec<Bounds> = Vec::with_capacity(groups.len());
         let mut plate_bounds_map: BTreeMap<usize, Bounds> = BTreeMap::new();
         let mut raw_parts: Vec<RawPart> = Vec::with_capacity(groups.len());
 
@@ -139,8 +141,8 @@ impl Viewer {
                 ));
             }
             assembled_bounds = assembled_bounds.join(a_bounds);
+            boxes.push(a_bounds);
             let size = a_bounds.size();
-            let center = a_bounds.center();
 
             let (plate_num, plate_mat) = match first.plate {
                 Some(spot) if spot.plate > 0 => {
@@ -177,12 +179,16 @@ impl Viewer {
                 color: hex_color(base_color),
                 size: [round4(size.x), round4(size.y), round4(size.z)],
                 assembled_bounds: bounds_array(a_bounds),
-                assembled_center: [round4(center.x), round4(center.y), round4(center.z)],
+                explode: [0.0; 3],
                 assembled_mat: affine_to_gl_mat4(first.assembled),
                 plate: plate_num,
                 plate_mat,
                 chunks,
             });
+        }
+
+        for (part, step) in raw_parts.iter_mut().zip(explode_steps(&boxes)) {
+            part.explode = [round4(step.x), round4(step.y), round4(step.z)];
         }
 
         // Pack all three sections contiguously: Float32 (4-byte aligned), Uint16 (2-byte aligned),
@@ -349,7 +355,8 @@ struct RawPart {
     color: String,
     size: [f64; 3],
     assembled_bounds: [f64; 6],
-    assembled_center: [f64; 3],
+    /// How far it moves in a fully exploded view
+    explode: [f64; 3],
     assembled_mat: [f64; 16],
     plate: Option<usize>,
     plate_mat: Option<[f64; 16]>,
@@ -897,6 +904,114 @@ mod tests {
         assert_eq!(html.matches("</script>").count(), 1);
         let (scene, _) = extract_scene_json(&html);
         assert_eq!(scene["parts"][0]["name"], "</script><img onerror=1>");
+    }
+
+    #[test]
+    fn a_viewer_moves_its_parts_by_the_same_steps_as_the_pictures() {
+        let low = cube_part("low", 10.0, v3(0.0, 0.0, 0.0));
+        let high = cube_part("high", 10.0, v3(0.0, 0.0, 10.0));
+        let boxes = [&low, &high].map(|p| p.mesh().bounds());
+        let parts = [low, high].map(ViewerPart::assembled).to_vec();
+        let html = Viewer::new("steps", parts).render().unwrap();
+        let (scene, _) = extract_scene_json(&html);
+        for (i, step) in explode_steps(&boxes).iter().enumerate() {
+            let want = [step.x, step.y, step.z].map(round4);
+            assert_eq!(scene["parts"][i]["explode"], serde_json::json!(want));
+        }
+    }
+
+    /// The function of the page that reads the part of a link after `#`
+    fn hash_parser(html: &str) -> &str {
+        let start = html.find("  function parseHash(").expect("the parser");
+        let rest = &html[start..];
+        let end = rest.find("\n  }\n").expect("the end of the parser");
+        &rest[..end + 4]
+    }
+
+    #[test]
+    fn a_viewer_follows_its_link_when_it_opens_and_when_the_link_changes() {
+        let part = cube_part("base", 10.0, v3(0.0, 0.0, 0.0));
+        let html = Viewer::new("link", vec![ViewerPart::assembled(part)])
+            .render()
+            .unwrap();
+        for part in [
+            "\n  applyHash();\n",
+            "window.addEventListener(\"hashchange\", applyHash);",
+            "parseHash(window.location.hash)",
+        ] {
+            assert_eq!(html.matches(part).count(), 1, "{part}");
+        }
+        let parser = hash_parser(&html);
+        for word in ["view", "cut", "explode", "hide"] {
+            assert!(parser.contains(&format!("key === \"{word}\"")), "{word}");
+        }
+    }
+
+    #[test]
+    fn links_are_read_and_what_is_wrong_in_them_is_left_out() {
+        let part = cube_part("base", 10.0, v3(0.0, 0.0, 0.0));
+        let html = Viewer::new("link", vec![ViewerPart::assembled(part)])
+            .render()
+            .unwrap();
+        let cases = [
+            (
+                "#view=front&cut=z:12&explode=0.4&hide=lid",
+                r#"{"view":"front","cut":{"axis":2,"at":12},"explode":0.4,"hide":["lid"]}"#,
+            ),
+            ("#view=iso", r#"{"view":"iso"}"#),
+            (
+                "#VIEW=Top&cut=X:-1.5mm",
+                r#"{"view":"top","cut":{"axis":0,"at":-1.5}}"#,
+            ),
+            ("#cut=y%3A.5", r#"{"cut":{"axis":1,"at":0.5}}"#),
+            ("#explode=7", r#"{"explode":1}"#),
+            (
+                "#hide=lid,%20left%2Cright,,",
+                r#"{"hide":["lid","left,right"]}"#,
+            ),
+            ("#hide=", r#"{"hide":[]}"#),
+            // the last one counts
+            ("#view=front&view=back", r#"{"view":"back"}"#),
+            // nothing here is a view, a cut, a share or a name
+            ("", "{}"),
+            ("#", "{}"),
+            ("#&&=&=3&view&view=", "{}"),
+            (
+                "#view=toString&view=__proto__&constructor=1&__proto__=2",
+                "{}",
+            ),
+            (
+                "#cut=z&cut=z:&cut=w:3&cut=z:1e999&cut=z:NaN&cut=z:1:2",
+                "{}",
+            ),
+            ("#explode=-1&explode=much&explode=Infinity", "{}"),
+            ("#hide=%E0%A4%A&view=%", "{}"),
+            (
+                "#cut=z:4&zoom=3&view=sideways",
+                r#"{"cut":{"axis":2,"at":4}}"#,
+            ),
+        ];
+        let asked: Vec<&str> = cases.iter().map(|(link, _)| *link).collect();
+        let script = format!(
+            "{}\nconsole.log({}.map(h => JSON.stringify(parseHash(h))).join(\"\\n\"));",
+            hash_parser(&html),
+            serde_json::to_string(&asked).unwrap()
+        );
+        // without Node there is nothing here that runs the script of a page
+        let Ok(run) = std::process::Command::new("node")
+            .args(["-e", &script])
+            .output()
+        else {
+            return;
+        };
+        let errors = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{errors}");
+        let said = String::from_utf8(run.stdout).unwrap();
+        let said: Vec<&str> = said.lines().collect();
+        assert_eq!(said.len(), cases.len());
+        for ((link, want), said) in cases.iter().zip(said) {
+            assert_eq!(said, *want, "{link}");
+        }
     }
 
     #[test]
