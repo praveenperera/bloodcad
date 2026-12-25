@@ -105,7 +105,7 @@ Print checks and inspection test bed contact, first-layer stability, overhangs, 
 | [crates/](crates/) | Rust geometry kernel, typed `feruscad` SDK, `.fcad` language, CLI, and judge. [DESIGN.md](DESIGN.md) says what each crate holds |
 | [docs/](docs/) | Guides for the CLI, the language, and the SDK |
 | [models/](models/) | The models that the tests build, with the [ladder](models/ladder/) |
-| [proofs/](proofs/) | Proofs about the code, the geometry, the language, and how files are written |
+| [proofs/](proofs/README.md) | Proofs about the code, the geometry, the language, and how files are written |
 | [reference/](reference/) | Kept results of the older engine, which [feruscad-compare](crates/compare/README.md) reads |
 | [release/](release/) | Scripts that pack, try, and draft a release |
 | [examples/](examples/README.md) | Runnable `.fcad` example models |
