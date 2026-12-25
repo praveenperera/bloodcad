@@ -1,11 +1,11 @@
 ----------------------------- MODULE ThereLog -----------------------------
 (***************************************************************************)
 (* The answers of the real `files_in` beside the model `There`, in folders *)
-(* where a person changes and removes files between real exports. A list   *)
-(* has many folders one after the other. The files that an export replaces *)
-(* are for the search to find. After everything else comes a rest of as    *)
-(* many steps, so that the search between two lines never tries many of    *)
-(* them in a row.                                                          *)
+(* where a person changes and removes files between real exports, and where *)
+(* exports are killed. A list has many folders one after the other. The    *)
+(* files that an export replaces are for the search to find. After         *)
+(* everything else comes a rest of as many steps, so that the search       *)
+(* between two lines never tries many of them in a row.                    *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -22,7 +22,7 @@ T == INSTANCE There
 
 LogTypeOK ==
     /\ T!TypeOK
-    /\ said \in {"", "done", "refused", "nothing", "no report", "bad report", "mixed", "of this", "stale", "changed"}
+    /\ said \in {"", "done", "killed", "refused", "nothing", "no report", "bad report", "mixed", "of this", "stale", "changed"}
     /\ stale \in SUBSET T!Files
     /\ changed \in SUBSET T!Files
     /\ round \in 0..19
@@ -37,8 +37,10 @@ Rest == rest > 0 /\ rest' = rest - 1 /\ UNCHANGED <<T!vars, said, stale, changed
 Begins(d, anew) == T!Export(d, anew) /\ said' = "" /\ Quiet /\ rest = 0 /\ UNCHANGED rest
 Inside == (T!Move \/ T!Remove) /\ UNCHANGED <<said, stale, changed, round, rest>>
 Done(d, anew) == T!Finish /\ design = d /\ isAnew = anew /\ said' = "done" /\ Quiet /\ Asked
-(* One that would replace a file which no export wrote *)
-Refused(d, anew) == step = "idle" /\ T!Foreign(d) # {} /\ said' = "refused" /\ Quiet /\ Asked /\ UNCHANGED T!vars
+(* One that is killed on its way, after any number of its files *)
+Stops(d, anew) == T!Stop /\ design = d /\ isAnew = anew /\ said' = "killed" /\ Quiet /\ Asked
+(* One that would replace a file which no export wrote, or that goes on where one which lays the folder out anew was killed *)
+Refused(d, anew) == step = "idle" /\ (T!Foreign(d) # {} \/ (mark /\ ~anew)) /\ said' = "refused" /\ Quiet /\ Asked /\ UNCHANGED T!vars
 Works == T!Touch /\ lost' = lost /\ said' = "" /\ Quiet /\ Asked
 Loses == T!Touch /\ lost' = TRUE /\ said' = "" /\ Quiet /\ Asked
 Look(own) ==
@@ -71,6 +73,7 @@ Next ==
     \/ \E d \in T!Designs : Look(d)
     \/ \E d \in T!Designs, anew \in BOOLEAN : Begins(d, anew)
     \/ \E d \in T!Designs, anew \in BOOLEAN : Done(d, anew)
+    \/ \E d \in T!Designs, anew \in BOOLEAN : Stops(d, anew)
     \/ \E d \in T!Designs, anew \in BOOLEAN : Refused(d, anew)
 
 FreshIsFresh == T!FreshIsFresh

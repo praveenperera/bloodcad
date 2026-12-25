@@ -45,7 +45,7 @@ const LISTED: &str = "feruscad/src/print/listed.rs";
 const FILES_IN: &str = "feruscad/src/export/files_in.rs";
 const BUDGET: &str = "kernel/src/budget.rs";
 
-const FAULTS: [Fault; 28] = [
+const FAULTS: [Fault; 32] = [
     Fault {
         name: "files move before the list knows them",
         model: "save",
@@ -114,7 +114,7 @@ const FAULTS: [Fault; 28] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "            stuck.paths.push(c.file.path().into());\n            continue;",
+            "            stuck\n                .paths\n                .push((c.file.path().into(), Effect::written(c.is_there)));\n            continue;",
             "            continue;",
         )],
         by: By::Step(""),
@@ -174,6 +174,39 @@ const FAULTS: [Fault; 28] = [
         )],
         by: By::Step(""),
         list: "picture",
+    },
+    Fault {
+        name: "the second try forgets what the first one changed",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "Err(second) => Err(second.after(first.changed).fault(&self.folder)),",
+            "Err(second) => Err(second.fault(&self.folder)),",
+        )],
+        by: By::Step(""),
+        list: "picture",
+    },
+    Fault {
+        name: "an old picture that cannot be removed stops the export",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "if let Some(entry) = entry.filter(|e| e.is_spare) {",
+            "if let Some(entry) = entry.filter(|e| e.is_spare && gone.is_empty()) {",
+        )],
+        by: By::Step(""),
+        list: "picture-an_export_that_the_disk_refuses_a_step_says_what_is_true",
+    },
+    Fault {
+        name: "an old picture that stays is forgotten from the list",
+        model: "save",
+        file: SAVE,
+        edits: &[(
+            "after.to_mut().files.push(entry.clone());",
+            "after.to_mut().files.reserve(0);",
+        )],
+        by: By::Step(""),
+        list: "picture-an_export_that_the_disk_refuses_a_step_says_what_is_true",
     },
     Fault {
         name: "two exports at once",
@@ -331,6 +364,17 @@ const FAULTS: [Fault; 28] = [
         edits: &[(
             "let outer = self.outer.as_ref().and_then(|w| w.look_at(triangles));",
             "let outer = None;",
+        )],
+        by: By::Step(""),
+        list: "flags",
+    },
+    Fault {
+        name: "only the inner of two budgets hears of a solid",
+        model: "budget",
+        file: BUDGET,
+        edits: &[(
+            "let outer = self.outer.as_ref().and_then(|w| w.look_at(triangles));",
+            "let is_over = self.triangles.is_some_and(|most| triangles > most);\n        let outer = self.outer.as_ref().filter(|_| !is_over);\n        let outer = outer.and_then(|w| w.look_at(triangles));",
         )],
         by: By::Step(""),
         list: "flags",

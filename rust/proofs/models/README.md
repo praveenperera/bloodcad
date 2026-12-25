@@ -26,13 +26,13 @@ killed after any step.
 |---|---|---|
 | No file ever has the contents of another path | `RightFile` | save, 4 runs of up to 3 files, any kills, and work of a person between them: 179,111, depth 112 |
 | An export that says "done" has written all of its files | `SaysDone` | the same |
-| One that is refused, or says that no file changed, changed none, in exports without pictures | `SaysRefused`, `SaysUnchanged` | the same, and 3 runs with up to 2 steps that the disk refuses: 75,444, depth 90 |
-| When files cannot be put back, the error names every one that stayed new | `SaysMixed` | 3 runs with 2 refusals, as above |
-| When one stays new, the order of parts stays new with it. An export anew that was cut off leaves its mark | `GuardStays`, `CutIsMarked` | the same, and in a folder that is laid out anew: 84,058, depth 90 |
+| One that is refused, or says that no file changed, changed none, in exports without pictures | `SaysRefused`, `SaysUnchanged` | the same, and 3 runs with up to 2 steps that the disk refuses: 75,504, depth 90 |
+| An error names exactly the files that are not as the export found them, also those that only its first try changed, and says that no file was changed only when that is so | `SaysFirstTry`, `SaysMixed` | the same 3 runs, and those with a picture below, including `fresh` failing twice |
+| When one stays new, the order of parts stays new with it. An export anew that was cut off leaves its mark | `GuardStays`, `CutIsMarked` | the same, and in a folder that is laid out anew: 84,189, depth 90 |
 | After a kill at any step the next export works, and takes no file of its own for foreign | `Knows`, `Clears`, `LastWorks` | the same |
-| Work that a person saves between two exports is never written over | `KeepsWork` | save, 3 runs with 2 refusals: 243,993, depth 90 |
-| A picture that cannot be written, or that a person changed, stays out alone, and the claims above hold for the other files. What an error says is then true of the last try only, see `found_second_try` below | the same, and `KeepsWork` | save with a picture, 3 runs of 3 files, 2 steps that the disk refuses: 117,341, depth 118. With work of a person: 409,935, depth 118. Laid out anew: 131,111, depth 118 |
-| Every export ends, and the last one ends well, if the system gives each program its turn | `AllEnd`, `LastEndsWell` | save: 75,444, depth 90. With a picture: 117,341, depth 118 |
+| Work that a person saves between two exports is never written over | `KeepsWork` | save, 3 runs with 2 refusals: 244,281, depth 90 |
+| A picture that cannot be written or removed, or that a person changed, stays out alone and stays known in the list, and the claims above hold for the other files | the same, and `KeepsWork` | save with a picture, 3 runs of 3 files, 2 steps that the disk refuses: 126,324, depth 119. With work of a person: 433,371, depth 119. With an uninterrupted `fresh` at the end: 139,912, depth 119 |
+| Every export ends, and the last one ends well, if the system gives each program its turn | `AllEnd`, `LastEndsWell` | save: 75,504, depth 90. With a picture: 126,324, depth 119 |
 | Only the design that was verified last goes into a folder, and never one that changed since | `OnlyVerified` | folder, 6 designs, 4 lists of exceptions, any number of changes and exports: 6,214,489, depth 43 |
 | An export that is done leaves one design in all of its files | `DoneIsWhole` | the same |
 | The report has every answer that does not hold on the layout beside it, and an exception covers only its own answer | `ReportFits`, `OnlyExcepted` | the same |
@@ -44,9 +44,9 @@ killed after any step.
 | Files are called those of this design only when all of them are as its export writes them, and when they are, no other answer comes but that nobody can tell | `FreshIsFresh`, `CannotTellIsSaid`, `FreshIsTold` | there, 4 exports of 3 designs, 2 changes by a person, 2 failures: 987,996, depth 30 |
 | Exactly the files that a person changed are called changed, and no export replaces them. Old and missing ones are called stale | `ChangedIsByHand`, `ChangedIsKept`, `StaleIsNotByHand` | the same. Where the hidden list can get lost, only the row above and `ChangedIsKept`: 1,133,614, depth 30 |
 | A look at a folder says what was so at some moment of it | `SameWasSo`, `StaleWasSo` | look, 3 exports: 253, depth 17 |
-| Work in a budget says "ok" only when each piece was done in full, also when the work hides a refusal, unless one solid is too large for a run and for the one around it, see `found_both` below | `OkIsWhole`, `OkIsSmall` | budget, 3 runs, one of them inside another, 5 pieces, 2 threads and all limits: 121,604,120, depth 69. 3 threads and one limit at a time: up to 28,645,629, depth 68 |
-| A run tells only a limit of its own or of the run around it, also when both callers are threads of one pool | `TellsOwn`, `RightBudget` | the same; in one pool: 2,352,095, depth 60 |
-| No run gives an answer while a piece of it still works, and each run ends if its threads get their turn | `NobodyLeft`, `AllEnd` | the same; the end with 4 pieces: 736,940, depth 51 |
+| Work in a budget says "ok" only when each piece was done in full, also when the work hides a refusal, and when one solid is too large for a run and for the one around it | `OkIsWhole`, `OkIsSmall` | budget, 3 runs, one of them inside another, 5 pieces, 2 threads and all limits: 159,592,328, depth 68. 3 threads and one limit at a time: up to 38,424,745, depth 68 |
+| A run tells only a limit of its own or of the run around it, also when both callers are threads of one pool | `TellsOwn`, `RightBudget` | the same; in one pool: 3,154,693, depth 60 |
+| No run gives an answer while a piece of it still works, and each run ends if its threads get their turn | `NobodyLeft`, `AllEnd` | the same; the end with 4 pieces: 801,700, depth 50 |
 | A model file is whole at every moment, and `fmt` leaves nothing behind unless it is killed, also when the disk refuses a step | `Whole`, `Clean` | replace, 3 programs, 2 saves of a person: 92,152, depth 18 |
 
 More runs, files or parts could still show something that needs all of them at once. For the steps of saving, three files
@@ -60,22 +60,16 @@ It is not enough that `part-order.json` goes in first. `order/fault_…` shows w
   place, without any kill (`fault_goes_on_swap`)
 - An export anew needs the mark, since no order of the moves helps it (`limit_no_mark_swap`)
 
-## Real and still open
+## Real, and repaired
 
-`save/found_second_try`: when the disk refuses something, an export with pictures tries once more without them, and only the error of
-that second try comes back. The first one may have left new files behind, or all of them without their list. When the second one
-then cannot even begin, as on a disk that is full or gone, it says that no file was changed. The claims about errors above are about
-the last try alone.
-
-`budget/found_both`: a solid can be too large for a run and also for the one around it. Then only the inner budget remembers it. Work that
-hides the refusal of the inner run lets the outer one say "ok", although its own limit was reached too. No solid comes out of that, since
-the inner run is refused (`a_solid_that_is_too_large_for_two_budgets_ends_both_runs` in `crates/kernel/src/threads/steps.rs`).
-
-Earlier versions had six more, which these models or their ties found. They are repaired, and each is a mistake here
+These models and their ties know of no open bug. Earlier versions had nine, which they found and which are now repaired. Each is a mistake here
 now that has to be found, or an ordinary test: a part in the place of another after a kill (`folder/fault_order_last`), a
 folder of two designs that counted as up to date (`folder/fault_digest_alone`), files that stayed new and were not named
 (`models faults`), a folder that stayed locked after its export (`crates/feruscad/tests/starting.rs`), a run that got the limit of
-another caller (`budget/fault_in_pool`), and a second export of an unchanged design that wrote another report (`models faults`).
+another caller (`budget/fault_in_pool`), a second export of an unchanged design that wrote another report (`models faults`), an export
+with pictures that failed twice and named only what its second try changed (`save/fault_forgets_first_try`), a solid too large for
+two budgets of which only the inner one heard (`budget/fault_only_inner_hears`), and an export anew with pictures that failed twice
+and named a newly created then removed picture as changed (`save/fault_anew_picture`).
 
 ## Known limits
 
@@ -106,20 +100,23 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
   order. The scheduler of `rayon` is any thread taking any piece
 - Work that a caller moves to threads of its own has no budget there. The checks of the files are such work: a limit is asked for before and
   after them, and does not end them
+- The `save` model tracks `named` as one set of changed paths without separating written from removed; `print/tests/steps.rs` checks both clauses separately on real errors
 
 ## What connects them to the code
 
 | Tie | Covers | Does not cover |
 |---|---|---|
-| `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person, folders laid out anew. folder: a kill between any two moves, all pairs of designs, exceptions, and what `files_in` says after each. there: exports, files that a person changes or removes, a lost list, and which files `files_in` calls stale or changed. budget: real threads that share pieces | a layout that is refused; exceptions that count only where they are there; `order`, `look` and `replace` by themselves |
-| `models faults` puts 28 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
+| `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person, folders laid out anew. folder: a kill between any two moves, all pairs of designs, exceptions, and what `files_in` says after each. there: exports, a kill after any move of one over another, files that a person changes or removes, a lost list, and which files `files_in` calls stale or changed. budget: real threads that share pieces | a layout that is refused; exceptions that count only where they are there; `order`, `look` and `replace` by themselves |
+| `models faults` puts 32 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
 | Ordinary tests compare the steps with [save/steps.txt](save/steps.txt) and [folder/files.txt](folder/files.txt), so a change of the code that the models do not follow fails without any tool | the order of the steps and files | the budget, whose steps have no list; `models faults` stops when their place in the code is gone |
 | Real programs are killed while they export (`crates/feruscad/tests/dying.rs`) and lay out a model (`crates/cli/tests/at_once.rs`) | the locks and files of the system itself | which step a kill hits is left to chance |
 
 The steps of `order` are those of `save` for three files, whose comparison has the same order, way back and mark. In `folder` a
 killed export writes the files of one that ended, on a disk that is gone after some moves. The pictures are real,
-but each is drawn once for a design and layout and then used again. In `there` no export is killed or fails,
-since `folder` and `save` have that. The lists of steps are of the version beside this file.
+but each is drawn once for a design and layout and then used again. In `there` the disk refuses
+nothing, since `save` has that. A file of that model stands for all real files that change with it: `plates` for the plates, the
+assembly, `design.3mf`, the lists of parts and the unchanged `lid` STL files; `stl` for both STL files of `base`; and `extra` for both
+STL files of `spare`. When a person changes one of them, only that one counts. The lists of steps are of the version beside this file.
 
 Against an earlier version in another language, whose model was the start of this one, the steps of saving differ so: a link
 in the way is refused instead of followed; the list of files is written in the staging folder and moved, instead of beside

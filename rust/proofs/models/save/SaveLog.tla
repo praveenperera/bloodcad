@@ -7,7 +7,7 @@ EXTENDS Naturals
 
 CONSTANTS Runs, Last, Many, Pictures, DiskLocks, MayKill, MostFails, Edits, Fault
 
-VARIABLES disk, list, flag, cut, dir, mark, new, old, next, text, textFlag, held, pc, turn, seen, sawFlag, saw, tries, left, mind, told, named, changed, lost, fails,
+VARIABLES disk, list, flag, cut, dir, mark, new, old, next, text, textFlag, held, pc, turn, seen, sawFlag, saw, tries, left, first, stuck, mind, told, named, changed, lost, fails,
     begun, \* how many exports have started in this folder
     kills, \* how many of them were killed
     round  \* counts the folders. It goes around after more of them than steps can be hidden
@@ -74,6 +74,8 @@ Again ==
     /\ saw' = [r \in Runs |-> [f \in S!Folders |-> S!NoFiles]]
     /\ tries' = [r \in Runs |-> 1]
     /\ left' = [r \in Runs |-> {}]
+    /\ first' = [r \in Runs |-> S!NoFiles]
+    /\ stuck' = [r \in Runs |-> {}]
     /\ mind' = [r \in Runs |-> ""]
     /\ told' = [r \in Runs |-> ""]
     /\ named' = [r \in Runs |-> {}]
@@ -95,6 +97,7 @@ SaysDone == S!SaysDone
 SaysRefused == S!SaysRefused
 SaysUnchanged == S!SaysUnchanged
 SaysMixed == S!SaysMixed
+SaysFirstTry == S!SaysFirstTry
 GuardStays == S!GuardStays
 CutIsMarked == S!CutIsMarked
 Knows == S!Knows

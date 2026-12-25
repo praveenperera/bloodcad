@@ -7,9 +7,9 @@
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Workers, Kinds, Pieces, CanUnset, First, InPool, Both, Aside, Fault
+CONSTANTS Workers, Kinds, Pieces, CanUnset, First, InPool, Aside, Fault
 VARIABLES
-    reached, isOver, isStop, given, piece, outer, run, said, stack, watch, pc, asks,
+    reached, isOver, isStop, given, piece, outer, run, said, stack, watch, pc, asks, around,
     told,   \* what each piece found so far
     heard,  \* what the caller of each run heard
     round,
@@ -40,6 +40,7 @@ Init ==
     /\ watch = [t \in B!Threads |-> "none"]
     /\ pc = [t \in B!Threads |-> "idle"]
     /\ asks = [t \in B!Threads |-> "none"]
+    /\ around = [t \in B!Threads |-> "none"]
     /\ told = [p \in Pieces |-> ""]
     /\ heard = [r \in B!Runs |-> ""]
     /\ round = 0
@@ -108,6 +109,7 @@ Again ==
     /\ watch' = [t \in B!Threads |-> "none"]
     /\ pc' = [t \in B!Threads |-> "idle"]
     /\ asks' = [t \in B!Threads |-> "none"]
+    /\ around' = [t \in B!Threads |-> "none"]
     /\ told' = [p \in Pieces |-> ""]
     /\ heard' = [r \in B!Runs |-> ""]
     /\ round' = (round + 1) % 20

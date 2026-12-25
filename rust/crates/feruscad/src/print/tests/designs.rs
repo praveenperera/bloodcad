@@ -202,36 +202,19 @@ impl Desk {
     }
 
     /// An export that is killed after so many moves, or nothing when it has no more of them
-    ///
-    /// The files come from a whole export into a copy of the folder, and then the same function
-    /// writes them here, on a disk that is gone after the moves
     fn killed_export(&mut self, is_anew: bool, moves: usize) -> Option<()> {
-        let copy = TempDir::new().unwrap();
-        copy_all(self.folder.path(), copy.path());
-        let made = export_as(self.verified.as_ref().unwrap(), copy.path(), is_anew).unwrap();
-        // the list of the files, those that are new, and the list once more
-        if moves > made.saved.written.len() + 1 {
-            return None;
-        }
-        // which of them guard the others or are spare is what the code itself says
-        let own = files_of(self.verified.as_ref().unwrap());
-        let files = made.files.iter().map(|path| {
-            let inner = path.strip_prefix(copy.path()).unwrap().to_str().unwrap();
-            let file = File::new(inner, fs::read(path).unwrap()).unwrap();
-            let own = own.iter().find(|f| f.path() == inner).unwrap();
-            if own.guards() {
-                file.guarding()
-            } else if own.is_spare() {
-                file.spare()
-            } else {
-                file
-            }
-        });
-        let files: Vec<File> = files.collect();
-        let leftovers = [Leftovers::Keep, Leftovers::Remove][usize::from(is_anew)];
+        // the line of the beginning has what was there before
         self.begun += 1;
         self.write_down(Some(["Export", "ExportAnew"][usize::from(is_anew)]), "");
-        save_on(&Moves::until(moves), self.folder.path(), &files, leftovers).unwrap_err();
+        let verified = self.verified.as_ref().unwrap();
+        if cut_off_export(verified, self.folder.path(), is_anew, moves)
+            .unwrap()
+            .is_none()
+        {
+            self.begun -= 1;
+            self.lines.pop();
+            return None;
+        }
         let said = ["killed", "killed anew"][usize::from(is_anew)];
         self.write_down(Some("Kill"), said);
         let found = self.look();
@@ -287,6 +270,43 @@ impl Drop for Desk {
             keep("folder", std::mem::take(&mut self.lines));
         }
     }
+}
+
+/// An export that is killed after so many moves. Gives its files, or nothing when it has no more moves
+///
+/// The files come from a whole export into a copy of the folder, and then the same function writes
+/// them here, on a disk that is gone after the moves
+pub(super) fn cut_off_export(
+    verified: &Verified,
+    folder: &Path,
+    is_anew: bool,
+    moves: usize,
+) -> Result<Option<Vec<File>>> {
+    let copy = TempDir::new().unwrap();
+    copy_all(folder, copy.path());
+    let made = export_as(verified, copy.path(), is_anew)?;
+    // the list of the files, those that are new, and the list once more
+    if moves > made.saved.written.len() + 1 {
+        return Ok(None);
+    }
+    // which of them guard the others or are spare is what the code itself says
+    let own = files_of(verified);
+    let files = made.files.iter().map(|path| {
+        let inner = path.strip_prefix(copy.path()).unwrap().to_str().unwrap();
+        let file = File::new(inner, fs::read(path).unwrap()).unwrap();
+        let own = own.iter().find(|f| f.path() == inner).unwrap();
+        if own.guards() {
+            file.guarding()
+        } else if own.is_spare() {
+            file.spare()
+        } else {
+            file
+        }
+    });
+    let files: Vec<File> = files.collect();
+    let leftovers = [Leftovers::Keep, Leftovers::Remove][usize::from(is_anew)];
+    save_on(&Moves::until(moves), folder, &files, leftovers).unwrap_err();
+    Ok(Some(files))
 }
 
 /// What an export said, in the words of the model

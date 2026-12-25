@@ -148,6 +148,19 @@ fn word(outcome: &Result<Saved>) -> &'static str {
     }
 }
 
+/// The slice of an error after `label` up to the next clause or sentence end
+fn clause_in<'a>(text: &'a str, label: &str) -> &'a str {
+    let Some((_, rest)) = text.split_once(label) else {
+        return "";
+    };
+    let end = [", and ", ". "]
+        .into_iter()
+        .filter_map(|stop| rest.find(stop))
+        .min()
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
 /// The folder with everything that was seen in it
 struct Seen {
     base: TempDir,
@@ -254,11 +267,34 @@ impl Seen {
         assert!(kill.is_none_or(|at| at >= disk.done.get()));
         let word = word(&outcome);
         self.told.borrow_mut().insert(run.name(), word);
-        if let ("mixed", Err(fault)) = (word, &outcome) {
-            let said = fault.to_string();
-            let is_named = |path: &&str| said.contains(&folder.join(path).display().to_string());
-            let names = PATHS.into_iter().filter(is_named).map(Into::into);
-            self.named.borrow_mut().insert(run.name(), names.collect());
+        if let Err(fault) = &outcome {
+            let written_text = clause_in(&fault.reason, "these have the new version: ");
+            let removed_text = clause_in(&fault.reason, "these are gone: ");
+            let has_path =
+                |text: &str, path: &str| text.contains(&folder.join(path).display().to_string());
+            let mut names = Vec::new();
+            for path in PATHS {
+                let is_written = has_path(written_text, path);
+                let is_removed = has_path(removed_text, path);
+                assert!(
+                    !(is_written && is_removed),
+                    "{path} named as both written and gone: {fault}"
+                );
+                if is_written {
+                    assert!(
+                        self.at(path).is_some(),
+                        "{path} named as written but missing: {fault}"
+                    );
+                    names.push(path.into());
+                } else if is_removed {
+                    assert!(
+                        self.at(path).is_none(),
+                        "{path} named as gone but present: {fault}"
+                    );
+                    names.push(path.into());
+                }
+            }
+            self.named.borrow_mut().insert(run.name(), names);
         }
         self.write_down(None, true);
         word
@@ -714,4 +750,81 @@ fn an_export_onto_a_disk_that_is_gone_says_which_files_changed() {
 #[test]
 fn an_export_with_a_picture_onto_a_disk_that_is_gone_says_which_files_changed() {
     assert_eq!(false_word(Shape::Picture), None);
+}
+
+/// Refuses selected renames of `.print-files.json`, counted from 1
+struct FailListing<'a> {
+    at: &'a [usize],
+    seen: Cell<usize>,
+}
+
+impl Disk for FailListing<'_> {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        Host.make_dirs(path)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        Host.write(path, bytes)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.copy(from, to)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if to.file_name().is_some_and(|n| n == RECORD) {
+            let count = self.seen.get() + 1;
+            self.seen.set(count);
+            if self.at.contains(&count) {
+                return Err(ErrorKind::StorageFull.into());
+            }
+        }
+        Host.rename(from, to)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        Host.remove(path)
+    }
+
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        Host.remove_all(path)
+    }
+}
+
+/// An export anew with a spare picture into an empty folder whose `after` list fails on try 1 and
+/// try 2 leaves the picture absent as it began, so it is named as neither written nor gone
+#[test]
+fn an_export_anew_with_a_picture_that_fails_twice_says_what_changed() {
+    let base = TempDir::new().unwrap();
+    let files = Run::First.files(Shape::Picture);
+    let disk = FailListing {
+        at: &[2, 4],
+        seen: Cell::new(0),
+    };
+    let fault = save_on(&disk, base.path(), &files, Leftovers::Remove).unwrap_err();
+    let c = base.path().join("c").display().to_string();
+    let is_written = clause_in(&fault.reason, "these have the new version: ").contains(&c);
+    let is_removed = clause_in(&fault.reason, "these are gone: ").contains(&c);
+    assert!(
+        !(is_written && is_removed),
+        "c named as both written and gone: {fault}"
+    );
+    assert!(!is_written && !is_removed, "c did not change: {fault}");
+}
+
+/// When try 2 succeeds on an empty folder, `Unsaved::made_good` does not report the picture that
+/// try 1 created and try 2 removed as removed alongside skipped
+#[test]
+fn an_export_anew_with_a_picture_whose_second_try_succeeds_does_not_say_it_was_removed() {
+    let base = TempDir::new().unwrap();
+    let files = Run::First.files(Shape::Picture);
+    let disk = FailListing {
+        at: &[2],
+        seen: Cell::new(0),
+    };
+    let saved = save_on(&disk, base.path(), &files, Leftovers::Remove).unwrap();
+    assert!(
+        !saved.removed.iter().any(|p| p == "c"),
+        "removed must not name a picture that was not there before: {saved:?}"
+    );
 }
