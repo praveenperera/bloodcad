@@ -72,7 +72,7 @@ fn side_view() -> Result<Loop> {
 }
 ```
 
-## Build from a checkout
+## Build
 
 Build the CLI from `rust/`, or see [rust/docs/install.md](rust/docs/install.md) for install notes:
 
