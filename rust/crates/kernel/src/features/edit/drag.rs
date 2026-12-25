@@ -263,10 +263,23 @@ impl Drag<'_, '_, '_> {
     fn width(&self, f: FaceId, points: &Table<PointId, V3>) -> f64 {
         let s = self.solid();
         let face_of = self.rims.t.face_of();
+        // a flat face gets new triangles afterwards, and until then its old ones can fold over each
+        // other; their signed areas still add up to its true area
+        let flat = match self.rims.surface(f) {
+            Surface::Flat { outward, .. } => Some(outward.vector()),
+            Surface::Unknown { flat: true, .. } => {
+                self.rims.face(f).outward().map(Direction::vector)
+            }
+            _ => None,
+        };
         let (mut area, mut around) = (0.0, 0.0);
         for t in self.rims.face(f).triangles() {
             let [a, b, c] = t.sides().map(|h| points[s.corners()[h]]);
-            area += (b - a).cross(c - a).len() / 2.0;
+            let cross = (b - a).cross(c - a);
+            area += match flat {
+                Some(outward) => cross.dot(outward) / 2.0,
+                None => cross.len() / 2.0,
+            };
             for h in t.sides() {
                 if face_of[s.pair()[h].triangle()] != f {
                     let [p, q] = [h, h.after()].map(|h| points[s.corners()[h]]);
@@ -360,7 +373,20 @@ impl Drag<'_, '_, '_> {
         points: &Table<PointId, V3>,
     ) -> Surface {
         let s = self.solid();
-        let v = s.corners()[triangles[0].side(0)];
+        // prefer a corner that lies on the true surface over a split point in the middle of a chord
+        let v = triangles
+            .iter()
+            .flat_map(|t| t.sides())
+            .map(|h| s.corners()[h])
+            .min_by(|&a, &b| {
+                let off = |v| {
+                    surface
+                        .round_gap(s.points()[v])
+                        .map_or(f64::INFINITY, |g| g.off.abs())
+                };
+                off(a).total_cmp(&off(b))
+            })
+            .expect("a strip has a triangle");
         let (from, to) = (s.points()[v], points[v]);
         // one that only went along keeps its shape
         let same = surface.dragged(FaceMove::by(to - from));
@@ -369,11 +395,11 @@ impl Drag<'_, '_, '_> {
         }
         let leads = self.sides[f].faces().iter();
         let wider = leads.fold(0.0, |sum, &a| sum + self.motions[a].lead().wider);
-        // the facets of a wider ring lie a little deeper
+        // a split corner on the rim of a cylinder moves by `wider * cos(step / 2)`, so its sag
+        // grows by `(1 - cos(4°)) * |wider| ≈ 0.00244 * |wider|` at standard tolerance
+        let slack = 1e-9 * (1.0 + to.len()) + 5e-3 * wider.abs();
         match surface.ringed(to, from, wider) {
-            Some(ring) if self.still_fits(triangles, points, surface, ring, 1e-3 * wider.abs()) => {
-                ring
-            }
+            Some(ring) if self.still_fits(triangles, points, surface, ring, slack) => ring,
             _ => Surface::Free,
         }
     }

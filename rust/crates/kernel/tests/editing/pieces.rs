@@ -203,13 +203,16 @@ fn a_feature_in_pieces_goes_away() {
 #[test]
 fn the_faces_of_a_feature_in_pieces_move() {
     for by in [0.5, -0.5] {
-        let is_plain = |made| made != Made::Soft;
-        compare(&format!("pushed {by}"), is_plain, |s, f| {
-            s.push_faces(&f.faces(), by)
-        });
-        compare(&format!("moved {by}"), is_plain, |s, f| {
-            s.move_faces(&f.faces(), by, 0.0)
-        });
+        compare(
+            &format!("pushed {by}"),
+            |_| true,
+            |s, f| s.push_faces(&f.faces(), by),
+        );
+        compare(
+            &format!("moved {by}"),
+            |_| true,
+            |s, f| s.move_faces(&f.faces(), by, 0.0),
+        );
         // every face, so nothing is left behind
         compare(
             &format!("all moved {by}"),

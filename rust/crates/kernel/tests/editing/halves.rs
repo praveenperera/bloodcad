@@ -3,8 +3,8 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Direction, DrillHead, EditError, FaceReach, Feature, FeatureKind, ORIGIN, Plane, Solid,
-    Surface, v3,
+    ChamferSize, Direction, DrillHead, EditError, FaceReach, Feature, FeatureKind, ORIGIN, Plane,
+    Solid, Surface, v3,
 };
 
 use super::parts::{
@@ -110,6 +110,24 @@ fn a_mirrored_hole_with_a_soft_mouth_gets_wider() {
     let part = soft(3.0);
     let wide = part.resize_feature(&holes(&part)[0], 7.0);
     assert_true("soft", wide, &soft(3.5));
+
+    // cutting at an angle splits a circular chord of the mouth round; widening still keeps the torus
+    let whole = rounded(
+        &without(
+            &cube([40.0, 40.0, 10.0], [0.0; 3]),
+            &pin(3.0, 30.0, [20.0, 20.0, -10.0]),
+        ),
+        &[v3(23.0, 20.0, 10.0)],
+        0.55,
+    );
+    let slant = Direction::new(v3(-3.0, 13.0, 0.0)).unwrap();
+    let cut = whole
+        .halved(Plane::facing(v3(20.0, 20.0, 0.0), slant).unwrap())
+        .unwrap();
+    let joined = with(&cut.front.unwrap(), &cut.back.unwrap());
+    let wide_joined = joined.resize_feature(&holes(&joined)[0], 7.4).unwrap();
+    let wide_whole = whole.resize_feature(&holes(&whole)[0], 7.4).unwrap();
+    assert_true("slanted soft", Ok(wide_joined), &wide_whole);
 }
 
 #[test]
@@ -146,4 +164,45 @@ fn a_pushed_wall_keeps_its_counterbore_or_fails() {
     }
     let ring = PI * (3.9 * 3.9 - 2.0 * 2.0) * 18.0;
     assert_near(made.volume(), part.volume() - ring, 3.0);
+}
+
+#[test]
+fn a_chamfer_cut_across_a_facet_keeps_its_width() {
+    let base = cube([60.0, 40.0, 20.0], [0.0; 3]);
+    let whole = with(&base, &pin(4.0, 30.0, [30.0, 20.0, 0.0]));
+    let rim = whole.edges_at(&[v3(34.0, 20.0, 20.0)]).unwrap();
+    let whole = whole.chamfer(&rim, ChamferSize::Even(0.6), None).unwrap();
+    // a plane tilted by about 13 degrees hits the middle of a circular chord instead of a corner
+    let slant = Direction::new(v3(-3.0, 13.0, 0.0)).unwrap();
+    let cut = whole
+        .halved(Plane::facing(v3(30.0, 20.0, 0.0), slant).unwrap())
+        .unwrap();
+    let halves = with(&cut.front.unwrap(), &cut.back.unwrap());
+    let chamfer_of = |s: &Solid| {
+        let t = s.topology().unwrap();
+        let all = t.features();
+        all.iter()
+            .find(|f| matches!(f.kind(), FeatureKind::Chamfer { .. }))
+            .cloned()
+            .unwrap()
+    };
+    let (a, b) = (chamfer_of(&whole), chamfer_of(&halves));
+    let (
+        FeatureKind::Chamfer {
+            width: wa,
+            length: la,
+            ..
+        },
+        FeatureKind::Chamfer {
+            width: wb,
+            length: lb,
+            ..
+        },
+    ) = (a.kind(), b.kind())
+    else {
+        unreachable!();
+    };
+    assert_near(wa, wb, 1e-9);
+    assert_near(la, lb, 1e-9);
+    assert_near((a.at() - b.at()).len(), 0.0, 1e-9);
 }
