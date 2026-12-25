@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t">
+  <title id="t">FerusCAD</title>
+  <rect width="512" height="512" rx="112" fill="#1C1F26"/>
+  <!-- two-tone claw; the dark tone runs under the light one so no seam shows -->
+  <path fill="#C2410C" d="M64 366.900 72 350 120 322 128 330 256 403.900 384 330V272L448 200V366.900L256 477.700Z"/>
+  <path fill="#FF7A2F" d="M256 34.300 364 96.600 394 194 256 108.100 128 182V330L64 366.900V145.100Z"/>
+  <!-- steel solid -->
+  <path fill="#5E6B7C" d="M256 145 352 200.500V311.500L256 367Z"/>
+  <path fill="#B4BFCC" d="M160 200.500 256 145V367L160 311.500Z"/>
+  <path fill="#FFFFFF" d="M256 145 352 200.500 256 256 160 200.500Z"/>
+</svg>

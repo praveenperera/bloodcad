@@ -1,3 +1,5 @@
+<img src="icon.svg" width="80" alt="FerusCAD icon">
+
 # FerusCAD
 
 **Parametric CAD for 3D printing, designed for AI agents.**
