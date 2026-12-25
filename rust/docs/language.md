@@ -486,6 +486,8 @@ Some shapes have no exact step. These work on a grid of cells:
 ## Plates
 
 A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.
+`bed: "plate".end()` lays the flat face with that name on the bed, whichever way it looks, and still does when sizes change. Nothing of the part may
+reach below the face, and each piece of a `split` part needs some of it. A name for a face alone is `bed: feature("rest")`. A part takes `print` or `bed`, not both.
 Parts keep 5 mm between the boxes around them. Some can lie closer, such as frames whose arms reach beside each other:
 `part("left", frame, plate: 2, spot: (-9mm, 20mm))?` puts the origin of the part, after its `print` turn, at that place, counted from the middle of
 the bed. Nothing moves or turns it there, and other parts go around the box of it. The report measures the real gap between the shapes, and tells
@@ -496,9 +498,21 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - `part("lid", lid, print: turn(180deg, around: X), brim: .Width(5mm))?` turns it on the bed and asks for a brim. `supports:` and limits such as
   `most_overhang:` go there too. A `split` and a `part_of_bodies` take the same
 - `relief: .ByPrinter` narrows the first layer by what the printer spreads it, `printer.first_layer_spread()`, and `.By(0.2mm)` by so much. Fits,
-  contact and files are those of the narrower part, and a place without room for it is refused. Leave it out if the slicer does the same
+  contact and files are those of the narrower part, and a place without room for it is refused. The new faces of a painted body have the
+  filament of its inside. Leave it out if the slicer does the same
 - Pieces that print in one part need `pieces: 2` and a gap. `body_gap:` is the least one, a class such as `.Loose` or a length. Without it
   a sliding fit counts
+
+## Filaments
+
+`filament(slot: 2, name: "blue", color: rgb(20, 40, 200))?` is what is loaded in a slot of the printer. A slot stands for one filament in all of a
+design. `part("lid", solid, filament: blue)?` prints in it, and one without a filament in slot 1.
+`part_of_bodies("sign", [body("plate", plate)?, body("letters", letters, blue)?], filament: white)?` prints several bodies as one object. A body
+without a filament takes the one of its part.
+
+Single faces can have a filament too. `solid.painted().with_color(white)?.with_face_color(faces().facing(Z), red)?` colors a shape, and
+`painted_body("tile", shape, [white_filament, red_filament])?` prints it. Each color needs the one filament with the same color, and the color of the
+whole shape is that of the inside. The slicer decides how deep the color of a face goes, so make letters a body of their own if that matters.
 
 ## Text and long parts
 
@@ -506,6 +520,8 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
   the part, and engraved ones end a little outside of its face. `font.has("é")?` tells whether it has a letter for a character
 - `split("rail", solid, seams: solid.seams(along: X, pieces: 3, joint)?)?` cuts a part that is longer than the bed. A `joint` is `.Pins()`,
   `.Dovetails(slide: Z)` or `.Flat`, and `printer.pieces_for(length, joint)` counts the pieces
+- `split("rail", solid, seams, prints: [turn(90deg, around: X)])?` gives the first piece a turn of its own. `prints` goes by the numbers of the
+  pieces, each turn counts in place of `print` or `bed`, and the pieces after the last one keep those. More turns than pieces are refused
 - `solid.cut_all(tools)?` and `join_all(solids)?` take a list in one step, which is faster for many small ones
 
 ## Control

@@ -1,7 +1,6 @@
 //! The finished object for CAD programs
 
 use crate::fault::Result;
-use crate::filament::Filament;
 use crate::import::StepAssembly;
 use crate::painted::Painted;
 use crate::part::Body;
@@ -9,24 +8,20 @@ use crate::verify::Verified;
 
 /// The shapes of a file, each once
 #[derive(Default)]
-struct Shapes(Vec<Painted>);
+struct Shapes(Vec<(Body, Painted)>);
 
 impl Shapes {
-    /// The body in the color of its filament. Copies give the same value, which a STEP file then has
+    /// The body in the colors of its filaments. Copies give the same value, which a STEP file then has
     /// once
     fn of(&mut self, body: &Body) -> Painted {
-        let color = body.filament().map(Filament::color);
-        let solid = body.solid().kernel();
-        let is_copy = |p: &&Painted| p.color() == color && p.kernel().solid().is_same_as(solid);
-        if let Some(known) = self.0.iter().find(is_copy) {
+        if let Some((_, known)) = self.0.iter().find(|(own, _)| own.looks_like(body)) {
             return known.clone();
         }
-        let plain = body.solid().painted();
-        let made = match color {
-            Some(color) => plain.with_color(color),
-            None => plain,
+        let made = match body.filament() {
+            Some(filament) => body.colored(filament.color()).into(),
+            None => body.solid().painted(),
         };
-        self.0.push(made.clone());
+        self.0.push((body.clone(), made.clone()));
         made
     }
 }

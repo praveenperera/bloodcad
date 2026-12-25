@@ -83,6 +83,9 @@ struct RawPart<'a> {
 struct RawBody<'a> {
     id: &'a str,
     slot: Option<u32>,
+    /// Those of its faces that have another one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    face_slots: Vec<u32>,
     volume_mm3: f64,
     triangles: usize,
 }
@@ -209,6 +212,7 @@ fn parts(project: &Project) -> Vec<RawPart<'_>> {
             .map(|b| RawBody {
                 id: b.id(),
                 slot: b.slot(),
+                face_slots: b.face_slots(),
                 volume_mm3: tidy(b.mesh().volume()),
                 triangles: b.mesh().triangle_count(),
             })

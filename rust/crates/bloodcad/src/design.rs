@@ -6,7 +6,7 @@ use crate::digest::{Digest, Digester, MARK};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
 use crate::name::Name;
-use crate::part::Part;
+use crate::part::{Body, Part};
 use crate::print::is_free_name;
 use crate::printer::Printer;
 use crate::require::{PartFit, Requirement};
@@ -50,7 +50,7 @@ impl Design {
                     reason,
                 ));
             }
-            for filament in part.bodies().iter().filter_map(|b| b.filament()) {
+            for filament in part.bodies().iter().flat_map(Body::filaments) {
                 let known = slots
                     .entry(filament.slot())
                     .or_insert_with(|| filament.clone());

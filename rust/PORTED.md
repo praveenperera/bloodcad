@@ -125,6 +125,17 @@ These files have no Rust code yet. They stand by what they are for.
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 | Measuring and printing | `printing_direction` |
 
+## What a part is told
+
+These files of the package `kit` say how a part prints and what it is made of. Their Rust code is in `crates/bloodcad/src`.
+
+| Blood file | Rust module | State |
+| --- | --- | --- |
+| `bed` | `part/bed.rs` | Changed: the bodies are looked through one by one and are not joined for it, so a name that is another face in another body is refused. The fault points at the lowest place. For a split part each piece is checked as in Blood, and the turn comes from the whole, so all pieces turn alike |
+| `filament` (a body without one) | `part.rs` (`Body::new`, `Part::with_filament`) | Changed: a filament for a part whose bodies all have their own is taken and does nothing. Blood refuses it |
+| `filament` (`Body.painted`), `print/project` (`Body.painted`) | `part/paint.rs`, `print/paint.rs` | Changed: colors and filaments are compared where the body is made and not when it goes into a part, and a body that shows one color is a plain one. Under a relief, a filament whose faces are all gone goes with them, as there |
+| `split` (`prints`) | `part.rs` (`Part::with_prints`), `split/prints.rs` | Changed: more turns than pieces are refused. Blood leaves the rest out without a word |
+
 ## A fault of Blood that Rust does not have
 
 `Sheet.extrude`, `extrude_by` and `revolve` of Blood can return bodies that cross each other. It takes a drawing with two

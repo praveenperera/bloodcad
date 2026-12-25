@@ -8,15 +8,14 @@ use bloodcad_units::{Length, Volume};
 
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
-use crate::filament::{Color, Filament};
+use crate::filament::Color;
 use crate::name::Name;
-use crate::part::{Body, Part, PartOptions};
+use crate::part::{Body, Part, PartOptions, check_bed};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
 use crate::report::{Answer, Subject, Verdict};
 use crate::require::PartFit;
-use crate::split::Whole;
 
 /// Bodies look like this when nobody said which color their filament has
 pub(crate) const PLAIN_COLOR: Color = Color::rgb(154, 154, 154);
@@ -129,6 +128,7 @@ impl Piece {
         options: &PartOptions,
         printer: &Printer,
     ) -> Result<Self> {
+        check_bed(&name, bodies, options)?;
         let whole = Self::laid(name, part, bodies, options, None)?;
         let Some(step) = options.relief.and_then(|relief| relief.step(printer)) else {
             return Ok(whole);
@@ -142,11 +142,10 @@ impl Piece {
         // cut before the turn too, and for the same reason
         let tool = tool.moved(back).step("relief")?;
         let narrow = |b: &Body| {
-            let cut = b.solid().kernel().cut(&tool).map_err(|e| {
+            b.without(&tool).map_err(|e| {
                 let what = format!("part {}, body {}, relief", whole.name, b.name());
                 Fault::of_shape(&what, e)
-            })?;
-            Ok(b.with_solid(cut))
+            })
         };
         let bodies: Vec<Body> = bodies.iter().map(narrow).collect::<Result<_>>()?;
         let narrowed = Self::laid(whole.name, part, &bodies, options, Some(whole.drop))?;
@@ -172,13 +171,13 @@ impl Piece {
         let step = "print";
         let turned = model.moved(options.print.0).step(step)?;
         let drop = drop.unwrap_or_else(|| Affine::shift(v3(0.0, 0.0, -turned.bounds().low.z)));
-        let lay = |s: &kernel::Solid| s.moved(options.print.0)?.moved(drop);
+        let lay = |b: &Body| b.moved(options.print.0)?.moved(drop);
         let to_bed = options.print.0.then(drop);
         Ok(Self {
             modeled: bodies.to_vec(),
             bodies: bodies
                 .iter()
-                .map(|b| Ok(b.with_solid(lay(b.solid().kernel()).step(step)?)))
+                .map(|b| lay(b).step(step))
                 .collect::<Result<_>>()?,
             lying: Arc::new(turned.moved(drop).step(step)?),
             placed: Arc::new(model.moved(options.place.0).step("place")?),
@@ -219,19 +218,14 @@ pub(crate) fn undone(m: Affine) -> Affine {
 /// piece
 fn joined(part: &Name, bodies: &[Body]) -> Result<(Arc<kernel::Solid>, Colors)> {
     if let [only] = bodies {
-        let color = only.filament().map(Filament::color);
-        return Ok((only.solid().0.clone(), Colors::One(color)));
+        return Ok((only.solid().0.clone(), only.colors()));
     }
     // a union gives a face without a color that of the other solid, so these get one that no
     // filament has
     let marker = unused_color(bodies);
     let mut all: Vec<(Painted, &Name)> = bodies
         .iter()
-        .map(|b| {
-            let color = b.filament().map_or(marker, Filament::color);
-            let painted = b.solid().kernel().painted().with_color(color.into());
-            (painted, b.name())
-        })
+        .map(|b| (b.colored(marker), b.name()))
         .collect();
     // two neighbors at a time, so that a large body does not take part in every step
     while all.len() > 1 {
@@ -271,7 +265,7 @@ fn joined(part: &Name, bodies: &[Body]) -> Result<(Arc<kernel::Solid>, Colors)> 
 /// A color that none of the filaments has
 fn unused_color(bodies: &[Body]) -> Color {
     let is_free = |c: &Color| {
-        let mut used = bodies.iter().filter_map(Body::filament);
+        let mut used = bodies.iter().flat_map(Body::filaments);
         *c != PLAIN_COLOR && !used.any(|f| f.color() == *c)
     };
     let mut colors = (0..=u8::MAX).map(|blue| Color {
@@ -301,7 +295,7 @@ impl PieceSet {
     /// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
     pub(crate) fn first_color(&self) -> Option<Color> {
         let bodies = self.pieces.iter().flat_map(|p| &p.bodies);
-        let mut filaments = bodies.filter_map(Body::filament);
+        let mut filaments = bodies.flat_map(Body::filaments);
         let first = filaments.find(|f| f.slot() == 1)?;
         Some(first.color())
     }
@@ -311,14 +305,7 @@ impl Part {
     /// The pieces of the part, for the printer of the design
     pub(crate) fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
-        if let Some((whole, seams, filament)) = self.cut() {
-            let whole = Whole {
-                name: self.name(),
-                solid: &whole.0,
-                filament,
-                seams,
-                options: self.options(),
-            };
+        if let Some(whole) = self.cut() {
             whole.split_into(printer, &mut out)?;
         } else {
             let name = self.name();

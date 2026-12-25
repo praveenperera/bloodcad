@@ -14,6 +14,7 @@ mod grids;
 mod hulls;
 mod imports;
 mod inlays;
+mod paint;
 mod repairs;
 mod springs;
 mod surfaces;
@@ -417,6 +418,7 @@ fn asks<T>(all: Option<List<Asked<T>>>) -> Vec<T> {
 /// How a part prints and what its checks allow, as the last arguments of a call that makes one
 struct Wishes {
     print: Option<Move>,
+    bed: Option<FaceName>,
     place: Option<Move>,
     plate: Option<i64>,
     spot: Option<Point2>,
@@ -446,6 +448,7 @@ impl Wishes {
             }
         }
         let part = also(part, self.print, |part, turn| part.with_print(turn))?;
+        let part = also(part, self.bed, |part, face| part.with_bed(&face))?;
         let part = also(part, self.place, |part, by| part.with_place(by))?;
         let plate = self.plate.map(|number| counted("plate", number));
         let part = match (plate.transpose()?, self.spot) {
@@ -490,11 +493,11 @@ macro_rules! part_call {
         $registry.function(
             $name,
             $doc,
-            [$($first,)* "print", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "body_gap", "relief", "filament"],
-            |$($own: $ty,)* print: Option<Move>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
+            [$($first,)* "print", "!bed", "place", "plate", "spot", "pieces", "least_contact", "most_overhang", "most_reach", "most_mid_air", "least_width", "supports", "brim", "body_gap", "relief", "filament"],
+            |$($own: $ty,)* print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<i64>, spot: Option<Point2>, pieces: Option<i64>, least_contact: Option<Area>, most_overhang: Option<Area>,
              most_reach: Option<Length>, most_mid_air: Option<i64>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>,
              body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>| {
-                let wishes = Wishes { print, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, body_gap, relief, filament };
+                let wishes = Wishes { print, bed, place, plate, spot, pieces, least_contact, most_overhang, most_reach, most_mid_air, least_width, supports, brim, body_gap, relief, filament };
                 wishes.apply($make?)
             },
         )
@@ -531,6 +534,7 @@ pub fn registry() -> Registry {
     imports::register(&mut all);
     printing(&mut all);
     designs(&mut all);
+    paint::register(&mut all);
     all
 }
 
@@ -1842,30 +1846,38 @@ fn printing(all: &mut Registry) {
 fn designs(all: &mut Registry) {
     all.function(
         "body",
-        "a piece of a part in a filament of its own",
+        "a piece of a part. Without a `filament` of its own it takes the one of its part",
         ["name", "solid", "filament"],
-        |name: String, solid: Solid, filament: Filament| Body::new(&name, &solid, &filament),
+        |name: String, solid: Solid, filament: Option<Filament>| {
+            Body::new(&name, &solid, &filament)
+        },
     );
     part_call!(
         all,
         "part",
-        "a part of one body, modeled where it goes. `print` turns it to the way it prints",
+        "a part of one body, modeled where it goes. `print` turns it to the way it prints, or `bed` names the flat face that it stands on",
         ["name", "solid"],
         |name: String, solid: Solid| Part::new(&name, &solid)
     );
     part_call!(
         all,
         "part_of_bodies",
-        "a part whose bodies have filaments of their own. They may touch, and must not overlap",
+        "a part of several bodies, each in a filament of its own or in the `filament` of the part. They may touch, and must not overlap",
         ["name", "bodies"],
         |name: String, bodies: List<Body>| Part::of_bodies(&name, bodies.0)
     );
     part_call!(
         all,
         "split",
-        "a part that seams cut into pieces, for one that is larger than the bed",
-        ["name", "whole", "seams"],
-        |name: String, whole: Solid, seams: List<Seam>| Part::split(&name, &whole, seams.0)
+        "a part that seams cut into pieces, for one that is larger than the bed. `prints` gives the first pieces turns of their own, in place of `print` or `bed`",
+        ["name", "whole", "seams", "!prints"],
+        |name: String, whole: Solid, seams: List<Seam>, prints: Option<List<Move>>| {
+            let part = Part::split(&name, &whole, seams.0);
+            match prints {
+                Some(turns) => part.and_then(|part| part.with_prints(turns.0)),
+                None => part,
+            }
+        }
     );
 
     all.function("clearance", "a gap between two parts: a class, or a length above 0.02mm, as parts that touch would pass below. `pulled` moves the second part before the gap is measured", ["first", "second", "gap", "!pulled", "!within", "round_hole"], |first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<bool>| -> Result<About<PartFit>> {
