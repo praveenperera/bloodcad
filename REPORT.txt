@@ -1,0 +1,165 @@
+FerusCAD install channels: Cargo, npm, shell and PowerShell
+
+Base: origin/master a4f60b4. Version: 0.1.0. Nothing was published anywhere.
+
+COMMITS (cherry-pick these four in this order; REPORT.txt is in a commit of its own)
+
+  3c6384f8ed70e2cef3a2426da31e4a2a7528bf88  Make crates ready for crates.io
+  4d534718d577f6debb94625ae1d61da00cedde90  Add npm packages for the feruscad command
+  0ba977c12b50366248ed76cccddd744c9df96ad1  Add a Windows installer and publishing jobs
+  d226bccef66716ee6c3fd5ba9af56afb763d9013  Document the ways to install FerusCAD
+
+FILES (A added, M changed)
+
+  M	.github/workflows/release.yml
+  M	.github/workflows/rust.yml
+  M	README.md
+  A	npm/.gitignore
+  A	npm/README.md
+  A	npm/packages/darwin-arm64/README.md
+  A	npm/packages/darwin-arm64/package.json
+  A	npm/packages/darwin-x64/README.md
+  A	npm/packages/darwin-x64/package.json
+  A	npm/packages/feruscad/README.md
+  A	npm/packages/feruscad/bin/feruscad
+  A	npm/packages/feruscad/package.json
+  A	npm/packages/linux-arm64/README.md
+  A	npm/packages/linux-arm64/package.json
+  A	npm/packages/linux-x64/README.md
+  A	npm/packages/linux-x64/package.json
+  A	npm/packages/win32-x64/README.md
+  A	npm/packages/win32-x64/package.json
+  A	npm/scripts/npm.mjs
+  A	npm/scripts/npm.test.mjs
+  A	npm/scripts/registry.mjs
+  M	rust/Cargo.toml
+  M	rust/DESIGN.md
+  M	rust/README.md
+  M	rust/crates/check/Cargo.toml
+  M	rust/crates/cli/Cargo.toml
+  A	rust/crates/cli/README.md
+  M	rust/crates/cli/build.rs
+  A	rust/crates/cli/docs
+  A	rust/crates/cli/models/calibration.fcad
+  A	rust/crates/cli/models/starter.fcad
+  M	rust/crates/cli/src/calibrate.rs
+  M	rust/crates/cli/src/new.rs
+  M	rust/crates/feruscad/Cargo.toml
+  A	rust/crates/feruscad/README.md
+  M	rust/crates/files/Cargo.toml
+  M	rust/crates/kernel/Cargo.toml
+  M	rust/crates/lang/Cargo.toml
+  A	rust/crates/lang/README.md
+  A	rust/crates/release/tests/install_windows.rs
+  M	rust/crates/release/tests/scripts.rs
+  M	rust/crates/release/tests/workspace.rs
+  M	rust/crates/trig/Cargo.toml
+  M	rust/crates/units/Cargo.toml
+  M	rust/crates/view/Cargo.toml
+  M	rust/docs/install.md
+  A	rust/release/crates.sh
+  M	rust/release/draft.sh
+  A	rust/release/install.ps1
+  M	rust/release/names.sh
+  M	rust/release/pack.sh
+  M	rust/release/same.sh
+  M	rust/release/sums.sh
+  M	rust/release/try.sh
+
+HOW IT WORKS
+
+  Cargo    [workspace.package] keeps publish = false, so a new crate stays private until it says otherwise. The nine public
+           crates say publish = true. compare, models, release and stress inherit false.
+           crates/cli/docs and crates/cli/models/*.fcad are links to the files of the workspace, and cargo package turns them
+           into files. build.rs reads the workspace directly in the repository, so a checkout on Windows without links builds.
+           Dev dependencies on compare, models and the language reference have no version, so Cargo leaves them out.
+           feruscad-cli is pinned with the others though no crate depends on it. Cargo warns about that, so the lint
+           cargo::unused_workspace_dependencies is off for the workspace.
+  npm      Six packages with no scripts and no runtime dependencies. npm.mjs smoke installs from a registry in its own process.
+  Release  A published release starts publish-npm and publish-crates. Both can run again by hand with the input "tag".
+           A tag alone still only makes a draft, now with install.sh and install.ps1. crates.io gets its token through
+           release/crates.sh, so there are still no actions but those of GitHub.
+
+CHECKS on commit d226bcc, Ubuntu 24.04, x86_64, Rust 1.100.1
+
+  cargo package --locked --no-verify, all nine in one call                                       exit 0
+    Packaging feruscad-check v0.1.0: Packaged 89 files, 1.1MiB (309.4KiB compressed)
+    Packaging feruscad-trig v0.1.0: Packaged 6 files, 7.3KiB (3.1KiB compressed)
+    Packaging feruscad-kernel v0.1.0: Packaged 799 files, 7.4MiB (1.9MiB compressed)
+    Packaging feruscad-files v0.1.0: Packaged 97 files, 792.3KiB (218.3KiB compressed)
+    Packaging feruscad-units v0.1.0: Packaged 19 files, 88.4KiB (25.4KiB compressed)
+    Packaging feruscad-view v0.1.0: Packaged 43 files, 414.5KiB (118.1KiB compressed)
+    Packaging feruscad v0.1.0: Packaged 234 files, 2.3MiB (620.8KiB compressed)
+    Packaging feruscad-lang v0.1.0: Packaged 107 files, 1.4MiB (348.3KiB compressed)
+    Packaging feruscad-cli v0.1.0: Packaged 73 files, 628.4KiB (191.5KiB compressed)
+
+  DRY_RUN=1 release/crates.sh: each of the nine builds from its own package                       exit 0
+    9 crates verified, 9 times "aborting upload due to dry run". The feruscad that came out of a package alone ran new, guide
+    and calibrate.
+
+  node --test npm/scripts/npm.test.mjs            12 pass, 0 fail, 0 skipped (Node 22; also run on 18 and 24)
+  node npm/scripts/npm.mjs check-versions         all crates and packages have the version 0.1.0
+  cargo build --release --locked -p feruscad-cli  exit 0
+  node npm/scripts/npm.mjs stage linux-x64 rust/target/release && node npm/scripts/npm.mjs smoke
+    ok   the package feruscad has LICENSE, README.md, bin/feruscad, package.json
+    ok   the package for linux-x64 has LICENSE, README.md, bin/feruscad, package.json
+    ok   npm install takes linux-x64 and no other system
+    ok   npx --no-install feruscad --version says feruscad 0.1.0
+    ok   npx feruscad check starter.fcad ends with 0
+    ok   npx feruscad check missing.fcad ends with 2
+    ok   npx --yes feruscad --version says feruscad 0.1.0
+    ok   feruscad --version says feruscad 0.1.0
+    ok   without its package it ends with 1 and says how to get it
+    ok   feruscad 0.1.0 works from npm on linux-x64
+
+  shellcheck --external-sources rust/release/*.sh                    exit 0, from the root and from rust/
+  cargo fmt --check                                                  exit 0
+  cargo clippy --locked --workspace --all-targets -- -D warnings     exit 0
+  cargo test --locked -p feruscad-release -p feruscad-cli --no-fail-fast -- --test-threads=2
+    201 passed, 1 FAILED, 1 ignored (exit 101), as root
+    The failure is the_formatter_replaces_a_file_whole_or_not_at_all in crates/cli/tests/command.rs. It takes away the right
+    to write to a folder, which does not stop root. The same test program run as another user: 32 passed, 0 failed.
+
+  More that was tried
+    cargo binstall 1.31.0 with the metadata of feruscad-cli, against a local server with an archive laid out as pack.sh does:
+      installed and ran for Linux x64. It asked for the right archive name for the other four systems.
+    install.ps1 with PowerShell 7.6 on Linux: its four tests, the line with iex, and the one with -Version and -To. Its syntax
+      also fits PowerShell 5.1.
+    pnpm dlx and bunx from a local registry.
+    npm.mjs version 0.2.0-rc.1 on a copy: cargo metadata --locked takes the lock files.
+
+NOT TRIED HERE
+
+  - release.yml itself, and so the real musl, macOS and Windows builds, the change to try.sh for Windows, and the smoke check
+    on macOS and Windows. Start the workflow Release by hand without a tag to see all of it. That publishes nothing
+  - install.ps1 on Windows, or with Windows PowerShell 5.1
+  - the tokens of npm and crates.io. crates.sh was tested with stand-ins for curl and cargo
+
+BEFORE THE FIRST RELEASE
+
+  - The first version of each crate and package has to be published by hand, since both registries only trust a workflow for a
+    name that they know. publish-npm and publish-crates fail until then. The steps are in rust/DESIGN.md and npm/README.md
+  - crates.io limits how fast new names come in, so nine of them take several runs of release/crates.sh
+  - The npm organization "feruscad" has to exist. On this day the names feruscad on npm, and feruscad, feruscad-cli and
+    feruscad-trig on crates.io were free
+  - GitHub needs the environments npm and crates-io. Without rules of their own they protect nothing
+  - A single cargo package -p feruscad-kernel fails until feruscad-trig is on crates.io. Name all nine in one call
+
+ONCE rust/ IS THE ROOT
+
+  Tried on a copy: after this, npm.test.mjs passes, check-versions agrees, and actionlint takes release.yml.
+
+  1. npm/scripts/npm.mjs: const RUST = '.'
+  2. npm/scripts/npm.test.mjs: take out every "rust/"
+  3. .github/workflows/release.yml: take out "working-directory: rust", "rust/target" -> "target", "../npm/" -> "npm/",
+     "rust/release" -> "release"
+  4. .github/workflows/rust.yml: the same, and take out the whole "defaults:" block, which is empty then.
+     hashFiles('rust/Cargo.lock') -> hashFiles('Cargo.lock')
+  5. npm/README.md: the commands without "cd rust" and "rust/target"
+  6. Links with master/rust/docs or master/rust/README.md, in npm/packages/feruscad/README.md, the READMEs of crates/cli,
+     crates/feruscad and crates/lang, and release/install.sh, install.ps1 and notes.md. Change them before the first publish,
+     since what is on crates.io, npm or in a release keeps its old links. release/archive.md has {commit}/rust/docs
+  7. README.md, docs/install.md and DESIGN.md: "rust/docs", and "../npm/README.md" in DESIGN.md
+  8. .gitignore has to keep /target/ from rust/.gitignore. npm/.gitignore stays as it is
+
+  The links in crates/cli, build.rs, release/*.sh and the metadata for binstall need no change.
