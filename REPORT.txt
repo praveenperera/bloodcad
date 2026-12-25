@@ -1,0 +1,84 @@
+WHICH WAY UP A PART PRINTS BEST
+
+Merge: 80b7ea3059b3b3aded6b24e46ba9920773941e04 (branch cloud/printing-direction, one below this commit)
+It holds origin/master up to 7cc5c5d22269f7a4ec872752786665239ba09d91
+
+PORTED, FILE BY FILE
+
+- cad/printing_direction.blood -> rust/crates/kernel/src/printing/directions.rs and directions/{choice,sides,steadiness,words}.rs:
+  the ways that are compared, their numbers, the order of the goals, the clear gain, the reason in words
+- cad/printing.blood, support_volume -> printing/grid.rs
+- the tests of both -> rust/crates/kernel/tests/printing/{directions,support}.rs
+- kit/advice.blood, the tip -> rust/crates/bloodcad/src/tips.rs, tests in rust/crates/bloodcad/tests/tips.rs
+- SDK: rust/crates/bloodcad/src/directions.rs, Solid::print_directions(&Printer, &DirectionOptions), tests in tests/directions.rs
+- Language: rust/crates/lang/src/sdk/directions.rs, solid.print_directions(printer), tests in tests/language/directions.rs
+- Random cases: rust/crates/stress/src/laid.rs (stress laid, digest laid, two tasks of stress stops), tests/laid.rs
+- Docs: rust/docs/directions.md with an example that runs, rust/docs/language.md, rust/PORTED.md
+
+DECISIONS
+
+- The tip is an ordinary note of the report, made in verify.rs. report.rs did not have to change. It is written for the language,
+  as `print: turn(180deg, around: X)`, and a test runs the text of a tip as a model
+- It is looked for only when the bed, contact, foot, overhang, reach or a start in the air of a part does not hold or warns
+- The full comparison cost up to 100 % of a small check. So the kernel has a second, short way, better_print_direction: the present
+  way first, only ways that can still win, and support from longer pieces. The hull starts from a few far points, which took it from
+  11 ms to under 2 ms on a table of 2316 triangles with the same ways as before
+- What the tip costs, with the dev build. On 15 models of the ladder, before the faster hull: 1 to 6 % of most checks, and 8 % of the
+  highest one, printed-chain (12 of 151 ms). After it, on tables made to need a tip: 4.8 of 71 ms with 2316 triangles and 8.6 of
+  108 ms with 6236. With a relief 4.9 of 138 ms and, the worst one, 24 of 194 ms, which is 13 % and more than some percent: the outline
+  of 20 holes has to be narrowed on the other side. A part without a fault in how it lies costs nothing, since nobody looks then
+- The price: the support that a tip names can differ by some percent from print_directions, and a close case can come out the
+  other way. The docs say so
+- A part with more than 100,000 triangles gets no search and a note that nobody looked. A limit in seconds would make reports
+  depend on the machine. A search that fails gives a note that nobody knows
+- The pieces of a split part get no tip, as they have no `print` of their own
+- The contact of each way counts after a relief, as in Blood, with its test and numbers (16.5 mm2 instead of 6.8). A way without
+  room for the relief is no tip. Over upright walls the area of the narrowed outline is taken, and elsewhere the narrowed solid is
+  measured. For that, relief.rs got `contact_left`, and `tool` was cut in two without a change to what it gives
+- InspectError.NoContact of Blood is NotFound. Rules and contacts without sense are BadNumber. A part too long to stand is
+  OutOfReach, a flat hull Degenerate
+- Angle, layer and room are types that hold only good values. The turn on the bed is part of BedFit in place of a field beside it
+- In the language the answers are records and the goals are cases, built in sdk/directions.rs from kinds that exist, so kinds.rs, host.rs,
+  check, machine and run are untouched. sdk.rs got the two lines that name and register the module. A record can hold 100 values at
+  most, so the present way is `ways.all[ways.present_at]`, and `is_worth_a_turn` says whether `best` is clearly better. `margin` is None there when
+  nothing holds the part, as the language has no endless numbers
+- support_volume, which master does not have, measures a piece of a face whole when one level lies below it. That is exact there
+- grid/tests.rs of master calls functions that ask the budget now, so its calls name `ToTheEnd`. What it checks is the same
+
+FAULTS FOUND
+
+- Rust: rust/crates/bloodcad/src/verify.rs handed an empty list to check_layout when the time of the checks ended, and
+  checks/layout.rs:38 indexed it and panicked. Repaired: the layout is not looked at then, and the report says that it was not judged
+- Blood: cad/printing_direction.blood gives a part without a body on the bed a margin of plus infinity, which reads as steady. Here it
+  is minus infinity with a lean of -90 degrees
+- Tests: print::tests::save::a_failed_or_interrupted_save_loses_nothing (crates/bloodcad/src/print/tests/save.rs:405) fails for root,
+  who may write into a folder without the right to write. So does the_formatter_replaces_a_file_whole_or_not_at_all
+  (crates/cli/tests/command.rs:904). Both pass as the user nobody
+
+WHAT WAS RUN, on the commit to merge unless it says otherwise
+
+Everything ran on this machine. GitHub had cancelled the runs of the branch, and now it checks only master
+- cargo fmt --check: clean
+- cargo clippy --locked --workspace --all-targets -- -D warnings: clean
+- workspace without stress, lang and cli: 2817 passed, 1 failed, 15 ignored. The one that failed is the test of save.rs named above,
+  which failed because the machine runs as root. The same binary run as nobody: 1 passed
+- stress: 196 passed, 0 failed, 2 ignored
+- lang and cli: 346 passed, 1 failed, 0 ignored, on 97bd1801, the commit before. After that only crates/stress/src/laid.rs changed. The one
+  that failed is the test of command.rs named above. The same binary run as nobody: 1 passed
+- stress laid all 201 300: 900 parts, 0 wrong, 10325 ways compared. One of them, feet 360, had looked wrong at first: the direct
+  look had too few lines, and with more it gave the number of the kernel, 496.3 and 495.8 mm3. So the judge looks twice now
+- stress stops: comparing all ways up of a ball ended at most 11.5 ms late, and the search for a better way 4.6 ms, 8 tries each
+- stress digest printing all 1 40: the same 360 lines as from a build of master at 760d202a. Walls, parts, features and
+  chains were the same too, compared before the last merges
+
+NOT RUN, AND STILL OPEN
+
+- Nothing was checked on GitHub, see above
+- `same bits` for musl was not run. No code of trig or units changed
+- What the tip costs on the models of the ladder was not measured again after the hull got faster
+- With a relief and many holes the tip can take more than some percent, see above. Offsetting an outline with many arcs is what
+  takes the time
+- after_a_real_kill_every_file_is_whole_and_the_next_export_works (crates/bloodcad/tests/dying.rs) took 257 to 399 s here. It was not
+  timed on master. Its parts lie well, so no tip is looked for in it
+- print_problems and overhanging_faces of cad/printing.blood have no Rust code yet
+- Nothing was printed to test the order of the ways
