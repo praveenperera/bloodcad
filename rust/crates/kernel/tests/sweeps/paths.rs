@@ -214,6 +214,28 @@ fn a_smooth_sweep_that_swings_past_its_outlines_is_refused_at_that_place() {
     assert_eq!(e, SweepError::BadSize);
 }
 
+#[test]
+fn smooth_sweeps_go_through_equal_outlines() {
+    // the points of these circles turn to the best fit, so equal ones differ in their last digits
+    for radius in [8.3, 11.7, 13.0, 16.9, 19.1] {
+        let (wide, small) = (filled(circle(radius)), filled(circle(0.5 * radius)));
+        let stops = [
+            stop(&wide, 0.0),
+            stop(&wide, 0.3),
+            stop(&small, 0.7),
+            stop(&small, 1.0),
+        ];
+        let change = SweepChange::Smooth { bulge: radius };
+        let made = sound(sweep_between(&stops, &up(60.0), change, &plain()));
+        // the walls swing as far past one circle as past the other
+        let bounds = made.bounds();
+        let past = bounds.high.x - radius;
+        assert!(past > 0.01 * radius && past < 0.1 * radius, "{past}");
+        assert_eq!((bounds.low.z, bounds.high.z), (0.0, 60.0));
+        assert!(made.triangle_count() < 20_000, "{}", made.triangle_count());
+    }
+}
+
 /// The middles of `count` equal parts of the way from 0 to 1
 fn middles(count: i32) -> impl Iterator<Item = f64> {
     (0..count).map(move |i| (f64::from(i) + 0.5) / f64::from(count))

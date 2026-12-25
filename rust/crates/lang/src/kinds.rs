@@ -146,14 +146,14 @@ macro_rules! kinds {
         #[derive(Clone, Default)]
         pub struct Banks {
             $($field: Vec<Option<$ty>>,)*
-            rest: Option<Box<Rest>>,
+            rest: Vec<Bank>,
         }
 
-        /// The banks that few records use, so that most of them stay small
-        #[derive(Clone, Default)]
-        struct Rest {
-            $($fields: Vec<Option<crate::kinds::Elements<$ty>>>,)*
-            $($geo_field: Vec<Option<held!($hold $geo_ty)>>, $geo_fields: Vec<Option<crate::kinds::Elements<held!($hold $geo_ty)>>>,)*
+        /// One bank of a kind that few records use, so a record pays only for the kinds it holds
+        #[derive(Clone)]
+        enum Bank {
+            $($names(Vec<Option<crate::kinds::Elements<$ty>>>),)*
+            $($geo(Vec<Option<held!($hold $geo_ty)>>), $geos(Vec<Option<crate::kinds::Elements<held!($hold $geo_ty)>>>),)*
         }
 
         /// Code of any kind, as the checker hands it around beside its type
@@ -253,31 +253,47 @@ macro_rules! kinds {
             kinds!(@code $name);
         }
     };
-    (@rest $name:ident $field:ident $ty:ty) => {
+    (@rest $name:ident $_field:ident $ty:ty) => {
         impl Kind for $ty {
             const ID: KindId = KindId::$name;
-            fn bank(banks: &Banks) -> &[Option<Self>] {
-                banks.rest.as_ref().map_or(&[], |rest| &rest.$field)
-            }
-            fn bank_mut(banks: &mut Banks) -> &mut Vec<Option<Self>> {
-                &mut banks.rest.get_or_insert_default().$field
-            }
+            kinds!(@rest_bank $name);
             kinds!(@code $name);
         }
     };
-    (@sdk $name:ident $field:ident $ty:ty) => {
+    (@sdk $name:ident $_field:ident $ty:ty) => {
         impl Kind for $ty {
             const ID: KindId = KindId::$name;
-            fn bank(banks: &Banks) -> &[Option<Self>] {
-                banks.rest.as_ref().map_or(&[], |rest| &rest.$field)
-            }
-            fn bank_mut(banks: &mut Banks) -> &mut Vec<Option<Self>> {
-                &mut banks.rest.get_or_insert_default().$field
-            }
+            kinds!(@rest_bank $name);
             fn describe(&self) -> String {
                 crate::sdk::Describe::describe(self)
             }
             kinds!(@code $name);
+        }
+    };
+    (@rest_bank $name:ident) => {
+        fn bank(banks: &Banks) -> &[Option<Self>] {
+            banks
+                .rest
+                .iter()
+                .find_map(|one| match one {
+                    Bank::$name(bank) => Some(bank.as_slice()),
+                    _ => None,
+                })
+                .unwrap_or(&[])
+        }
+        fn bank_mut(banks: &mut Banks) -> &mut Vec<Option<Self>> {
+            let at = banks
+                .rest
+                .iter()
+                .position(|one| matches!(one, Bank::$name(_)))
+                .unwrap_or_else(|| {
+                    banks.rest.push(Bank::$name(Vec::new()));
+                    banks.rest.len() - 1
+                });
+            let Bank::$name(bank) = &mut banks.rest[at] else {
+                unreachable!("the entry at `at` holds this kind")
+            };
+            bank
         }
     };
     (@opaque copied $ty:ty) => {
@@ -355,6 +371,7 @@ kinds! { $
         Color Colors color all_color: copied crate::sdk::Color,
         Filament Filaments filament all_filament: shared bloodcad::Filament,
         Body Bodies body all_body: shared bloodcad::Body,
+        Painted AllPainted painted all_painted: shared bloodcad::Painted,
         Part Parts part all_part: shared bloodcad::Part,
         PartFit PartFits part_fit all_part_fit: shared crate::asks::Asked<bloodcad::PartFit>,
         Requirement Requirements requirement all_requirement: shared crate::asks::Asked<bloodcad::Requirement>,

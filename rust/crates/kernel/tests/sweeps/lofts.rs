@@ -2,11 +2,11 @@
 
 use std::f64::consts::{FRAC_PI_3, PI};
 
-use bloodcad_kernel::trig::{sin, sin_cos};
+use bloodcad_kernel::trig::{cos, sin, sin_cos};
 use bloodcad_kernel::{
     Affine, Affine2, Direction, Drawing, LoftCourse, LoftOptions, Loop, ORIGIN, Path, Plane,
     Profile, RectanglePosition, Section, ShapeErrorKind, Sheet, Solid, SweepChange, SweepError,
-    SweepOptions, SweepStop, Taper, V2, V3, Wire, loft_shaped, sweep_between, v2, v3,
+    SweepOptions, SweepStop, Taper, V2, V3, Wire, loft, loft_shaped, sweep_between, v2, v3,
 };
 
 use super::support::{
@@ -314,8 +314,11 @@ fn like_outlines_join_without_a_twist_from_whichever_corner_they_are_drawn() {
             at,
         });
         let options = SweepOptions::default();
-        let swept = sweep_between(&stops, &up, SweepChange::Straight, &options);
-        assert_near(swept.unwrap().volume(), 230.0 / 3.0, 1e-9);
+        // between two stops a smooth change is a straight one
+        for change in [SweepChange::Straight, SweepChange::SMOOTH] {
+            let swept = sweep_between(&stops, &up, change, &options);
+            assert_near(swept.unwrap().volume(), 230.0 / 3.0, 1e-9);
+        }
         corners.rotate_left(1);
     }
 }
@@ -451,4 +454,102 @@ fn an_empty_place_beside_a_drawing_is_no_way_to_loft() {
     let beside = level(&shifted(&plate(4.0, 4.0), 9.0, 0.0), 0.0);
     let e = refused(level(&plate(4.0, 4.0), 0.0).loft(&[beside], &LoftOptions::default()));
     assert_shape(e, ShapeErrorKind::Folded);
+}
+
+#[test]
+fn a_loft_turns_until_its_walls_pull_through_each_other() {
+    let square = filled(rectangle(4.0, 4.0));
+    let turned = |degrees| {
+        let place = Affine::turn_z(degrees).then(Affine::shift(v3(0.0, 0.0, 6.0)));
+        let top = Section {
+            profile: square.clone(),
+            place,
+        };
+        loft(&[at_height(&square, 0.0), top], super::support::STANDARD)
+    };
+    // straight lines from foot to top leave a waist, which shrinks to a point at half a turn
+    for degrees in [30.0, 90.0, 170.0] {
+        let s = sound(turned(degrees).map_err(SweepError::from));
+        assert_eq!(s.euler(), 2);
+        let wanted = 32.0 * (2.0 + cos(degrees * PI / 180.0));
+        // the tolerance on all four walls
+        assert_near(s.volume(), wanted, 0.01 * 16.0 * 6.0);
+    }
+    let through = turned(180.0).unwrap_err();
+    assert_eq!(through.kind, ShapeErrorKind::Tangled);
+}
+
+/// A level of a basket: height, growth at the ends, inset at the sides and corner radius
+type Level = [f64; 4];
+
+/// How far a place is from the exact skin of a basket at its height
+///
+/// Every straight band keeps round corners, so halfway between two levels the corner is a circle
+/// halfway between theirs. That gives an exact answer without the solid
+fn off_skin(size: V2, levels: &[Level], p: V3) -> f64 {
+    let next = levels.partition_point(|l| l[0] < p.z);
+    let next = next.clamp(1, levels.len() - 1);
+    let (a, b) = (levels[next - 1], levels[next]);
+    let t = (p.z - a[0]) / (b[0] - a[0]);
+    let [end, side, radius] = [1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * t);
+    let x = p.x.abs() - (0.5 * size.x + end - radius);
+    let y = p.y.abs() - (0.5 * size.y - side - radius);
+    let out = if x > 0.0 && y > 0.0 {
+        v2(x, y).len()
+    } else {
+        x.max(y)
+    };
+    (out - radius).abs()
+}
+
+#[test]
+fn a_straight_loft_stays_within_the_tolerance_of_the_exact_skin() {
+    let outside: &[Level] = &[
+        [0.0, 1.0, 19.8, 18.0],
+        [3.2, 1.8, 18.4, 19.0],
+        [25.0, 1.8, 13.4, 22.0],
+        [33.0, 1.8, 5.6, 25.0],
+        [35.0, 1.45, 6.2, 25.0],
+        [44.0, 1.8, 0.0, 26.0],
+        [52.0, 1.68, 1.53, 25.3],
+        [54.0, 1.0, 6.0, 24.0],
+    ];
+    let inside: &[Level] = &[
+        [3.2, 0.0, 20.2, 17.2],
+        [28.0, 0.0, 12.4, 21.0],
+        [40.0, 0.0, 14.0, 20.8],
+        [53.2, 0.28, 11.0, 22.0],
+        [55.0, 0.8, 8.0, 23.0],
+    ];
+    for (size, levels) in [
+        (v2(250.8, 170.0), outside),
+        (v2(200.0, 180.0), inside),
+        (v2(160.0, 148.0), outside),
+    ] {
+        let sections = levels.iter().map(|&[z, end, side, radius]| {
+            let (long, wide) = (size.x + 2.0 * end, size.y - 2.0 * side);
+            let ring =
+                Loop::rounded_rectangle(long, wide, radius, RectanglePosition::default()).unwrap();
+            Section::at_height(Profile::new(ring).unwrap(), z)
+        });
+        let s = loft(&sections.collect::<Vec<_>>(), super::support::STANDARD).unwrap();
+        let (mut largest, mut counted) = (0f64, 0);
+        for t in s.triangles() {
+            let [a, b, c] = s.triangle(t);
+            // the flat ends are not part of the skin
+            if a.z == b.z && b.z == c.z {
+                continue;
+            }
+            for i in 0..=8 {
+                for j in 0..=8 - i {
+                    let (u, v) = (f64::from(i) / 8.0, f64::from(j) / 8.0);
+                    let p = a + (b - a) * u + (c - a) * v;
+                    largest = largest.max(off_skin(size, levels, p));
+                    counted += 1;
+                }
+            }
+        }
+        assert!(largest <= 0.01 + 1e-9 && largest > 0.005, "{largest}");
+        assert!(counted > 10_000, "{counted}");
+    }
 }

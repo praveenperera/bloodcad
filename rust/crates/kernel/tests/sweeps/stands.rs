@@ -105,6 +105,7 @@ fn a_fast_twist_goes_around_a_corner_or_names_the_piece_that_is_too_short() {
     else {
         panic!("{refused:?}");
     };
-    assert_eq!([along, length], [6.0, 12.0]);
+    assert_eq!(along, 6.0);
+    assert_near(length, 12.0, 1e-9);
     assert!((12.0..32.0).contains(&least), "{least}");
 }

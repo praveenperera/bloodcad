@@ -7,6 +7,10 @@ use bloodcad::{
     SurfaceOptions, ToothLean, Undercut, WallSide, Wire, degrees, faces, mm,
 };
 
+mod limits {
+    mod swept;
+}
+
 /// Numbers with all their digits, the same ones on each run
 struct Dice(u64);
 

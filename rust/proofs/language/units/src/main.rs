@@ -4,6 +4,7 @@
 
 mod calls;
 mod model;
+mod orders;
 mod places;
 mod rules;
 mod table;
@@ -41,6 +42,15 @@ enum What {
     Pairs,
     /// Tries every call of the SDK without names, and tells which values could change places
     Swaps,
+    /// Makes up functions, records and cases, and calls them with values in every order
+    Orders {
+        /// How many calls each thread makes
+        count: usize,
+        /// How many threads
+        threads: u64,
+        /// Where the made-up numbers start, so that another start gives other calls
+        start: u64,
+    },
     /// Lists everything that a model can call, as it would declare it
     Calls,
 }
@@ -65,6 +75,11 @@ fn main() -> Result<()> {
                 "values can change places"
             );
         }
+        What::Orders {
+            count,
+            threads,
+            start,
+        } => orders(count, threads, start)?,
         What::Calls => {
             for call in bloodcad_lang::calls(None) {
                 println!("{}", call.signature);
@@ -126,4 +141,31 @@ fn ask(cases: &str) {
         }
         println!();
     }
+}
+
+/// Prints what calls with values in every order show
+fn orders(count: usize, threads: u64, start: u64) -> Result<()> {
+    let look = |own| std::thread::spawn(move || orders::look(count, start + own));
+    let threads: Vec<_> = (0..threads).map(look).collect();
+    let mut found = orders::Found::default();
+    for thread in threads {
+        found.add(thread.join().expect("a thread that ends"));
+    }
+    println!(
+        "{} calls, {} orders taken, {} refused, {} lists asked for a name without need",
+        found.calls, found.taken, found.refused, found.lists
+    );
+    for (name, all) in [
+        ("change places", &found.swapped),
+        ("break the rule", &found.wrong),
+        ("are refused without need", &found.strict),
+    ] {
+        println!("{} {name}", all.len());
+        for one in all.iter().take(25) {
+            println!("---\n{one}");
+        }
+    }
+    let is_right = found.swapped.is_empty() && found.wrong.is_empty() && found.strict.is_empty();
+    ensure!(is_right, "the rule does not hold");
+    Ok(())
 }

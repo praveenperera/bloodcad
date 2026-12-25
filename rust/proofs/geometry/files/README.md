@@ -30,7 +30,7 @@ at a place: 0.000015 mm at 256 mm, and 0.0078 mm at 100,000 mm, the farthest tha
 | Volume, mass, size | The solid before it is rounded, "as modeled" | Rounding to 32 bits | A size by one step, a volume by about its area times half a step. Nobody says so |
 | Gaps, fits, separate bodies, the bed | The rounded points in 64 bits | A pose with 12 decimals | By less than a millionth of a mm |
 | Thinnest wall, `least_width` | The solid before it is rounded, in cuts at chosen heights | Rounding | By up to 0.0000266 mm within 256 mm of the origin and 0.01354 mm anywhere, see list 1. But the cuts miss walls, see below |
-| Thinnest wall, `wall min` | The file | Nothing | No. But it misses walls, see below |
+| Thinnest wall, `wall min` | The file | Nothing | No |
 | What a repair changed | The result, by the kernel and by `verify` | Nothing | No |
 
 ## 1. Proven
@@ -55,7 +55,10 @@ this one was ported from, where each was run too. Those runs are not in this fol
 | **The SDK passes thin walls off its cuts.** `check_widths` cuts halfway between flat faces and, where faces lean, 0.2 mm beside them. Two level bores 0.2 mm apart hold when they are not near such a cut, and so does a wall with a groove for a snap | `two_level_bores_side_by_side_are_too_close_at_any_height`, `a_groove_for_a_snap_makes_a_wall_too_thin` | The same |
 | **The SDK drops levels without a word.** It looks at the 256 largest, and what lies beside the others holds | `a_neck_beside_a_stair_with_many_steps_is_too_thin` | The same |
 | **The SDK takes a wall on a thin foot for a pointed tip.** `checks/width/tip.rs` lets a stroke end in a jump to wide material as if it ended in air. A wall beside a dovetail slot stands on 0.25 mm without a warning | `a_wall_beside_a_dovetail_stands_on_a_thin_foot` | The same |
-| **`wall min` passes grooves and corners.** It looks straight in from faces, and leaves out a far side that leans by more than 45 degrees. A groove that leaves 0.3 mm of a plate passes for 1 mm, and so does one that leaves 0.05 mm | `a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall`, `pockets_corner_to_corner_leave_a_thin_wall` | The same |
+
+**Repaired**: `wall min` passed grooves and corners. It looked straight in from faces, and left out a far side that leans by more than 45 degrees. A
+groove that left 0.3 mm of a plate passed for 1 mm, and so did one that left 0.05 mm. The Blood version does the same. Now it looks from each face, edge
+and corner. Tests: `a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall`, `pockets_corner_to_corner_leave_a_thin_wall`
 
 How often this happens on finished parts: `tests/survey.rs` compares both checks with `src/narrow.rs`, which finds every place where the way
 through material is shorter than any beside it. It shares no code with either. Of 502 finished files it measured 479, among them 194 of models
@@ -68,7 +71,7 @@ that somebody made to use. Of the others, 22 hold several bodies and one is cut 
   - Four are ridges and pointed ends that the check leaves out on purpose
   - Seven have no thin wall there. They are feather edges, or rims where rounded points turn a face a little, and the comparison takes that
     for a narrow place
-- `wall min` misses three places for certain, all in parts made to test the kernel. Three more are undecided
+- Before its repair, `wall min` missed three places for certain, all in parts made to test the kernel. Three more were undecided
 
 ## 4. What is still open
 

@@ -207,12 +207,12 @@ impl Fault {
         let length = |mm: f64| Quantity::from(Length::mm(mm));
         match room.largest {
             LargestEdge::Radius { radius, asked } | LargestEdge::InPlaceOf { asked, radius } => {
-                fault.measured(length(asked), length(radius))
+                fault.at_most(length(asked), length(radius))
             }
             LargestEdge::Chamfer {
                 size: kernel::ChamferSize::Even(works),
                 asked: kernel::ChamferSize::Even(asked),
-            } => fault.measured(length(asked), length(works)),
+            } => fault.at_most(length(asked), length(works)),
             largest @ (LargestEdge::Chamfer { .. } | LargestEdge::Every(_)) => {
                 fault.hint(format!("this works: {largest}"))
             }

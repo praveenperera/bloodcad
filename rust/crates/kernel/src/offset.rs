@@ -166,7 +166,7 @@ impl Solid {
     /// by `others`
     ///
     /// The faces around them grow or shrink to meet them, and edges stay sharp. Faces that go on
-    /// smoothly from a chosen one move with it. Use it for more room in a hole, or for a taller
+    /// without an edge from a chosen one move with it. Use it for more room in a hole, or for a taller
     /// boss
     pub fn move_faces(
         &self,
@@ -185,7 +185,7 @@ impl Solid {
                 continue;
             }
             moves[t] = true;
-            let smooth = t.sides().into_iter().filter(|&h| self.is_smooth(h));
+            let smooth = t.sides().into_iter().filter(|&h| self.bends_on(h));
             work.extend(smooth.map(|h| self.pair()[h].triangle()));
         }
         let moved = |(t, &is_chosen): (Triangle, &bool)| {

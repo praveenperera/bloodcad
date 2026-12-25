@@ -989,6 +989,16 @@ fn codes_and_calls_can_be_looked_up() {
     assert_has(&text, &["drawing.rounded(1mm)?"]);
     assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);
     assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
+    // which values need their names
+    let (_, text) = folder.told(&["calls", "blend"]);
+    assert_has(
+        &text,
+        &["\n    values without names go in this order, and always by name: radius, cell\n"],
+    );
+    let (_, text) = folder.told(&["calls", "circle"]);
+    assert_has(&text, &["\n    always by name: radius\n"]);
+    let (_, text) = folder.told(&["calls", "circle", "--json"]);
+    assert_has(&text, &[r#""always_named":["radius"],"in_order":false"#]);
 }
 
 #[test]
@@ -1095,6 +1105,38 @@ fn a_picture_that_stays_is_a_note_and_no_failure() {
     assert_eq!(kept, "drawn over by hand");
 }
 
+/// A plate with a red top, which is `BODY`
+const TILE: &str = r#"//! A tile
+
+fn build() -> Result<Design> {
+    let white = filament(slot: 1, name: "white", color: rgb(255, 255, 255))?
+    let red = filament(slot: 2, name: "red", color: rgb(200, 20, 20))?
+    let plate = box(width: 40mm, depth: 20mm, height: 3mm, center: (0mm, 0mm, 0mm))?
+    let shape = plate.painted().with_color(rgb(255, 255, 255))?
+    let shape = shape.with_face_color(faces().facing(Z), rgb(200, 20, 20))?
+    design(parts: [part_of_bodies("tile", [BODY])?])
+}
+"#;
+
+#[test]
+fn the_filaments_of_painted_faces_are_told_beside_the_one_of_the_body() {
+    let painted = TILE.replace("BODY", r#"painted_body("tile", shape, [red, white])?"#);
+    let plain = TILE.replace("BODY", r#"body("tile", shape.solid(), red)?"#);
+    let folder = Folder::new(
+        "tile",
+        &[("painted.bcad", &painted), ("plain.bcad", &plain)],
+    );
+    let (exit, text) = folder.told(&["check", "painted.bcad", "--json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[r#""filament":"white","filaments":["red","white"]"#],
+    );
+    let (exit, text) = folder.told(&["check", "plain.bcad", "--json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(&text, &[r#""filament":"red","low_mm""#]);
+}
+
 #[test]
 fn a_failure_without_an_answer_is_a_warning_and_the_files_are_written() {
     let steps = "    let holes = for i in 0..=1 { circle(radius: i * 2mm) }
@@ -1122,6 +1164,22 @@ fn a_failure_without_an_answer_is_a_warning_and_the_files_are_written() {
         &json,
         &[r#""code":"unanswered_failure""#, r#""severity":"warning""#],
     );
+    // a check that failed is an error, and there is no file
+    let text = BLOCK.replace(
+        "    design(parts: [part(\"block\", block)?], requirements: [])",
+        "    let _ = ensure(1mm > 2mm, \"the wall is too thin\")
+    design(parts: [part(\"block\", block)?], requirements: [])",
+    );
+    let folder = Folder::new("unanswered-check", &[("block.bcad", &text)]);
+    let (exit, text) = folder.told(&["export", "block.bcad", "--out", "made"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &[
+            "error[unanswered_check]: this check failed, and nothing answered it: the wall is too thin",
+        ],
+    );
+    assert!(!folder.0.join("made").exists(), "{text}");
 }
 
 #[test]

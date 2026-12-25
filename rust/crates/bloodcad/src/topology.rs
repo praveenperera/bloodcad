@@ -680,7 +680,8 @@ impl Solid {
         found.map_err(|e| self.lost_name("named edges", e))
     }
 
-    fn lost_name(&self, step: &str, e: FaceNameError) -> Fault {
+    /// The fault of a name that leads nowhere, with what is left near it
+    pub(crate) fn lost_name(&self, step: &str, e: FaceNameError) -> Fault {
         match self.topology() {
             Ok(t) => t.lost_name(step, e),
             Err(_) => Fault::of_name(step, &e),

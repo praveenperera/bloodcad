@@ -102,6 +102,8 @@ impl Solid {
     }
 
     /// The only side that carries `h` on without a corner
+    ///
+    /// An edge ends where one of its two faces ends, however little the next one leans
     fn carried_on(&self, h: Side) -> Option<Side> {
         // `h` ends in the corner where its other side starts
         let back = self.pair()[h];
@@ -109,8 +111,9 @@ impl Solid {
             !self.runs_on(k)
                 && self.edge_bulge(k) * self.edge_bulge(h) > 0.0
                 && (self.is_one_curve(h, k)
-                    || self.along(k).dot(self.along(h)) >= SAME_FACE
-                    || self.heading(k).dot(self.heading(back)) <= -SAME_FACE)
+                    || (self.along(k).dot(self.along(h)) >= SAME_FACE
+                        || self.heading(k).dot(self.heading(back)) <= -SAME_FACE)
+                        && self.faces_go_on(h, k))
         };
         let mut next = self.fan(back).skip(1).filter(|&k| goes_on(k));
         next.next().filter(|_| next.next().is_none())

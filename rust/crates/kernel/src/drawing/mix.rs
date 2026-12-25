@@ -8,6 +8,7 @@ mod chain;
 mod cut;
 mod link;
 
+use std::collections::HashMap;
 use std::ops::{Add, AddAssign, Neg};
 
 use crate::budget::{CURVES, step};
@@ -171,6 +172,32 @@ pub(crate) fn mix_strands(
     contact: Contact,
 ) -> Result<Vec<Loop>, ShapeError> {
     chain_links(&mixed_links(strands, mix)?, contact)
+}
+
+/// Outlines around everything that a mix keeps, unless they touch
+pub(super) enum Outlined {
+    Loops(Vec<Loop>),
+    /// Points where they touch each other, as more than one outline goes on from there
+    Touching(Vec<V2>),
+}
+
+/// The same as [`mix_strands`], with all points where the result touches itself
+pub(super) fn outlined(strands: &[Strand], mix: Mix) -> Result<Outlined, ShapeError> {
+    let links = mixed_links(strands, mix)?;
+    let mut leaving: HashMap<Joint, usize> = HashMap::new();
+    let mut touching = Vec::new();
+    for l in &links {
+        let ways = leaving.entry(l.from).or_default();
+        *ways += 1;
+        if *ways == 2 {
+            touching.push(l.curve.from_point());
+        }
+    }
+    if touching.is_empty() {
+        chain_links(&links, Contact::Refuse).map(Outlined::Loops)
+    } else {
+        Ok(Outlined::Touching(touching))
+    }
 }
 
 /// Fails for more curves than a drawing may have. Whoever is about to make many asks before that

@@ -126,6 +126,7 @@ dependencies = [
 name = "bloodcad-check"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "mimalloc",
  "quick-xml",
  "rayon",
@@ -199,10 +200,11 @@ name = "bloodcad-lang"
 version = "0.1.0"
 dependencies = [
  "bloodcad",
+ "bloodcad-check",
  "bloodcad-trig",
  "bloodcad-units",
  "memory-stats",
- "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -216,6 +218,17 @@ dependencies = [
  "rayon",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "bloodcad-release"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

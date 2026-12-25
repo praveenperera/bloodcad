@@ -1,8 +1,9 @@
 //! Parts that go together by mates, and what a model hears when they do not
 
 use bloodcad::{
-    Assembly, Axis, Body, Color, Direction, Fault, FaultCode, FaultPlace, Filament, Length, Mate,
-    Move, Part, Plane, Point3, Result, Seat, Solid, degrees, edges, faces, mm,
+    Assembly, Axis, Body, Color, Direction, Drawing, Fault, FaultCode, FaultPlace, Filament,
+    Length, Loop, Mate, Move, Part, Plane, Point2, Point3, Result, Seat, Solid, degrees, edges,
+    faces, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -185,6 +186,36 @@ fn parts_that_overlap_are_refused_by_name() {
         "part bean",
     );
     assert_eq!(known.hints, ["the names are all, post, beam"]);
+}
+
+#[test]
+fn posts_with_one_outline_are_refused_when_a_leaning_end_goes_into_the_other() {
+    // all walls lie in each other, so no edge goes through a face. Only a thin wedge at one side is shared
+    let post = |wide: f64, corners: [[f64; 2]; 4]| {
+        let corners = corners.map(|[x, y]| Point2::new(mm(x), mm(y)));
+        let outline = Drawing::from(Loop::polygon(&corners).unwrap());
+        outline.extrude(mm(wide)).unwrap()
+    };
+    for wide in [0.1, 0.4, 2.0, 10.0, 60.0] {
+        let lower = [[0.0, -5.0], [wide, -5.0], [wide, 0.0], [0.0, 0.0]];
+        let lower = part("lower", &post(wide, lower));
+        for deep in [-0.01, 0.0, 0.0005, 0.0008, 0.0016, 0.0019, 0.01, 0.04, 0.09] {
+            let high = wide + 5.0;
+            let upper = [[0.0, -deep], [wide, wide - deep], [wide, high], [0.0, high]];
+            let tree = all(&[&lower, &part("upper", &post(wide, upper))]);
+            // to name them as touching allows a touch, never an overlap
+            for touching in [&[][..], &[["lower", "upper"]]] {
+                let checked = tree.check_clearance(Length::ZERO, touching);
+                if deep > 0.0 {
+                    fault(checked, FaultCode::Overlap, "lower, upper");
+                } else if deep == 0.0 && touching.is_empty() {
+                    fault(checked, FaultCode::TooClose, "lower, upper");
+                } else {
+                    assert!(checked.is_ok(), "{wide} {deep}: {checked:?}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

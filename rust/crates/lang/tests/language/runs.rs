@@ -1,6 +1,6 @@
 //! What values come to
 
-use bloodcad::Printer;
+use bloodcad::{Input, InputFile, InputValue, Printer, mm};
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{Job, Limits, run};
 
@@ -314,6 +314,88 @@ for i in 0..2 { dbg(i) }";
     assert_eq!(
         printed(lines),
         ["1 = 1", "\"three\" = three", "i = 0", "i = 1"]
+    );
+}
+
+#[test]
+fn dbg_prints_a_bare_zero_as_what_it_stands_for() {
+    let lines = "let _a: Volume = dbg(0)
+let _b: Volume = dbg({ 0 })
+let _c: Volume = dbg(if width > 1mm { 0 } else { 0 })
+let _d: Volume = dbg(match width > 1mm { true => 0, false => 0 })
+let _e: Option<Length> = dbg(0)
+let _f: Point3 = dbg((0, 0, 0))
+let _g: Int = dbg(0)
+dbg(0)";
+    let shown: Vec<String> = printed(lines)
+        .iter()
+        .filter_map(|line| Some(line.rsplit_once(" = ")?.1.to_string()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "0mm3",
+            "0mm3",
+            "0mm3",
+            "0mm3",
+            "0mm",
+            "(0mm, 0mm, 0mm)",
+            "0",
+            "0"
+        ]
+    );
+}
+
+#[test]
+fn dbg_prints_a_value_before_the_place_wraps_it() {
+    let lines = "let _a: Option<Int> = dbg(3)
+let _b: Option<Int> = dbg(if width > 1mm { 3 } else { 4 })
+let c: Option<Int> = dbg(match width > 1mm { true => { 3 }, false => 4 })
+let _c = dbg(c)
+let _d: Option<Int> = dbg(if width > 1mm { 3 } else { None })
+let _e: Option<Int> = dbg({ None })
+let _f: Option<Int> = dbg(dbg(None))
+let _g: Option<Int> = dbg(for i in 0..3 with last = 0 { if i > 1 { None } else { last } })
+let _h: Option<Fit> = dbg(if width > 1mm { .Snug } else { .Loose })";
+    let shown: Vec<String> = printed(lines)
+        .iter()
+        .filter_map(|line| Some(line.rsplit_once(" = ")?.1.to_string()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "3", "3", "3", "Some(3)", "Some(3)", "None", "None", "None", "None", "Snug"
+        ]
+    );
+}
+
+#[test]
+fn dbg_handles_nested_options_and_overloaded_call_arguments() {
+    let lines = "fn make_loop() -> Result<Loop> { circle(radius: 5mm) }
+fn make_solid() -> Result<Solid> { box(width: 4mm, depth: 4mm, height: 4mm, center: (0mm, 0mm, 0mm)) }
+fn make_faces() -> FaceFinder { faces() }
+let _a: Option<Option<Int>> = dbg(None)
+let _b: Option<Option<Int>> = dbg(Some(3))
+let _c: Option<Option<Length>> = dbg(0)
+let _d: Option<Option<Int>> = dbg(if width > 1mm { 3 } else { 4 })
+let _e = turned(angle: dbg(0), make_loop()?)?
+let _f = at(place: dbg((0, 0, 0)), make_faces())
+let _g = moved(by: dbg((0, 0, 0)), make_solid()?)?";
+    let shown: Vec<String> = printed(lines)
+        .iter()
+        .filter_map(|line| Some(line.rsplit_once(" = ")?.1.to_string()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "None",
+            "Some(Some(3))",
+            "0mm",
+            "3",
+            "0deg",
+            "(0mm, 0mm, 0mm)",
+            "(0mm, 0mm, 0mm)"
+        ]
     );
 }
 
@@ -731,6 +813,88 @@ let _bad = dbg([first(0mm), second(0mm)])";
     let values = values_of(lines);
     assert_eq!(values[0], "[5mm, 7mm]");
     assert_eq!(values[1].matches("Err(").count(), 2, "{}", values[1]);
+}
+
+#[test]
+fn a_design_knows_its_inputs_with_their_units_and_files() {
+    let text = "//! An example
+
+/// Wide
+input width: Length = 60mm in 20mm..=250mm
+/// How many
+input holes: Int = 4 in 1..=9
+/// Whether
+input lid: Bool = true
+/// Name on the part
+input label: Text = \"tag\" in 1..=10
+/// How two parts meet
+input fit: Fit = .Sliding
+/// A list
+input list: File = \"list.txt\"
+
+fn build() -> Result<Design> {
+    let _ = holes
+    let _ = lid
+    let _ = label
+    let _ = fit
+    let _ = list
+    design(parts: [part(\"block\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?])
+}
+";
+    let source = Source::new("example.bcad", text);
+    let made = |sizes: &[(&str, &str)]| {
+        let sizes: Vec<_> = sizes.iter().map(|&(a, b)| (a.into(), b.into())).collect();
+        let outcome = run(&Job {
+            source: &source,
+            sizes: &sizes,
+            printer: Printer::unmeasured(),
+            limits: Limits::default(),
+            read: &|_| Ok(b"a\nb\n".to_vec()),
+        });
+        let problems: Vec<String> = errors(&outcome).iter().map(|e| e.render(&source)).collect();
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+        let design = outcome.design.expect("the model is right");
+        let told = |own: &Input| {
+            (
+                own.name().to_string(),
+                own.value().clone(),
+                own.is_default(),
+            )
+        };
+        design.inputs().iter().map(told).collect::<Vec<_>>()
+    };
+    let wide = |x: f64| InputValue::Quantity(mm(x).into());
+    let own =
+        |name: &str, value: InputValue, is_default: bool| (name.to_string(), value, is_default);
+    let file = |path: &str| InputValue::File(InputFile::new(path, b"a\nb\n"));
+    let usual = [
+        own("width", wide(60.0), true),
+        own("holes", InputValue::Count(4), true),
+        own("lid", InputValue::Switch(true), true),
+        own("label", InputValue::Text("tag".into()), true),
+        own("fit", InputValue::Choice("Sliding".into()), true),
+        own("list", file("list.txt"), true),
+    ];
+    assert_eq!(made(&[]), usual);
+    // the usual value in another unit is still the usual one
+    assert_eq!(made(&[("width", "6cm")]), usual);
+    let chosen = made(&[
+        ("width", "8cm"),
+        ("holes", "5"),
+        ("lid", "no"),
+        ("label", "box"),
+        ("fit", "Loose"),
+        ("list", "own.txt"),
+    ]);
+    let wanted = [
+        own("width", wide(80.0), false),
+        own("holes", InputValue::Count(5), false),
+        own("lid", InputValue::Switch(false), false),
+        own("label", InputValue::Text("box".into()), false),
+        own("fit", InputValue::Choice("Loose".into()), false),
+        own("list", file("own.txt"), false),
+    ];
+    assert_eq!(chosen, wanted);
 }
 
 #[test]

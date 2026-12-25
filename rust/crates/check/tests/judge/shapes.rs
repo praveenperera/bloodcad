@@ -90,3 +90,12 @@ pub fn all(shapes: &[Shape]) -> Shape {
 pub fn moved(shape: &[[P; 3]], to: impl Fn(P) -> P) -> Shape {
     shape.iter().map(|t| t.map(&to)).collect()
 }
+
+/// A square post, whose lower end leans by 45 degrees or lies flat
+pub fn post(wide: f64, low: f64, leans: bool, high: f64) -> Shape {
+    let post = block([wide, wide, high - low], [0.0, 0.0, low]);
+    moved(&post, |[x, y, z]| {
+        let up = if leans && z == low { x } else { 0.0 };
+        [x, y, z + up]
+    })
+}

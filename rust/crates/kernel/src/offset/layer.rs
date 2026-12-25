@@ -178,14 +178,21 @@ impl<'a> Layer<'a> {
 
     /// Whether the layer goes on evenly over a side, with one corner point for both faces
     pub(super) fn is_joined(self, h: Side) -> bool {
-        self.covers_both(h) && self.solid.bends_on(h)
+        self.covers_both(h) && self.is_even_over(h)
     }
 
     /// Whether it opens like a fan at a sharp edge
     pub(super) fn is_arc(self, h: Side) -> bool {
         self.covers_both(h)
-            && !self.solid.bends_on(h)
+            && !self.is_even_over(h)
             && self.solid.bulge(h) * self.spec.side.sign() > 0.0
+    }
+
+    /// Whether one corner point serves both faces beside a side
+    ///
+    /// It does at a shallow edge too, where the pieces of a fan are so thin that they often do not join
+    fn is_even_over(self, h: Side) -> bool {
+        self.solid.is_smooth(h) || self.solid.is_within_round(h)
     }
 
     fn covers_both(self, h: Side) -> bool {
@@ -222,16 +229,20 @@ impl<'a> Layer<'a> {
 }
 
 impl Solid {
-    /// Whether one smooth face goes on over a side. Coarse facets of a round face turn as much as
-    /// an edge does
-    pub(super) fn bends_on(&self, h: Side) -> bool {
+    /// Whether one smooth face goes on over a side
+    pub(crate) fn bends_on(&self, h: Side) -> bool {
+        self.runs_on(h) || self.is_within_round(h)
+    }
+
+    /// Whether a side lies between two facets of one round face. Coarse ones turn as much as an edge
+    /// does
+    fn is_within_round(&self, h: Side) -> bool {
         let faces = self.faces();
         let (t, other) = (h.triangle(), self.pair()[h].triangle());
         let own = faces.of[t];
-        self.is_smooth(h)
-            || own == faces.of[other]
-                && faces.surfaces[own].is_round()
-                && self.normal(t).dot(self.normal(other)) > 0.0
+        own == faces.of[other]
+            && faces.surfaces[own].is_round()
+            && self.normal(t).dot(self.normal(other)) > 0.0
     }
 
     /// The direction out of the material at a corner that lies on the true surface of a round face

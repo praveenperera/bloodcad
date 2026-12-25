@@ -149,3 +149,33 @@ pub(crate) fn stop(profile: &Profile, at: f64) -> SweepStop {
         at,
     }
 }
+
+/// The same refusal with its sizes to a hundredth
+pub(crate) fn in_hundredths(e: SweepError) -> SweepError {
+    let short = |x: f64| (x * 100.0).round() / 100.0;
+    match e {
+        SweepError::TightBend {
+            along,
+            radius,
+            least,
+        } => SweepError::TightBend {
+            along,
+            radius: short(radius),
+            least: short(least),
+        },
+        SweepError::ShortPiece {
+            along,
+            length,
+            least,
+        } => SweepError::ShortPiece {
+            along,
+            length: short(length),
+            least: short(least),
+        },
+        SweepError::CoilsTouch { pitch, least } => SweepError::CoilsTouch {
+            pitch: short(pitch),
+            least: short(least),
+        },
+        e => e,
+    }
+}

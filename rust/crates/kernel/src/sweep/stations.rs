@@ -1,6 +1,6 @@
 //! The places along a path at which a sweep has a ring
 
-use super::error::{SweepError, in_hundredths, up_to_hundredths};
+use super::error::{SweepError, in_hundredths};
 use super::laws::{Motion, SweepLaw, SweepSizes};
 use super::outline::SweepOutline;
 use super::rings::{Way, ring_twist};
@@ -608,27 +608,62 @@ pub(super) fn leaning_stations(
     Ok(out)
 }
 
-/// Refuses rings that run back into the ring before them on the inside of a bend, and names the
-/// worst place
+/// Room for the rounding of the last digits, so that a path with just the limit that a refusal names is
+/// taken
+const HAIR_MORE: f64 = 1.0 + 1e-9;
+
+/// Refuses rings that run back into the ring before them on the inside of a bend
+///
+/// Names the worst place, and a radius or length that is enough at the others as well. `flat_wall` is
+/// how thick a wall in the rows is that was only moved out flat, or 0
 pub(super) fn check_bends(
     rows: &[Vec<V3>],
     stops: &[Station],
     length: f64,
+    flat_wall: f64,
 ) -> Result<(), SweepError> {
-    let mut worst = RING_ADVANCE;
-    let mut at = None;
+    let mut refused = Vec::new();
     for k in 1..rows.len() {
         step(rows[k].len())?;
         let way = stops[k].at - stops[k - 1].at;
         let share = ring_advance(&rows[k - 1], &rows[k], way.unit()) / way.len();
-        if share < worst {
-            worst = share;
-            at = Some(k);
+        if share < RING_ADVANCE {
+            refused.push((k, share));
         }
     }
-    let Some(k) = at else {
+    let Some(&(worst, share)) = refused.iter().min_by(|a, b| a.1.total_cmp(&b.1)) else {
         return Ok(());
     };
+    let mut found = ring_refusal(rows, stops, length, worst, share, flat_wall);
+    for (k, share) in refused {
+        step(rows[k].len())?;
+        match (
+            &mut found,
+            ring_refusal(rows, stops, length, k, share, flat_wall),
+        ) {
+            (SweepError::TightBend { least, .. }, SweepError::TightBend { least: other, .. }) => {
+                *least = least.max(other);
+            }
+            (
+                SweepError::ShortPiece { least, .. },
+                other @ SweepError::ShortPiece { least: longer, .. },
+            ) if longer > *least => found = other,
+            _ => {}
+        }
+    }
+    Err(found)
+}
+
+/// Why ring `k` runs back into the one before it, where its points move on by no more than `share`
+/// of the way
+fn ring_refusal(
+    rows: &[Vec<V3>],
+    stops: &[Station],
+    length: f64,
+    k: usize,
+    share: f64,
+    flat_wall: f64,
+) -> SweepError {
     let (a, b) = (stops[k - 1], stops[k]);
     let gap = (b.at - a.at).len();
     let along = in_hundredths((a.share + b.share) / 2.0 * length);
@@ -646,28 +681,33 @@ pub(super) fn check_bends(
             }
         }
         if radius < 1.01 * least {
-            return Err(SweepError::TightBend {
+            // the true wall is as thick as asked beside the slanted facets between two rings, and so
+            // it reaches farther in the plane of a ring
+            let reach = least / half + flat_wall * (1.0 / half - 1.0);
+            return SweepError::TightBend {
                 along,
-                radius: in_hundredths(radius),
-                least: up_to_hundredths(least / half / (1.0 - RING_ADVANCE)),
-            });
+                radius,
+                least: reach / (1.0 - RING_ADVANCE) * HAIR_MORE,
+            };
         }
     }
+    // what the rings take of the piece, and what has to be left of it
+    let needed = (1.0 - share) / (1.0 - RING_ADVANCE) * HAIR_MORE;
     if !a.leans() && !b.leans() {
-        return Err(SweepError::ShortPiece {
+        return SweepError::ShortPiece {
             along,
-            length: in_hundredths(gap),
-            least: up_to_hundredths(gap - worst * gap),
-        });
+            length: gap,
+            least: gap * needed,
+        };
     }
     // leaning rings share one straight piece, and all of it is too short
     let is_end = |s: &&Station| s.cause != Cause::Split;
     let from = stops[..k].iter().rev().find(is_end).unwrap_or(&stops[0]);
     let to = stops[k..].iter().find(is_end).unwrap_or(&stops[0]);
     let whole = (to.at - from.at).len();
-    Err(SweepError::ShortPiece {
+    SweepError::ShortPiece {
         along: in_hundredths((from.share + to.share) / 2.0 * length),
-        length: in_hundredths(whole),
-        least: up_to_hundredths(whole * (1.0 - worst)),
-    })
+        length: whole,
+        least: whole * needed,
+    }
 }

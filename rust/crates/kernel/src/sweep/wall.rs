@@ -170,7 +170,7 @@ pub(super) fn walled(
         });
     }
     let moved: Vec<Vec<V3>> = made.rings.into_iter().map(|r| r.points).collect();
-    check_bends(&moved, &stops, length)?;
+    check_bends(&moved, &stops, length, 0.0)?;
     let places = rows
         .into_iter()
         .zip(moved)

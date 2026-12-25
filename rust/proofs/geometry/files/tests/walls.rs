@@ -136,14 +136,12 @@ fn a_neck_beside_a_stair_with_many_steps_is_too_thin() {
 }
 
 #[test]
-#[ignore = "open: `wall min` passes over a far side that leans by more than 45 degrees"]
 fn a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall() {
     let passed = [0.3, 0.05].map(|web| judge_passes(&grooved(web)));
     assert_eq!(passed, [false; 2]);
 }
 
 #[test]
-#[ignore = "open: `wall min` looks straight in from faces and meets no corner"]
 fn pockets_corner_to_corner_leave_a_thin_wall() {
     assert!(!judge_passes(&corner_to_corner(0.3)));
 }

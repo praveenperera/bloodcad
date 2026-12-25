@@ -7,6 +7,7 @@ use super::error::SweepError;
 use super::round::Round;
 use crate::affine::Affine;
 use crate::around::{best_corner, edges_match, shares_match};
+use crate::budget::Limit;
 use crate::curve::Curve;
 use crate::path::Loop;
 use crate::profile::Profile;
@@ -86,51 +87,51 @@ fn rough(l: &Loop) -> Vec<V2> {
 
 impl Placed<'_> {
     /// This outline as the next one after `before`
-    fn joined_to(self, before: Placed<'_>) -> Joined {
+    fn joined_to(self, before: Placed<'_>) -> Result<Joined, Limit> {
         let (carry, up) = (self.place.carried(before.place), before.place.normal());
         let a = before.place.all_along(&rough(before.outline));
-        if let Some(l) = self.started_beside(carry, before) {
+        if let Some(l) = self.started_beside(carry, before)? {
             let b = carry.all_along(&rough(&l));
             let m = edges_match(&a, &b, up);
             let is_round = Round::of(before.outline).is_some() && Round::of(self.outline).is_some();
-            if is_round || m.worth() >= EDGES_FIT * shares_match(&a, &b, up).worth() {
-                return Joined {
+            if is_round || m.worth() >= EDGES_FIT * shares_match(&a, &b, up)?.worth() {
+                return Ok(Joined {
                     next: l,
                     walls: LoftWalls::Edges,
                     turn: m.turn(),
-                };
+                });
             }
         }
         let b = carry.all_along(&rough(self.outline));
-        Joined {
+        Ok(Joined {
             next: self.outline.clone(),
             walls: LoftWalls::Shares,
-            turn: shares_match(&a, &b, up).turn(),
-        }
+            turn: shares_match(&a, &b, up)?.turn(),
+        })
     }
 
     /// How far the walls from another outline to this one turn on their way, counterclockwise around
     /// the normal of the first outline, in radians
-    pub(crate) fn turn_from(self, before: Placed<'_>) -> f64 {
-        self.joined_to(before).turn
+    pub(crate) fn turn_from(self, before: Placed<'_>) -> Result<f64, Limit> {
+        Ok(self.joined_to(before)?.turn)
     }
 
     /// The same loop, started so that its edges go with those of the loop beside it. None if they
     /// are not of the same kinds
-    fn started_beside(self, carry: Affine, before: Placed<'_>) -> Option<Loop> {
+    fn started_beside(self, carry: Affine, before: Placed<'_>) -> Result<Option<Loop>, Limit> {
         let (own, beside) = (self.outline.curves(), before.outline.curves());
         if let Some(r) = Round::of(self.outline) {
             // outlines with as many edges as the circle, but no arcs, join by the share of the way
             // around
             let is_alike = own.len() == beside.len() && edges_fit(beside, own, 0);
-            return if is_alike || Round::of(before.outline).is_some() {
+            return Ok(if is_alike || Round::of(before.outline).is_some() {
                 r.beside(self.outline, carry, before.outline, before.place)
             } else {
                 None
-            };
+            });
         }
         if own.len() != beside.len() {
-            return None;
+            return Ok(None);
         }
         let corners = |curves: &[Curve], place: Affine| -> Vec<V3> {
             curves.iter().map(|c| place.along(c.from_point())).collect()
@@ -140,8 +141,10 @@ impl Placed<'_> {
         let turn = best_corner(&from, &to, before.place.normal(), |t| {
             edges_fit(beside, own, t)
         })?;
-        let (behind, ahead) = own.split_at(turn);
-        Some(Loop::of_curves([ahead, behind].concat()))
+        Ok(turn.map(|turn| {
+            let (behind, ahead) = own.split_at(turn);
+            Loop::of_curves([ahead, behind].concat())
+        }))
     }
 }
 
@@ -162,7 +165,7 @@ struct Chain {
 /// Starts every loop of a chain where it fits best to the one before
 ///
 /// Circles and ellipses have no corners of their own. They start where they go with their neighbors
-fn turned_chain(mut loops: Vec<Loop>, places: &[Affine]) -> Chain {
+fn turned_chain(mut loops: Vec<Loop>, places: &[Affine]) -> Result<Chain, Limit> {
     let mut walls = vec![LoftWalls::Edges; loops.len() - 1];
     let anchor = loops
         .iter()
@@ -179,11 +182,11 @@ fn turned_chain(mut loops: Vec<Loop>, places: &[Affine]) -> Chain {
         let j = own.joined_to(Placed {
             outline: &loops[beside],
             place: places[beside],
-        });
+        })?;
         walls[wall] = j.walls;
         loops[k] = j.next;
     }
-    Chain { loops, walls }
+    Ok(Chain { loops, walls })
 }
 
 /// Sections whose outlines all start where they go with each other, so that this need not be
@@ -223,7 +226,7 @@ impl TurnedSections {
                 .iter()
                 .map(|s| s.profile.loops()[l].clone())
                 .collect();
-            let chain = turned_chain(loops, &places);
+            let chain = turned_chain(loops, &places)?;
             for (all, own) in turned.iter_mut().zip(chain.loops) {
                 all.push(own);
             }

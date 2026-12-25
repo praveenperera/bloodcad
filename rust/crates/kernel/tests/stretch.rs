@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use bloodcad_kernel::{
-    Affine, BoxPosition, ChosenFaces, Direction, FaceFinder, FaceName, FaceNameErrorKind,
+    Affine, BoxPosition, ChosenFaces, Direction, Drawing, FaceFinder, FaceName, FaceNameErrorKind,
     FaceNumber, Id, Loop, Mesh, ORIGIN, Plane, PlaneName, PointId, Profile, RectanglePosition,
     RoundOptions, ShapeErrorKind, Solid, StretchError, StretchErrorKind, Surface, Tolerance,
-    Triangle, V3, block, cylinder, extrude, v2, v3,
+    Triangle, V3, block, cone, cylinder, extrude, v2, v3,
 };
 
 const X: V3 = v3(1.0, 0.0, 0.0);
@@ -435,6 +435,9 @@ fn the_flat_end_of_a_slanted_part_from_a_file_moves() {
         .filter(|&t| read.triangle(t).iter().all(is_on))
         .collect();
     let end = read.choose_faces(&on).unwrap();
+    let plane = read.sketch_plane(Some(&end)).unwrap();
+    let off = plane.normal().vector() - ahead;
+    assert!(off.len() < 1e-5, "{off:?}");
     for by in [100.0, -5.0] {
         let made = read.stretched_at(&end, by).unwrap();
         assert_near(made.volume(), read.volume() + size * by, 0.05);
@@ -684,5 +687,53 @@ fn a_thin_wall_that_is_left_behind_the_slab_moves_no_corner() {
             let size = bar.bounds().size();
             assert_near(made.volume(), bar.volume() - by * size.y * size.z, 1e-8);
         }
+    }
+}
+
+#[test]
+fn a_straight_middle_gets_longer_and_shorter() {
+    let foot = box_at(v3(10.0, 4.0, 2.0), ORIGIN);
+    let ell = foot.union(&box_at(v3(3.0, 4.0, 8.0), ORIGIN)).unwrap();
+    assert_near(ell.volume(), 152.0, 1e-9);
+    // the last two take the slab away up to the step, on either side of it
+    let kept = [
+        (6.0, 5.0, 192.0, 15.0),
+        (8.0, -3.0, 128.0, 7.0),
+        (8.0, -5.0, 112.0, 5.0),
+        (3.0, -2.0, 88.0, 8.0),
+    ];
+    for (at, by, volume, high) in kept {
+        let made = ell.stretched(side_at(at), by).unwrap();
+        assert_sound(&made);
+        assert_near(made.volume(), volume, 1e-9);
+        assert_near(made.bounds().low.x, 0.0, 1e-12);
+        assert_near(made.bounds().high.x, high, 1e-9);
+    }
+    // a slab that holds the step is not straight, and neither is a gap right at it
+    for (at, by) in [(8.0, -6.0), (3.0, 2.0)] {
+        let refused = kind_of(ell.stretched(side_at(at), by));
+        assert_eq!(refused, StretchErrorKind::NotStraight, "{by} at {at}");
+    }
+    let missed = kind_of(ell.stretched(side_at(80.0), 2.0));
+    assert_eq!(missed, StretchErrorKind::Missed);
+}
+
+#[test]
+fn walls_that_lean_are_not_stretched() {
+    let level = |z| Plane::named(PlaneName::Xy, z).unwrap();
+    let tip = cone(5.0, 1.0, 8.0, RoundOptions::default()).unwrap();
+    // every level of a leaning block has the same area
+    let square = Loop::rectangle(10.0, 10.0, RectanglePosition::default()).unwrap();
+    let sheet = Drawing::from(Profile::new(square).unwrap()).on(level(0.0));
+    let leaning = sheet
+        .extrude_by(v3(5.0, 0.0, 10.0), Tolerance::STANDARD)
+        .unwrap();
+    for (s, at, by) in [
+        (&tip, 4.0, 2.0),
+        (&leaning, 5.0, 2.0),
+        (&leaning, 5.0, -2.0),
+    ] {
+        let refused = kind_of(s.stretched(level(at), by));
+        assert_eq!(refused, StretchErrorKind::NotStraight, "{by} at {at}");
     }
 }

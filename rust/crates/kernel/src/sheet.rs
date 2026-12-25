@@ -5,6 +5,7 @@ mod lofts;
 mod nest;
 mod punch;
 mod until;
+mod wires;
 
 use crate::affine::{Affine, Affine2};
 use crate::budget::check_triangles;

@@ -76,8 +76,8 @@ every place, and fails when one of them cannot be read.
 - `free-form faces without a radius to name` are all others, such as the soft shell of a housing. Leave room for the box around them
 - Not yet: faces at a distance from another one, turned or pulled lines, hyperbolas and parabolas, curves that are cut off and run
   backward, and rare kinds. A body with one of these says so, and the others still come out
-- Sizes, axes and radii are exact. The solid has flat facets within 0.01 mm of its surfaces, or 0.014 mm in the middle of a facet
-  on a ball and right beside an edge, so the listing gives volumes and areas to three digits
+- Sizes, axes and radii are exact. The solid has flat facets within 0.01 mm of its surfaces, or 0.014 mm in the middle of a facet on a
+  ball or a ring. A thin facet right beside an edge may be 0.02 mm off. So the listing gives volumes and areas to three digits
 
 In a listing, `through` means that the axis of a hole leaves the part. A hole that ends on a slope is measured on its axis, and `up to
 10 deep` means that an end is uneven. A `flat` on a shaft reaches from one round side to the other, and a `groove or step` is

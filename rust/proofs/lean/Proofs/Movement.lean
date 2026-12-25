@@ -223,8 +223,26 @@ theorem drift_is (slide spin through slide2 spin2 through2 p : V3 Rat) :
       = (speed slide spin through p).minus (speed slide2 spin2 through2 p) := by
   ext <;> simp only [speed, V3.plus, V3.minus, V3.cross] <;> grind
 
-/-- What is known about one look today is less than `free_if_all_is_seen` asks for: a ball of 0.01 mm may go unseen, and in the tests none that
-is wider by a third did. This is what follows from that: none of 0.0234 mm fits between two looks -/
+/-- With `UNSEEN = 0.01 / 0.9 = 1/90` mm (radius `1/180`), `PROMISED = 0.02` mm (radius `1/100`) and
+`STRIDE = 2 * (PROMISED - UNSEEN) = 4/225` mm as in `crates/check/src/facts/steps.rs`: when no ball of `UNSEEN` fits at either
+look, none of `PROMISED` fits anywhere between them -/
+theorem free_with_unseen {A B : V3 Rat → Prop} {one two : Shift} {before after : Rat}
+    (first : ∀ p, Near (one.go p) p before) (second : ∀ p, Near (two.go p) p after) (way : before + after ≤ 4/225)
+    (not_one : ∀ p, ¬ Fits (fun x => A (one.back x)) B p (1/180)) (not_two : ∀ p, ¬ Fits (fun x => A (two.back x)) B p (1/180)) :
+    ∀ p, ¬ Fits A B p (1/100) := by
+  have := between_looks first second way not_one not_two
+  rwa [show (1/180 + (4/225) / 4 : Rat) = 1/100 by decide +kernel] at this
+
+/-- With `STRIDE = 4/225` mm, a smallest gap is kept to within `STRIDE / 2 = 2/225` mm (less than `0.01` mm) -/
+theorem gap_with_stride {A B : V3 Rat → Prop} {one two : Shift} {before after gap : Rat}
+    (first : ∀ p, Near (one.go p) p before) (second : ∀ p, Near (two.go p) p after) (way : before + after ≤ 4/225)
+    (keeps_one : ∀ a b, A a → B b → ¬ Near (one.go a) b gap) (keeps_two : ∀ a b, A a → B b → ¬ Near (two.go a) b gap) :
+    ∀ a b, A a → B b → ¬ Near a b (gap - 2/225) := by
+  have := gap_between_looks first second way keeps_one keeps_two
+  rwa [show (4/225 : Rat) / 2 = 2/225 by decide +kernel] at this
+
+/-- Historical bound for the older `STRIDE = 0.02` mm when a look only guaranteed balls wider by a third (0.0134 mm):
+none of 0.0234 mm fit between two looks -/
 theorem free_as_measured {A B : V3 Rat → Prop} {one two : Shift} {before after : Rat}
     (first : ∀ p, Near (one.go p) p before) (second : ∀ p, Near (two.go p) p after) (way : before + after ≤ 2/100)
     (not_one : ∀ p, ¬ Fits (fun x => A (one.back x)) B p (67/10000)) (not_two : ∀ p, ¬ Fits (fun x => A (two.back x)) B p (67/10000)) :
