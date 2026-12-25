@@ -35,6 +35,13 @@ fn parts_from_a_workshop_change_only_where_they_should() {
 }
 
 #[test]
+fn parts_from_joined_halves_change_like_whole_ones() {
+    all_right(Edited::DialsFromHalves, 15, 15);
+    all_right(Edited::SoftFromHalves, 10, 8);
+    all_right(Edited::WorkshopFromHalves, 20, 8);
+}
+
+#[test]
 fn edits_that_are_hard_to_judge_are_judged() {
     let hard = [
         // holes with a round floor that move, and one that gets wider

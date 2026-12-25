@@ -8,7 +8,7 @@ mod tubes;
 mod workshop;
 
 use bloodcad_kernel::{
-    Bounds, Feature, FeatureKind, ShapeError, Solid, V3, closest_on_triangle, v3,
+    Bounds, Direction, Feature, FeatureKind, Plane, Solid, V3, closest_on_triangle, v3,
 };
 
 use crate::dice::Dice;
@@ -22,14 +22,20 @@ pub enum Edited {
     Dials,
     /// The same after a binary file has held the plate
     DialsFromFile,
+    /// The same after cuts through its holes and its boss, which are closed again
+    DialsFromHalves,
     /// One size of a plate whose edges are rounded
     Soft,
     /// The same after a binary file has held the plate
     SoftFromFile,
+    /// The same after cuts through its holes and its boss, which are closed again
+    SoftFromHalves,
     /// Any feature or flat face of a part from a workshop
     Workshop,
     /// The same after a binary file has held the part
     WorkshopFromFile,
+    /// The same after cuts through its holes and bosses, which are closed again
+    WorkshopFromHalves,
     /// Holes, pockets and bosses in a part from a workshop
     Tools,
     /// Roofs over random outlines, half of them with a hole
@@ -71,13 +77,16 @@ pub struct Tried {
 
 impl Edited {
     /// Every family
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Dials,
         Self::DialsFromFile,
+        Self::DialsFromHalves,
         Self::Soft,
         Self::SoftFromFile,
+        Self::SoftFromHalves,
         Self::Workshop,
         Self::WorkshopFromFile,
+        Self::WorkshopFromHalves,
         Self::Tools,
         Self::Roofs,
     ];
@@ -87,10 +96,13 @@ impl Edited {
         match self {
             Self::Dials => "dials",
             Self::DialsFromFile => "dials-from-file",
+            Self::DialsFromHalves => "dials-from-halves",
             Self::Soft => "soft",
             Self::SoftFromFile => "soft-from-file",
+            Self::SoftFromHalves => "soft-from-halves",
             Self::Workshop => "workshop",
             Self::WorkshopFromFile => "workshop-from-file",
+            Self::WorkshopFromHalves => "workshop-from-halves",
             Self::Tools => "tools",
             Self::Roofs => "roofs",
         }
@@ -102,15 +114,55 @@ impl Edited {
 enum Source {
     Built,
     File,
+    /// Each round feature has the face numbers of two parts that were joined through its axis
+    Halves,
 }
 
 impl Source {
-    fn hold(self, s: Solid) -> Result<Solid, ShapeError> {
+    fn hold(self, s: Solid) -> Option<Solid> {
         match self {
-            Self::Built => Ok(s),
-            Self::File => Digits::Binary.of(&s),
+            Self::Built => Some(s),
+            Self::File => Digits::Binary.of(&s).ok(),
+            Self::Halves => from_halves(s),
         }
     }
+}
+
+/// The most round features that a part is cut through
+const CUTS: usize = 4;
+
+/// A part that was cut along the axes of its first holes and bosses, and joined again each time
+fn from_halves(s: Solid) -> Option<Solid> {
+    let features = s
+        .topology()
+        .ok()?
+        .features()
+        .iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    let is_round = |f: &&Feature| {
+        matches!(
+            f.kind(),
+            FeatureKind::Hole { .. } | FeatureKind::Boss { .. }
+        )
+    };
+    let mut whole = s;
+    for f in features.iter().filter(is_round).take(CUTS) {
+        let Some(axis) = f.axis().map(Direction::vector) else {
+            continue;
+        };
+        let across = if axis.x.abs() < 0.7 {
+            v3(1.0, 0.0, 0.0)
+        } else {
+            v3(0.0, 1.0, 0.0)
+        };
+        let along = Plane::facing(f.at(), Direction::new(axis.cross(across)).ok()?).ok()?;
+        let halves = whole.halved(along).ok()?;
+        if let (Some(front), Some(back)) = (halves.front, halves.back) {
+            whole = front.union(&back).ok()?;
+        }
+    }
+    Some(whole)
 }
 
 /// Does the edit of a seed. None when there is no part or nothing to edit in it
@@ -118,10 +170,13 @@ pub fn edit(family: Edited, seed: u64) -> Option<Tried> {
     match family {
         Edited::Dials => dials::Turned::plain(seed, Source::Built).map(|t| t.tried),
         Edited::DialsFromFile => dials::Turned::plain(seed, Source::File).map(|t| t.tried),
+        Edited::DialsFromHalves => dials::Turned::plain(seed, Source::Halves).map(|t| t.tried),
         Edited::Soft => dials::Turned::soft(seed, Source::Built).map(|t| t.tried),
         Edited::SoftFromFile => dials::Turned::soft(seed, Source::File).map(|t| t.tried),
+        Edited::SoftFromHalves => dials::Turned::soft(seed, Source::Halves).map(|t| t.tried),
         Edited::Workshop => workshop::Work::of(seed, Source::Built).map(|w| w.tried),
         Edited::WorkshopFromFile => workshop::Work::of(seed, Source::File).map(|w| w.tried),
+        Edited::WorkshopFromHalves => workshop::Work::of(seed, Source::Halves).map(|w| w.tried),
         Edited::Tools => tools::Tooled::of(seed).map(|t| t.tried),
         Edited::Roofs => roofs::Roofed::of(seed).map(|r| Tried {
             what: "roof".into(),
@@ -136,10 +191,15 @@ pub fn edited_judge(family: Edited, seed: u64) -> EditedVerdict {
     let done = match family {
         Edited::Dials => dials::Turned::plain(seed, Source::Built).map(|t| t.judged()),
         Edited::DialsFromFile => dials::Turned::plain(seed, Source::File).map(|t| t.judged()),
+        Edited::DialsFromHalves => dials::Turned::plain(seed, Source::Halves).map(|t| t.judged()),
         Edited::Soft => dials::Turned::soft(seed, Source::Built).map(|t| t.judged()),
         Edited::SoftFromFile => dials::Turned::soft(seed, Source::File).map(|t| t.judged()),
+        Edited::SoftFromHalves => dials::Turned::soft(seed, Source::Halves).map(|t| t.judged()),
         Edited::Workshop => workshop::Work::of(seed, Source::Built).map(|w| w.judged(seed)),
         Edited::WorkshopFromFile => workshop::Work::of(seed, Source::File).map(|w| w.judged(seed)),
+        Edited::WorkshopFromHalves => {
+            workshop::Work::of(seed, Source::Halves).map(|w| w.judged(seed))
+        }
         Edited::Tools => tools::Tooled::of(seed).map(|t| t.judged(seed)),
         Edited::Roofs => roofs::Roofed::of(seed).map(|r| r.judged()),
     };
