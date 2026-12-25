@@ -170,7 +170,7 @@ fn each_body_that_rounding_spoils_is_refused_also_where_the_whole_is_sound() {
         let rest = rest.map(|(x, y)| (far + x, y));
         prism(&[&rest[..], slot].concat(), 5.0)
     };
-    let tip = v3(x(5.0, 2.45), 6.0, 1.5);
+    let tip = v3(x(5.0, 1.45), 6.0, 1.5);
     let [a, b, c] = [(4.5, 0.5), (7.5, 0.5), (6.0, 3.5)].map(|(y, z)| v3(far + 8.0, y, z));
     let spike = [[a, b, c], [tip, b, a], [tip, c, b], [tip, a, c]];
     let spike = Triangles::from_places(&spike)
