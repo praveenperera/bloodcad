@@ -164,6 +164,24 @@ fn a_chamfer_beside_a_wider_one_does_not_change_that_one() {
     let small = nearest(&part, &any().chamfers(), v3(15.0, 0.2, 8.8));
     let sharp = part.change_edge(&small, EdgeFinish::Sharp).unwrap();
     assert_near(sharp.volume(), one.volume(), 1e-9);
+    // the lower side of the wide one goes on in line, but the top that the small one is cut from ends
+    // at the wall between them
+    let larger = part.change_edge(&small, EdgeFinish::Bevel(0.8)).unwrap();
+    let wanted = with(&first, &beveled(&low, &[v3(15.0, 0.0, 9.0)], 0.8));
+    assert_near(larger.volume(), wanted.volume(), 1e-9);
+    for (one, other) in [(&larger, &wanted), (&wanted, &larger)] {
+        let left = one.cut(other);
+        let is_same = left.as_ref().map_or(true, |rest| rest.volume() < 1e-9);
+        assert!(is_same, "{left:?}");
+    }
+}
+
+#[test]
+fn an_edge_with_a_chamfer_on_a_part_of_it_is_shared() {
+    let sharp = cube([10.0, 8.0, 10.0], [0.0; 3]);
+    let beside = cube([10.0, 8.0, 10.0], [10.0, 0.0, 0.0]);
+    let part = with(&sharp, &beveled(&beside, &[v3(15.0, 0.0, 10.0)], 0.4));
+    let small = nearest(&part, &any().chamfers(), v3(15.0, 0.2, 9.8));
     let why = part.change_edge(&small, EdgeFinish::Bevel(0.8));
     assert!(matches!(why, Err(EditError::SharedEdge(_))), "{why:?}");
 }

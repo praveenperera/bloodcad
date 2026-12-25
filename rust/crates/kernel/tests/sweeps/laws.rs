@@ -10,8 +10,8 @@ use bloodcad_kernel::{
 };
 
 use super::support::{
-    STANDARD, arc, assert_near, bar, circle, elbow, farthest_off, filled, polygon, refused,
-    rounded, sound, stop, tolerance, up,
+    STANDARD, arc, assert_near, bar, circle, elbow, farthest_off, filled, in_hundredths, polygon,
+    refused, rounded, sound, stop, tolerance, up,
 };
 
 fn sizes(all: &[(f64, f64, f64)]) -> Vec<SizeStop> {
@@ -309,11 +309,12 @@ fn stops_beside_a_sharp_corner_are_kept_or_refused() {
     let made = |at| sweep_between(&collar(at), &path, SweepChange::Straight, &upright());
     // the miter reaches back by 20 mm, and the stop is 10 mm before it
     assert_eq!(
-        refused(made(0.4)),
+        in_hundredths(refused(made(0.4))),
         SweepError::ShortPiece {
             along: 45.0,
             length: 10.0,
-            least: 20.0
+            // and a thousandth more, so that something is left between the rings
+            least: 20.02
         }
     );
     // 29 mm of the small bar, 21 mm that grow and 50 mm of the large one, but for facets that slope
@@ -359,7 +360,7 @@ fn refusals_of_bends_name_the_place_and_the_radius_that_works() {
     };
     let (along, radius, least) = tight(refused(bent(12.0, 10.0, &plain)));
     assert!(along > 20.0 && along < 20.0 + 5.0 * PI, "{along}");
-    assert_near(radius, 10.0, 0.0);
+    assert_near(radius, 10.0, 0.01);
     assert_near(least, 12.0, 0.021);
     assert_eq!(bent(12.0, least, &plain).unwrap().euler(), 2);
     // a wall around the outside needs its own room in the bend, also where the passage alone would fit
@@ -385,11 +386,11 @@ fn refusals_of_bends_name_the_place_and_the_radius_that_works() {
     ];
     let hook = sweep(&bar(10.0, 10.0), &Wire::lines(&hook).unwrap(), &plain);
     assert_eq!(
-        refused(hook),
+        in_hundredths(refused(hook)),
         SweepError::ShortPiece {
             along: 23.0,
             length: 6.0,
-            least: 10.0
+            least: 10.01
         }
     );
     // a way that comes back through itself 10 mm after the start and 10 mm before the end

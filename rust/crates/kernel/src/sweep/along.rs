@@ -143,7 +143,8 @@ pub fn sweep_between(
     if size > 1.0 {
         outline = matched(size)?;
     }
-    if let Some(past) = allowed.and_then(|bulge| outline.swing_past(bulge)) {
+    let past = allowed.map_or(Ok(None), |bulge| outline.swing_past(bulge))?;
+    if let Some(past) = past {
         return Err(SweepError::Bulges {
             at: path.at(past.share)?,
             by: past.by,
@@ -244,7 +245,7 @@ impl Followed<'_> {
         let mut clear = LEANING_WAYS[0];
         let mut proof = made(clear, Leaning::Proof)?;
         for &longer in &LEANING_WAYS[1..] {
-            if check_bends(&proof.1, &proof.0, length).is_ok() {
+            if check_bends(&proof.1, &proof.0, length, 0.0).is_ok() {
                 break;
             }
             clear = longer;
@@ -450,9 +451,9 @@ impl SweepOutline {
         };
         let proven = |stops: &[Station], rows: &[Vec<V3>]| {
             if around > 0.0 {
-                check_bends(&rough_wall(rows, stops, around)?, stops, length)?;
+                check_bends(&rough_wall(rows, stops, around)?, stops, length, around)?;
             }
-            check_bends(rows, stops, length)
+            check_bends(rows, stops, length, 0.0)
         };
         if stops.iter().any(|s| s.is_corner()) {
             (stops, rows) = followed.around_corners(&(stops, rows), length)?;

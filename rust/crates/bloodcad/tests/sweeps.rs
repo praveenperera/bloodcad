@@ -5,9 +5,9 @@ use std::f64::consts::PI;
 use bloodcad::{
     CompressionSpring, Direction, Drawing, DrawingAt, ExtensionSpring, ExtrudeOptions, Face,
     FaultCode, FaultPlace, Hand, Lap, LapGaps, Length, LoftCourse, LoftOptions, Loop, PipeArm,
-    Plane, Point3, PunchOptions, Quantity, RidgeOptions, SizeAt, Solid, SpringRise, SpringWire,
-    SweepChange, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepTwist, SweepWall,
-    ThreadOptions, ThreadSize, TorsionSpring, TwistAt, Wire, degrees, faces, mm,
+    Plane, Point2, Point3, PunchOptions, Quantity, RidgeOptions, SizeAt, Solid, SpringRise,
+    SpringWire, SweepChange, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepTwist,
+    SweepWall, ThreadOptions, ThreadSize, TorsionSpring, TwistAt, Wire, degrees, faces, mm,
 };
 use bloodcad_trig::{sin, tan};
 
@@ -25,7 +25,7 @@ fn rectangle(width: f64, height: f64) -> Drawing {
 }
 
 fn level(height: f64) -> Plane {
-    Plane::ground().moved(at(0.0, 0.0, height)).unwrap()
+    Plane::level(mm(height)).unwrap()
 }
 
 fn upright(height: f64) -> Wire {
@@ -391,6 +391,94 @@ fn lofts_run_straight_or_smooth_and_end_in_tips() {
     assert_eq!(none.code, FaultCode::EmptyList);
     let one = Solid::loft(&sections[..1], &LoftOptions::default()).unwrap_err();
     assert_eq!(one.code, FaultCode::BadSections);
+}
+
+/// Drawings at heights with their areas. The walls between two of them are straight, so the area in the
+/// middle follows from the drawing there and Simpson's rule gives the volume exactly
+fn risen(levels: &[f64], drawn: impl Fn(f64) -> Drawing) -> (Vec<(Drawing, Plane)>, f64) {
+    let area = |z: f64| drawn(z).area().in_mm2();
+    let sections = levels.iter().map(|&z| (drawn(z), level(z))).collect();
+    let bands = levels.windows(2).map(|band| {
+        let (low, high) = (band[0], band[1]);
+        (high - low) / 6.0 * (area(low) + 4.0 * area(0.5 * (low + high)) + area(high))
+    });
+    (sections, bands.sum())
+}
+
+/// A value at a height between those of a table
+fn mixed(table: &[[f64; 4]], z: f64) -> [f64; 4] {
+    let i = table
+        .partition_point(|row| row[0] < z)
+        .clamp(1, table.len() - 1);
+    let (a, b) = (table[i - 1], table[i]);
+    let t = (z - a[0]) / (b[0] - a[0]);
+    std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
+}
+
+#[test]
+fn a_basket_is_a_straight_loft_through_its_levels() {
+    // height, growth at the ends, inset at the sides and corner radius
+    let table = [
+        [0.0, 1.0, 19.8, 18.0],
+        [0.8, 1.8, 19.0, 18.8],
+        [3.2, 1.8, 18.4, 19.0],
+        [25.0, 1.8, 13.4, 22.0],
+        [33.0, 1.8, 5.6, 25.0],
+        [35.0, 1.45, 6.2, 25.0],
+        [44.0, 1.8, 0.0, 26.0],
+        [48.0, 1.8, 0.0, 26.0],
+        [52.0, 1.68, 1.53, 25.3],
+        [54.0, 1.0, 6.0, 24.0],
+    ];
+    let heights = table.map(|row| row[0]);
+    let (sections, volume) = risen(&heights, |z| {
+        let [_, end, side, radius] = mixed(&table, z);
+        let (length, width) = (250.8 + 2.0 * end, 170.0 - 2.0 * side);
+        let level = Loop::rounded_rectangle(mm(length), mm(width), mm(radius)).unwrap();
+        level.drawing()
+    });
+    let straight = LoftOptions::default();
+    let basket = Solid::loft(&sections, &straight).unwrap();
+    // facets take at most 0.01 mm off the four corners
+    assert_volume(&basket, volume, 0.01 * 2.0 * PI * 26.0 * 54.0);
+    assert_near(basket.bounds().size().x, 250.8 + 3.6, 1e-9);
+    assert_near(basket.bounds().size().y, 170.0, 1e-9);
+
+    // a level below the one before it folds the walls
+    let mut folded = sections;
+    folded.swap(3, 4);
+    let fault = Solid::loft(&folded, &straight).unwrap_err();
+    assert_eq!(fault.code, FaultCode::BadSections);
+}
+
+#[test]
+fn a_beveled_rail_that_leans_is_a_straight_loft() {
+    // a window as thick as its frame. Each level is moved aside, so that it leans
+    let table = [
+        [-3.0, 0.9, 0.0, 0.0],
+        [-1.8, 0.0, 0.0, 0.0],
+        [1.8, 0.0, 0.0, 0.0],
+        [3.0, 0.9, 0.0, 0.0],
+    ];
+    let heights = table.map(|row| row[0]);
+    let (sections, volume) = risen(&heights, |z| {
+        let inset = mixed(&table, z)[1];
+        let (lower, upper) = (8.0 - inset, 60.0 + inset);
+        let half = |y: f64| 70.0 + inset - 0.3 * y;
+        let corners = [
+            (-half(lower), lower),
+            (half(lower), lower),
+            (half(upper), upper),
+            (-half(upper), upper),
+        ];
+        let corners = corners.map(|(x, y)| Point2::new(mm(x), mm(y - 0.2 * z)));
+        Loop::polygon(&corners).unwrap().drawing()
+    });
+    let rail = Solid::loft(&sections, &LoftOptions::default()).unwrap();
+    assert_volume(&rail, volume, 1e-6);
+    // the narrow end is highest at the back and lowest at the front
+    assert_near(rail.bounds().high().y, 60.9 + 0.6, 1e-9);
+    assert_near(rail.bounds().low().y, 7.1 - 0.6, 1e-9);
 }
 
 #[test]

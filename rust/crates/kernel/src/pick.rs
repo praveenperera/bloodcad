@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::chosen::{ChosenEdges, ChosenFaces, FacesFrom};
-use crate::edge::{FLAT_EDGE, SAME_FACE, midway};
+use crate::edge::{FLAT_EDGE, midway};
 use crate::gap::{point_segment_gap2, point_triangle_gap2};
 use crate::ids::{Side, Table, Triangle};
 use crate::inspect_error::{
@@ -33,28 +33,18 @@ const LEVEL_TURN: f64 = 1e-4;
 /// How far a face goes on from a place on it
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FaceReach {
-    /// As far as it goes on smoothly, so a rounded edge joins the faces beside it
+    /// As far as it goes on without an edge, so a rounded edge joins the faces beside it
     Smooth,
     /// Until it stops being flat
     Flat,
 }
 
-impl FaceReach {
-    /// The least cosine between two neighbors that go on into each other
-    fn least(self) -> f64 {
-        match self {
-            Self::Smooth => SAME_FACE,
-            Self::Flat => 1.0 - 1e-9,
-        }
-    }
-}
-
 impl Solid {
     /// Chooses whole edges by a place on each of them, within 0.05 mm
     ///
-    /// An edge reaches as far as it goes on smoothly between the same two kinds of face. A bend of
-    /// less than 20 degrees counts within 0.01 mm where no sharper edge is near, but not a seam
-    /// between two facets of a round face. Fails with `NotFound` where there is none, and with
+    /// An edge reaches as far as it goes on smoothly between faces that go on too. A bend of less
+    /// than 20 degrees counts within 0.01 mm where no sharper edge is near, but not a seam between
+    /// two facets of a round face. Fails with `NotFound` where there is none, and with
     /// `Several` at a corner of several edges
     pub fn edges_at(&self, places: &[V3]) -> Result<ChosenEdges, InspectError> {
         let mut sides = Vec::new();
@@ -148,8 +138,13 @@ impl Solid {
             next += 1;
             for h in t.sides() {
                 let beside = self.pair()[h];
-                let turn = self.unit_normal(h).dot(self.unit_normal(beside));
-                if !is_own[beside.triangle()] && turn >= reach.least() {
+                let goes_on = match reach {
+                    FaceReach::Smooth => self.bends_on(h),
+                    FaceReach::Flat => {
+                        self.unit_normal(h).dot(self.unit_normal(beside)) >= 1.0 - 1e-9
+                    }
+                };
+                if !is_own[beside.triangle()] && goes_on {
                     is_own[beside.triangle()] = true;
                     out.push(beside.triangle());
                 }

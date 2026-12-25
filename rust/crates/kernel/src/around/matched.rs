@@ -1,6 +1,7 @@
 //! How well two outlines lie on each other, and how far one is turned against the other
 
 use super::{WayAround, best_start};
+use crate::budget::Limit;
 use crate::trig::atan2;
 use crate::vector::{ORIGIN, V3};
 
@@ -73,15 +74,15 @@ fn around_mean(corners: &[V3], weights: &[f64]) -> Vec<V3> {
 }
 
 /// The match of outlines that join by the share of the way around, from the start that fits best
-pub(crate) fn shares_match(a: &[V3], b: &[V3], up: V3) -> Match {
-    let start = best_start(a, b, up);
+pub(crate) fn shares_match(a: &[V3], b: &[V3], up: V3) -> Result<Match, Limit> {
+    let start = best_start(a, b, up)?;
     let (first, second) = (WayAround::new(a), WayAround::new(b));
     // the product with these is the one across
     let turned: Vec<V3> = b.iter().map(|p| p.cross(up)).collect();
     let back = WayAround::new(&turned);
-    Match {
-        along: first.fit(&second, start).0,
-        across: first.fit(&back, start).0,
-        sizes: (first.fit(&first, 0.0).0, second.fit(&second, 0.0).0),
-    }
+    Ok(Match {
+        along: first.fit(&second, start)?.0,
+        across: first.fit(&back, start)?.0,
+        sizes: (first.fit(&first, 0.0)?.0, second.fit(&second, 0.0)?.0),
+    })
 }

@@ -2,6 +2,7 @@
 
 use super::outline::{Outline, Stop, Track};
 use super::{GuidedLoftOptions, LoftEnd, TOUCH};
+use crate::budget::Limit;
 use crate::curve::by_place;
 use crate::freeform::error::{
     FreeformError,
@@ -56,7 +57,7 @@ impl Marks {
         options: &GuidedLoftOptions,
     ) -> Result<(Self, Vec<Track>), FreeformError> {
         let is_closed = rings[0].is_closed;
-        let mut shared = Shared::corners_of(&rings);
+        let mut shared = Shared::corners_of(&rings)?;
         let mut guides = Vec::with_capacity(options.guides.len());
         let mut guide_places = Vec::with_capacity(options.guides.len());
         for w in &options.guides {
@@ -68,7 +69,7 @@ impl Marks {
             let mut start = 0.0;
             shared.places[0].push(start);
             for i in 1..rings.len() {
-                start = rings[i].closest_start(&rings[i - 1], start);
+                start = rings[i].closest_start(&rings[i - 1], start)?;
                 shared.places[i].push(start);
             }
         }
@@ -176,19 +177,19 @@ impl Marks {
 
 impl Shared {
     /// The corners of all outlines, if they have equally many
-    fn corners_of(rings: &[Outline]) -> Self {
+    fn corners_of(rings: &[Outline]) -> Result<Self, Limit> {
         let count = rings[0].corners.len();
         if count == 0 || rings.iter().any(|r| r.corners.len() != count) {
-            return Self {
+            return Ok(Self {
                 places: vec![Vec::new(); rings.len()],
                 corners: 0,
-            };
+            });
         }
         let mut places = vec![rings[0].corners.clone()];
         for w in rings.windows(2) {
             let (before, own) = (&w[0], &w[1]);
             let turn = if own.is_closed {
-                own.corner_turn(before, &places[places.len() - 1])
+                own.corner_turn(before, &places[places.len() - 1])?
             } else {
                 0
             };
@@ -198,10 +199,10 @@ impl Shared {
                     .collect(),
             );
         }
-        Self {
+        Ok(Self {
             places,
             corners: count,
-        }
+        })
     }
 
     /// The number of places that a guide touches, one on each outline. A guide along a corner says

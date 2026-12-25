@@ -71,6 +71,7 @@ mod repair;
 mod report;
 mod require;
 mod shell;
+mod sketch;
 mod solid;
 mod split;
 mod spring;
@@ -155,6 +156,7 @@ pub use repair::{
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
 pub use require::{PartFit, Requirement};
 pub use shell::{WallWay, Walled};
+pub use sketch::{Pin, Sketch, SketchRule, SolvedSketch};
 pub use solid::Solid;
 pub use spring::{
     CompressionSpring, ExtensionSpring, Spring, SpringHook, SpringRise, SpringShape, SpringWire,
@@ -268,3 +270,7 @@ struct PrintersGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/editing.md")]
 struct EditingGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/sketches.md")]
+struct SketchesGuide;

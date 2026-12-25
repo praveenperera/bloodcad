@@ -48,6 +48,21 @@ pub(super) struct EdgeCut {
 pub(super) const AROUND: usize = 3;
 
 impl EdgeCut {
+    /// The same section at another place of its straight edge, square to it
+    pub(super) fn square_at(&self, at: V3) -> Self {
+        let square = |v: V3| v - self.along * v.dot(self.along);
+        Self {
+            at,
+            left: square(self.left),
+            right: square(self.right),
+            center: square(self.center),
+            left_out: square(self.left_out),
+            right_out: square(self.right_out),
+            ridge: square(self.ridge),
+            ..*self
+        }
+    }
+
     /// Whether the section belongs to a corner patch or a ball, and is not slid into its plane
     pub(super) fn is_loose(&self) -> bool {
         self.lean == Lean::Loose
