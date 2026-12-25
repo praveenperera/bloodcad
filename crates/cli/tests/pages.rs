@@ -36,7 +36,7 @@ const RECIPES: Page = Page {
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
 const BY_HAND: [&str; 5] = [
     "git clone https://github.com/praveenperera/feruscad",
-    "cd feruscad/rust",
+    "cd feruscad",
     "cargo install --locked --path crates/cli",
     "feruscad ready bitstand.fcad",
     "feruscad ready ledge.fcad",
