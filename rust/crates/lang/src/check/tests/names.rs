@@ -21,15 +21,18 @@ enum Form {
     FirstPlain,
     /// `x.f(b: y)`
     Dot,
+    /// `f(b: y, x)`
+    PlainLast,
     /// `f(x, y)`
     NoNames,
 }
 
-const FORMS: [Form; 5] = [
+const FORMS: [Form; 6] = [
     Form::AllNames,
     Form::FirstNameLast,
     Form::FirstPlain,
     Form::Dot,
+    Form::PlainLast,
     Form::NoNames,
 ];
 
@@ -46,6 +49,7 @@ fn line(at: usize, owner: &str, function: &Function, form: Form) -> String {
             .chain(all.skip(1).map(named))
             .collect(),
         Form::Dot => all.skip(1).map(named).collect(),
+        Form::PlainLast => all.skip(1).map(named).chain(["v0".to_string()]).collect(),
         Form::NoNames => all.map(|at| format!("v{at}")).collect(),
     };
     let mut text = format!("fn made{at}(");
@@ -112,7 +116,7 @@ fn every_call_is_found_by_its_values_however_they_are_written() {
                 .any(|(at, one)| own[..at].iter().any(|other| other.ty == one.ty));
             let needs_names = match form {
                 Form::AllNames | Form::FirstNameLast | Form::Dot => false,
-                Form::FirstPlain => own[0].name_needed,
+                Form::FirstPlain | Form::PlainLast => own[0].name_needed,
                 Form::NoNames => {
                     has_twins && !function.in_order || own.iter().any(|own| own.name_needed)
                 }

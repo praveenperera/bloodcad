@@ -276,10 +276,16 @@ impl Checker<'_> {
     fn keep_exact(&mut self, left: &mut Vec<&Function>, values: &Values<'_>) {
         let mut exact = left.clone();
         exact.retain(|function| {
-            let (goes, _) = self.goes(function, values.written);
-            let first = goes.iter().position(|own| *own == Goes::To(0));
-            let seen = first.and_then(|at| values.seen[at].as_ref());
-            seen.is_some_and(|seen| seen.ty == function.parameters[0].ty)
+            let (goes, open) = self.goes(function, values.written);
+            let Some(first) = function.parameters.first() else {
+                return false;
+            };
+            // behind a named value it goes there by its type
+            let mut both = goes.iter().zip(&values.seen);
+            both.any(|(own, seen)| {
+                let is_first = *own == Goes::To(0) || *own == Goes::Anywhere && open[0];
+                is_first && seen.as_ref().is_some_and(|seen| seen.ty == first.ty)
+            })
         });
         if !exact.is_empty() {
             *left = exact;
