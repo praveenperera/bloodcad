@@ -37,14 +37,14 @@ pub(super) struct Half([f64; 3]);
 
 impl Half {
     /// All to the left of a line through two places
-    fn left(from: Flat, to: Flat) -> Self {
+    pub(super) fn left(from: Flat, to: Flat) -> Self {
         let [x, y] = less(to, from);
         let size = long([x, y]).max(f64::MIN_POSITIVE);
         let (x, y) = (x / size, y / size);
         Self([-y, x, y * from[0] - x * from[1]])
     }
 
-    fn other(self) -> Self {
+    pub(super) fn other(self) -> Self {
         Self(self.0.map(|x| -x))
     }
 

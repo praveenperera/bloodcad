@@ -651,6 +651,25 @@ fn a_box_takes_the_walls_that_begin_in_it() {
 }
 
 #[test]
+fn a_box_takes_a_wall_from_either_side() {
+    // the way between two rooms goes from one corner to the other, and each box has one of them
+    let step = 0.6 / 3.0_f64.sqrt();
+    let rooms = [
+        block([4.0, 4.0, 4.0], [5.0, 5.0, 5.0]),
+        block([4.0, 4.0, 4.0], [9.0 + step, 9.0 + step, 9.0 + step]),
+    ];
+    let around = block([20.0, 20.0, 20.0], [0.0; 3]);
+    let shape = all(&[around, inside_out(&rooms.concat())]);
+    for line in [
+        "wall min 1 from 8 8 8 to 9.1 9.1 9.1",
+        "wall min 1 from 9.2 9.2 9.2 to 10 10 10",
+    ] {
+        assert_eq!(thinnest_in(&shape, line).map(|(t, _)| t), Some(0.6));
+    }
+    assert_eq!(thinnest_in(&shape, "wall min 1 from 5 5 5 to 8 8 8"), None);
+}
+
+#[test]
 fn the_place_is_in_the_middle_of_the_wall() {
     let (thick, [x, y, z]) = thinnest_in(&grooved(0.3), "wall min 1").unwrap();
     assert_eq!((thick, x, y), (0.3, 20.0, 0.15));
@@ -693,4 +712,143 @@ fn walls_that_go_through_a_joint_are_not_known() {
         said.contains("????") && !said.contains("a wall is only"),
         "{said}"
     );
+}
+
+/// Only where the upper edge crosses the lower one is a way straight at both ends. Everywhere else the faces run together
+#[test]
+fn two_low_ridges_that_cross_are_as_thick_as_they_are_apart() {
+    let crossing = |high: f64| {
+        let points = [
+            [-5.0, 0.0, 0.0],
+            [5.0, 0.0, 0.0],
+            [0.0, -5.0, high],
+            [0.0, 5.0, high],
+        ];
+        faces(&points, &[[0, 1, 2], [1, 0, 3], [2, 3, 0], [3, 2, 1]])
+    };
+    for high in [0.7, 2.0, 2.3] {
+        expect_thin(&crossing(high), high);
+    }
+    // edges that turn by more than 50 degrees are no ridges of a curve
+    expect_thick(&crossing(2.4), 5.0);
+}
+
+/// A block 10 mm wide with a rib 2 mm thick along it, which stands out by so much
+fn ribbed(out: f64) -> Shape {
+    let side = vec![
+        [0.0, 0.0],
+        [20.0, 0.0],
+        [20.0, 4.0],
+        [20.0 + out, 4.0],
+        [20.0 + out, 6.0],
+        [20.0, 6.0],
+        [20.0, 10.0],
+        [0.0, 10.0],
+    ];
+    plate(&[side], [0.0, 30.0])
+}
+
+#[test]
+fn a_low_step_is_no_wall_and_a_rib_is_one() {
+    expect_thick(&ribbed(0.09), 5.0);
+    for out in [0.11, 0.3, 0.6, 5.0] {
+        expect_thin(&ribbed(out), 2.0);
+    }
+}
+
+/// A plate whose lower side falls by 0.08 along it and by 0.01 across, with a slot that leans by 45 degrees and cuts off a
+/// corner of it for 10 mm. The least that the upper and the lower face have between them is at that corner, where the slot is
+/// in between. The thinnest wall is right behind the end of the slot
+fn slotted(groove: Option<f64>) -> Shape {
+    let below = |x: f64, y: f64| -(3.0 + 0.08 * x + 0.01 * y);
+    let p = |x: f64, y: f64| [x, y, below(x, y)];
+    let mut points = vec![
+        // the upper face around the slot
+        [0.0, 0.0, 0.0],
+        [2.5, 0.0, 0.0],
+        [2.5, 10.0, 0.0],
+        [2.7, 10.0, 0.0],
+        [2.7, 0.0, 0.0],
+        [20.0, 0.0, 0.0],
+        [20.0, 20.0, 0.0],
+        [0.0, 20.0, 0.0],
+        // where the slot comes out at the end
+        [0.0, 0.0, -2.5],
+        [0.0, 10.0, -2.5],
+        [0.0, 10.0, -2.7],
+        [0.0, 0.0, -2.7],
+        // the lower face
+        p(0.0, 0.0),
+        p(20.0, 0.0),
+        p(20.0, 20.0),
+        p(0.0, 20.0),
+    ];
+    let mut corners = vec![
+        // above, with one triangle beside the slot and behind it
+        [0, 2, 7],
+        [0, 1, 2],
+        [2, 3, 6],
+        [2, 6, 7],
+        [3, 4, 5],
+        [3, 5, 6],
+        // in the slot
+        [1, 0, 8],
+        [2, 1, 8],
+        [2, 8, 9],
+        [4, 3, 10],
+        [4, 10, 11],
+        [3, 2, 9],
+        [3, 9, 10],
+        // the end that it comes out at
+        [0, 7, 9],
+        [0, 9, 8],
+        [7, 15, 10],
+        [7, 10, 9],
+        [15, 12, 11],
+        [15, 11, 10],
+        // the other sides
+        [5, 13, 14],
+        [5, 14, 6],
+        [6, 14, 15],
+        [6, 15, 7],
+        [4, 11, 5],
+    ];
+    match groove {
+        None => corners.extend([[11, 12, 13], [11, 13, 5], [12, 15, 14], [12, 14, 13]]),
+        Some(deep) => {
+            // along the way across, 1 mm from the end
+            for (x, up) in [(0.4, 0.0), (1.0, deep), (1.6, 0.0)] {
+                for y in [0.0, 20.0] {
+                    points.push([x, y, below(x, y) + up]);
+                }
+            }
+            corners.pop();
+            corners.retain(|t| *t != [6, 14, 15] && *t != [6, 15, 7]);
+            corners.extend([[4, 11, 18], [4, 18, 20], [4, 20, 13], [4, 13, 5]]);
+            corners.extend([[11, 12, 16], [11, 16, 18]]);
+            corners.extend([
+                [7, 6, 19],
+                [6, 21, 19],
+                [6, 14, 21],
+                [7, 19, 17],
+                [7, 17, 15],
+            ]);
+            for [a, b] in [[12, 16], [16, 18], [18, 20], [20, 13]] {
+                let behind = |k: usize| match k {
+                    12 => 15,
+                    13 => 14,
+                    k => k + 1,
+                };
+                corners.extend([[a, behind(a), behind(b)], [a, behind(b), b]]);
+            }
+        }
+    }
+    faces(&points, &corners)
+}
+
+#[test]
+fn what_a_slot_leaves_of_two_faces_is_still_a_wall() {
+    expect_thin(&slotted(None), 3.1);
+    // the same for the bottom of a shallow groove, which is nearest to the upper face where the slot is in between
+    expect_thin(&slotted(Some(0.1)), 3.0 + 0.08 + 0.1 - 0.1);
 }

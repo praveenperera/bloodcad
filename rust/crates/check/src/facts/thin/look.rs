@@ -336,8 +336,9 @@ impl<'a, 'b> Look<'a, 'b> {
         let beside = self.room;
         for half in plate.borders() {
             let (x, y) = (half.of(a.0), half.of(b.0));
-            // an edge along the border may be off by rounding. For one that goes over it that would be a way beside the face
-            let room = if (x - y).abs() > 100.0 * beside {
+            // an edge along the border may be off by rounding. For one that goes over it that would be a way beside the face,
+            // and the face beyond the border has the rest of it
+            let room = if (x - y).abs() > 4.0 * beside {
                 0.0
             } else {
                 beside

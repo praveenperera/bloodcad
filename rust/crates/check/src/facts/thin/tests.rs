@@ -1,7 +1,7 @@
 //! What a search says when it cannot look at everything, and walks along surfaces of very low triangles
 
 use super::look::thin_places;
-use super::plate::{Rim, Slope};
+use super::plate::{Half, Rim, Slope};
 use super::*;
 use crate::overlap::Owner;
 use crate::test_support::{Dice, brick, cavity, globe, mesh};
@@ -155,7 +155,7 @@ fn a_walk_around_low_triangles_ends_where_it_began() {
 #[test]
 fn thin_places_are_inside_of_their_piece() {
     let mut dice = Dice(11);
-    let mut sharp = 0;
+    let (mut sharp, mut seen) = (0, 0);
     for _ in 0..20_000 {
         // triangles with a corner of 0.05 to 60 degrees
         let (long, wide) = (
@@ -175,16 +175,34 @@ fn thin_places_are_inside_of_their_piece() {
         sharp += usize::from(wide < 0.1);
         let plate = Plate::new(&t).unwrap();
         let [x, y] = [0, 1].map(|_| dice.between(-0.8, 0.8));
-        let below = Point::new(0.0, 0.0, -30.0);
+        let below = Point::new(0.0, 0.0, -10.0_f64.powf(dice.between(-1.0, 1.5)));
         let slope = Slope::new(&plate, below, -Point::new(x, y, 1.0).unit());
-        let all = thin_places(&plate.whole(), &slope, 1e-6);
-        assert!(!all.is_empty());
-        for (_, at, _) in all {
-            let room = plate.borders().map(|h| h.of(at));
-            assert!(room.iter().all(|&r| r > 0.0), "{t:?} {x} {y} {room:?}");
+        // only what is above the lower face, and with the sharp corner cut off
+        let [a, b] = [0.1, 0.4].map(|most| dice.between(0.0, most) * long);
+        let cut = Half::left([0.5 * (a + b), a - b], [a, 0.0]);
+        let cut = if cut.of([long, 0.0]) > 0.0 {
+            cut
+        } else {
+            cut.other()
+        };
+        let halves = [slope.above(), cut];
+        let piece = halves
+            .into_iter()
+            .try_fold(plate.whole(), |piece, h| piece.within(h, Rim::Side));
+        let Some(piece) = piece.filter(|p| p.width() > 1e-5) else {
+            continue;
+        };
+        seen += 1;
+        let places = thin_places(&piece, &slope, 1e-6);
+        let is_thick = piece.corners().all(|c| slope.at(c) > SHARP);
+        assert!(!places.is_empty() || !is_thick, "{piece:?} {slope:?}");
+        for (_, at, _) in places {
+            let room = piece.sides().map(|(a, b, _)| Half::left(a, b).of(at));
+            let least = room.fold(f64::INFINITY, f64::min);
+            assert!(least > 0.0, "{piece:?} {slope:?} {at:?} {least}");
         }
     }
-    assert!(sharp > 1000);
+    assert!(sharp > 1000 && seen > 1000, "{sharp} {seen}");
 }
 
 /// A block with a step, and a shallow valley in its lower floor. Where the valley comes to the foot of the step, a triangle
@@ -254,5 +272,41 @@ fn the_air_over_a_shallow_valley_is_no_wall() {
             Searched::AllThick,
             "{x} {y}"
         );
+    }
+}
+
+/// Two halves of a slightly round face that lean a little against each other, so that one stands out above and the other one
+/// below. The steps between them are two very low triangles of one plane that look at each other and share a corner
+#[test]
+fn where_a_low_step_changes_its_side_nothing_is_thin() {
+    for lean in [1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 1e-2] {
+        let p = |x: f64, y: f64, z: f64| Point::new(x, y, z);
+        let own = |z: f64| p(0.0, 0.0, z);
+        let other = |z: f64| p(0.0, lean * z, z);
+        let corner = |x: f64, y: f64, z: f64| p(5.0 * x, y, 5.0 * z);
+        let [a, b] = [corner(-1.0, -0.5, -1.0), corner(-1.0, -0.5, 1.0)];
+        let [c, d] = [
+            corner(1.0, -0.5 - 5.0 * lean, -1.0),
+            corner(1.0, 5.0 * lean - 0.5, 1.0),
+        ];
+        let back = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        let [e, f, g, h] = back.map(|[x, z]| corner(x, -10.0, z));
+        let middle = own(0.0);
+        let (low, high) = ([own(-5.0), other(-5.0)], [own(5.0), other(5.0)]);
+        let mut all = Vec::new();
+        let mut fan = |rim: &[Point]| {
+            all.extend((2..rim.len()).map(|k| [rim[0], rim[k - 1], rim[k]]));
+        };
+        fan(&[middle, low[0], a, b, high[0]]);
+        fan(&[middle, high[1], d, c, low[1]]);
+        fan(&[middle, high[0], high[1]]);
+        fan(&[middle, low[1], low[0]]);
+        fan(&[e, f, g, h]);
+        fan(&[a, e, h, b]);
+        fan(&[d, g, f, c]);
+        fan(&[e, a, low[0], low[1], c, f]);
+        fan(&[h, g, d, high[1], high[0], b]);
+        let block = solid(&all);
+        assert_eq!(searched(&[&block], 5.0, WORK), Searched::AllThick, "{lean}");
     }
 }
