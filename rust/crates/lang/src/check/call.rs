@@ -255,7 +255,7 @@ impl Checker<'_> {
     }
 
     /// Tells that a function of this name does not work on the value before the dot
-    fn wrong_receiver(
+    pub(super) fn wrong_receiver(
         &mut self,
         receiver: &Receiver<'_>,
         name: &Name,
