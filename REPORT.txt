@@ -1,0 +1,139 @@
+SHA TO MERGE: 29c0e7d60f661fd99e38e6f80b9e34479bdc95c7 (the commit below this one, the head of cloud/release)
+
+The workflow file was accepted by GitHub, so it is .github/workflows/release.yml. No tag and no release was made.
+
+
+WHAT IS THERE
+
+.github/workflows/release.yml   three jobs. `build` for five systems: tests the licences and the installer, packs, tries. `together`:
+                                compares the files of all systems, writes the sums, keeps everything as the artifact `release`. `draft`:
+                                only for a pushed tag, the only job with a right to write
+rust/release/names.sh           names of the product, the programs, the packages, the systems and the address of the repository
+rust/release/pack.sh            builds and packs one system. Refuses a tag of another version, and changes that are in no commit
+rust/release/try.sh             installs the archive as a user does, looks at what the programs need of the system, runs all four programs
+rust/release/same.sh            compares the files of each system with those of Linux x64, and names each one that differs
+rust/release/sums.sh            SHA256SUMS, if there is exactly one archive for each system
+rust/release/draft.sh           the draft of a release. Refuses if there is one for the tag, or if GitHub does not say
+rust/release/install.sh         the installer for Linux and macOS
+rust/release/notes.md           the text of the release. Its first line has the version, and another one is refused
+rust/release/archive.md         the short README of an archive, with places that are filled in
+rust/release/texts/musl.txt     the licence of the C library that is inside the programs for Linux (from musl 1.2.5)
+rust/crates/release             checks the licences of all dependencies, collects their texts, writes the papers. No new dependency
+rust/docs/install.md            for users, with the way by hand for Windows
+rust/DESIGN.md, rust/README.md  the part "Release", the crate in the table, links
+
+Nothing of Blood was ported line by line. From scripts/bloodcad.sh: everything runs from main, so half a download runs nothing, and a refusal
+says what to do. Its projects with a pinned commit are not needed, since a model of the new language needs no copy of the repository. PORTED.md
+has no row for the scripts, so none was added.
+
+
+DECISIONS
+
+- Linux programs are built for musl, with the C library inside. They need no glibc at all, instead of an old one. try.sh refuses a program that asks
+  for a library of the system
+- Windows programs have the runtime of the compiler inside. macOS programs are built for macOS 11, the first one for the chips of Apple
+- The programs have no line tables in them. `bloodcad` alone was 137 MB with them, and is 29 MB now. Names of functions stay
+- NOTICES.md: it is not on master, but on try/strength. If it is there it goes along word for word. If it is not, the run says so in its log, and the
+  archive gets a NOTICES.md that says that there are no data of others. That is only allowed while no package that goes into a program has a file with a
+  licence in its folder. With such a file (as crates/filaments/data/ofd/LICENSE will be), NOTICES.md has to have its whole text, or the run fails
+- Licences: a crate of our own instead of cargo-deny and cargo-about, since it runs with the tests on every push, needs no download, and also knows the
+  C library and the standard library of Rust. Allowed are MIT, Apache-2.0, BSD-2-Clause, Zlib and Unicode-3.0. BSD-2-Clause is only needed by
+  try/strength (atomic-wait). A licence that cannot be read, or none, is refused
+- A package must also have the text of the licence that it names, and a file with a demanding licence (MPL, GPL and such) in a package that does not
+  name it is refused
+- All four models are exported on each system and not only the box, since the box has no curve, no turn and no letter. 4 seconds more
+- The comparison is between the five results of one run. The archives of the single jobs are there for a day under names of their own, and the artifact
+  `release` with the sums exists only if all files are the same
+- The installer takes a folder of its own, ~/.bloodcad, and not ~/.local/bin, because the licences have to go along. It changes no start file of a shell,
+  and prints the line instead. It refuses a folder with other files, and sudo
+- The macOS systems of the runs are the oldest that GitHub offers for both processors, so that the trial says more
+- No cache in the workflow, so that no other run can put something into a release
+- The checks of rust.yml are not repeated for a tag. DESIGN.md says to tag only a commit whose checks have passed
+- The text of the release, the README of the archive and install.md say that nothing is signed
+
+
+PLACES OF THE NAMES, one for each file unless it says otherwise
+
+rust/release/names.sh                 lines 2 to 4
+rust/release/install.sh               lines 10 to 12
+rust/crates/release/tests/install.rs  the three constants at the top
+rust/crates/release/tests/scripts.rs  the constant at the top
+rust/docs/install.md                  a page for people has no variables: `grep -in bloodcad rust/docs/install.md` finds the title, the four
+                                      addresses for curl, the folder ~/.bloodcad (twice), the commands under "Try it", the two variables of the
+                                      lines for Windows, and the name of the lock file under "Update and remove"
+rust/release/notes.md                 two links
+.github/workflows/release.yml         the variable PACKAGE at the top
+rust/crates/release/Cargo.toml        the name of the package, as in all other crates, and so the `use` in its main.rs and tests/workspace.rs
+rust/release/archive.md, pack.sh, try.sh, same.sh, sums.sh, draft.sh and the sources of the crate have none
+
+
+WHAT NEEDS YOU
+
+1. The strength branches (try/strength, try/strength-data) will fail the licence test when they are merged, and that is on purpose. Somebody has to
+   decide, since they bring 87 packages:
+   - faer 0.24.4 names MIT, but has a file COPYING.EIGEN.MPL2: parts of it come from Eigen under the MPL 2.0. The package does not say which files.
+     If you accept it, put it into the list CLEARED of rust/crates/release/src/licence.rs, and ship the text of the MPL as well
+   - 11 packages have no text of their licence in them: equator 0.2.2, equator-macro 0.2.1, faer 0.24.4, faer-traits 0.24.0, nano-gemm 0.2.2,
+     nano-gemm-c32, -c64, -core, -f32 and -f64 0.2.1, pulp-wasm-simd-flag 0.1.1. The texts have to go into
+     rust/release/texts. I found them for equator, nano-gemm and pulp in their repositories, but not for faer, whose host refused this machine
+   The licence test ran here on try/strength and on a merge with try/strength-data 548c947e, and refused faer both times
+2. A first run of the workflow by hand, after the merge: Actions, Release, "Run workflow" on master. It is the same as the runs below, without the draft
+3. The job `draft` and the installer against a real release have never run, because that needs a tag. draft.sh was tried with a stand-in for `gh`, and
+   install.sh with one for `curl` on Linux and macOS, as were the lines for Windows there. So look at the first draft with care
+4. Nothing is signed. A program from a browser is refused by macOS and Windows until the mark is taken away; install.md says how
+
+
+FAULTS FOUND
+
+In the Rust code, both repaired, with file and line on master 760d202a:
+- rust/crates/bloodcad/src/print/save.rs:158 and print/listed.rs:64: the lock of an export opened the folder as a file. Windows does not do that, so
+  EVERY `bloodcad export` failed there with "could not write into it ... permission denied". Now an empty file in the temporary folder of the account
+  stands for the folder on Windows (print/held.rs). Linux and macOS lock the folder itself as before. What is left: two accounts on one Windows
+  machine do not see each other's lock, and the doc of the function says so
+- rust/crates/bloodcad/src/print/threemf.rs:411: the ZIP library writes into each entry of a 3MF file which system made it. So all 3MF files, and with
+  them the digests in report.json and .print-files.json, were others on Windows. Now it is always Unix, as it was on Linux and macOS, so no file and
+  no fixed digest there changes
+- rust/crates/bloodcad/src/print/tests is for Linux and macOS only (links, folders without rights), so print.rs leaves it out on Windows. Before,
+  the tests of the SDK did not even compile there
+- rust/docs/start.md said that nobody has tested any system but Linux. The runs now do, so it says something else and leads to install.md
+In Blood I read only what belongs to this piece, scripts/bloodcad.sh and its checks, and found no fault there.
+
+
+WHAT WAS RUN
+
+The workflow Release on GitHub, on pushes to cloud/release:
+- 51679231068, commit 909f2d00: Linux and macOS passed, Windows failed. This found the first fault of the engine on Windows, and Wine the second one
+- 51682826577, commit 95caaef1: all five systems and `together` passed
+- 51683260137, commit 328edc61: did not start, since a line of the workflow was no YAML. The next commit repairs it, so that one commit is broken
+- 51686010534, commit a2705984: all passed, now with the tests of the lock on Windows itself (10 passed, 0 failed, 0 ignored)
+- 51694205441, commit 12c9d0ca, with master 7cc5c5d2: all passed. The log of `together` says for each of the other four systems "the same bytes as
+  linux-x64"
+- 51697644721, commit b32e48be: all passed. macos-arm64 needed a second attempt, since GitHub had no such machine free for 15 minutes and gave up.
+  The commit after it, the one to merge, only takes out the two lines that started the workflow on pushes to cloud/release
+
+Here, the five parts of the workflow Rust, because master no longer runs it for branches (commit ede8d11e), on master 7cc5c5d2 merged into this
+branch:
+- lints: cargo fmt --check and clippy with -D warnings: no difference, no warning
+- engine: 2781 passed, 1 failed, 15 ignored
+- language: 338 passed, 1 failed, 0 ignored
+- stress: 194 passed, 0 failed, 2 ignored
+- same bits, for musl: 24 passed, 0 failed, 0 ignored
+The two that failed are print::tests::save::a_failed_or_interrupted_save_loses_nothing and the_formatter_replaces_a_file_whole_or_not_at_all. Both take
+the right to write from a folder, and I was root here, whom that does not stop. The same two programs without that privilege of root: both tests
+passed. I did not run them as root on master itself. The parts ran on commit 12c9d0ca; after it only the workflow and
+docs/start.md changed, and the tests of the pages ran again with that: 13 passed, 0 failed, 0 ignored
+
+Also here:
+- shellcheck of all scripts: clean. The same is a step of the job `together`
+- The installer with dash, with busybox sh and with wget in place of curl, twice in a row
+- The Windows build of the four models under Wine, against the files of Linux: the same. All tests in the sources of the SDK under Wine: 114 passed,
+  0 failed, 2 ignored
+- The artifact `release` of a run: six files, all sums right, each archive with its nine files
+
+
+WHAT WAS NOT RUN
+
+- The workflow Rust on GitHub for this branch. Since commit ede8d11e it only runs on pushes to master and for pull requests, so the push of
+  cloud/release-ready starts nothing. That is why all its parts ran here
+- The programs on an old distribution. try.sh proves that they ask for no library of the system, and they ran on the systems of the runs
+- The tests of the command and the language on Windows. The tests of the SDK in its sources ran there under Wine only
