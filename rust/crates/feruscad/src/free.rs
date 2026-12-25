@@ -2,14 +2,16 @@
 
 use feruscad_kernel::{
     self as kernel, ControlOptions, FreeformError, FreeformErrorKind, LOFT_BULGE, SurfaceOptions,
-    Tolerance, V3, WallSide,
+    SurfaceSweepError, Tolerance, V3, WallSide,
 };
 use feruscad_units::{Angle, Length};
 
+use crate::drawing::Loop;
 use crate::fault::{Fault, FaultCode, FaultPlace, Result, coded};
 use crate::place::{Direction, Plane};
 use crate::point::Point3;
 use crate::solid::Solid;
+use crate::sweep::{DrawingAt, SweepFrame, SweepSize, SweepTwist};
 use crate::wire::{Wire, copied, in_mm};
 
 /// A smooth surface from points or curves. It has no thickness, so it is no solid yet
@@ -75,6 +77,35 @@ impl Default for GuidedLoft {
             start_pull: 1.0,
             end_pull: 1.0,
             guides: Vec::new(),
+            bulge: Length::mm(LOFT_BULGE),
+        }
+    }
+}
+
+/// What the skin of an outline does on its way along a path, as [`SweepOptions`](crate::SweepOptions)
+/// say it for a solid
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceSweep {
+    /// How it turns with the path
+    pub frame: SweepFrame,
+    /// Its y points this way at the start, as nearly as the path allows. Its x then points to the
+    /// left of the way, seen with this up
+    pub up: Direction,
+    /// How it turns on top of that
+    pub twist: SweepTwist,
+    /// How it grows
+    pub size: SweepSize,
+    /// How far the sides between different outlines may swing past them, before any size or twist
+    pub bulge: Length,
+}
+
+impl Default for SurfaceSweep {
+    fn default() -> Self {
+        Self {
+            frame: SweepFrame::default(),
+            up: Direction::Z,
+            twist: SweepTwist::default(),
+            size: SweepSize::default(),
             bulge: Length::mm(LOFT_BULGE),
         }
     }
@@ -156,6 +187,32 @@ impl FreeSurface {
                 }
                 _ => of_free("loft", e),
             })
+    }
+
+    /// The skin of an outline that follows a path, with its origin on the path and square to it
+    ///
+    /// The path has to be smooth, so give its corners an arc with [`Wire::bent`]. A closed path
+    /// makes a ring, and then the outline has to arrive as it left. A bend that is too tight shows
+    /// when the surface becomes a solid
+    pub fn sweep(outline: &Loop, path: &Wire, how: &SurfaceSweep) -> Result<Self> {
+        kernel::FreeSurface::sweep(&outline.0.loops()[0], &path.0, &how.into())
+            .map(Self)
+            .map_err(|e| of_skin("skin of a sweep", e, path, how))
+    }
+
+    /// The same for an outline that changes from stop to stop on its way
+    ///
+    /// The stops have to rise from 0 to 1. Their outlines join as in [`loft`](Self::loft), and holes
+    /// are left out. The path cannot be closed
+    pub fn sweep_between(stops: &[DrawingAt], path: &Wire, how: &SurfaceSweep) -> Result<Self> {
+        let step = "skin of a sweep between drawings";
+        let stops = stops
+            .iter()
+            .map(|stop| stop.in_kernel(step))
+            .collect::<Result<Vec<_>>>()?;
+        kernel::FreeSurface::sweep_between(&stops, &path.0, &how.into())
+            .map(Self)
+            .map_err(|e| of_skin(step, e, path, how))
     }
 
     /// The place this far along the rows and up the columns, both from 0 to 1
@@ -267,6 +324,19 @@ impl From<LoftEnd> for kernel::LoftEnd {
     }
 }
 
+impl From<&SurfaceSweep> for kernel::SurfaceSweepOptions {
+    fn from(how: &SurfaceSweep) -> Self {
+        Self {
+            frame: (&how.frame).into(),
+            up: how.up.0,
+            twist: (&how.twist).into(),
+            size: (&how.size).into(),
+            bulge: how.bulge.in_mm(),
+            tolerance: Tolerance::STANDARD,
+        }
+    }
+}
+
 impl From<&PatchOptions> for kernel::PatchOptions {
     fn from(o: &PatchOptions) -> Self {
         Self {
@@ -302,6 +372,25 @@ fn of_wall(e: FreeformError, wall: Length, side: WallSide) -> Fault {
         WallSide::Middle => 2.0,
     };
     fault.at_most(wall, Length::mm(kernel::MOST_OF_BEND * layers * radius))
+}
+
+/// The fault for the skin of a sweep
+fn of_skin(step: &str, e: SurfaceSweepError, path: &Wire, how: &SurfaceSweep) -> Fault {
+    match e {
+        SurfaceSweepError::Sweep(e) => Fault::of_sweep(step, e, Some(&path.0)),
+        SurfaceSweepError::Surface(e) => match e.kind {
+            FreeformErrorKind::Bulges { by } => {
+                let fault = Fault::new(FaultCode::Bulges, step, e.kind.to_string())
+                    .measured(Length::mm(by), how.bulge)
+                    .hint("add an outline there, or allow more with `bulge`");
+                match e.place {
+                    Some(p) => fault.at(FaultPlace::Space(p.into())),
+                    None => fault,
+                }
+            }
+            _ => of_free(step, e),
+        },
+    }
 }
 
 fn of_free(step: &str, e: FreeformError) -> Fault {

@@ -97,6 +97,47 @@ let _start = dbg(curve.start().distance_to((1mm, 0mm, 0mm)) == 0mm && curve.end(
 }
 
 #[test]
+fn an_outline_along_a_bent_path_has_a_skin() {
+    // the wall is 1 mm around a circle of 4 mm, along 18 and 28 mm and a quarter of a circle of 12
+    all_true(
+        "let corners = [(0mm, 0mm, 0mm), (0mm, 0mm, 30mm), (40mm, 0mm, 30mm)]
+let path = wire_bent(corners, radius: 12mm)?
+let _long = dbg((path.length() - 64.85mm).abs() < 0.01mm)
+let pipe = circle(radius: 4mm)?.swept_surface(path)?
+let wall = pipe.with_thickness(1mm, .Back)?
+let _wall = dbg((wall.volume() - 1426mm3).abs() < 10mm3)
+let _sharp = dbg(match circle(radius: 4mm)?.swept_surface(wire(corners)?) {
+    Ok(_) => false
+    Err(own) => own.code == .BadPath
+})
+let straight = wire([(0mm, 0mm, 0mm), (0mm, 0mm, 40mm)])?
+let flat = ellipse(radius_x: 6mm, radius_y: 3mm)?
+let screw = flat.swept_surface(straight, up: Y, twist: 90deg, size: .To(2))?.filled()?
+let _screw = dbg((screw.bounds().size().y - 24mm).abs() < 0.05mm)
+let waves: SweepTwist = .Stops([twist_at(0, 0deg), twist_at(0.5, 90deg), twist_at(1, 0deg)])
+let swells: SweepSize = .Stops([size_at(0, x: 1, y: 1), size_at(0.5, x: 1.5, y: 1), size_at(1, x: 1, y: 1)])
+let vase = flat.swept_surface(straight, up: Y, twist: waves, size: swells)?.filled()?
+let _vase = dbg((vase.bounds().size().y - 18mm).abs() < 0.1mm)
+let foot = drawing_at(0, circle(radius: 9mm)?)
+let collar = [foot, drawing_at(0.4, circle(radius: 9mm)?), drawing_at(1, circle(radius: 4mm)?)]
+let _swells = dbg(match collar.swept_surface(straight) {
+    Ok(_) => false
+    Err(own) => own.code == .Bulges
+})
+let _allowed = dbg(collar.swept_surface(straight, bulge: 2mm)?.filled()?.volume() > 6000mm3)
+let rail = wire_through([(6mm, 0mm, 0mm), (9mm, 0mm, 20mm), (6mm, 0mm, 40mm)])?
+let along = flat.swept_surface(straight, up: Y, frame: .Upright(Y), size: .WidthTo(rail))?.filled()?
+let _along = dbg((along.bounds().high().x - 9mm).abs() < 0.05mm)
+let curve = wire_bezier([(0mm, 0mm, 0mm), (20mm, 0mm, 5mm), (35mm, 15mm, 20mm), (50mm, 25mm, 35mm)])?
+let target = wire([(0mm, 0mm, 120mm), (50mm, 25mm, 120mm)])?
+let upright = flat.swept_surface(curve, up: Y, frame: .Upright(Z))?.filled()?
+let toward = flat.swept_surface(curve, up: Y, frame: .Toward(target))?.filled()?
+let _frames = dbg((upright.bounds().size().z - toward.bounds().size().z).abs() > 1mm)",
+        9,
+    );
+}
+
+#[test]
 fn a_bracket_gets_longer_and_its_hole_stays() {
     all_true(
         "let bar = box(width: 60mm, depth: 20mm, height: 6mm, center: (0mm, 0mm, 0mm))?

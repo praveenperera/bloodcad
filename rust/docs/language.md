@@ -421,13 +421,15 @@ fn build() -> Result<Design> {
 
 - `loft(outlines)?` goes through a list of `Wire`, closed or open. `start` and `end` say how it begins and ends: `.Along(Z)`, `.Leaning(10deg)`, or a tip
   as `.Point(tip)` or `.Round(tip)`. It is refused where it swells past its outlines by more than `bulge`, so a size in the model stays the size of the part
+- `circle(radius: 6mm)?.swept_surface(path, size: .EasedTo(2))?` is the skin of an outline along a smooth path, with the `up`, `frame` and `twist` of `sweep`.
+  `[drawing_at(0, foot), drawing_at(1, neck)].swept_surface(path)?` changes the outline on its way
 - `surface_through(rows)?` goes through a grid of points, as in `for j in 0..4 { for i in 0..6 { (10mm * i, 10mm * j, height(i, j)) } }`.
   `surface_near(rows, within: 0.2mm)?` is for measured points, and `patch(ring, points: [top])?` closes a loop like a skin
 - `side.filled()?` is the solid inside, `side.with_thickness(1.6mm, .Back)?` a wall and `side.down_to(GROUND)?` a block. A bend that is too tight for the wall is refused
 - `surface.skin_at(along: 0.5, up: 0.5, height: 0mm)?` is a place on such a surface, and `surface.whole_skin(height: 0mm)?` one for all of it, with its `size()`.
   `wall.raised_free_texture(map, on: place, span, height)?` and `engraved_free_texture` lay a picture of heights there. `height` of the place is where
   the face lies in front of the surface: -1.6mm is the back of `.with_thickness(1.6mm, .Back)`. `skew()` of what they give tells how slanted the cells are
-- A `Wire` comes from a drawing with `outline.on(plane)`, or from `wire(points)?`, `wire_arc(from, through, to)?`, `wire_circle(radius, around: Z)?` and `wire_through(points)?`
+- A `Wire` comes from a drawing with `outline.on(plane)`, or from `wire(points)?`, `wire_bent(corners, radius: 12mm)?`, `wire_arc(from, through, to)?`, `wire_circle(radius, around: Z)?` and `wire_through(points)?`
 - `frame(bars, trim: above)?` joins a list of `bar(from, to, radius: 2mm)` into one solid, with a ball at each point where they end. Bars have to end at
   the very same point to meet
 - `solid.stretched(plane, by: 10mm)?` makes a part longer, and its holes and rounds keep their size. `solid.stretched_at(face, by: -4mm)?` moves one end

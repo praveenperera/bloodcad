@@ -136,5 +136,5 @@ pierces the walls of `skins all` at 0.05 to 0.25 of their size: 9 refused, whose
 - Triangles that nobody recorded a surface for, as in a file, are refused with `Unrecorded`. Blood finds their surfaces first. That is
   `shapes*`, which is not ported yet
 
-The pipes of `stress textures free-pipe` are a tube around a bend by a formula, as sweeps of free surfaces are not here yet. Both engines get the
+The pipes of `stress textures free-pipe` are a tube around a bend by a formula, and not a sweep as in Blood. Both engines get the
 same ones for the comparison.

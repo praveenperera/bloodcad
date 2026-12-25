@@ -61,6 +61,15 @@ fn lofts_keep_to_their_outlines_and_guides_and_leave_them_as_told() {
     assert!(sound([7, 65, 391, 524].map(|seed| (Free::Loft, seed))) >= 5);
 }
 
+#[test]
+fn skins_of_sweeps_follow_their_paths_and_hold_as_much_as_the_outline_sweeps() {
+    for (family, least) in [(Free::Swept, 4), (Free::Changing, 4), (Free::Guided, 10)] {
+        let cases: Vec<_> = (1..9u64).map(|seed| (family, seed)).collect();
+        let got = sound(cases);
+        assert!(got >= least, "{}: {got} < {least}", family.name());
+    }
+}
+
 fn sheet(seed: u64) -> FreeSurface {
     let skin = Free::Sheet
         .plan(&mut Dice::new(seed))

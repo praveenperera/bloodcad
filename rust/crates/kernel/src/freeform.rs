@@ -19,6 +19,9 @@ mod tight;
 mod wall;
 pub(crate) mod web;
 
+pub(crate) use grid::stops_after;
+pub(crate) use loft::broken_poles;
+
 pub use controls::ControlOptions;
 pub use loft::{GuidedLoftOptions, LoftEnd};
 pub use patch::{FreePatch, PatchOptions};

@@ -10,7 +10,7 @@ use crate::budget::Limit;
 use crate::bulge::{LOFT_BULGE, LoftReach, Ring};
 use crate::error::ShapeErrorKind::TooFine;
 use crate::region::Region;
-use crate::tolerance::{MOST_POINTS, SPECK, Tolerance, whole_steps};
+use crate::tolerance::{MOST_POINTS, Tolerance, whole_steps};
 use crate::vector::{V3, v3};
 
 /// How a profile changes between two stops of `sweep_between`
@@ -142,9 +142,15 @@ impl SweepOutline {
             // where outlines turn against each other from stop to stop, only the way between those
             // two needs more rings
             let high: Vec<V3> = w[1].iter().map(|p| v3(p.x, p.y, length * h)).collect();
-            // the change is faster at some place than on average. Between equal outlines there is only
-            // the rounding of the last digits, and as an average it would make any change look sudden
-            let speed = if far > SPECK { own.rate * h / far } else { 1.0 };
+            // the change is faster at some place than on average. Two outlines within a chord of
+            // each other cannot twist past it, so dividing a spline bend from other stops by
+            // rounding or a tiny step must not turn a trace of twist into millions of rings
+            let speed = match &course {
+                Course::Straight => 1.0,
+                Course::Eased => 1.5,
+                Course::Smooth(_) if far > tolerance.chord => own.rate * h / far,
+                Course::Smooth(_) => 1.0,
+            };
             let steps = whole_steps(twist_steps(&outline, &w[0], &high, tolerance, speed));
             if steps > MOST_POINTS {
                 return Err(TooFine.into());

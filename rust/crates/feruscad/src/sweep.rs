@@ -151,13 +151,23 @@ impl Default for SweepOptions {
     }
 }
 
-/// A drawing at one place on the way of [`Solid::sweep_between`]
+/// A drawing at one place on the way of [`Solid::sweep_between`] or of
+/// [`FreeSurface::sweep_between`](crate::FreeSurface::sweep_between)
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawingAt {
     /// The part of the way, from 0 to 1
     pub part: f64,
     /// The drawing there, which has one area
     pub drawing: Drawing,
+}
+
+impl DrawingAt {
+    pub(crate) fn in_kernel(&self, step: &str) -> Result<kernel::SweepStop> {
+        Ok(kernel::SweepStop {
+            profile: self.drawing.only_area(step)?.clone(),
+            at: self.part,
+        })
+    }
 }
 
 /// How a drawing changes between two stops of [`Solid::sweep_between`]
@@ -322,12 +332,7 @@ impl Solid {
         let step = "sweep between drawings";
         let stops = stops
             .iter()
-            .map(|stop| {
-                Ok(kernel::SweepStop {
-                    profile: stop.drawing.only_area(step)?.clone(),
-                    at: stop.part,
-                })
-            })
+            .map(|stop| stop.in_kernel(step))
             .collect::<Result<Vec<_>>>()?;
         let made = kernel::sweep_between(&stops, &path.0, change.into(), &options.into());
         made.map_err(|e| match (e, change) {

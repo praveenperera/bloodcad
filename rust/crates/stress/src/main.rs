@@ -69,7 +69,7 @@ const USAGE: &str = "usage: stress pairs FAMILY|all FIRST_SEED COUNT           t
        stress skins FAMILY|all FIRST_SEED COUNT           details on random round walls, drawings that fall onto balls, and lines on faces
        stress textures FAMILY|all FIRST_SEED COUNT        textures on random round walls, whole turned faces and free surfaces
        stress fields FAMILY|all FIRST_SEED COUNT          offsets, lattices, sweeps, repairs and blends from a grid
-       stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches and lofts
+       stress free FAMILY|all FIRST_SEED COUNT            walls, blocks and filled solids from free surfaces, patches, lofts and sweeps
        stress trimmed FAMILY|all FIRST_SEED COUNT         bodies of exact surfaces that are cut out along edges
        stress repeated FAMILY|all FIRST_SEED COUNT        parts in rows, grids and circles, and with their mirror image
        stress stretched FAMILY|all FIRST_SEED COUNT       parts that get longer or shorter where they run straight
@@ -738,10 +738,11 @@ fn free_campaign(family: Free, seeds: Seeds) -> Result<usize> {
     let bad = faulty().count();
     writeln!(
         out,
-        "{name}: {} surfaces, {} not built, {bad} wrong, {} solids, {} refused, {} places compared, {} without a side",
+        "{name}: {} surfaces, {} not built, {bad} wrong, {} solids, {} of them too thin for a file, {} refused, {} places compared, {} without a side",
         seeds.count,
         sum(|v| usize::from(v.is_unbuilt)),
         sum(|v| v.solids),
+        sum(|v| v.no_file),
         sum(|v| v.refused),
         sum(|v| v.samples),
         sum(|v| v.unclear),

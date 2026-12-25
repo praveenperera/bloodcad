@@ -66,17 +66,23 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 | `loft_bulge` | `bulge.rs`, `flat_hull.rs` | same |
 | `freeform_patch`, `freeform_plate`, `freeform_web` | `freeform/patch.rs`, `freeform/patch/*.rs`, `freeform/plate.rs` | same |
 | `stretch` | `stretch.rs`, `stretch/{prism,slab}.rs` | same |
-| `freeform_sweep` | none yet | needs the frames and laws of sweeps along a path |
+| `freeform_sweep` | `sweep/surface.rs` | same |
 
 Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are refusals of surfaces that run into themselves in
 several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,981 are
 the same. One refusal differs on purpose, and so do the corners of 18 parts, which stay in place (both below).
 
-Models use these through `feruscad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
-`Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
+Of 3,000 skins of sweeps, with the 7,320 solids and refusals that come from them, 7,302 are the same, once the place of a bulge in Blood is
+put on its path. Sixteen refusals name another one of several places, and two guided solids differ slightly in triangle hash with the same
+triangle count and 0 judge faults (after scaling mark spacing with path length).
 
-`stress free` judges walls, blocks and filled solids of eight kinds of surfaces by points that the kernel does not see, on the
-exact surface and on both sides of a wall: 2,400 surfaces, 0 wrong. `stress stretched` compares each part place by place with the one
+Models use these through `feruscad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `SurfaceSweep`, `Solid::stretched`
+and `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
+
+`stress free` judges walls, blocks and filled solids of eleven kinds of surfaces by points that the kernel does not see, on the
+exact surface, on both sides of a wall, and against the matching solid sweep: 2,400 surfaces of the first eight kinds and 600 skins
+of sweeps (200 each of one outline, of changing outlines and of guides; 551 solids and 23,875 places compared), 0 wrong and each
+refusal explained. `stress stretched` compares each part place by place with the one
 before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right only where a piece ends in the slab.
 
 ### Changed on purpose
@@ -94,6 +100,14 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
 - **A stretch that leaves a thin wall moves no corner.** Both ends of the slab meet in the middle of that wall, and the points of this seam
   now go before specks are merged. In Blood a corner closer than 0.02 µm to one of them goes there, which takes up to 0.02 mm³ from a
   bar of 160 mm, or refuses the very distance that a refusal named
+- **A sweep that swells past its outlines says where on its path.** Blood names the place on a straight upright surface that it bends
+  afterwards, which the caller never sees
+- **Two equal round stops in a smooth sweep are not refused as too fine.** Rounding when turning one circle onto the other left a
+  tiny gap that divided the bend of the other stops into millions of twist steps; Blood has this fault too
+- **Skin sweeps keep both path ends, check every curve joint, and measure seam mismatch across the whole outline.** Blood merges stops
+  within `1e-7` of the path length (which can drop `1.0`, clip a tiny end curve on a long wire, or skip a corner) and checks closed-seam
+  mismatch only at the first pole
+- **A wall along a skin sweep checks for creases at inner path joints.** Blood sets `may_crease` only from the outline, so a curvature jump paired with growth, twist, a changing outline, or a turning frame at a curve joint on a smooth outline can silently thin a wall instead of returning `Creased`
 - More refusals carry a place, such as a guide that misses an outline
 
 ## Trimmed bodies

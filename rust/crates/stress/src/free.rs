@@ -1,16 +1,17 @@
-//! Families of free surfaces: grids of points and of control points, patches across loops, and
-//! lofts with guides, tips and directions
+//! Families of free surfaces: grids of points and of control points, patches across loops, lofts
+//! with guides, tips and directions, and the skins of sweeps
 
 mod judge;
 mod lofts;
 mod patches;
+mod sweeps;
 
 use std::f64::consts::TAU;
 
 use feruscad_kernel::trig::sin_cos_degrees;
 use feruscad_kernel::{
     ControlOptions, FreePatch, FreeSurface, FreeformError, LineEnds, ORIGIN, Plane, PlaneName,
-    ShapeError, Solid, SurfaceOptions, SurfaceSpot, Tolerance, V3, WallSide, v3,
+    ShapeError, Solid, SurfaceOptions, SurfaceSpot, SurfaceSweepError, Tolerance, V3, WallSide, v3,
 };
 
 use crate::dice::Dice;
@@ -18,6 +19,7 @@ use crate::dice::Dice;
 pub use judge::{FreeVerdict, free_judge};
 pub use lofts::{LoftPlan, Slice};
 pub use patches::{Bowl, PatchPlan};
+pub use sweeps::SweepPlan;
 
 /// Facets for these shapes, in mm. Coarse, so that every place can be compared with each of them
 pub const FREE_CHORD: f64 = 0.05;
@@ -43,11 +45,17 @@ pub enum Free {
     Meeting,
     /// Outlines above each other, with guides, tips and directions
     Loft,
+    /// Outlines along paths of every kind
+    Swept,
+    /// Outlines that change on their way, with every frame and kind of size
+    Changing,
+    /// Outlines that reach out to paths beside the way
+    Guided,
 }
 
 impl Free {
     /// All of them
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Sheet,
         Self::Ring,
         Self::Dome,
@@ -56,6 +64,9 @@ impl Free {
         Self::Patch,
         Self::Meeting,
         Self::Loft,
+        Self::Swept,
+        Self::Changing,
+        Self::Guided,
     ];
 
     /// The word for it on the command line
@@ -69,6 +80,9 @@ impl Free {
             Self::Patch => "patch",
             Self::Meeting => "meeting",
             Self::Loft => "loft",
+            Self::Swept => "swept",
+            Self::Changing => "changing",
+            Self::Guided => "guided",
         }
     }
 
@@ -83,6 +97,9 @@ impl Free {
             Self::Patch => Plan::Patch(PatchPlan::new(d)?),
             Self::Meeting => Plan::Patch(PatchPlan::on_a_bowl(d)?),
             Self::Loft => Plan::Loft(LoftPlan::new(d)?),
+            Self::Swept => Plan::Sweep(SweepPlan::plain(d.roll())?),
+            Self::Changing => Plan::Sweep(SweepPlan::changing(d.roll())?),
+            Self::Guided => Plan::Sweep(SweepPlan::guided(d.roll())?),
         })
     }
 
@@ -91,7 +108,7 @@ impl Free {
         match self {
             Self::Sheet | Self::Ring | Self::Dome | Self::Torus | Self::Pulled => [0.4, 6.0],
             Self::Patch | Self::Meeting => [0.4, 4.0],
-            Self::Loft => [0.4, 2.0],
+            Self::Loft | Self::Swept | Self::Changing | Self::Guided => [0.4, 2.0],
         }
     }
 }
@@ -105,15 +122,18 @@ pub enum Plan {
     Patch(PatchPlan),
     /// Outlines
     Loft(LoftPlan),
+    /// Outlines and a path
+    Sweep(SweepPlan),
 }
 
 impl Plan {
     /// The surface of this plan
-    pub fn skin(&self) -> Result<Skin, FreeformError> {
+    pub fn skin(&self) -> Result<Skin, SurfaceSweepError> {
         Ok(match self {
             Self::Grid(plan) => Skin::Surface(plan.surface()?),
             Self::Patch(plan) => Skin::Patch(plan.patch()?),
             Self::Loft(plan) => Skin::Surface(plan.surface()?),
+            Self::Sweep(plan) => Skin::Surface(plan.surface()?),
         })
     }
 }
@@ -179,11 +199,10 @@ impl Wall {
             1 => WallSide::Back,
             _ => WallSide::Middle,
         };
-        // the inside of a loft is where its bends are tight
-        let side = if family == Free::Loft {
-            WallSide::Back
-        } else {
-            side
+        // the inside of a loft or a sweep is where its bends are tight
+        let side = match family {
+            Free::Loft | Free::Swept | Free::Changing | Free::Guided => WallSide::Back,
+            _ => side,
         };
         Self { thickness, side }
     }

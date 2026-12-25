@@ -19,7 +19,8 @@ fn with(name: &str, numbers: &[f64]) -> String {
     format!("{name}{numbers}")
 }
 
-fn refusal(e: SweepError) -> String {
+/// The word for a refusal with the numbers in it
+pub(super) fn refusal(e: SweepError) -> String {
     match e {
         SweepError::Shape(e) => format!("{:?}", e.kind),
         SweepError::TightBend {

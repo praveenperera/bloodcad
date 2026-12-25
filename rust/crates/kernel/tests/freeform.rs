@@ -17,6 +17,8 @@ mod lofts;
 mod patches;
 #[path = "freeform/surfaces.rs"]
 mod surfaces;
+#[path = "freeform/sweeps.rs"]
+mod sweeps;
 
 /// Rows that are rings, and open columns
 const RINGS: SurfaceOptions = SurfaceOptions {

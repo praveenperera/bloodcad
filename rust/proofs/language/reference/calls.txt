@@ -119,6 +119,8 @@ FaultCode.LosesTouch
 FaultCode.NoHold
 FaultCode.TooMuchStrain
 FaultCode.WrongForce
+FaultCode.CannotAssemble
+FaultCode.SpringBlocked
 FaultCode.Collides
 FaultCode.Climbs
 FaultCode.Falls
@@ -475,6 +477,8 @@ with_thickness(surface: FreeSurface, wall: Length, side: WallSide) -> Result<Sol
 down_to(surface: FreeSurface, floor: Plane) -> Result<Solid>
 filled(surface: FreeSurface) -> Result<Solid>
 loft(outlines: List<Wire>, start: Option<LoftEnd>, end: Option<LoftEnd>, start_pull: Option<Number>, end_pull: Option<Number>, guides: Option<List<Wire>>, bulge: Option<Length>) -> Result<FreeSurface>
+swept_surface(outline: Loop, path: Wire, up: Option<Direction>, frame: Option<SweepFrame>, twist: Option<SweepTwist>, size: Option<SweepSize>) -> Result<FreeSurface>
+swept_surface(stops: List<DrawingAt>, path: Wire, up: Option<Direction>, frame: Option<SweepFrame>, twist: Option<SweepTwist>, size: Option<SweepSize>, bulge: Option<Length>) -> Result<FreeSurface>
 patch(outline: Wire, points: Option<List<Point3>>, guides: Option<List<Wire>>, facing: Option<Direction>) -> Result<FreePatch>
 spot(patch: FreePatch, at: Point3) -> Result<SurfaceSpot>
 with_thickness(patch: FreePatch, wall: Length, side: WallSide) -> Result<Solid>
@@ -668,6 +672,7 @@ placed(body: StepBody) -> Result<List<Solid>>
 places(body: StepBody) -> List<Move>
 off(body: StepBody) -> Result<Length>
 span(body: StepBody) -> Option<Bounds3>
+print_directions(solid: Solid, printer: Printer, loads: Option<List<Direction>>, goals: Option<List<PrintGoal>>, overhang: Option<Angle>, least_contact: Option<Area>, least_lean: Option<Angle>, margin: Option<Length>) -> Result<PrintDirections>
 gap(printer: Printer, fit: Fit) -> Length
 hole(printer: Printer, diameter: Length) -> Length
 bed(printer: Printer) -> Point3
@@ -682,10 +687,11 @@ body(name: Text, solid: Solid, filament: Option<Filament>) -> Result<Body>
 part(name: Text, solid: Solid, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
 part_of_bodies(name: Text, bodies: List<Body>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
 split(name: Text, whole: Solid, seams: List<Seam>, prints: Option<List<Move>>, print: Option<Move>, bed: Option<FaceName>, place: Option<Move>, plate: Option<Int>, spot: Option<Point2>, pieces: Option<Int>, least_contact: Option<Area>, most_overhang: Option<Area>, most_reach: Option<Length>, most_mid_air: Option<Int>, least_width: Option<Length>, supports: Option<Supports>, brim: Option<Brim>, body_gap: Option<Gap>, relief: Option<Relief>, filament: Option<Filament>) -> Result<Part>
-clearance(first: Part, second: Part, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit>
+body_at(part: Part, inside: Point3) -> Result<FitSide>
+clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, within: Option<Length>, round_hole: Option<Bool>, along: Option<Direction>, around: Option<Direction>) -> Result<PartFit>
 fit_of(first: Part, second: Part, class: Fit, pulled: Point3) -> Result<PartFit>
-press(first: Part, second: Part) -> Result<PartFit>
-rests_on(upper: Part, lower: Part) -> Result<PartFit>
+press(first: Part, second: Part, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit>
+rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit>
 volume_at_most(part: Part, limit: Volume) -> Result<Requirement>
 volume_at_least(part: Part, limit: Volume) -> Result<Requirement>
 mass_at_most(part: Part, limit: Mass, density: Density) -> Result<Requirement>
@@ -990,6 +996,30 @@ Walled.solid: Solid
 Walled.way: WallWay
 WallWay.Exact
 WallWay.Grid(cell: Length, error: Length, left_out: Length)
+PrintGoal.LeastSupport
+PrintGoal.FewestStarts
+PrintGoal.AlongLayers
+PrintGoal.MostContact
+PrintGoal.Lowest
+PrintDirections.best: PrintDirection
+PrintDirections.all: List<PrintDirection>
+PrintDirections.present_at: Int
+PrintDirections.is_worth_a_turn: Bool
+PrintDirections.why: Text
+PrintDirection.up: Direction
+PrintDirection.lay: Move
+PrintDirection.is_present: Bool
+PrintDirection.fits: Bool
+PrintDirection.bed_turn: Option<Angle>
+PrintDirection.contact: Area
+PrintDirection.overhang: Area
+PrintDirection.places: List<Bounds3>
+PrintDirection.support: Volume
+PrintDirection.starts: List<Bounds3>
+PrintDirection.height: Length
+PrintDirection.margin: Option<Length>
+PrintDirection.lean: Angle
+PrintDirection.load_angle: Option<Angle>
 X: Direction
 Y: Direction
 Z: Direction

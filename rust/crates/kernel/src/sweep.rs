@@ -18,6 +18,7 @@ mod shaped;
 mod shares;
 mod smooth;
 mod stations;
+mod surface;
 mod wall;
 mod walls;
 
@@ -56,6 +57,7 @@ pub use screw::{
 };
 pub(crate) use shaped::loft_paired;
 pub use shaped::{LoftCourse, LoftOptions, loft_shaped};
+pub use surface::{SurfaceSweepError, SurfaceSweepOptions};
 pub use wall::SweepWall;
 
 /// A profile placed in space for a loft. The sketch plane is the x-y plane before `place`

@@ -120,7 +120,6 @@ These files have no Rust code yet. They stand by what they are for.
 
 | For | Blood files |
 | --- | --- |
-| Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
 
 ## What a part is told
