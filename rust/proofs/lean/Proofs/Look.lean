@@ -225,8 +225,172 @@ theorem four_hold {a b c d p : V3 Rat} {i j k l u v w x r : Rat} (hu : 0 ≤ u) 
     rw [this, one]; grind
   grind
 
-/-- With the numbers of the program: a ball of 0.01 mm is looked for, and the stops leave a quarter of the line between them. One of
-more than 0.0134 mm has room for it at a stop. The hundredth that a look forgives does not help, as the place is then too deep for the ball -/
-example : (1 - 1/4 : Rat) * (4/300) = 1/100 := by decide +kernel
+/-- **What cuts a ball off belongs between.** Where the straight way from a place goes out of a body through a face, the place lies behind
+the plane of that face, and the end of the way beyond it. So a ball around the end is cut off, and the place where the search began is not -/
+theorem way_out {n p q : V3 Rat} {level t : Rat} (t0 : 0 ≤ t) (t1 : t < 1) (at_ : n.dot (on p q t) = level) (out : 0 < n.dot (q.minus p)) :
+    n.dot p ≤ level ∧ level < n.dot q := by
+  have a := Rat.mul_nonneg t0 (Rat.le_of_lt out)
+  have b := Rat.mul_pos (by grind : 0 < 1 - t) out
+  simp only [on, V3.dot, V3.plus, V3.times, V3.minus] at *
+  constructor <;> grind
+
+/-- **Leaving a dentless body hits one of its faces first.** When `p` lies behind all planes and `q` does not, there is a first place on the
+segment from `p` to `q` where it meets one of the planes on its way out, while still lying behind all of them -/
+theorem exit_exists {p q : V3 Rat} : ∀ sides : List (V3 Rat × Rat), Behind sides p → ¬ Behind sides q →
+    ∃ t, 0 ≤ t ∧ t < 1 ∧ Behind sides (on p q t) ∧ ∃ m ∈ sides, m.1.dot (on p q t) = m.2 ∧ 0 < m.1.dot (q.minus p)
+  | [], _, hq => absurd (fun _ h => by simp at h) hq
+  | s :: rest, hp, hq => by
+    have hpr : Behind rest p := fun u hu => hp u (List.mem_cons_of_mem _ hu)
+    have hps : s.1.dot p ≤ s.2 := hp s (by simp)
+    have on_dot (u : V3 Rat × Rat) (t : Rat) : u.1.dot (on p q t) = u.1.dot p + t * u.1.dot (q.minus p) := by
+      simp only [on, V3.dot, V3.plus, V3.times, V3.minus]; grind
+    by_cases hqr : Behind rest q
+    · -- only `s` is crossed
+      have out : s.2 < s.1.dot q := by
+        refine Rat.not_le.mp fun le => hq fun u hu => ?_
+        rcases List.mem_cons.mp hu with rfl | hu
+        · exact le
+        · exact hqr u hu
+      have s_diff : s.1.dot (q.minus p) = s.1.dot q - s.1.dot p := by simp only [V3.dot, V3.minus]; grind
+      have pos : 0 < s.1.dot (q.minus p) := by grind
+      let t := (s.2 - s.1.dot p) / s.1.dot (q.minus p)
+      have mul_t : t * s.1.dot (q.minus p) = s.2 - s.1.dot p := Rat.div_mul_cancel (by grind)
+      have t0 : 0 ≤ t := Rat.not_lt.mp fun lt => by have := Rat.mul_lt_mul_of_pos_right lt pos; grind
+      have t1 : t < 1 := Rat.not_le.mp fun ge => by
+        have := Rat.mul_le_mul_of_nonneg_right ge (Rat.le_of_lt pos)
+        grind
+      refine ⟨t, t0, t1, fun u hu => ?_, s, by simp, by rw [on_dot, mul_t]; grind, pos⟩
+      rcases List.mem_cons.mp hu with rfl | hu
+      · rw [on_dot, mul_t]; grind
+      · exact behind_is_dentless rest p q t hpr hqr t0 (Rat.le_of_lt t1) u hu
+    · obtain ⟨t, t0, t1, beh, m, hm, hit, out⟩ := exit_exists rest hpr hqr
+      by_cases hs : s.1.dot (on p q t) ≤ s.2
+      · refine ⟨t, t0, t1, fun u hu => ?_, m, List.mem_cons_of_mem _ hm, hit, out⟩
+        rcases List.mem_cons.mp hu with rfl | hu
+        · exact hs
+        · exact beh u hu
+      · -- `s` is hit even earlier than `t`
+        have s_more : s.2 < s.1.dot (on p q t) := Rat.not_le.mp hs
+        have pos : 0 < s.1.dot (q.minus p) := by
+          rw [on_dot] at s_more
+          refine Rat.not_le.mp fun le => ?_
+          have := Rat.mul_nonneg t0 (by grind : 0 ≤ -s.1.dot (q.minus p)); grind
+        let u := (s.2 - s.1.dot p) / s.1.dot (q.minus p)
+        have mul_u : u * s.1.dot (q.minus p) = s.2 - s.1.dot p := Rat.div_mul_cancel (by grind)
+        have u0 : 0 ≤ u := Rat.not_lt.mp fun lt => by have := Rat.mul_lt_mul_of_pos_right lt pos; grind
+        have ut : u < t := Rat.not_le.mp fun ge => by
+          have := Rat.mul_le_mul_of_nonneg_right ge (Rat.le_of_lt pos)
+          rw [on_dot] at s_more; grind
+        refine ⟨u, u0, by grind, fun w hw => ?_, s, by simp, by rw [on_dot, mul_u]; grind, pos⟩
+        rcases List.mem_cons.mp hw with rfl | hw
+        · rw [on_dot, mul_u]; grind
+        · -- `on p q u` lies on the segment from `p` to `on p q t`, both behind `rest`
+          have htpos : 0 < t := by grind
+          let k := u / t
+          have mul_k : k * t = u := Rat.div_mul_cancel (by grind)
+          have k0 : 0 ≤ k := Rat.not_lt.mp fun lt => by have := Rat.mul_lt_mul_of_pos_right lt htpos; grind
+          have k1 : k ≤ 1 := Rat.not_lt.mp fun gt => by have := Rat.mul_lt_mul_of_pos_right gt htpos; grind
+          have same : on p (on p q t) k = on p q u := by
+            ext <;> simp only [on, V3.plus, V3.minus, V3.times] <;> grind
+          rw [← same]
+          exact behind_is_dentless rest p (on p q t) k hpr beh k0 k1 w hw
+
+/-- **A face that reaches into a ball cuts it off.** If a place `x` on a plane lies strictly closer than `r` to `middle`,
+then the ball around `middle` of radius `r` sticks past the plane -/
+theorem near_face_cuts {n middle x : V3 Rat} {level r : Rat} (unit : n.dot n = 1) (on_plane : n.dot x = level)
+    (r0 : 0 ≤ r) (close : (middle.minus x).dot (middle.minus x) < r * r) : level < n.dot middle + r := by
+  refine Rat.not_le.mp fun le => ?_
+  have diff : n.dot (x.minus middle) = level - n.dot middle := by
+    rw [← on_plane]; simp only [V3.dot, V3.minus]; grind
+  have sq : (x.minus middle).dot (x.minus middle) = (middle.minus x).dot (middle.minus x) := by
+    simp only [V3.dot, V3.minus]; grind
+  have whole : n.dot (x.minus middle) * n.dot (x.minus middle) + (n.cross (x.minus middle)).dot (n.cross (x.minus middle))
+      = n.dot n * (x.minus middle).dot (x.minus middle) := by
+    simp only [V3.dot, V3.cross]; grind
+  have cr0 : 0 ≤ (n.cross (x.minus middle)).dot (n.cross (x.minus middle)) := by
+    have := square (n.cross (x.minus middle)).x
+    have := square (n.cross (x.minus middle)).y
+    have := square (n.cross (x.minus middle)).z
+    simp only [V3.dot]; grind
+  have ge_r : r ≤ n.dot (x.minus middle) := by grind
+  have ge_sq := square_le r0 ge_r
+  rw [unit, sq] at whole
+  grind
+
+/-- **Shifting planes to local coordinates around `p` changes no half-space**, as `Search::widest_near` and `Pocket::is_closed` do -/
+theorem local_behind (n p q : V3 Rat) (level r : Rat) :
+    n.dot q + r ≤ level ↔ n.dot (q.minus p) + r ≤ level - n.dot p := by
+  have : n.dot (q.minus p) = n.dot q - n.dot p := by simp only [V3.dot, V3.minus]; grind
+  grind
+
+/-- **The plane through the nearest place of a triangle keeps the whole triangle on its far side**, as the dent fallback in
+`Search::widest_near` relies on -/
+theorem nearest_separates {a b c p x w : V3 Rat} {wx : V3 Rat} (hwx : In wx) (hx : x = at3 a b c wx) (hw : In w)
+    (least : ∀ u, In u → (x.minus p).dot (x.minus p) ≤ ((at3 a b c u).minus p).dot ((at3 a b c u).minus p)) :
+    (x.minus p).dot (x.minus p) ≤ (x.minus p).dot ((at3 a b c w).minus p) := by
+  let y := at3 a b c w
+  let d := y.minus x
+  let v := x.minus p
+  have step : ∀ s, 0 ≤ s → s ≤ 1 → 0 ≤ 2 * s * v.dot d + s * s * d.dot d := by
+    intro s s0 s1
+    let u : V3 Rat := ⟨(1 - s) * wx.x + s * w.x, (1 - s) * wx.y + s * w.y, (1 - s) * wx.z + s * w.z⟩
+    have hu : In u := by
+      obtain ⟨ax, ay, az, a1⟩ := hwx
+      obtain ⟨bx, by_, bz, b1⟩ := hw
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · have := Rat.mul_nonneg (by grind : 0 ≤ 1 - s) ax; have := Rat.mul_nonneg s0 bx; grind
+      · have := Rat.mul_nonneg (by grind : 0 ≤ 1 - s) ay; have := Rat.mul_nonneg s0 by_; grind
+      · have := Rat.mul_nonneg (by grind : 0 ≤ 1 - s) az; have := Rat.mul_nonneg s0 bz; grind
+      · simp only [u]; grind
+    have at_u : at3 a b c u = x.plus (d.times s) := by
+      subst hx; ext <;> simp only [at3, u, y, d, V3.plus, V3.minus, V3.times] <;> grind
+    have hle := least u hu
+    rw [at_u] at hle
+    have expand : ((x.plus (d.times s)).minus p).dot ((x.plus (d.times s)).minus p)
+        = v.dot v + 2 * s * v.dot d + s * s * d.dot d := by
+      simp only [v, d, V3.dot, V3.plus, V3.minus, V3.times]; grind
+    grind
+  have nonneg : 0 ≤ v.dot d := by
+    refine Rat.not_lt.mp fun neg => ?_
+    have dsq : 0 ≤ d.dot d := by
+      have := square d.x; have := square d.y; have := square d.z; simp only [V3.dot]; grind
+    let s := if (-v.dot d) ≤ d.dot d + 1 then (-v.dot d) / (d.dot d + 1) else 1
+    have den0 : 0 < d.dot d + 1 := by grind
+    have s0 : 0 < s := by
+      simp only [s]; split
+      · refine Rat.not_le.mp fun le => ?_
+        have := Rat.mul_le_mul_of_nonneg_right le (Rat.le_of_lt den0)
+        rw [Rat.div_mul_cancel (by grind)] at this; grind
+      · decide
+    have s1 : s ≤ 1 := by
+      simp only [s]; split
+      · refine Rat.not_lt.mp fun gt => ?_
+        have := Rat.mul_lt_mul_of_pos_right gt den0
+        rw [Rat.div_mul_cancel (by grind)] at this; grind
+      · exact Rat.le_refl
+    have s_bound : s * (d.dot d + 1) ≤ -v.dot d := by
+      simp only [s]; split
+      · rw [Rat.div_mul_cancel (by grind)]; exact Rat.le_refl
+      · grind
+    have hstep := step s (Rat.le_of_lt s0) s1
+    have hmul := Rat.mul_le_mul_of_nonneg_left s_bound (Rat.le_of_lt s0)
+    have hs2 : 0 < s * s := Rat.mul_pos s0 s0
+    have hsv : 0 < s * (-v.dot d) := Rat.mul_pos s0 (by grind)
+    grind
+  have split_dot : v.dot (y.minus p) = v.dot v + v.dot d := by
+    simp only [v, y, d, V3.dot, V3.minus]; grind
+  grind
+
+/-- The eleven stops along a line, sorted with both ends, as `STOPS` in `crates/check/src/shared.rs` has them -/
+def stops11 : List Rat :=
+  [0, 2/100, 116/1000, 212/1000, 308/1000, 404/1000, 5/10, 596/1000, 692/1000, 788/1000, 884/1000, 98/100, 1]
+
+/-- Every adjacent pair in `stops11` is at most `APART = 0.1` apart -/
+theorem stops11_apart : ∀ i < stops11.length - 1, stops11[i + 1]! - stops11[i]! ≤ 1/10 := by
+  decide +kernel
+
+/-- With the numbers of `shared.rs` and `facts/meet.rs`: `BITE = 0.01 mm` and `APART = 0.1`, so `UNSEEN = BITE / (1 - APART) = 1/90 mm`.
+At a stop beside a line, nine tenths of an `UNSEEN` ball is `BITE` -/
+example : (1 - 1/10 : Rat) * (1/90) = 1/100 := by decide +kernel
 
 end Proofs.Look
