@@ -358,7 +358,8 @@ impl Workshop<'_> {
             .map(|h| self.strayed[self.corners[h]])
             .fold(0.0, f64::max);
         let far = so_far + way;
-        let is_too_far = far > FARTHEST * self.speck;
+        // finer retries still cap total surface drift at two specks, not a tiny fraction of one
+        let is_too_far = far > FARTHEST * self.speck.max(SPECK);
         self.held_back |= is_too_far;
         (!is_too_far).then_some(far)
     }
