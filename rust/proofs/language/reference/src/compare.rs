@@ -307,29 +307,14 @@ pub fn compare(case: &Case, own: &Told, other: &Answer) -> Option<Difference> {
             let id = line.split_once(' ').map_or("", |own| own.1);
             *counts.entry(id).or_default() += 1;
         }
-        let mut own_counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for (id, _) in &own.asked {
-            *own_counts.entry(id.as_str()).or_default() += 1;
-        }
-        let mut known_volume_dup = false;
         for (id, count) in counts {
             if count > 1 {
-                // `volume_at_most` and `volume_at_least` on the same part share `volume:<part>`
-                let expected =
-                    id.starts_with("volume:") && own_counts.get(id).copied() == Some(count);
-                if expected {
-                    known_volume_dup = true;
-                } else {
-                    return differs(
-                        "asked",
-                        format!("one answer for {id}"),
-                        format!("{count} answers for {id}"),
-                    );
-                }
+                return differs(
+                    "asked",
+                    format!("one answer for {id}"),
+                    format!("{count} answers for {id}"),
+                );
             }
-        }
-        if known_volume_dup {
-            return differs("known", "two answers with one ID".into(), String::new());
         }
     }
     None

@@ -185,28 +185,22 @@ impl<'a, D: Disk> Lock<'a, D> {
     /// others get a second try without them
     pub(crate) fn save(self, files: &[File], leftovers: Leftovers) -> Result<Saved> {
         let first = match self.save_all(files, leftovers) {
-            Err(e) if e.code == FaultCode::File && files.iter().any(File::is_spare) => e,
-            made => return made,
+            Err(e) if e.is_of_disk() && files.iter().any(File::is_spare) => e,
+            made => return made.map_err(|e| e.fault(&self.folder)),
         };
-        let (spare, needed): (Vec<File>, Vec<File>) =
-            files.iter().cloned().partition(File::is_spare);
-        let mut saved = self.save_all(&needed, leftovers)?;
-        // an old one may still be there, and it is no leftover of a part that is gone
-        saved
-            .leftover
-            .retain(|path| !spare.iter().any(|f| f.path() == path));
-        saved
-            .skipped
-            .retain(|s| !spare.iter().any(|f| f.path() == s.path));
-        saved.skipped.extend(spare.iter().map(|f| Skipped {
-            path: f.path().into(),
-            reason: first.to_string(),
-        }));
-        Ok(saved)
+        let needed: Vec<File> = files.iter().filter(|f| !f.is_spare()).cloned().collect();
+        match self.save_all(&needed, leftovers) {
+            Ok(saved) => Ok(first.made_good(saved, files)),
+            Err(second) => Err(second.after(first.changed).fault(&self.folder)),
+        }
     }
 
-    fn save_all(&self, files: &[File], leftovers: Leftovers) -> Result<Saved> {
-        let plan = Plan::new(&self.folder, files, leftovers)?;
+    fn save_all(
+        &self,
+        files: &[File],
+        leftovers: Leftovers,
+    ) -> std::result::Result<Saved, Unsaved> {
+        let plan = Plan::new(&self.folder, files, leftovers).map_err(Unsaved::refused)?;
         let stuck = plan.write(self.disk, &self.folder)?;
         let mut saved = plan.saved;
         let is_stuck = |path: &String| stuck.iter().any(|s| s.path == *path);
@@ -313,16 +307,14 @@ impl<'a> Plan<'a> {
     }
 
     /// Gives the files that nothing needs and that could not be taken away
-    fn write(&self, disk: &impl Disk, folder: &Path) -> Result<Vec<Skipped>> {
+    fn write(&self, disk: &impl Disk, folder: &Path) -> std::result::Result<Vec<Skipped>, Unsaved> {
         let staging = folder.join(STAGING);
-        let what = "could not write it, so no file was changed";
-        let unchanged = |e: Stopped| no_file(&e.path, what, &e.error);
         // what a run left that was cut off, when each file outside was already a complete old or
         // new one
         if staging.exists() {
-            remove_staging(disk, &staging).map_err(unchanged)?;
+            remove_staging(disk, &staging).map_err(Unsaved::unchanged)?;
         }
-        let outcome = self.staged(disk, folder).map_err(unchanged);
+        let outcome = self.staged(disk, folder).map_err(Unsaved::unchanged);
         let outcome = outcome.and_then(|()| self.replace(disk, folder));
         // a failure leaves copies behind, which the next run removes
         let _ = remove_staging(disk, &staging);
@@ -349,55 +341,71 @@ impl<'a> Plan<'a> {
         self.during.write(disk, folder)
     }
 
-    fn replace(&self, disk: &impl Disk, folder: &Path) -> Result<Vec<Skipped>> {
+    fn replace(
+        &self,
+        disk: &impl Disk,
+        folder: &Path,
+    ) -> std::result::Result<Vec<Skipped>, Unsaved> {
         self.move_all(disk, folder)?;
+        let mut changed = Changed::default();
+        for path in &self.saved.written {
+            let is_there = self
+                .changes
+                .iter()
+                .find(|c| c.file.path() == path)
+                .is_some_and(|c| c.is_there);
+            changed.record(path.clone(), Effect::written(is_there));
+        }
         let mut stuck = Vec::new();
         let mut after = Cow::Borrowed(&self.after);
         // the list still has them here, so a run that stops now leaves nothing that a later one
         // takes for foreign
         for gone in &self.saved.removed {
             let path = folder.join(gone);
-            let Err(e) = disk.remove(&path) else {
+            let Err(e) = disk.remove(&path).at(&path) else {
+                changed.record(gone.clone(), Effect::Removed);
                 continue;
             };
             let entry = self.record.files.iter().find(|e| e.path == *gone);
             if let Some(entry) = entry.filter(|e| e.is_spare) {
                 stuck.push(stays(
                     gone,
-                    &format!("it could not be removed: {}", why(&e)),
+                    &format!("it could not be removed: {}", why(&e.error)),
                 ));
                 after.to_mut().files.push(entry.clone());
                 continue;
             }
-            let reason = format!(
-                "the new files are there, but this old one could not be removed: {}. Run again",
-                why(&e)
-            );
-            return Err(Fault::new(FaultCode::File, shown(&path), reason));
+            let why = Failure::NotRemoved(e);
+            return Err(Unsaved { why, changed });
         }
-        after.write(disk, folder).map_err(|e| {
-            // the record from before the moves still counts the new files as written here
-            let reason = format!(
-                "every file was written, but not the list of them: {}. Run again",
-                why(&e.error)
-            );
-            Fault::new(FaultCode::File, shown(&e.path), reason)
-        })?;
-        Ok(stuck)
+        // where this fails, the list from before the moves still counts the new files as written here
+        match after.write(disk, folder) {
+            Ok(()) => Ok(stuck),
+            Err(e) => Err(Unsaved {
+                why: Failure::NotListed(e),
+                changed,
+            }),
+        }
     }
 
     /// Moves the new files into place, and the old ones back if a move fails
-    fn move_all(&self, disk: &impl Disk, folder: &Path) -> Result<()> {
+    fn move_all(&self, disk: &impl Disk, folder: &Path) -> std::result::Result<(), Unsaved> {
         for (i, c) in self.changes.iter().enumerate() {
             let path = folder.join(c.file.path());
-            let Err(first) = disk.rename(&c.new_copy(folder), &path) else {
+            let Err(first) = disk.rename(&c.new_copy(folder), &path).at(&path) else {
                 continue;
             };
-            put_back(&self.changes[..i], disk, folder, &first)?;
-            let what = "could not write it, so no file was changed";
-            let listed = self.record.write(disk, folder);
-            listed.map_err(|e| no_file(&e.path, what, &e.error))?;
-            return Err(no_file(&path, what, &first));
+            let Err(stuck) = put_back(&self.changes[..i], disk, folder) else {
+                let listed = self.record.write(disk, folder);
+                return Err(Unsaved::unchanged(listed.err().unwrap_or(first)));
+            };
+            return Err(Unsaved {
+                why: Failure::NotPutBack {
+                    first: first.error,
+                    stuck: stuck.first,
+                },
+                changed: Changed { files: stuck.paths },
+            });
         }
         Ok(())
     }
@@ -409,14 +417,14 @@ fn put_back(
     done: &[Change<'_>],
     disk: &impl Disk,
     folder: &Path,
-    failed: &std::io::Error,
-) -> Result<()> {
-    let mut stuck: Option<(PathBuf, std::io::Error)> = None;
-    let mut also = Vec::new();
+) -> std::result::Result<(), Stuck> {
+    let mut stuck: Option<Stuck> = None;
     for c in done.iter().rev() {
         let path = folder.join(c.file.path());
-        if stuck.is_some() && c.file.guards() {
-            also.push(shown(&path));
+        if let Some(stuck) = stuck.as_mut().filter(|_| c.file.guards()) {
+            stuck
+                .paths
+                .push((c.file.path().into(), Effect::written(c.is_there)));
             continue;
         }
         let back = if c.is_there {
@@ -424,25 +432,294 @@ fn put_back(
         } else {
             disk.remove(&path)
         };
-        match (back, &stuck) {
-            (Ok(()), _) => {}
-            (Err(e), None) => stuck = Some((path, e)),
-            (Err(_), Some(_)) => also.push(shown(&path)),
+        if let Err(first) = back.at(&path) {
+            let stuck = stuck.get_or_insert_with(|| Stuck {
+                first,
+                paths: Vec::new(),
+            });
+            stuck
+                .paths
+                .push((c.file.path().into(), Effect::written(c.is_there)));
         }
     }
-    let Some((path, e)) = stuck else {
-        return Ok(());
-    };
-    let also = match &also[..] {
-        [] => String::new(),
-        also => format!(", and so do {}", also.join(", ")),
-    };
-    let reason = format!(
-        "another file failed ({}), and this one could not be put back ({}). It holds the new version{also}. Run again",
-        why(failed),
-        why(&e)
-    );
-    Err(Fault::new(FaultCode::File, shown(&path), reason))
+    stuck.map_or(Ok(()), Err)
+}
+
+/// Files that stay new although they should be the old ones again
+struct Stuck {
+    /// Why the first of them did not go back
+    first: Stopped,
+    /// All of them, that one first, with whether each existed before
+    paths: Vec<(String, Effect)>,
+}
+
+/// How a try left a file that is no longer as it was before that try
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Effect {
+    /// It was not there before, and now it has the new version
+    Created,
+    /// It was there before, and now it has the new version
+    Replaced,
+    /// It was there before, and now it is gone
+    Removed,
+}
+
+impl Effect {
+    fn written(was_there: bool) -> Self {
+        if was_there {
+            Self::Replaced
+        } else {
+            Self::Created
+        }
+    }
+}
+
+/// What of a folder is not as it was before, by paths inside of it
+#[derive(Debug, Default)]
+struct Changed {
+    files: Vec<(String, Effect)>,
+}
+
+impl Changed {
+    /// Applies one more change to a path, reconciling it with any earlier change from this export
+    fn record(&mut self, path: String, effect: Effect) {
+        let Some(pos) = self.files.iter().position(|(p, _)| *p == path) else {
+            self.files.push((path, effect));
+            return;
+        };
+        match (self.files[pos].1, effect) {
+            // created on try 1 and deleted on try 2 leaves the folder as it began
+            (Effect::Created, Effect::Removed) => {
+                self.files.remove(pos);
+            }
+            (Effect::Created, Effect::Replaced) => {}
+            (Effect::Removed, Effect::Created) => self.files[pos].1 = Effect::Replaced,
+            (_, next) => self.files[pos].1 = next,
+        }
+    }
+
+    /// Reconciles `later` on top of the changes already in `self`
+    fn then(mut self, later: Self) -> Self {
+        for (path, effect) in later.files {
+            self.record(path, effect);
+        }
+        self
+    }
+
+    fn is_written(&self, path: &str) -> bool {
+        self.files
+            .iter()
+            .any(|(p, e)| p == path && matches!(e, Effect::Created | Effect::Replaced))
+    }
+
+    fn written(&self) -> Vec<&str> {
+        self.files
+            .iter()
+            .filter(|(_, e)| matches!(e, Effect::Created | Effect::Replaced))
+            .map(|(p, _)| p.as_str())
+            .collect()
+    }
+
+    fn removed(&self) -> Vec<&str> {
+        self.files
+            .iter()
+            .filter(|(_, e)| *e == Effect::Removed)
+            .map(|(p, _)| p.as_str())
+            .collect()
+    }
+}
+
+/// Why files could not be saved
+#[derive(Debug)]
+enum Failure {
+    /// Something in the folder forbids it, so this try changed nothing
+    Refused(Fault),
+    /// The system refused a step, and everything is as it was before this try
+    Unchanged(Stopped),
+    /// The system refused to move a new file into place, and then to put an old one back
+    NotPutBack {
+        first: std::io::Error,
+        stuck: Stopped,
+    },
+    /// All new files are there, and one that should be gone is too
+    NotRemoved(Stopped),
+    /// All files are as they should be, and only their list is not
+    NotListed(Stopped),
+}
+
+/// A save that did not come to its end
+///
+/// It has every change that it leaves behind, also those of a try before. What a person reads about
+/// changes comes from them alone, in `fault`
+#[derive(Debug)]
+struct Unsaved {
+    why: Failure,
+    changed: Changed,
+}
+
+impl Unsaved {
+    fn refused(fault: Fault) -> Self {
+        Self {
+            why: Failure::Refused(fault),
+            changed: Changed::default(),
+        }
+    }
+
+    fn unchanged(stopped: Stopped) -> Self {
+        Self {
+            why: Failure::Unchanged(stopped),
+            changed: Changed::default(),
+        }
+    }
+
+    /// Whether the system refused something, which other files may not run into
+    fn is_of_disk(&self) -> bool {
+        match &self.why {
+            Failure::Refused(fault) => fault.code == FaultCode::File,
+            Failure::Unchanged(_)
+            | Failure::NotPutBack { .. }
+            | Failure::NotRemoved(_)
+            | Failure::NotListed(_) => true,
+        }
+    }
+
+    /// The same after a try that left these changes
+    fn after(self, before: Changed) -> Self {
+        Self {
+            why: self.why,
+            changed: before.then(self.changed),
+        }
+    }
+
+    /// What this try and a second one without the spare ones of the `files` did together
+    fn made_good(self, second: Saved, files: &[File]) -> Saved {
+        let reason = self.cause();
+        let mut net = self.changed;
+        for path in &second.written {
+            net.record(path.clone(), Effect::Replaced);
+        }
+        for path in &second.removed {
+            net.record(path.clone(), Effect::Removed);
+        }
+        let is_new = |path: &String| net.is_written(path);
+        let paths = files.iter().map(|f| f.path().to_owned());
+        let spare = files.iter().filter(|f| f.is_spare()).map(|f| f.path());
+        let skipped = spare
+            .clone()
+            .filter(|path| !net.is_written(path))
+            .map(|path| Skipped {
+                path: path.into(),
+                reason: reason.clone(),
+            });
+        Saved {
+            written: paths.filter(is_new).collect(),
+            unchanged: second
+                .unchanged
+                .iter()
+                .filter(|path| !is_new(path))
+                .cloned()
+                .collect(),
+            // an old one may still be there, and it is no leftover of a part that is gone
+            leftover: second
+                .leftover
+                .iter()
+                .filter(|path| !spare.clone().any(|own| own == *path))
+                .cloned()
+                .collect(),
+            removed: net.removed().into_iter().map(str::to_owned).collect(),
+            // what the second try says of a spare one is about the old one
+            skipped: second
+                .skipped
+                .iter()
+                .filter(|s| !spare.clone().any(|own| own == s.path))
+                .cloned()
+                .chain(skipped)
+                .collect(),
+        }
+    }
+
+    /// What was in the way, without a word about changes
+    fn cause(&self) -> String {
+        match &self.why {
+            Failure::Refused(fault) => fault.to_string(),
+            Failure::NotPutBack { first, .. } => format!("the disk failed: {}", why(first)),
+            Failure::Unchanged(e) | Failure::NotRemoved(e) | Failure::NotListed(e) => {
+                format!("the disk failed at {}: {}", shown(&e.path), why(&e.error))
+            }
+        }
+    }
+
+    /// The same for a person, who has to know which files are not as they were
+    fn fault(self, folder: &Path) -> Fault {
+        let Self {
+            why: failure,
+            changed,
+        } = self;
+        let all = |paths: &[&str]| {
+            let paths = paths.iter().map(|path| shown(&folder.join(path)));
+            paths.collect::<Vec<_>>().join(", ")
+        };
+        let written = changed.written();
+        let removed = changed.removed();
+        let mut left = Vec::new();
+        if !written.is_empty() {
+            left.push(format!("these have the new version: {}", all(&written)));
+        }
+        if !removed.is_empty() {
+            left.push(format!("these are gone: {}", all(&removed)));
+        }
+        let left = left.join(", and ");
+        let told = if left.is_empty() {
+            String::new()
+        } else {
+            format!(" Of all files, {left}.")
+        };
+        let of = |path: &Path, reason: String| Fault::new(FaultCode::File, shown(path), reason);
+        match failure {
+            Failure::Refused(fault) if left.is_empty() => fault,
+            Failure::Refused(fault) => {
+                let reason = format!(
+                    "a try to write all files failed, and what it changed could not be put back: {left}. The next try changed nothing more: {}",
+                    fault.reason
+                );
+                Fault::new(fault.code, fault.subject.clone(), reason)
+            }
+            Failure::Unchanged(e) if left.is_empty() => no_file(
+                &e.path,
+                "could not write it, so no file was changed",
+                &e.error,
+            ),
+            Failure::Unchanged(e) => {
+                let reason = format!(
+                    "could not write it: {}. A try before this one changed files that could not be put back: {left}. Run again",
+                    why(&e.error)
+                );
+                of(&e.path, reason)
+            }
+            Failure::NotPutBack { first, stuck } => {
+                let reason = format!(
+                    "another file failed ({}), and this one could not be put back ({}).{told} Run again",
+                    why(&first),
+                    why(&stuck.error)
+                );
+                of(&stuck.path, reason)
+            }
+            Failure::NotRemoved(e) => {
+                let reason = format!(
+                    "the new files are there, but this old one could not be removed: {}.{told} Run again",
+                    why(&e.error)
+                );
+                of(&e.path, reason)
+            }
+            Failure::NotListed(e) => {
+                let reason = format!(
+                    "every file was written, but not the list of them: {}.{told} Run again",
+                    why(&e.error)
+                );
+                of(&e.path, reason)
+            }
+        }
+    }
 }
 
 /// An old file that nothing needs, and that is still there though it should be gone

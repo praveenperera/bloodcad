@@ -9,7 +9,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::{Axis, Direction};
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Detail, Limits, PlayLimit, PlayWay, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::text::tidy;
 
@@ -256,12 +256,12 @@ impl PartPlay {
                     along: way.0,
                     ratio: 1.0,
                 };
-                (slide, format!("toward {text}"))
+                (slide, PlayWay::Along(way), format!("toward {text}"))
             }),
             Way::Around(axis, reach) => self.asked(reach, parts, fits, |sense| {
-                let (ratio, side) = match sense {
-                    Sense::There => (1.0, "counterclockwise"),
-                    Sense::Back => (-1.0, "clockwise"),
+                let (ratio, side, is_counterclockwise) = match sense {
+                    Sense::There => (1.0, "counterclockwise", true),
+                    Sense::Back => (-1.0, "clockwise", false),
                 };
                 let turn = PartMove::Turn {
                     around: axis.into(),
@@ -270,6 +270,10 @@ impl PartPlay {
                 let direction = told(axis.direction);
                 (
                     turn,
+                    PlayWay::Around {
+                        axis,
+                        is_counterclockwise,
+                    },
                     format!("{side} around {direction} through {}", axis.through),
                 )
             }),
@@ -281,14 +285,21 @@ impl PartPlay {
         reach: Reach<D>,
         parts: &[Part],
         fits: &[PartFit],
-        going: impl Fn(Sense) -> (PartMove, String),
+        going: impl Fn(Sense) -> (PartMove, PlayWay, String),
     ) -> Vec<Answer> {
         let senses: &[Sense] = match reach {
             Reach::Locked(_) => &[Sense::There, Sense::Back],
             Reach::AtMost(_) | Reach::AtLeast(_) | Reach::Free => &[Sense::There],
         };
+        let limit = match reach {
+            Reach::AtMost(_) | Reach::Locked(_) => PlayLimit::AtMost,
+            Reach::AtLeast(_) => PlayLimit::AtLeast,
+            Reach::Free => PlayLimit::Free,
+        };
+        let mut without = self.taken.clone();
+        without.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         let answers = senses.iter().map(|&sense| {
-            let (step, text) = going(sense);
+            let (step, way, text) = going(sense);
             let mut answer = match self.went(step, parts, fits) {
                 Ok(went) => judged(reach, &went, self.going.len() > 1),
                 Err(Missed::Motion(MotionError::Unproven { second, value, .. })) => unclear(format!(
@@ -299,6 +310,11 @@ impl PartPlay {
                 Err(Missed::Part(e)) => unclear(e.to_string()),
             };
             answer.parts.clone_from(&self.going);
+            answer.detail = Some(Detail::Play {
+                way,
+                without: without.clone(),
+                limit,
+            });
             answer.text = format!("{text}, {}", answer.text);
             answer.assumptions.push(
                 "it starts as modeled, goes straight or in a circle, and all others stay where they are".into(),

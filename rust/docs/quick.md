@@ -113,7 +113,7 @@ printer with defaults, as no printer.json lies beside the model
 part box: size (70mm, 50mm, 25mm), from (-35mm, -25mm, 0mm), volume 17875.328mm3
 part lid: size (70mm, 50mm, 5mm), from (-35mm, -25mm, 22mm), volume 15910.377mm3
 ..
-holds clearance:box+lid: 0.194528mm (should be from 0.18mm to 0.22mm) wanted 0.2 mm for a sliding fit, ..
+holds clearance:box+lid/0,0,1: 0.194528mm (should be from 0.18mm to 0.22mm) wanted 0.2 mm for a sliding fit, ..
 ..
 ok, ..
 ```

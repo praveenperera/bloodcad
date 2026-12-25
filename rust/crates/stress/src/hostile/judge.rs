@@ -48,6 +48,8 @@ pub struct HostileVerdict {
     pub is_crossing_known: bool,
     /// An edge that does not join two triangles in opposite directions
     pub open: bool,
+    /// An edge whose two ends sit at the exact same point
+    pub zero_edge: bool,
     /// The volume less what it should be, where that is known
     pub volume_off: Option<f64>,
     /// How much of that sheets can explain that are too thin to count
@@ -122,6 +124,7 @@ impl HostileVerdict {
     /// A result that is too thin for a file is none of these, as the writer tells
     pub fn is_unsound(&self) -> bool {
         self.open
+            || self.zero_edge
             || self.is_crossing_known
             || self.crossed_by() > MOST_CROSSED
             || !self.faults.is_empty()
@@ -215,6 +218,14 @@ fn is_open(s: &Solid) -> bool {
         }
         seen != count
     })
+}
+
+/// Whether any side starts and ends at the exact same coordinates
+fn has_zero_edge(s: &Solid) -> bool {
+    let (points, corners) = (s.points(), s.corners());
+    corners
+        .ids()
+        .any(|h| points[corners[h]] == points[corners[h.after()]])
 }
 
 impl Recipe {
@@ -328,6 +339,7 @@ impl Recipe {
             self.judge_file(&mut v, s, seed, tries);
         }
         if let Some(s) = part {
+            v.zero_edge = has_zero_edge(s);
             v.crossing = deepest_crossing(s);
             v.is_crossing_known = !matches!(s.self_crossing(), Ok(None));
             self.judge_names(&mut v, s);

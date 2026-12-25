@@ -129,7 +129,12 @@ thread_local! {
 }
 
 impl Watch {
+    /// The limit of this budget, or else of one around it
+    ///
+    /// Every one around is asked, also when this one is over. Each has to keep a limit of its own, as the
+    /// work between two of them can hide this answer
     fn look(&self) -> Option<Limit> {
+        let outer = self.outer.as_ref().and_then(|w| w.look());
         if let Some(&limit) = self.reached.get() {
             return Some(limit);
         }
@@ -144,17 +149,17 @@ impl Watch {
                 .is_some_and(|end| Instant::now() >= end)
                 .then_some(Limit::Time)
         };
-        own.map(|limit| self.reach(limit))
-            .or_else(|| self.outer.as_ref()?.look())
+        own.map(|limit| self.reach(limit)).or(outer)
     }
 
+    /// The same for a solid with so many triangles
     fn look_at(&self, triangles: usize) -> Option<Limit> {
+        let outer = self.outer.as_ref().and_then(|w| w.look_at(triangles));
         let own = self
             .triangles
             .is_some_and(|most| triangles > most)
             .then_some(Limit::Triangles);
-        own.map(|limit| self.reach(limit))
-            .or_else(|| self.outer.as_ref()?.look_at(triangles))
+        own.map(|limit| self.reach(limit)).or(outer)
     }
 
     fn reach(&self, limit: Limit) -> Limit {
@@ -207,8 +212,9 @@ pub fn outside_budget<R>(work: impl FnOnce() -> R) -> Result<R, Limit> {
     limit_now().map_or(Ok(made), Err)
 }
 
-/// The limit that the budget of this thread has come to
-fn limit_now() -> Option<Limit> {
+/// The limit that the budget of this thread has come to. It stays, so an error that comes with one may
+/// only say that the work did not finish, and nothing about the shape
+pub fn limit_now() -> Option<Limit> {
     WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.look()))
 }
 

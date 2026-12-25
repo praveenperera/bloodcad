@@ -467,8 +467,8 @@ impl Case {
         let printer = Printer::unmeasured();
         let design = Design::new(&printer, vec![tray, lid], vec![fit], vec![])?;
         let mut answers = match design.verify(&Exceptions::none()) {
-            Ok(verified) => verified.report().answers.clone(),
-            Err(refused) => refused.report.answers,
+            Ok(verified) => verified.report().answers.to_vec(),
+            Err(refused) => refused.report.answers.to_vec(),
         };
         answers.retain(|a| matches!(a.subject, Subject::Clearance | Subject::SideGap));
         Ok(answers)

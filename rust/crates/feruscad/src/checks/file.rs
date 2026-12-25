@@ -10,14 +10,30 @@ use feruscad_kernel::{
 };
 use feruscad_units::Volume;
 
-use super::{Outcome, count, unclear};
+use super::{Outcome, count, unclear, unless_limited};
 use crate::fault::FaultCode;
+use crate::name::Name;
 use crate::part::Body;
 use crate::piece::Piece;
 use crate::plates::Spot;
 use crate::print::{self, Pose};
-use crate::report::{Answer, Limits as Allowed, Subject};
+use crate::report::{Answer, Detail, Limits as Allowed, Subject};
 use crate::text::point_text;
+
+/// Every piece of a set as files hold it, in the order of the set. So the number of a piece on a plate
+/// always finds one here
+pub(crate) struct FiledSet<'a>(Vec<Filed<'a>>);
+
+impl<'a> FiledSet<'a> {
+    /// Only [`PieceSet`](crate::piece::PieceSet) makes one, from all of its pieces
+    pub(super) fn new(all: Vec<Filed<'a>>) -> Self {
+        Self(all)
+    }
+
+    pub(super) fn all(&self) -> &[Filed<'a>] {
+        &self.0
+    }
+}
 
 /// A piece with its points in single precision, as files have them
 pub(crate) struct Filed<'a> {
@@ -61,33 +77,81 @@ impl<'a> Filed<'a> {
     pub(super) fn checked(piece: &'a Piece, answers: &mut Vec<Answer>) -> Result<Self, Limit> {
         let (mut bodies, mut meshes) = (Vec::new(), Vec::new());
         for b in &piece.bodies {
-            // a part of one body needs no name for it
-            let of = if piece.bodies.len() == 1 {
-                String::new()
-            } else {
-                format!("body \"{}\": ", b.name())
-            };
-            let Some((printed, mesh)) = check_body(piece, b, &of, answers)? else {
+            let of = OfFile::new(piece, b);
+            let Some((printed, mesh)) = check_body(piece, b, of, answers)? else {
                 // no file can hold the part, so there is nothing rounded to look at
                 return Ok(Self::unrounded(piece));
             };
             bodies.push(printed);
             meshes.push(mesh);
         }
-        let filed = Self::rounded(piece).unwrap_or_else(|e| {
-            // each body has a file of its own, so bodies of one part may meet there where all of
-            // them in one give no solid. A gap to another part is then off by the rounding of its
-            // points
-            if bodies.len() == 1 {
-                let text = format!(
-                    "in a file, its rounded points give no solid: {e}. A wall or gap may be too thin"
-                );
-                answers.push(Outcome::Failed.answer(Subject::Closed, &[&piece.name], text));
+        let filed = match (unless_limited(Self::rounded(piece))?, &piece.bodies[..]) {
+            (Ok(filed), _) => filed,
+            (Err(e), [only]) => {
+                OfFile::new(piece, only).refute(no_solid(&e), answers);
+                Self::unrounded(piece)
             }
-            Self::unrounded(piece)
-        });
-        check_overlap(piece, bodies, &sharing_bodies(&meshes)?, answers);
+            // each body has a file of its own and has answered for it above, so they may meet where all
+            // of them in one give no solid. A gap to another part is then off by the rounding of its
+            // points
+            (Err(_), _) => Self::unrounded(piece),
+        };
+        check_overlap(piece, bodies, &sharing_bodies(&meshes)?, answers)?;
         Ok(filed)
+    }
+}
+
+fn no_solid(e: &ShapeError) -> String {
+    format!("in a file, its rounded points give no solid: {e}. A wall or gap may be too thin")
+}
+
+/// What an answer about a file is about: a part, or one of its bodies
+#[derive(Clone, Copy)]
+pub(super) struct OfFile<'a> {
+    part: &'a Name,
+    /// A part of one body needs no name for it
+    body: Option<&'a Name>,
+}
+
+impl<'a> OfFile<'a> {
+    pub(super) fn new(piece: &'a Piece, body: &'a Body) -> Self {
+        Self {
+            body: (piece.bodies.len() > 1).then(|| body.name()),
+            ..Self::whole(piece)
+        }
+    }
+
+    fn whole(piece: &'a Piece) -> Self {
+        Self {
+            part: &piece.name,
+            body: None,
+        }
+    }
+
+    /// Says which body it is about, if there are several
+    fn told(self, answer: Answer) -> Answer {
+        let Some(body) = self.body else {
+            return answer;
+        };
+        Answer {
+            detail: Some(Detail::Body(body.clone())),
+            text: format!("body \"{body}\": {}", answer.text),
+            ..answer
+        }
+    }
+
+    fn answer(self, outcome: Outcome, subject: Subject, text: String) -> Answer {
+        self.told(outcome.answer(subject, &[self.part], text))
+    }
+
+    fn unclear(self, subject: Subject, text: String) -> Answer {
+        self.told(unclear(subject, &[self.part], text))
+    }
+
+    /// Says that its file has no sound surface, also where one of the two proofs found nothing wrong
+    /// with it. The report makes one answer of both, as they are about the same question
+    fn refute(self, why: String, answers: &mut Vec<Answer>) {
+        answers.push(self.answer(Outcome::Failed, Subject::Closed, why));
     }
 }
 
@@ -96,19 +160,26 @@ impl<'a> Filed<'a> {
 fn check_body(
     piece: &Piece,
     b: &Body,
-    of: &str,
+    of: OfFile<'_>,
     answers: &mut Vec<Answer>,
 ) -> Result<Option<(print::Body, NamedMesh)>, Limit> {
-    let parts = [&piece.name];
-    let mut fail = |text| answers.push(Outcome::Failed.answer(Subject::Closed, &parts, text));
-    let printed = match piece.body_for_file(b) {
+    let printed = match unless_limited(piece.body_for_file(b))? {
         Ok(printed) => printed,
         Err(e) => {
-            fail(format!("{of}{}", e.reason));
+            answers.push(of.answer(Outcome::Failed, Subject::Closed, e.reason.clone()));
             return Ok(None);
         }
     };
-    let read = judged(&printed.mesh().to_stl(), piece, of, answers)?;
+    // the kernel proves a part of one body with all of its points. The whole of several says nothing
+    // about a place where two of them meet, as it has no surface there
+    if piece.bodies.len() > 1 {
+        let places: Vec<[V3; 3]> = printed.mesh().places().collect();
+        let made = Triangles::from_places(&places).and_then(Triangles::to_solid);
+        if let Err(e) = unless_limited(made)? {
+            of.refute(no_solid(&e), answers);
+        }
+    }
+    let read = judged(&printed.mesh().to_stl(), of, answers)?;
     Ok(read.map(|mesh| (printed, mesh)))
 }
 
@@ -119,8 +190,7 @@ fn check_body(
 /// goes outside of the one of this thread
 pub(super) fn judged(
     file: &[u8],
-    piece: &Piece,
-    of: &str,
+    of: OfFile<'_>,
     answers: &mut Vec<Answer>,
 ) -> Result<Option<NamedMesh>, Limit> {
     let found = outside_budget(|| {
@@ -134,8 +204,7 @@ pub(super) fn judged(
     let (found, mesh) = match found {
         Ok(found) => found,
         Err(why) => {
-            let text = format!("{of}{why}");
-            answers.push(Outcome::Failed.answer(Subject::Closed, &[&piece.name], text));
+            answers.push(of.answer(Outcome::Failed, Subject::Closed, why));
             return Ok(None);
         }
     };
@@ -156,9 +225,9 @@ pub(super) fn judged(
         euler: _,
         sum: _,
     } = &found;
-    answers.push(closed([edges, flat], inside_out, piece, of));
-    answers.push(crossed([crossing, skins], folded, piece, of));
-    answers.extend(sharing(shared, *pieces, piece, of));
+    answers.push(closed([edges, flat], inside_out, of));
+    answers.push(crossed([crossing, skins], folded, of));
+    answers.extend(sharing(shared, *pieces, of));
     Ok(Some(mesh))
 }
 
@@ -174,18 +243,16 @@ pub(super) fn sharing_bodies(meshes: &[NamedMesh]) -> Result<Vec<(usize, usize)>
 pub(super) fn closed(
     [edges, flat]: [&check::Answer<u64>; 2],
     inside_out: &check::Answer<InsideOut>,
-    piece: &Piece,
-    of: &str,
+    of: OfFile<'_>,
 ) -> Answer {
-    let parts = [&piece.name];
     let (open, flat) = (known(edges, |&n| n), known(flat, |&n| n));
     // what was found is wrong, also when nobody looked at the rest. Which side is out cannot be told
     // of an open surface
     let sum = open.unwrap_or(0) + flat.unwrap_or(0);
     let inside_out = known(inside_out, |&what| Some(what));
     if sum == 0 && (open.is_err() || flat.is_err() || inside_out.is_err()) {
-        let text = format!("{of}not all of its edges could be checked");
-        return unclear(Subject::Closed, &parts, text);
+        let text = "not all of its edges could be checked".into();
+        return of.unclear(Subject::Closed, text);
     }
     let inside_out = inside_out.unwrap_or_default();
     let (outcome, what) = match (sum, inside_out) {
@@ -199,21 +266,19 @@ pub(super) fn closed(
         ),
         _ => (Outcome::Failed, ""),
     };
-    let text = format!("{of}open edges and flat triangles in the file{what}");
+    let text = format!("open edges and flat triangles in the file{what}");
     Answer {
         measured: Some(count(sum as usize)),
         limits: Some(Allowed::AtMost(count(0))),
-        ..outcome.answer(Subject::Closed, &parts, text)
+        ..of.answer(outcome, Subject::Closed, text)
     }
 }
 
 pub(super) fn crossed(
     [crossing, skins]: [&check::Answer<Pairs>; 2],
     folded: &check::Answer<u64>,
-    piece: &Piece,
-    of: &str,
+    of: OfFile<'_>,
 ) -> Answer {
-    let parts = [&piece.name];
     let pairs = |p: &Pairs| p.count;
     let numbers = (
         known(crossing, pairs),
@@ -232,13 +297,13 @@ pub(super) fn crossed(
     let sum = match sum {
         Ok(sum) => sum,
         Err(why) => {
-            let text = format!("{of}its triangles were not all compared, as {why}");
-            return unclear(Subject::Crossing, &parts, text);
+            let text = format!("its triangles were not all compared, as {why}");
+            return of.unclear(Subject::Crossing, text);
         }
     };
     let at = |a: &check::Answer<Pairs>| a.found().map(|p| place(p.at));
     let mut text =
-        format!("{of}pairs of triangles that pass through each other or lie folded together");
+        String::from("pairs of triangles that pass through each other or lie folded together");
     if let Some(at) = at(crossing) {
         text += &format!(", as at {} as it prints", point_text(at));
     }
@@ -257,7 +322,7 @@ pub(super) fn crossed(
         measured: Some(count(sum as usize)),
         limits: Some(Allowed::AtMost(count(0))),
         place: at(crossing).or(at(skins)).map(Into::into),
-        ..outcome.answer(Subject::Crossing, &parts, text)
+        ..of.answer(outcome, Subject::Crossing, text)
     }
 }
 
@@ -266,28 +331,26 @@ pub(super) fn crossed(
 pub(super) fn sharing(
     shared: &check::Answer<Point>,
     pieces: usize,
-    piece: &Piece,
-    of: &str,
+    of: OfFile<'_>,
 ) -> Option<Answer> {
-    let parts = [&piece.name];
     match known(shared, |&at| Some(place(at))) {
         Ok(None) => (pieces > 1).then(|| {
-            let text = format!("{of}no two pieces share material in the file");
-            Outcome::Passed.answer(Subject::Overlap, &parts, text)
+            let text = "no two pieces share material in the file".into();
+            of.answer(Outcome::Passed, Subject::Overlap, text)
         }),
         Ok(Some(at)) => {
             let text = format!(
-                "{of}two pieces share material in the file, as at {} as it prints",
+                "two pieces share material in the file, as at {} as it prints",
                 point_text(at)
             );
             Some(Answer {
                 place: Some(at.into()),
-                ..Outcome::Failed.answer(Subject::Overlap, &parts, text)
+                ..of.answer(Outcome::Failed, Subject::Overlap, text)
             })
         }
         Err(why) => {
-            let text = format!("{of}nobody knows whether two pieces share material, as {why}");
-            Some(unclear(Subject::Overlap, &parts, text))
+            let text = format!("nobody knows whether two pieces share material, as {why}");
+            Some(of.unclear(Subject::Overlap, text))
         }
     }
 }
@@ -315,7 +378,7 @@ fn check_overlap(
     bodies: Vec<print::Body>,
     sharing: &[(usize, usize)],
     answers: &mut Vec<Answer>,
-) {
+) -> Result<(), Limit> {
     let parts = [&piece.name];
     let several = bodies.len() > 1;
     for &(i, j) in sharing {
@@ -323,9 +386,12 @@ fn check_overlap(
         let text = format!(
             "bodies \"{one}\" and \"{other}\" share material in the files. Cut one out of the other"
         );
-        answers.push(Outcome::Failed.answer(Subject::Overlap, &parts, text));
+        answers.push(Answer {
+            detail: Some(Detail::Bodies([one.clone(), other.clone()])),
+            ..Outcome::Failed.answer(Subject::Overlap, &parts, text)
+        });
     }
-    match piece.part_for_file(bodies, Spot::MIDDLE) {
+    match unless_limited(piece.part_for_file(bodies, Spot::MIDDLE))? {
         Ok(_) if several && sharing.is_empty() => answers.push(Answer {
             measured: Some(Volume::ZERO.into()),
             limits: Some(Allowed::AtMost(Volume::ZERO.into())),
@@ -338,12 +404,15 @@ fn check_overlap(
         Ok(_) => {}
         Err(e) => {
             let text = format!("{}: {}", e.subject, e.reason);
-            answers.push(match e.code {
-                FaultCode::Overlap => Outcome::Failed.answer(Subject::Overlap, &parts, text),
+            match e.code {
+                FaultCode::Overlap => {
+                    answers.push(Outcome::Failed.answer(Subject::Overlap, &parts, text));
+                }
                 // too much to compare is no answer
-                FaultCode::TooLarge => unclear(Subject::Overlap, &parts, text),
-                _ => Outcome::Failed.answer(Subject::Closed, &parts, text),
-            });
+                FaultCode::TooLarge => answers.push(unclear(Subject::Overlap, &parts, text)),
+                _ => OfFile::whole(piece).refute(text, answers),
+            }
         }
     }
+    Ok(())
 }

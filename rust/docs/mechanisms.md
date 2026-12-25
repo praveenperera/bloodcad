@@ -219,7 +219,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `with_part` adds a part of the design where it goes in the finished object. A motion that has another solid under the name of a part is
   refused, so a proof is never about another shape than the one in the files
 - `keeps_clear` asks for a gap as `check` does, and `stays_down` for a climb as `check_rest` does. Exceptions name them `motion:flap+wall` and
-  `rest:sled+table`
+  `rest:sled+table/lying`
 - `stays_down(&["base"], &[("standing", Direction::Z), ("on its back", Direction::Y)], mm(0.05))` looks at each way up in which the object is
   used, and gives an answer for each. `skips_rest("the planets roll")` leaves that out, and its reason is a warning in the report
 - Parts with a `press` fit in the design are one in its motions, so they have to move alike. Say `with_touching` for two that slip

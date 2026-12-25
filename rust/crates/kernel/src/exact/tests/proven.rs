@@ -331,16 +331,15 @@ fn solids_at_the_end_of_the_reach_ask_nothing_that_the_proofs_do_not_cover() {
     }
 }
 
-/// `MOST_PUSH` is said to hold in a hull, and the middle of many points that are close together is
-/// only as good as their sum. The answers are right all the same, as a push may go up to 2^20
+/// The middle of many points that are close together is only as good as their sum, so a push of a hull
+/// is longer than 1 here
 #[test]
-#[cfg_attr(
-    debug_assertions,
-    ignore = "a debug build ends, as a push is 1.00014 and MOST_PUSH says 1.000000002"
-)]
 fn a_hull_takes_many_points_at_the_end_of_the_reach() {
     let steps = |n: usize| n as f64 * pow(2.0, -33.0);
-    let near = (0..91_107).map(|i| v3(REACH - steps(i / 2025), steps(i / 45 % 45), steps(i % 45)));
+    let near = (0..91_107).map(|i| {
+        let [x, y, z] = [i / 2025, i / 45 % 45, i % 45].map(steps);
+        v3(REACH - x, y, z)
+    });
     let far = [
         v3(REACH - 0.02, 0.0, 0.0),
         v3(REACH, 1.6e-4, 0.0),

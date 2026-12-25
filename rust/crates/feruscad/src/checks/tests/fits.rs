@@ -169,7 +169,10 @@ fn no_clearance_holds_for_parts_that_touch() {
         );
     }
     let refused = design(0.1, 0.099).unwrap().verify(&Exceptions::none());
-    let answers = of(Subject::Clearance, refused.unwrap_err().report.answers);
+    let answers = of(
+        Subject::Clearance,
+        refused.unwrap_err().report.answers.to_vec(),
+    );
     assert_is(&answers[0], Subject::Clearance, Failed, 0.0);
 }
 
@@ -771,7 +774,7 @@ fn a_part_may_rest_on_another_one_to_the_side_and_less_closely() {
     let to_the_right = crate::Direction::X;
     let told = ask(to_the_right, 0.25).to_string();
     let line =
-        "rests-on:lid+box: 0.2mm (should be at most 0.25mm) towards +x until the two meet at (";
+        "rests-on:lid+box/+x: 0.2mm (should be at most 0.25mm) towards +x until the two meet at (";
     assert!(
         told.starts_with(line) && !told.contains("would drop"),
         "{told}"
@@ -1277,9 +1280,18 @@ fn a_clearance_tells_the_gap_on_each_side() {
     assert_eq!(on_sides(boxed(0.0), 0.2, Sides::Closest), []);
     let even = on_sides(boxed(0.0), 0.2, UPRIGHT);
     assert_eq!(even.len(), 4);
+    let ids: Vec<String> = even.iter().map(Answer::id).collect();
+    assert_eq!(
+        ids,
+        [
+            "side-gap:box+lid/0,0,2/-y",
+            "side-gap:box+lid/0,0,2/+y",
+            "side-gap:box+lid/0,0,2/+x",
+            "side-gap:box+lid/0,0,2/-x",
+        ]
+    );
     for side in &even {
         assert_is(side, Subject::SideGap, Passed, 0.2);
-        assert_eq!(side.id(), "side-gap:box+lid");
         assert_eq!((least(side), most(side)), (Some(0.18), Some(0.22)));
     }
     // 0.05 mm to one side, which the closest place alone would only call too narrow
@@ -1408,13 +1420,18 @@ fn no_fit_passes_when_the_budget_ends_before_it_is_measured() {
     let fits = vec![
         clearance.pulled(up).unwrap().on_sides(UPRIGHT).unwrap(),
         PartFit::press(&cup, &lid).unwrap(),
-        PartFit::press_by(&cup, &lid, mm(0.05)).unwrap(),
         PartFit::rests_on(&lid, &cup).unwrap(),
         PartFit::rests_on_with(&lid, &cup, aside).unwrap(),
     ];
-    let answers = too_late(vec![cup, lid], fits);
+    let answers = too_late(vec![cup.clone(), lid.clone()], fits);
     // the overlap, one for each fit, and one for each side
-    assert_eq!(answers.len(), 1 + 5 + 4);
+    assert_eq!(answers.len(), 1 + 4 + 4);
+    let pressed = too_late(
+        vec![cup.clone(), lid.clone()],
+        vec![PartFit::press_by(&cup, &lid, mm(0.05)).unwrap()],
+    );
+    assert_eq!(pressed.len(), 2);
+    let answers = [answers, pressed].concat();
     let (hinge, [left, right]) = hinge(0.3);
     let fit = PartFit::clearance(left, right, exact(0.3)).unwrap();
     let along = Sides::Along(crate::Direction::X);
@@ -1451,7 +1468,7 @@ fn the_gap_between_two_bodies_of_one_part_is_measured() {
     for (wanted, came) in [(0.3, Passed), (0.4, Failed)] {
         let told = of(Subject::Clearance, judge(ask(wanted))).remove(0);
         assert_is(&told, Subject::Clearance, came, 0.3);
-        assert_eq!(told.id(), "clearance:hinge+hinge");
+        assert_eq!(told.id(), "clearance:hinge+hinge/-10,5,2+10,5,2");
         assert_says(&told, names);
     }
     // the bodies have sides like whole parts

@@ -154,16 +154,20 @@ pub(crate) fn check_apart(loops: &[Vec<V2>]) -> Result<(), ShapeError> {
     Ok(())
 }
 
-/// A point to show for two sides that meet: where their lines cross, or an end if they run
-/// alongside
+/// A point to show for two sides that meet: where they cross, or the end of one that is closest to the
+/// other
 fn near_both(a: &Segment, b: &Segment) -> V2 {
-    let (ab, cd) = (a.to - a.from, b.to - b.from);
-    let t = (b.from - a.from).cross(cd) / ab.cross(cd);
-    if (0.0..=1.0).contains(&t) {
-        a.from + ab * t
-    } else {
-        a.from
+    let (ab, cd, ac) = (a.to - a.from, b.to - b.from, b.from - a.from);
+    let turn = ab.cross(cd);
+    let (along_a, along_b) = (ac.cross(cd) / turn, ac.cross(ab) / turn);
+    if [along_a, along_b].iter().all(|t| (0.0..=1.0).contains(t)) {
+        return a.from + ab * along_a;
     }
+    // lines that hardly turn against each other cross far away from where the sides touch
+    let gap = |&(end, side): &(V2, &Segment)| segment_gap(end, side.from, side.to);
+    let ends = [(a.from, b), (a.to, b), (b.from, a), (b.to, a)];
+    let closest = ends.into_iter().min_by(|x, y| gap(x).total_cmp(&gap(y)));
+    closest.expect("two sides have ends").0
 }
 
 impl Region {

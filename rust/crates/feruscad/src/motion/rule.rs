@@ -16,7 +16,7 @@ use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
 use crate::point::Point3;
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Detail, Limits, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::solid::Solid;
 use crate::text::tidy;
@@ -199,7 +199,9 @@ impl<D: Drive> Motion<D> {
                 let answer = |way: &WayUp| {
                     let found = m.down(held, way.up, *climb);
                     let refused = |(e, limit)| Self::refused(Subject::Rest, e, limit);
-                    (format!("{}, ", way.name), found.unwrap_or_else(refused))
+                    let mut answer = found.unwrap_or_else(refused);
+                    answer.detail = Some(Detail::Way(way.name.clone()));
+                    (format!("{}, ", way.name), answer)
                 };
                 ways.iter().map(answer).collect()
             }

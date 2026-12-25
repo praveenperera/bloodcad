@@ -3,7 +3,7 @@
 //! `rust/proofs/lean` takes for granted that a number of a corner is zero or has a size between
 //! 2^-305 and 2^20, and is otherwise the number that was given
 
-use crate::exact::{MOST_AT, MOST_PUSH, Nudged, settled};
+use crate::exact::{MOST, MOST_AT, Nudged, settled};
 use crate::vector::{ORIGIN, V3, v3};
 
 /// Whether a number has a size of 2^-305 or more, told from its bits
@@ -34,10 +34,10 @@ fn only_what_is_too_small_to_count_turns_into_zero() {
     kani::cover!(given.x != 0.0 && settled(given).x == 0.0);
 }
 
-/// No corner within the reach of a solid is refused, as an assertion inside would fail the proof
+/// No corner within the reach of a solid is refused, however long its push is up to 2^20, as an assertion inside would fail the proof
 #[kani::proof]
 fn a_corner_has_only_numbers_that_the_proofs_allow() {
-    let (at, push) = (any_place(MOST_AT), any_place(MOST_PUSH));
+    let (at, push) = (any_place(MOST_AT), any_place(MOST));
     let moves: bool = kani::any();
     let made = if moves {
         Nudged::moving(at, push)

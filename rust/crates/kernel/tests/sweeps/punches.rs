@@ -214,7 +214,6 @@ fn holes_that_close_or_come_apart_on_the_way_down_are_refused() {
 }
 
 #[test]
-#[ignore = "the refusal names (3.848, 0.235), one facet before the crossing at (3.732, 0)"]
 fn a_floor_that_comes_apart_is_refused_where_its_round_corners_cross() {
     // the walls of the waist have passed each other 2 mm further down
     let ends = [-5.0, 5.0].map(|x| shifted(&plate(6.0, 6.0), x, 0.0));

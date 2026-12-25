@@ -172,13 +172,7 @@ That a whole grid gives a closed surface follows from the last line, but Lean do
 
 ## Mistakes in the code
 
-These were found here. Open bugs keep an ignored replay test until repaired.
-
-- **A debug build can stop at a hull of very many points far out.** With 91,110 points, nearly all in one spot 1,000,000 mm from the origin and one
-  0.02 mm away, the middle of all points is off by its rounding. A push is then 1.00014 long, and `MOST_PUSH` allows 1.000000002. A release build
-  does not look at that, and its answers are proven for such a push too. Test: `a_hull_takes_many_points_at_the_end_of_the_reach`
-
-**Repaired**:
+These were found here. All of them have been repaired; each keeps a regression test.
 
 - `side_of_plane` could give the wrong side, and `Solid::hull_of_points` could fail, when a coordinate was not zero and below about
   10⁻¹⁰⁸ mm. Such numbers count as zero now. Test: `a_hull_goes_around_points_with_tiny_coordinates`
@@ -186,6 +180,9 @@ These were found here. Open bugs keep an ignored replay test until repaired.
   hid every stop. Repaired by the unified shared-ball search in `crates/check/src/shared.rs`. Test: `a_gem_that_is_deep_in_a_plate_is_no_touch`
 - **A look could miss a ball of 0.01 mm**, up to 0.0128 mm wide, so `free` promised 0.02 mm while standing for 0.0234 mm. Repaired by
   `shared.rs`, eleven stops (`APART = 0.1`), and `STRIDE = 2 * (PROMISED - UNSEEN)`. Test: `a_look_finds_every_ball_that_it_asks_for`
+- **A debug build could stop at a hull of very many points far out.** The middle of 91,110 points, nearly all in one spot 1,000,000 mm
+  from the origin, is off by its rounding, so a push is 1.00014 long there. The limit for a push was a hair above 1 and is now the 2^20 that the
+  proofs ask for. Test: `a_hull_takes_many_points_at_the_end_of_the_reach`
 
 ## What is not proven
 

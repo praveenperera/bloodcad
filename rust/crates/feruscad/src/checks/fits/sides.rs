@@ -10,7 +10,7 @@ use super::bodies::Both;
 use super::{Wanted, cannot_compare, slid};
 use crate::checks::file::Filed;
 use crate::printer::Printer;
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Detail, Limits, Subject, Verdict};
 use crate::require::{FitRule, PartFit, Sides};
 use crate::text::{place_text, plain, point_text, settled, way_text};
 
@@ -45,7 +45,10 @@ pub(super) fn check(
         if sides != Sides::Closest {
             match Asked::of(filed, fit, sides, printer) {
                 Ok(own) => asked.push(own),
-                Err(answer) => answers.push(*answer),
+                Err(answer) => answers.push(Answer {
+                    detail: fit.detail(),
+                    ..*answer
+                }),
             }
         }
     }
@@ -58,6 +61,7 @@ pub(super) fn check(
 
 /// A clearance that asks about sides
 struct Asked<'a> {
+    fit: &'a PartFit,
     both: Both<'a>,
     /// The second part, with the move that comes before the measure
     pulled: Solid,
@@ -69,7 +73,7 @@ impl<'a> Asked<'a> {
     /// Fails with the answer for all of its sides
     fn of(
         filed: &'a [Filed<'_>],
-        fit: &PartFit,
+        fit: &'a PartFit,
         sides: Sides,
         printer: &Printer,
     ) -> Result<Self, Box<Answer>> {
@@ -84,6 +88,7 @@ impl<'a> Asked<'a> {
         let unlike = |e| Box::new(cannot_compare(Subject::SideGap, parts, e));
         let [_, second] = both.solids();
         Ok(Self {
+            fit,
             pulled: second.moved(Affine::shift(wanted.pull)).map_err(unlike)?,
             ways: sides.ways().map_err(unlike)?,
             both,
@@ -109,7 +114,12 @@ impl<'a> Asked<'a> {
         // the proof covers the whole way, as a contact that is missed would make the gap look wider
         let play = match play_of(&self.pulled, &[(first.as_str(), stands)], going) {
             Ok(play) => play,
-            Err(MotionError::Shape(e)) => return cannot_compare(Subject::SideGap, parts, e),
+            Err(MotionError::Shape(e)) => {
+                return Answer {
+                    detail: self.detail(way),
+                    ..cannot_compare(Subject::SideGap, parts, e)
+                };
+            }
             Err(e) => {
                 let why = match e {
                     MotionError::Unproven { value, .. } => format!(
@@ -119,14 +129,14 @@ impl<'a> Asked<'a> {
                     _ => "it would leave the reach".into(),
                 };
                 let text = format!("{towards}{pulled}, {why}");
-                return self.within_limits(unclear(Subject::SideGap, &parts, text));
+                return self.within_limits(way, unclear(Subject::SideGap, &parts, text));
             }
         };
         let Some(stop) = play.stop else {
             let text = format!(
                 "{towards}, it meets no more than 0.02 mm of {first}, so there is no gap on that side{pulled}"
             );
-            return self.within_limits(Outcome::Failed.answer(Subject::SideGap, &parts, text));
+            return self.within_limits(way, Outcome::Failed.answer(Subject::SideGap, &parts, text));
         };
         let gap = slid(play.travel);
         let is_good = (self.wanted.least..=self.wanted.most).contains(&gap);
@@ -140,13 +150,18 @@ impl<'a> Asked<'a> {
         Answer {
             measured: Some(mm(gap)),
             place: Some(stop.place.into()),
-            ..self.within_limits(outcome.answer(Subject::SideGap, &parts, text))
+            ..self.within_limits(way, outcome.answer(Subject::SideGap, &parts, text))
         }
     }
 
-    fn within_limits(&self, answer: Answer) -> Answer {
+    fn detail(&self, way: Direction) -> Option<Detail> {
+        self.fit.detail_with_way(Some(crate::place::Direction(way)))
+    }
+
+    fn within_limits(&self, way: Direction, answer: Answer) -> Answer {
         let Wanted { least, most, .. } = self.wanted;
         Answer {
+            detail: self.detail(way),
             limits: Some(Limits::Between(mm(least), mm(most))),
             ..answer
         }

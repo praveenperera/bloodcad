@@ -2,7 +2,7 @@
 
 use super::Workshop;
 use crate::budget::{Limit, step};
-use crate::ids::Side;
+use crate::ids::{Side, Triangle};
 use crate::mesh::height_and_normal;
 use crate::vector::V3;
 
@@ -34,27 +34,65 @@ impl Workshop<'_> {
         }
         let fan = self.fan(h);
         step(fan.len())?;
-        if !self.keeps_shape(h, &fan, why)
-            || why == Slide::InPlane && !(self.keeps_open(h, &fan)? && self.keeps_borders(h, &fan))
-        {
+        let Some(way) = self.way_in_shape(h, &fan, why) else {
             return Ok(false);
+        };
+        if why == Slide::InPlane && !(self.keeps_open(h, &fan)? && self.keeps_borders(h, &fan)) {
+            return Ok(false);
+        }
+        // an in-plane slide lets every survivor sweep over the whole fan's area, so all survivors
+        // take the fan's maximum drift. A speck merge adds `way` to each surviving triangle
+        match why {
+            Slide::InPlane => {
+                let Some(far) = self.moved_on(fan.iter().map(|&k| k.triangle()), way) else {
+                    return Ok(false);
+                };
+                for &k in &fan {
+                    self.strayed[k.triangle()] = far;
+                }
+            }
+            Slide::Speck => {
+                let (th, tg) = (h.triangle(), g.triangle());
+                // a triangle can appear twice in `fan` when two of its corners already meet
+                let mut staying: Vec<Triangle> = Vec::with_capacity(fan.len());
+                for &k in &fan {
+                    let t = k.triangle();
+                    if t != th && t != tg && !staying.contains(&t) {
+                        staying.push(t);
+                    }
+                }
+                if self.moved_on(staying.iter().copied(), way).is_none() {
+                    return Ok(false);
+                }
+                for t in staying {
+                    self.strayed[t] += way;
+                }
+            }
         }
         self.close_edge(h, &fan, why)?;
         Ok(true)
     }
 
-    /// Whether no triangle around the start of `h` turns over or leaves its plane when that point
-    /// goes to the end
-    fn keeps_shape(&self, h: Side, fan: &[Side], why: Slide) -> bool {
+    /// How far the surface moves when the start of `h` goes to the end. None when a triangle around
+    /// that point turns over or leaves its plane
+    fn way_in_shape(&self, h: Side, fan: &[Side], why: Slide) -> Option<f64> {
         let g = self.pair[h];
         let goal = self.at(h.after());
-        fan.iter().all(|&k| {
+        let mut way: f64 = match why {
+            Slide::InPlane => 0.0,
+            Slide::Speck => self.edge(h).len(),
+        };
+        let is_kept = fan.iter().all(|&k| {
             let here = self.at(k);
             let (b, c) = (self.at(k.after()), self.at(k.before()));
             let (height, normal) = height_and_normal(here, b, c);
             let is_thin = height <= self.speck;
-            if why == Slide::InPlane && !is_thin && normal.dot(goal - here).abs() > self.level {
-                return false;
+            if why == Slide::InPlane && !is_thin {
+                let off = normal.dot(goal - here).abs();
+                way = way.max(off);
+                if off > self.level {
+                    return false;
+                }
             }
             if k.triangle() == h.triangle() || k.triangle() == g.triangle() {
                 return true;
@@ -68,7 +106,8 @@ impl Workshop<'_> {
             }
             let (new_height, new_normal) = height_and_normal(goal, b, c);
             new_height > self.speck && new_normal.dot(normal) > 0.0
-        })
+        });
+        is_kept.then_some(way)
     }
 
     /// Whether the surface does not pinch when the start of `h` goes to the end

@@ -253,21 +253,44 @@ impl Workshop<'_> {
             corners, mut joins, ..
         } = filling.weave;
         let names = self.numbers_of(patch, &corners)?;
+        let refill_move = sides
+            .iter()
+            .zip(&rows)
+            .map(|(&h, range)| {
+                let (a, b) = (self.at(h), self.at(h.after()));
+                let corner = (self.points[pieces[range.start].vertex] - a).len();
+                let notch = pieces[range.start + 1..range.end]
+                    .iter()
+                    .map(|p| off_segment(self.points[p.vertex], a, b))
+                    .fold(0.0_f64, f64::max);
+                corner.max(notch)
+            })
+            .fold(0.0_f64, f64::max);
+        let strayed = patch
+            .members
+            .iter()
+            .map(|&t| self.strayed[t])
+            .fold(0.0, f64::max)
+            + refill_move;
         for (triangle, name) in corners.into_iter().zip(names) {
-            self.push_triangle(triangle, name);
+            self.push_triangle(triangle, name, strayed);
         }
         for &t in patch.members {
             self.gone[t] = true;
         }
 
-        let outside = self.cut_outside(&sides, &rows, &pieces);
+        let mut outside_move: HashMap<Triangle, f64> = HashMap::new();
+        let outside = self.cut_outside(&sides, &rows, &pieces, &mut outside_move);
         for o in &outside {
             joins.push((Seam::Side(o.side), Seam::edge(o.piece, true)));
         }
         for (one, other) in settle_joins(&joins) {
             self.link(one, other);
         }
-        self.settle_points(&outside, &pieces);
+        self.settle_points(&outside, &pieces, &mut outside_move);
+        for (t, step) in outside_move {
+            self.strayed[t] += step;
+        }
         // everything that borders on the new triangles needs another look
         for o in &outside {
             let h = o.side;
@@ -309,9 +332,7 @@ impl Workshop<'_> {
             let mut points = vec![start];
             while let Some(notch) = notches.next_if(|n| n.side == i) {
                 let id = *vertex[notch.spot].get_or_insert_with(|| {
-                    let from = self.points[self.corners[h]];
-                    let way = self.points[self.corners[h.after()]] - from;
-                    self.points.push(from + way * notch.along)
+                    self.points.push(self.at(h) + self.edge(h) * notch.along)
                 });
                 points.push(id);
             }
@@ -368,7 +389,7 @@ impl Workshop<'_> {
     }
 
     /// Adds a new triangle, whose neighbors are still open
-    fn push_triangle(&mut self, corners: [PointId; 3], name: FaceNumber) -> Triangle {
+    fn push_triangle(&mut self, corners: [PointId; 3], name: FaceNumber, strayed: f64) -> Triangle {
         for p in corners {
             self.loosen(p);
         }
@@ -378,25 +399,30 @@ impl Workshop<'_> {
         self.awake.push(true);
         self.changed.push(true);
         self.beside.push(true);
+        self.strayed.push(strayed);
         self.face.push(name)
     }
 
     /// Cuts the triangles outside of an outline at its crossings too. Gives their sides along the
-    /// outline
+    /// outline, and records each cut triangle's largest boundary move in `outside_move`
     fn cut_outside(
         &mut self,
         sides: &[Side],
         rows: &[Range<usize>],
         pieces: &[Piece],
+        outside_move: &mut HashMap<Triangle, f64>,
     ) -> Vec<Outside> {
         let mut moved: HashMap<Side, Side> = HashMap::new();
         let mut outside = Vec::with_capacity(pieces.len());
         for (&h, row) in sides.iter().zip(rows) {
             let mut h = resolve(&moved, self.pair[h]);
+            let (base_a, base_b) = (self.at(h), self.at(h.after()));
             // seen from outside the side runs backwards
             for piece in (row.start + 1..row.end).rev() {
                 outside.push(Outside { side: h, piece });
-                h = self.notch(h, pieces[piece].vertex, &mut moved);
+                let vertex = pieces[piece].vertex;
+                let step = off_segment(self.points[vertex], base_a, base_b);
+                h = self.notch(h, vertex, step, &mut moved, outside_move);
             }
             outside.push(Outside {
                 side: h,
@@ -411,11 +437,25 @@ impl Workshop<'_> {
 
     /// Cuts the triangle at side `h` from a new point on that side to the opposite corner
     ///
-    /// Gives back the second part of the side. `moved` collects sides that got a new number
-    fn notch(&mut self, h: Side, vertex: PointId, moved: &mut HashMap<Side, Side>) -> Side {
+    /// Gives back the second part of the side. `moved` collects sides that got a new number, and
+    /// `notched` keeps the largest boundary move on each cut triangle
+    fn notch(
+        &mut self,
+        h: Side,
+        vertex: PointId,
+        step: f64,
+        moved: &mut HashMap<Side, Side>,
+        notched: &mut HashMap<Triangle, f64>,
+    ) -> Side {
         let h1 = h.after();
+        let parent = h.triangle();
         let (b, c) = (self.corners[h1], self.corners[h.before()]);
-        let fresh = self.push_triangle([vertex, b, c], self.face[h.triangle()]);
+        let fresh = self.push_triangle([vertex, b, c], self.face[parent], self.strayed[parent]);
+        let most = notched.get(&parent).copied().unwrap_or(0.0).max(step);
+        if most > 0.0 {
+            notched.insert(parent, most);
+            notched.insert(fresh, most);
+        }
         let [first, second, third] = fresh.sides();
         self.set_corner(h1, vertex);
         self.link(second, self.pair[h1]);
@@ -425,8 +465,13 @@ impl Workshop<'_> {
     }
 
     /// Sides that now meet in one point have to agree on its number, and separate fans need their
-    /// own
-    fn settle_points(&mut self, outside: &[Outside], pieces: &[Piece]) {
+    /// own. Records each settled triangle's largest corner move in `outside_move`
+    fn settle_points(
+        &mut self,
+        outside: &[Outside],
+        pieces: &[Piece],
+        outside_move: &mut HashMap<Triangle, f64>,
+    ) {
         let mut done: HashSet<Side> = HashSet::new();
         let mut used: HashSet<PointId> = HashSet::new();
         for o in outside {
@@ -438,9 +483,15 @@ impl Workshop<'_> {
             if !used.insert(id) {
                 id = self.points.push(self.points[id]);
             }
+            let to = self.points[id];
             let fan = self.fan(h);
             for &k in &fan {
                 done.insert(k);
+                let step = (to - self.at(k)).len();
+                if step > 0.0 {
+                    let entry = outside_move.entry(k.triangle()).or_insert(0.0);
+                    *entry = entry.max(step);
+                }
                 self.set_corner(k, id);
             }
             // the point can have moved to a place beside it
@@ -671,4 +722,16 @@ fn triangle_gap(p: V2, at: [V2; 3]) -> f64 {
     segment_gap(p, at[0], at[1])
         .min(segment_gap(p, at[1], at[2]))
         .min(segment_gap(p, at[2], at[0]))
+}
+
+/// Distance from `p` to the 3D line segment between `a` and `b`
+fn off_segment(p: V3, a: V3, b: V3) -> f64 {
+    let edge = b - a;
+    let len_sq = edge.dot(edge);
+    let on_edge = if len_sq > 0.0 {
+        a + edge * ((p - a).dot(edge) / len_sq).clamp(0.0, 1.0)
+    } else {
+        a
+    };
+    (p - on_edge).len()
 }

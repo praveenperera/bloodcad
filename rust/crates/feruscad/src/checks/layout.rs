@@ -2,7 +2,7 @@
 
 use feruscad_kernel::{Affine, Bounds, ShapeError, Solid, v3};
 
-use super::file::Filed;
+use super::file::{Filed, FiledSet};
 use super::relation::Relation;
 use super::{Outcome, TOUCH, box_gap, mm, unclear};
 use crate::fault::Fault;
@@ -26,7 +26,7 @@ const SLACK: f64 = 1e-6;
 /// Every answer that depends on where the parts lie: whether each part is on its bed, and whether
 /// those on one plate have room between them
 pub(crate) fn check_layout<'l>(
-    filed: &[Filed<'_>],
+    filed: &FiledSet<'_>,
     plates: impl ExactSizeIterator<Item = &'l [Laid]>,
     bed: Bed,
 ) -> Vec<Answer> {
@@ -35,7 +35,7 @@ pub(crate) fn check_layout<'l>(
     for on_it in plates {
         let mut there = Vec::new();
         for &Laid { piece, spot } in on_it {
-            let f = &filed[piece];
+            let f = &filed.all()[piece];
             match f.lying.moved(spot.map()) {
                 Ok(solid) => {
                     let part = f.standing(solid.bounds(), spot.map());
@@ -64,9 +64,9 @@ pub(crate) fn check_layout<'l>(
 }
 
 /// The answers without a layout. Each part is looked at as if it lay in the middle of the bed
-pub(crate) fn check_without_layout(filed: &[Filed<'_>], why: &Fault, bed: Bed) -> Vec<Answer> {
+pub(crate) fn check_without_layout(filed: &FiledSet<'_>, why: &Fault, bed: Bed) -> Vec<Answer> {
     let refused = Answer::new(Subject::Plates, Verdict::Fails, why.to_string());
-    let alone = filed.iter().map(|f| f.check_alone(bed));
+    let alone = filed.all().iter().map(|f| f.check_alone(bed));
     alone.chain([refused]).collect()
 }
 

@@ -219,7 +219,7 @@ pub(super) fn file(
         answers: report
             .answers
             .iter()
-            .map(|a| answer(a, &report.exceptions))
+            .map(|a| answer(a, report.is_excepted(a)))
             .collect(),
         exceptions: &report.exceptions,
         notes: report.notes.iter().map(note).collect(),
@@ -350,17 +350,16 @@ fn walls(walls: &Walls) -> RawWalls<'_> {
     }
 }
 
-fn answer<'a>(a: &'a Answer, exceptions: &[String]) -> RawAnswer<'a> {
+fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
     let (at_least, at_most) = match a.limits {
         None => (None, None),
         Some(Limits::AtLeast(least)) => (Some(least), None),
         Some(Limits::AtMost(most)) => (None, Some(most)),
         Some(Limits::Between(least, most)) => (Some(least), Some(most)),
     };
-    let id = a.id();
     RawAnswer {
-        is_excepted: exceptions.contains(&id),
-        id,
+        id: a.id(),
+        is_excepted,
         subject: a.subject.as_str(),
         parts: a.parts.iter().map(Name::as_str).collect(),
         verdict: a.verdict.as_str(),

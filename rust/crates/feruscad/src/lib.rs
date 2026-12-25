@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+mod answers;
 mod assembly;
 mod bounds;
 mod budget;
@@ -88,6 +89,7 @@ mod verify;
 mod walls;
 mod wire;
 
+pub use answers::Answers;
 pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
@@ -172,7 +174,9 @@ pub use relief::Relief;
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
-pub use report::{Answer, Limits, Note, Report, Subject, Tally, Verdict};
+pub use report::{
+    Answer, Detail, Limits, Note, PlayLimit, PlayWay, Report, Subject, Tally, Verdict,
+};
 pub use require::{FitSide, PartFit, Requirement, RestOptions, Sides};
 pub use shell::{WallWay, Walled};
 pub use sketch::{Pin, Sketch, SketchRule, SolvedSketch};

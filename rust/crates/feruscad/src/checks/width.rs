@@ -13,7 +13,7 @@ use feruscad_kernel::{
 use super::file::Filed;
 use super::{Outcome, TOUCH, mm, unclear};
 use crate::part::Body;
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Detail, Limits, Subject};
 use crate::text::{place_text, settled};
 use beside::beside_text;
 
@@ -156,11 +156,11 @@ impl Filed<'_> {
             (Some(_), Some(before)) => &before.bodies,
             _ => &self.piece.bodies,
         };
-        answers.extend(
-            bodies
-                .iter()
-                .map(|b| self.check_width(b, asked, bodies.len() == 1)),
-        );
+        let is_only = bodies.len() == 1;
+        answers.extend(bodies.iter().map(|b| Answer {
+            detail: (!is_only).then(|| Detail::Body(b.name().clone())),
+            ..self.check_width(b, asked, is_only)
+        }));
     }
 
     fn check_width(&self, lying: &Body, asked: Option<f64>, is_only: bool) -> Answer {

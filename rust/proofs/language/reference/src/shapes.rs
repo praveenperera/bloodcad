@@ -454,9 +454,10 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                     return None;
                 };
                 let what = match name {
-                    "mass_at_most" => "mass",
-                    "fits_in" => "size",
-                    _ => "volume",
+                    "volume_at_most" => "volume-at-most",
+                    "volume_at_least" => "volume-at-least",
+                    "mass_at_most" => "mass-at-most",
+                    _ => "size",
                 };
                 let id = format!("{what}:{part}");
                 Made::Value(Value::Thing(Rc::new(Thing::Asked(
@@ -543,6 +544,11 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 let mut about = asks.iter().flatten().flat_map(|own| &own.parts);
                 if !about.all(is_there) {
                     return Some(Made::Fault("UnknownPart"));
+                }
+                let mut ids: Vec<&str> = asked.iter().map(|(id, _)| id.as_str()).collect();
+                ids.sort_unstable();
+                if ids.windows(2).any(|own| own[0] == own[1]) {
+                    return Some(Made::Fault("AskedTwice"));
                 }
                 Made::Value(Value::Thing(Rc::new(Thing::Design(Whole {
                     parts,

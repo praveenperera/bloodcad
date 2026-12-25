@@ -97,6 +97,8 @@ codes! {
     BadName = "bad_name",
     /// Two things have the same name
     NameTaken = "name_taken",
+    /// A design has two limits of one kind for one part, or for one gap
+    AskedTwice = "asked_twice",
     /// A name stands for a part that the design or the assembly does not have
     UnknownPart = "unknown_part",
     /// A fit asks for contact or an overlap where it needs a gap, or for a gap so small that parts

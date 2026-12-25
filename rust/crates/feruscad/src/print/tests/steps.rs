@@ -711,9 +711,7 @@ fn an_export_onto_a_disk_that_is_gone_says_which_files_changed() {
     assert_eq!(false_word(Shape::Three), None);
 }
 
-// the second try without the pictures says what it did itself, and nobody hears of the first one
 #[test]
-#[should_panic(expected = "left: Some(")]
 fn an_export_with_a_picture_onto_a_disk_that_is_gone_says_which_files_changed() {
     assert_eq!(false_word(Shape::Picture), None);
 }

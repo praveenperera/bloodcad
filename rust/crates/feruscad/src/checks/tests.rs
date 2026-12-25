@@ -94,10 +94,10 @@ fn answers_with(printer: &Printer, parts: Vec<Part>, fits: Vec<PartFit>) -> Vec<
 
 fn answers_of(design: Design) -> Vec<Answer> {
     match design.verify(&Exceptions::none()) {
-        Ok(verified) => verified.report().answers.clone(),
+        Ok(verified) => verified.report().answers.to_vec(),
         Err(refused) => {
             assert!(refused.report.open().next().is_some());
-            refused.report.answers
+            refused.report.answers.to_vec()
         }
     }
 }

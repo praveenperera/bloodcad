@@ -26,8 +26,8 @@ fn answers(model: &str, fit: &str, size: &str) -> Vec<Answer> {
     assert!(errors(&outcome).is_empty(), "{:?}", errors(&outcome));
     let design = outcome.design.expect("a design");
     match design.verify(&Exceptions::none()) {
-        Ok(verified) => verified.report().answers.clone(),
-        Err(refused) => refused.report.answers,
+        Ok(verified) => verified.report().answers.to_vec(),
+        Err(refused) => refused.report.answers.to_vec(),
     }
 }
 
@@ -54,17 +54,21 @@ fn refusal(model: &str, fit: &str) -> String {
 #[test]
 fn a_clearance_is_measured_on_the_sides_that_a_call_names() {
     let ask = "cup.clearance(lid, gap: 0.2mm, pulled: Z * 2mm, around: Z)?";
-    let side = |is_good, gap| ("side-gap:cup+lid".to_owned(), is_good, Some(gap));
+    let side =
+        |way: &str, is_good, gap| (format!("side-gap:cup+lid/0,0,2/{way}"), is_good, Some(gap));
     let even = answers(BOX, ask, "off=0mm");
-    assert_eq!(told("side-gap", &even), [0.2; 4].map(|gap| side(true, gap)));
+    assert_eq!(
+        told("side-gap", &even),
+        ["-y", "+y", "+x", "-x"].map(|way| side(way, true, 0.2))
+    );
     let off = answers(BOX, ask, "off=0.05mm");
     assert_eq!(
         told("side-gap", &off),
         [
-            side(true, 0.2),
-            side(true, 0.2),
-            side(false, 0.15),
-            side(false, 0.25)
+            side("-y", true, 0.2),
+            side("+y", true, 0.2),
+            side("+x", false, 0.15),
+            side("-x", false, 0.25),
         ]
     );
     let along = ask.replace("around: Z", "along: Y");
@@ -101,7 +105,7 @@ const HINGE: &str = "fn build() -> Result<Design> {
 fn a_fit_takes_a_body_in_the_place_of_a_part() {
     for (gap, is_good) in [("0.3mm", true), ("0.4mm", false)] {
         let found = answers(HINGE, &format!("left.clearance(right, gap: {gap})?"), "");
-        let id = "clearance:hinge+hinge".to_owned();
+        let id = "clearance:hinge+hinge/-5,0,2+5,0,2".to_owned();
         assert_eq!(told("clearance", &found), [(id, is_good, Some(0.3))]);
     }
     for (fit, reason) in [
@@ -156,11 +160,11 @@ fn a_fit_takes_a_piece_or_a_pin_of_a_split_part() {
             .filter(|(id, ..)| id == "clearance:beam-1+beam-pin-1");
         of_pin.map(|(_, holds, _)| *holds).collect::<Vec<_>>()
     };
-    // the seam asks for one of its own
+    // the seam asks for one of its own, so one answer carries the worst verdict of both
     let snug = "beam.piece(1)?.clearance(beam.pin(1)?, gap: .Snug)?";
-    assert_eq!(count(snug), [true, true]);
+    assert_eq!(count(snug), [true]);
     let loose = "fit_of(beam.piece(1)?, beam.pin(1)?, .Loose, pulled: (0mm, 0mm, 0mm))?";
-    assert_eq!(count(loose).iter().filter(|holds| !**holds).count(), 1);
+    assert_eq!(count(loose), [false]);
     // parts that only touch do not overlap
     let press = told(
         "clearance",
@@ -228,14 +232,20 @@ fn a_press_fit_may_say_how_far_it_overlaps() {
 
 #[test]
 fn a_part_rests_where_its_weight_pulls_it() {
-    let id = || "rests-on:lid+cup".to_owned();
+    let id = |way: &str| {
+        if way.is_empty() {
+            "rests-on:lid+cup".to_owned()
+        } else {
+            format!("rests-on:lid+cup/{way}")
+        }
+    };
     let judge = |fit: &str| told("rests-on", &answers(BOX, fit, "off=0mm"));
-    assert_eq!(judge("lid.rests_on(cup)?"), [(id(), true, Some(0.0))]);
+    assert_eq!(judge("lid.rests_on(cup)?"), [(id(""), true, Some(0.0))]);
     // the rim is 0.2 mm from the wall
     let aside = "lid.rests_on(cup, down: X, within: 0.25mm)?";
-    assert_eq!(judge(aside), [(id(), true, Some(0.2))]);
+    assert_eq!(judge(aside), [(id("+x"), true, Some(0.2))]);
     let close = "lid.rests_on(cup, down: X)?";
-    assert_eq!(judge(close), [(id(), false, Some(0.2))]);
+    assert_eq!(judge(close), [(id("+x"), false, Some(0.2))]);
     let text = refusal(BOX, "lid.rests_on(cup, within: -1mm)?");
     assert!(
         text.contains("how far it may still go down is 0 or more"),

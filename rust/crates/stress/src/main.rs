@@ -531,6 +531,7 @@ fn hostile_campaign(family: Hostile, seeds: Seeds) -> Result<usize> {
         f64::from(u8::from(v.is_crossing_known))
     })?;
     show("open", &|v| f64::from(u8::from(v.open)))?;
+    show("zero edge", &|v| f64::from(u8::from(v.zero_edge)))?;
     show("refused", &|v| {
         v.refused.map_or(0.0, |(step, _)| 1.0 + step as f64)
     })?;

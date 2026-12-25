@@ -308,9 +308,7 @@ fn a_run_without_time_ends_by_itself_and_leaves_the_others_alone() {
     }
 }
 
-// the inner budget hears of the solid and the outer one does not, so only the inner run is refused
 #[test]
-#[should_panic(expected = "left: Ok(())")]
 fn a_solid_that_is_too_large_for_two_budgets_ends_both_runs() {
     let [small, large] = [10, 100].map(|most| Budget {
         triangles: Some(most),

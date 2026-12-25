@@ -252,7 +252,7 @@ fn loose_parts_that_climb_too_much_are_told() {
     let low = told(0.1, 0.2);
     assert_eq!(
         (low.id().as_str(), low.verdict),
-        ("rest:sled+table", Verdict::Holds)
+        ("rest:sled+table/lying", Verdict::Holds)
     );
     assert_eq!(low.measured, Some(mm(0.1).into()));
     assert_eq!(low.limits, Some(Limits::AtMost(mm(0.2).into())));

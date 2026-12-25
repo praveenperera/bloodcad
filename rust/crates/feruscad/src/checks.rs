@@ -14,10 +14,11 @@ mod lying;
 mod relation;
 mod width;
 
-use feruscad_kernel::{Bounds, Limit, OverhangAngle, V3, in_parallel};
+use feruscad_kernel::{Bounds, Limit, OverhangAngle, V3, in_parallel, limit_now};
 use feruscad_units::{Length, Quantity};
 
-pub(crate) use file::Filed;
+use file::Filed;
+pub(crate) use file::FiledSet;
 pub(crate) use layout::{check_layout, check_without_layout};
 
 use crate::name::Name;
@@ -106,19 +107,34 @@ fn root(parent: &mut [usize], of: usize) -> usize {
     at
 }
 
+/// Ends the checks when a limit of the budget came before a failure, which says nothing about the part
+/// then. Whatever else fails is for the check to tell
+fn unless_limited<T, E>(made: Result<T, E>) -> Result<Result<T, E>, Limit> {
+    match (&made, limit_now()) {
+        (Err(_), Some(limit)) => Err(limit),
+        _ => Ok(made),
+    }
+}
+
 /// A check of one piece, which adds its answers. Fails only when the budget is used up
 type Check = fn(&Filed<'_>, &Printer, &mut Vec<Answer>) -> Result<(), Limit>;
 
 impl PieceSet {
+    /// The pieces as files hold them, without any answers
+    pub(crate) fn filed(&self) -> FiledSet<'_> {
+        FiledSet::new(self.pieces.iter().map(Filed::of).collect())
+    }
+
     /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
     /// of the design, and the joints of split parts have more
     ///
-    /// Gives the pieces as files hold them too, for the check of the plates
+    /// Gives the pieces as files hold them too, for the check of the plates. When the budget ends it,
+    /// there is neither, so no plate can name a piece that nobody looked at
     pub(crate) fn judge(
         &self,
         fits: &[PartFit],
         printer: &Printer,
-    ) -> Result<(Vec<Filed<'_>>, Vec<Answer>), Limit> {
+    ) -> Result<(FiledSet<'_>, Vec<Answer>), Limit> {
         let made = in_parallel(&self.pieces, |p| {
             let mut own = Vec::new();
             Filed::checked(p, &mut own).map(|filed| (filed, own))
@@ -146,7 +162,7 @@ impl PieceSet {
             answers.extend(own?);
         }
         fits::check(&filed, fits.iter().chain(&self.fits), printer, &mut answers);
-        Ok((filed, answers))
+        Ok((FiledSet::new(filed), answers))
     }
 }
 

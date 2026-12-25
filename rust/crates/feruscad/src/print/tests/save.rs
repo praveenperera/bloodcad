@@ -4,6 +4,7 @@
 //! it stops the export as a killed program would, or lets a second export into the same folder
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, symlink};
@@ -22,6 +23,8 @@ const KEEP: Leftovers = Leftovers::Keep;
 enum Meddle<'a> {
     /// Nothing more happens from here on
     Stop,
+    /// The disk refuses this step and the other one, and does all others
+    Refuse(usize),
     /// Another export comes in between, and stops at a step of its own
     Export { files: &'a [File], stop: usize },
 }
@@ -40,11 +43,14 @@ impl Meddled<'_> {
         let step = self.done.replace(self.done.get() + 1);
         match self.meddle {
             Meddle::Stop if step >= self.at => Err(ErrorKind::PermissionDenied.into()),
+            Meddle::Refuse(other) if step == self.at || step == other => {
+                Err(ErrorKind::PermissionDenied.into())
+            }
             Meddle::Export { files, stop } if step == self.at => {
                 stopped(self.folder, files, stop, Meddle::Stop);
                 Ok(())
             }
-            Meddle::Stop | Meddle::Export { .. } => Ok(()),
+            Meddle::Stop | Meddle::Refuse(_) | Meddle::Export { .. } => Ok(()),
         }
     }
 }
@@ -500,7 +506,7 @@ fn a_spare_file_that_the_disk_has_no_room_for_stays_out_alone() {
         panic!("{saved:?}");
     };
     assert_eq!(skipped.path, "pictures/base.png");
-    assert!(skipped.reason.contains("no file was changed"));
+    assert!(skipped.reason.contains("the disk failed at"));
     let texts = [text(out, "base.stl"), text(out, "pictures/base.png")];
     assert_eq!(texts, ["b", "a"]);
     // with room again it is still one that an export wrote
@@ -624,4 +630,254 @@ fn a_spare_file_that_somebody_changed_stays_and_the_others_are_replaced() {
     fs::write(out.join("base.png"), "a").unwrap();
     assert_eq!(save(out, &files("b"), KEEP).unwrap().skipped, []);
     assert_eq!(text(out, "base.png"), "b");
+}
+
+/// What is in the files of the export that `told_as_it_is` looks at
+fn contents(folder: &Path) -> BTreeMap<&'static str, Option<String>> {
+    let paths = [LISTED, "a.stl", "b.stl", "gone.stl", "pictures/a.png"];
+    let read = |path: &str| fs::read_to_string(folder.join(path)).ok();
+    paths.into_iter().map(|path| (path, read(path))).collect()
+}
+
+/// The file that goes first and stays when others do
+const LISTED: &str = "order.json";
+
+/// Exports three files with a picture over older ones, one of which is gone now, while the disk
+/// fails. Whatever comes of it, all files that are not as they were have to be named, and only
+/// those. Gives whether it came to its end
+fn told_as_it_is(at: usize, meddle: Meddle<'_>, leftovers: Leftovers) -> bool {
+    let base = TempDir::new().unwrap();
+    let out = base.path();
+    let files = |by: &str, paths: &[&str]| {
+        let mut files = files_of(by, paths);
+        files.push(file("pictures/a.png", by).spare());
+        files.push(file(LISTED, by).guarding());
+        files
+    };
+    save(out, &files("old", &["a.stl", "gone.stl"]), KEEP).unwrap();
+    let before = contents(out);
+    let done = Cell::new(0);
+    let disk = Meddled {
+        folder: out,
+        at,
+        meddle,
+        done,
+    };
+    let ended = save_on(&disk, out, &files("new", &["a.stl", "b.stl"]), leftovers);
+    let now = contents(out);
+    let changed: Vec<&str> = now
+        .keys()
+        .filter(|p| now[*p] != before[*p])
+        .copied()
+        .collect();
+    match &ended {
+        Ok(saved) => {
+            let mut named: Vec<&str> = [&saved.written, &saved.removed]
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .collect();
+            named.sort_unstable();
+            assert_eq!(named, changed, "{at} {saved:?}");
+            let is_skipped = saved.skipped.iter().any(|s| s.path == "pictures/a.png");
+            let is_new = saved.written.iter().any(|path| path == "pictures/a.png");
+            assert_ne!(is_skipped, is_new, "{at} {saved:?}");
+        }
+        Err(fault) => {
+            assert_eq!(fault.code, FaultCode::File);
+            let said = &fault.reason;
+            let is_quiet = said.contains("so no file was changed");
+            assert_eq!(is_quiet, changed.is_empty(), "{at} {changed:?}: {said}");
+            let (new_list, gone_list) = heading_lists(said);
+            for path in now.keys() {
+                let shown = out.join(path).display().to_string();
+                let is_named = said.contains(&shown);
+                assert_eq!(is_named, changed.contains(path), "{at} {path}: {said}");
+                let is_new = now[path].is_some() && now[path] != before[path];
+                let is_gone = now[path].is_none() && before[path].is_some();
+                assert_eq!(new_list.contains(&shown), is_new, "{at} new {path}: {said}");
+                assert_eq!(
+                    gone_list.contains(&shown),
+                    is_gone,
+                    "{at} gone {path}: {said}"
+                );
+            }
+        }
+    }
+    ended.is_ok()
+}
+
+/// Splits the "these have the new version:" and "these are gone:" clauses out of a fault reason
+fn heading_lists(said: &str) -> (&str, &str) {
+    let slice = |head: &str, stops: &[&str]| {
+        let Some((_, rest)) = said.split_once(head) else {
+            return "";
+        };
+        let end = stops
+            .iter()
+            .filter_map(|stop| rest.find(stop))
+            .min()
+            .unwrap_or(rest.len());
+        &rest[..end]
+    };
+    let new_list = slice(
+        "these have the new version: ",
+        &[", and these are gone: ", ". "],
+    );
+    let gone_list = slice("these are gone: ", &[". "]);
+    (new_list, gone_list)
+}
+
+/// Refuses removing `blocked` for the first `times` attempts
+struct FailRemove<'a> {
+    blocked: &'a str,
+    times: usize,
+    seen: Cell<usize>,
+}
+
+impl Disk for FailRemove<'_> {
+    fn make_dirs(&self, path: &Path) -> io::Result<()> {
+        Host.make_dirs(path)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        Host.write(path, bytes)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.copy(from, to)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        Host.rename(from, to)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        if path.file_name().and_then(|n| n.to_str()) == Some(self.blocked) {
+            let count = self.seen.replace(self.seen.get() + 1);
+            if count < self.times {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+        }
+        Host.remove(path)
+    }
+
+    fn remove_all(&self, path: &Path) -> io::Result<()> {
+        Host.remove_all(path)
+    }
+}
+
+#[test]
+fn a_failed_fresh_start_reconciles_spare_pictures_across_both_tries() {
+    // 1. Existing spare picture overwritten on try 1, deleted on try 2, then try 2 fails:
+    //    must be reported only under "these are gone:", never under "these have the new version:"
+    {
+        let base = TempDir::new().unwrap();
+        let out = base.path();
+        save(
+            out,
+            &[
+                file("a.stl", "old"),
+                file("gone.stl", "old"),
+                file("pictures/old.png", "old").spare(),
+            ],
+            KEEP,
+        )
+        .unwrap();
+        let disk = FailRemove {
+            blocked: "gone.stl",
+            times: 2,
+            seen: Cell::new(0),
+        };
+        let fault = save_on(
+            &disk,
+            out,
+            &[
+                file("a.stl", "new"),
+                file("pictures/old.png", "new").spare(),
+            ],
+            Leftovers::Remove,
+        )
+        .unwrap_err();
+        let (new_list, gone_list) = heading_lists(&fault.reason);
+        let a = out.join("a.stl").display().to_string();
+        let pic = out.join("pictures/old.png").display().to_string();
+        assert!(new_list.contains(&a), "{}", fault.reason);
+        assert!(!new_list.contains(&pic), "{}", fault.reason);
+        assert!(gone_list.contains(&pic), "{}", fault.reason);
+        assert!(!gone_list.contains(&a), "{}", fault.reason);
+    }
+
+    // 2. Brand-new spare picture created on try 1, deleted on try 2, then try 2 succeeds:
+    //    must not appear in Saved::removed or Saved::written, only in Saved::skipped
+    {
+        let base = TempDir::new().unwrap();
+        let out = base.path();
+        save(out, &[file("a.stl", "old"), file("gone.stl", "old")], KEEP).unwrap();
+        let disk = FailRemove {
+            blocked: "gone.stl",
+            times: 1,
+            seen: Cell::new(0),
+        };
+        let saved = save_on(
+            &disk,
+            out,
+            &[
+                file("a.stl", "new"),
+                file("pictures/new.png", "new").spare(),
+            ],
+            Leftovers::Remove,
+        )
+        .unwrap();
+        assert_eq!(saved.written, ["a.stl"]);
+        assert_eq!(saved.removed, ["gone.stl"]);
+        assert_eq!(saved.skipped.len(), 1);
+        assert_eq!(saved.skipped[0].path, "pictures/new.png");
+    }
+
+    // 3. Brand-new spare picture created on try 1, deleted on try 2, then try 2 also fails:
+    //    folder has no change for that picture, so it appears under neither heading
+    {
+        let base = TempDir::new().unwrap();
+        let out = base.path();
+        save(out, &[file("a.stl", "old"), file("gone.stl", "old")], KEEP).unwrap();
+        let disk = FailRemove {
+            blocked: "gone.stl",
+            times: 2,
+            seen: Cell::new(0),
+        };
+        let fault = save_on(
+            &disk,
+            out,
+            &[
+                file("a.stl", "new"),
+                file("pictures/new.png", "new").spare(),
+            ],
+            Leftovers::Remove,
+        )
+        .unwrap_err();
+        let (new_list, gone_list) = heading_lists(&fault.reason);
+        let a = out.join("a.stl").display().to_string();
+        let pic = out.join("pictures/new.png").display().to_string();
+        assert!(new_list.contains(&a), "{}", fault.reason);
+        assert!(!new_list.contains(&pic), "{}", fault.reason);
+        assert!(!gone_list.contains(&pic), "{}", fault.reason);
+        assert!(!fault.reason.contains(&pic), "{}", fault.reason);
+    }
+}
+
+#[test]
+fn a_disk_that_fails_at_any_step_leaves_no_change_that_nobody_tells() {
+    for leftovers in [KEEP, Leftovers::Remove] {
+        // the disk is gone from one step on, also for the second try without the picture
+        let end = (0..100).find(|&at| told_as_it_is(at, Meddle::Stop, leftovers));
+        assert!(end.is_some_and(|steps| steps > 25), "{end:?}");
+        // it refuses two steps, the later one often in the second try
+        let steps = 2 * end.unwrap();
+        for at in (0..steps).step_by(3) {
+            for other in at + 1..steps {
+                told_as_it_is(at, Meddle::Refuse(other), leftovers);
+            }
+        }
+    }
 }

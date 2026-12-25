@@ -69,14 +69,24 @@ fn requirement(random: &mut Random, blocks: &[Block]) -> Asked {
             let more = more.max(1 - block.volume());
             let limit = block.volume() + more;
             let text = format!("volume_at_most({part}, {limit}mm3)?");
-            (text, "volume", format!("at most {limit}mm3"), more > 0)
+            (
+                text,
+                "volume-at-most",
+                format!("at most {limit}mm3"),
+                more > 0,
+            )
         }
         1 => {
             // a limit has to be above zero
             let more = more.max(1 - block.volume());
             let limit = block.volume() + more;
             let text = format!("volume_at_least({part}, {limit}mm3)?");
-            (text, "volume", format!("at least {limit}mm3"), more < 0)
+            (
+                text,
+                "volume-at-least",
+                format!("at least {limit}mm3"),
+                more < 0,
+            )
         }
         2 => {
             // 1 g/cm3 is 1 mg for each mm3, and 8 g/cm3 are exact in halves
@@ -88,7 +98,7 @@ fn requirement(random: &mut Random, blocks: &[Block]) -> Asked {
             let holds = block.volume() * 8 < limit;
             (
                 text,
-                "mass",
+                "mass-at-most",
                 format!("at most {}g", limit as f64 / 1e3),
                 holds,
             )
@@ -146,16 +156,25 @@ fn listed(asked: &[Asked]) -> String {
 /// Writes a model that hands its requirements on in one of several ways
 fn model(random: &mut Random) -> Model {
     let blocks = blocks(random);
-    let requirements: Vec<Asked> = (0..random.between(0, 6))
-        .map(|_| requirement(random, &blocks))
-        .collect();
-    let fits: Vec<Asked> = if blocks.len() > 1 {
-        (0..random.between(0, 3))
-            .map(|_| fit(random, &blocks))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let mut requirements: Vec<Asked> = Vec::new();
+    for _ in 0..random.between(0, 6) {
+        let ask = requirement(random, &blocks);
+        if !requirements
+            .iter()
+            .any(|old| old.wanted.id == ask.wanted.id)
+        {
+            requirements.push(ask);
+        }
+    }
+    let mut fits: Vec<Asked> = Vec::new();
+    if blocks.len() > 1 {
+        for _ in 0..random.between(0, 3) {
+            let ask = fit(random, &blocks);
+            if !fits.iter().any(|old| old.wanted.id == ask.wanted.id) {
+                fits.push(ask);
+            }
+        }
+    }
     let parameters: Vec<String> = (0..blocks.len()).map(|at| format!("p{at}: Part")).collect();
     let parameters = parameters.join(", ");
     let names: Vec<String> = (0..blocks.len()).map(|at| format!("p{at}")).collect();
@@ -216,8 +235,9 @@ fn model(random: &mut Random) -> Model {
 fn found(report: &Report) -> Vec<Wanted> {
     let asked = [
         Subject::Clearance,
-        Subject::Volume,
-        Subject::Mass,
+        Subject::VolumeAtMost,
+        Subject::VolumeAtLeast,
+        Subject::MassAtMost,
         Subject::Size,
     ];
     report
@@ -259,7 +279,15 @@ fn wrong(random: &mut Random, model: &Model, folder: &Path) -> Result<Option<Str
     let is_misnamed = missing == 1;
     if is_misnamed {
         excepted.push(
-            (*random.one(&["volume:p9", "volume", "p0", "volume:p0 ", "Volume:p0", ""])).into(),
+            (*random.one(&[
+                "volume-at-most:p9",
+                "volume-at-most",
+                "p0",
+                "volume-at-most:p0 ",
+                "Volume-at-most:p0",
+                "",
+            ]))
+            .into(),
         );
     }
     let is_free = !is_misnamed && open.iter().all(|id| excepted.contains(id));

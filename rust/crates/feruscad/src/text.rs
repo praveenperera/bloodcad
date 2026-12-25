@@ -84,3 +84,16 @@ pub(crate) fn way_text(way: Direction) -> String {
         None => place_text(v),
     }
 }
+
+/// The same without spaces or parentheses, for an answer ID
+pub(crate) fn way_id(way: Direction) -> String {
+    let v = way.vector();
+    let along = [("x", v.x), ("y", v.y), ("z", v.z)];
+    match along.iter().find(|(_, share)| share.abs() > 1.0 - 1e-12) {
+        Some((name, share)) => format!("{}{name}", if *share > 0.0 { "+" } else { "-" }),
+        None => {
+            let [x, y, z] = [v.x, v.y, v.z].map(|x| plain(settled(x)));
+            format!("{x},{y},{z}")
+        }
+    }
+}

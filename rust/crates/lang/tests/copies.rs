@@ -84,9 +84,11 @@ fn copies_of_a_large_value_stay_in_the_memory_of_a_run() {
 
     // all of them are one design, as nobody can change a value. As copies they would take 1.9 GB
     let (code, message, highest) = refused(
-        "    let own = part(\"a\", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
-    let needs = for _i in 0..100000 { volume_at_most(own, 1cm3)? }
-    let large = design(parts: [own], requirements: needs)?
+        "    let shape = box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
+    let a = part(\"a\", shape)?
+    let b = part(\"b\", shape)?
+    let needs = for i in 0..100000 { a.clearance(b, gap: 1mm, pulled: (i * 1mm, 0mm, 0mm))? }
+    let large = design(parts: [a, b], fits: needs)?
     let all = for _i in 0..300 { large }
     Err(fault(\"there are {all.len()}\"))",
     );

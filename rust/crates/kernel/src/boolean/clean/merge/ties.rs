@@ -157,6 +157,8 @@ fn workshop<'a>(s: Solid, stiff: &'a Table<crate::faces::FaceNumber, bool>) -> W
     let count = weaving.corners.len() / 3;
     Workshop {
         loose: Table::filled(points.len(), false),
+        strayed: Table::filled(count, 0.0),
+        held_back: false,
         points,
         corners: weaving.corners,
         pair: weaving.pair,

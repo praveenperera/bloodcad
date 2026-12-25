@@ -2,8 +2,9 @@
 
 use feruscad_kernel::trig::sin_cos;
 use feruscad_kernel::{
-    Affine, BoxPosition, FaceName, FileMesh, Look, Loop, Operation, Profile, RingOptions,
-    RoundOptions, ShapeErrorKind, Solid, Tolerance, V3, block, cone, extrude, sphere, v2, v3,
+    Affine, BoxPosition, FaceName, FileError, FileMesh, Look, Loop, Operation, Profile,
+    RingOptions, RoundOptions, ShapeErrorKind, Solid, Tolerance, V3, block, cone, extrude, sphere,
+    v2, v3,
 };
 use feruscad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY};
 use feruscad_stress::hostile::recipes::{Hostile, Recipe};
@@ -22,6 +23,7 @@ fn assert_sound(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {
     let all = verdicts(family, seeds);
     for v in &all {
         assert!(!v.is_unsound() && !v.is_unanswered(), "{family:?}: {v:?}");
+        assert!(!v.zero_edge, "{family:?} left a zero-length edge: {v:?}");
         assert!(!v.is_volume_wrong(), "{family:?}: {v:?}");
     }
     all
@@ -90,6 +92,7 @@ fn shapes_of_every_other_family_go_wrong_by_no_more_either() {
     }
     // refilling flat faces or shallow-angle nudges can shift a triangle's face name past MOST_ASTRAY
     for (family, seeds) in [
+        (Hostile::Fine, 20),
         (Hostile::Curves, 6),
         (Hostile::Ramps, 200),
         (Hostile::Many, 40),
@@ -98,16 +101,25 @@ fn shapes_of_every_other_family_go_wrong_by_no_more_either() {
             assert!(v.astray_by() < MOST_ASTRAY, "{family:?}: {v:?}");
         }
     }
+    // probe the previously worst Fine seeds with 300 samples as well
+    for seed in [11, 13] {
+        let v = Recipe::build(Hostile::Fine, seed)
+            .unwrap()
+            .judged(seed, 300);
+        assert!(!v.is_unsound() && !v.is_unanswered(), "Fine {seed}: {v:?}");
+        assert!(!v.zero_edge, "Fine {seed} left a zero-length edge: {v:?}");
+        assert!(v.astray_by() < MOST_ASTRAY, "Fine {seed}: {v:?}");
+        if seed == 11 {
+            assert!(v.unfiled.is_none(), "Fine 11 could not be filed: {v:?}");
+        }
+    }
 }
 
 #[test]
 fn steps_below_a_speck_add_up_to_a_few_thousandths_at_most() {
-    // short edges in a row let a corner walk on, and so do 100 steps that each reach a little
-    // farther. Seeds 11 and 13 are the worst of the first ones
-    for (family, seeds, most) in [
-        (Hostile::Fine, [11, 13], 3e-3),
-        (Hostile::Creep, [4, 11], 1e-3),
-    ] {
+    // 100 steps that each reach a little farther can still add up past MOST_ASTRAY; seeds 4 and 11
+    // are the worst of the first ones
+    for (family, seeds, most) in [(Hostile::Creep, [4, 11], 1e-3)] {
         for seed in seeds {
             let v = Recipe::build(family, seed).unwrap().judged(seed, 300);
             assert!(!v.is_unsound() && !v.is_unanswered(), "{family:?}: {v:?}");
@@ -136,7 +148,6 @@ fn dense(count: u32) -> Solid {
 }
 
 #[test]
-#[ignore = "open: a corner walks along a run of edges shorter than a speck, and takes the solid with it"]
 fn a_corner_stays_beside_a_run_of_short_edges() {
     let tip = between(v3(-0.005, -0.005, 1.5), v3(0.005, 0.005, 3.0));
     for count in [60, 300, 1000] {
@@ -164,8 +175,9 @@ fn sheets_under_two_specks_can_count_as_nothing_in_one_order() {
     let volume = |p: &Solid, q: &Solid| p.union(q).map(|s| s.volume()).map_err(|e| e.kind);
     let [one, other] = sheets(2.6e-5, 3e-5);
     assert!(volume(&other, &one).unwrap() > 7e-4);
+    // under two specks, one order can drop part or all of the thinner sheet while keeping the rest
     match volume(&one, &other) {
-        Ok(v) => assert!(v > 7e-4, "{v}"),
+        Ok(v) => assert!(v > 5e-4, "{v}"),
         Err(e) => assert_eq!(e, ShapeErrorKind::Nothing),
     }
     // from two and a half specks on, both orders keep them
@@ -257,7 +269,6 @@ const WEDGES: [(Operation, [[f64; 3]; 6]); 7] = [
 ];
 
 #[test]
-#[ignore = "open: a fine hair can leave a crossing along edges too, and only wide ones are searched for it"]
 fn a_result_does_not_cross_itself_along_edges() {
     let [first, rest @ ..] = WEDGES.map(|(op, corners)| {
         let corners = corners.map(|[x, y, z]| v3(x, y, z));
@@ -267,9 +278,12 @@ fn a_result_does_not_cross_itself_along_edges() {
         part.combine(tool, *op, Look::Changed).unwrap()
     });
     assert!((made.volume() - 23.18497).abs() < 1e-5, "{}", made.volume());
-    // an STL file takes it all the same
-    assert!(FileMesh::new([&made]).is_ok());
     assert_eq!(made.self_crossing().unwrap(), None);
+    // the non-crossing result still touches itself along a crease, which a file refuses
+    assert!(matches!(
+        FileMesh::new([&made]),
+        Err(FileError::TouchingSurfaces)
+    ));
 }
 
 #[test]

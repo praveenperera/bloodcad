@@ -6,7 +6,7 @@ use feruscad_check::{
 use feruscad_kernel::{Mesh as Triangles, ORIGIN, RoundOptions, ShapeErrorKind, cylinder};
 
 use super::super::Outcome::{Failed, Passed};
-use super::super::file::{Filed, closed, crossed, judged, sharing, sharing_bodies};
+use super::super::file::{Filed, OfFile, closed, crossed, judged, sharing, sharing_bodies};
 use super::*;
 
 /// An STL file of triangles, as some other program could write it
@@ -26,12 +26,19 @@ fn triangles_of(blocks: &[Solid]) -> Vec<[V3; 3]> {
     blocks.iter().flat_map(Solid::places).collect()
 }
 
+fn rounded(p: V3) -> V3 {
+    let [x, y, z] = [p.x, p.y, p.z].map(|x| f64::from(x as f32));
+    v3(x, y, z)
+}
+
 /// What the judge reads in a file, and all that it says about it
 fn read(file: &[u8]) -> (Option<NamedMesh>, Vec<Answer>) {
     let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
     let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
+    let set = design.piece_set();
+    let piece = &set.pieces[0];
     let mut answers = Vec::new();
-    let mesh = judged(file, &design.piece_set().pieces[0], "", &mut answers).unwrap();
+    let mesh = judged(file, OfFile::new(piece, &piece.bodies[0]), &mut answers).unwrap();
     (mesh, answers)
 }
 
@@ -149,6 +156,59 @@ fn bodies_that_share_a_tooth_beside_a_wide_and_thin_overlap_are_refused_by_the_j
     }
 }
 
+/// Bodies are asked one by one, as the whole has no surface where two of them meet
+#[test]
+fn each_body_that_rounding_spoils_is_refused_also_where_the_whole_is_sound() {
+    // a file has steps of this size here
+    let (far, step) = (3000.0, 1.0 / 4096.0);
+    let x = |mm: f64, steps: f64| far + mm + steps * step;
+    // the left wall of a slot leans, and goes to the right by rounding. The tip of a spike from the
+    // other wall goes to the left there, through it. Nothing lies folded, as it only meets at a point
+    let slot = [(x(7.0, 0.0), 10.0), (x(7.0, 0.0), 2.0)];
+    let slot = [&slot[..], &[(x(5.0, 0.6), 2.0), (x(5.0, 1.6), 10.0)]].concat();
+    let outline = |rest: [(f64, f64); 4], slot: &[(f64, f64)]| {
+        let rest = rest.map(|(x, y)| (far + x, y));
+        prism(&[&rest[..], slot].concat(), 5.0)
+    };
+    let tip = v3(x(5.0, 1.45), 6.0, 1.5);
+    let [a, b, c] = [(4.5, 0.5), (7.5, 0.5), (6.0, 3.5)].map(|(y, z)| v3(far + 8.0, y, z));
+    let spike = [[a, b, c], [tip, b, a], [tip, c, b], [tip, a, c]];
+    let spike = Triangles::from_places(&spike)
+        .and_then(Triangles::to_solid)
+        .unwrap();
+    let slotted = outline([(0.0, 10.0), (0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], &slot);
+    let spiked = joined(&slotted, &spike);
+    let back: Vec<(f64, f64)> = slot.iter().rev().copied().collect();
+    let filling = outline(
+        [(10.0, 10.0), (10.0, 20.0), (0.0, 20.0), (0.0, 10.0)],
+        &back,
+    );
+    let filling = filling.cut(&spike).unwrap();
+    let beside = span((far, far + 10.0), (-10.0, 0.0), (0.0, 5.0));
+
+    let refused = |other: &Solid| -> Vec<String> {
+        let bodies = vec![body("spiked", &spiked, None), body("other", other, None)];
+        let part = Part::of_bodies("pair", bodies).unwrap();
+        let closed = of(Subject::Closed, answers(vec![part]));
+        assert_eq!(closed.len(), 2, "{closed:#?}");
+        let failed = closed.into_iter().filter(|a| outcome(a) != Some(Passed));
+        failed.map(|a| a.text).collect()
+    };
+    let why = "in a file, its rounded points give no solid";
+    let is_told = |texts: &[String], names: &[&str]| {
+        assert_eq!(texts.len(), names.len(), "{texts:#?}");
+        for (text, name) in texts.iter().zip(names) {
+            assert!(text.contains(&format!("body \"{name}\"")), "{text}");
+            assert!(text.contains(why), "{text}");
+        }
+    };
+    is_told(&refused(&beside), &["spiked"]);
+    let whole = joined(&spiked, &filling);
+    let places: Vec<[V3; 3]> = whole.places().map(|t| t.map(rounded)).collect();
+    assert_eq!(of_kernel(&places), None);
+    is_told(&refused(&filling), &["spiked", "other"]);
+}
+
 /// Every answer to one question of the judge, with `found` for what it can find
 fn every<F: Copy>(found: &[F]) -> Vec<check::Answer<F>> {
     let why = [Unchecked::Open, Unchecked::TooMuchContact, Unchecked::Sides];
@@ -181,6 +241,7 @@ fn what_the_judge_does_not_know_never_passes() {
     let block = thing(&cube(1.0, 1.0, 1.0, ORIGIN));
     let design = Design::new(&Printer::unmeasured(), vec![block], vec![], vec![]).unwrap();
     let piece = &design.piece_set().pieces[0];
+    let of = OfFile::new(piece, &piece.bodies[0]);
     let numbers = every(&[1_u64, 1 << 40]);
     let sides = every(&[InsideOut::Whole, InsideOut::Pieces(1), InsideOut::Pieces(9)]);
     let at = Point::new(1.0, 2.0, 3.0);
@@ -189,14 +250,14 @@ fn what_the_judge_does_not_know_never_passes() {
     for &a in &numbers {
         for &b in &numbers {
             for &inside_out in &sides {
-                let verdict = closed([&a, &b], &inside_out, piece, "").verdict;
+                let verdict = closed([&a, &b], &inside_out, of).verdict;
                 assert_honest(verdict, &a, &b, &inside_out);
                 looked += 1;
             }
         }
         for &c in &pairs {
             for &skins in &pairs {
-                let verdict = crossed([&c, &skins], &a, piece, "").verdict;
+                let verdict = crossed([&c, &skins], &a, of).verdict;
                 assert_honest(verdict, &c, &a, &skins);
                 looked += 1;
             }
@@ -204,7 +265,7 @@ fn what_the_judge_does_not_know_never_passes() {
     }
     for shared in every(&[at]) {
         for pieces in 0..4 {
-            let verdict = sharing(&shared, pieces, piece, "").map(|a| a.verdict);
+            let verdict = sharing(&shared, pieces, of).map(|a| a.verdict);
             // a single piece shares nothing, so the answer is left out, but never when it is not known
             let is_left_out = shared.has_passed() && pieces < 2;
             assert_eq!(verdict.is_none(), is_left_out);

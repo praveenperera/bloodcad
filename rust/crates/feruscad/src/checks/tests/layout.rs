@@ -3,7 +3,7 @@
 use feruscad_kernel::{Affine, ORIGIN, v2, v3};
 
 use super::super::Outcome::{Failed, Passed, Warned};
-use super::super::{Filed, TOUCH, check_layout};
+use super::super::{TOUCH, check_layout};
 use super::*;
 use crate::part::{Brim, Supports};
 use crate::plates::{Laid, Spot, Turn};
@@ -24,7 +24,7 @@ fn on_one_plate(parts: Vec<Part>, along: &[f64]) -> Vec<Answer> {
     let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
     let design = design.unwrap();
     let set = design.piece_set();
-    let filed: Vec<Filed<'_>> = set.pieces.iter().map(Filed::of).collect();
+    let filed = set.filed();
     let at = |piece: usize, x: f64| Laid {
         piece,
         spot: Spot {

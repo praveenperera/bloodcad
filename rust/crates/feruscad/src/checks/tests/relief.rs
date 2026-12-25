@@ -340,7 +340,11 @@ fn contact_and_requirements_count_what_is_left() {
     let left = 1000.0 - PLATE;
     let ask = |p: &Part, rule: Requirement| {
         let design = Design::new(&Printer::unmeasured(), vec![p.clone()], vec![], vec![rule]);
-        let rules = [Subject::Volume, Subject::Mass];
+        let rules = [
+            Subject::VolumeAtMost,
+            Subject::VolumeAtLeast,
+            Subject::MassAtMost,
+        ];
         let mut all = answers_of(design.unwrap());
         all.retain(|a| rules.contains(&a.subject));
         assert_eq!(all.len(), 1);
@@ -354,10 +358,10 @@ fn contact_and_requirements_count_what_is_left() {
         let volume = Volume::mm3(left + by);
         ask(p, Requirement::volume_at_least(p, volume).unwrap())
     };
-    assert_is(&most(&own, 0.01), Subject::Volume, Passed, left);
-    assert_is(&most(&own, -0.01), Subject::Volume, Failed, left);
-    assert_is(&least(&own, -0.01), Subject::Volume, Passed, left);
-    assert_is(&least(&own, 0.01), Subject::Volume, Failed, left);
+    assert_is(&most(&own, 0.01), Subject::VolumeAtMost, Passed, left);
+    assert_is(&most(&own, -0.01), Subject::VolumeAtMost, Failed, left);
+    assert_is(&least(&own, -0.01), Subject::VolumeAtLeast, Passed, left);
+    assert_is(&least(&own, 0.01), Subject::VolumeAtLeast, Failed, left);
     let told = most(&own, 0.01);
     let words = "the relief of its first layer took ";
     assert!(told.assumptions.iter().any(|a| a.starts_with(words)));

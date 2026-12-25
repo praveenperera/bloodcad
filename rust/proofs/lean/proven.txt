@@ -20,12 +20,11 @@ crates/kernel/src/exact.rs aside 74ece22cea778640 Program:Corner.along
 crates/kernel/src/exact.rs LEAST b9974ea3b2996da0 Quick:settle_clear
 crates/kernel/src/exact.rs MOST e217ad8826e2b86c Program:reach_and_hairs
 crates/kernel/src/exact.rs MOST_AT d3422046d4d31469 Program:reach_and_hairs
-crates/kernel/src/exact.rs MOST_PUSH 11823bf58c0bcd61 Program:Corner.Given.sharp
 crates/kernel/src/exact.rs settle dd72d8d84e8b32d2 Quick:settle_clear Quick:settle_near Quick:settle_again
 crates/kernel/src/exact.rs settled 2b9bb1f14e432d10 Program:settled_clear
 crates/kernel/src/exact.rs moving 44acc4b363fb0fb9 Program:Corner.Given.sharp
 crates/kernel/src/exact.rs still 9c562f6b6c8d7cb9 Program:Corner.Given.sharp
-crates/kernel/src/exact.rs new 65b53271baf14a3e Program:Corner.Given.sharp Program:one_corner
+crates/kernel/src/exact.rs new 339f2ec19737d254 Program:Corner.Given.sharp Program:one_corner
 crates/kernel/src/exact.rs at d77e9dd4e6283e83 Program:clear_side_agrees
 crates/kernel/src/exact.rs between#3 8d829f4cf622aa95 Sides:arms_for
 crates/kernel/src/exact.rs part 845e2f45a4b7b281 Sides:Arms.For.part

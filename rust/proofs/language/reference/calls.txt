@@ -25,6 +25,7 @@ FaultCode.NotPositive
 FaultCode.OutOfRange
 FaultCode.BadName
 FaultCode.NameTaken
+FaultCode.AskedTwice
 FaultCode.UnknownPart
 FaultCode.NoGap
 FaultCode.BadSlot

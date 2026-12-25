@@ -47,8 +47,8 @@ fn the_pieces_of_a_beam_pass_every_check() {
     };
     let tails = Part::split("beam", &beam().into(), evenly(Joint::Dovetails(tails))).unwrap();
     let a = sound(&printer, tails);
-    assert_eq!((a.pieces().len(), told(&a, Subject::Slide)), (3, 4));
-    assert_eq!(told(&a, Subject::Clearance), 4);
+    assert_eq!((a.pieces().len(), told(&a, Subject::Slide)), (3, 2));
+    assert_eq!(told(&a, Subject::Clearance), 2);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn pieces_with_corners_and_windows_pass_every_check() {
     for slide in [toward(0.0, 1.0, 0.0), toward(0.0, 0.0, 1.0)] {
         let cut = vec![seam(ORIGIN, X, Joint::Dovetails(Dovetails::along(slide)))];
         let a = sound(&printer, lying("frame", &frame, cut, 500.0));
-        assert_eq!(told(&a, Subject::Slide), 2);
+        assert_eq!(told(&a, Subject::Slide), 1);
     }
 }
 

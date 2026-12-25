@@ -209,13 +209,8 @@ pub(super) fn check<'a>(
         .collect();
     let sunk = check_overlaps(filed, &pressed, answers);
     let fits: Vec<&PartFit> = fits.collect();
-    answers.extend(in_parallel(&fits, |fit| {
-        let subject = match fit.rule {
-            FitRule::RestsOn(_) => Subject::RestsOn,
-            FitRule::Clearance { .. } | FitRule::Press { .. } | FitRule::PressBy { .. } => {
-                Subject::Clearance
-            }
-        };
+    let told = in_parallel(&fits, |fit| {
+        let subject = fit.subject();
         let both = match Both::of(filed, fit, subject) {
             Ok(both) => both,
             Err(answer) => return *answer,
@@ -239,6 +234,10 @@ pub(super) fn check<'a>(
             }
         };
         both.told(found.unwrap_or_else(|e: ShapeError| cannot_compare(subject, parts, e)))
+    });
+    answers.extend(fits.iter().zip(told).map(|(fit, answer)| Answer {
+        detail: fit.detail(),
+        ..answer
     }));
     sides::check(filed, &fits, printer, answers);
 }

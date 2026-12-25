@@ -92,18 +92,19 @@ Each has a test that replays it. Those marked open are ignored tests, and fail w
 
 | What | Size | Test |
 | --- | --- | --- |
-| A corner walks along a run of edges shorter than a speck, and takes the solid with it. Open | Grows with the run: 0.008 mm deep for 1,000 edges | `a_corner_stays_beside_a_run_of_short_edges` |
-| A result crosses itself along edges, and nothing but `verify` tells. Open | Less than a millionth of a millimeter deep in the one known case | `a_result_does_not_cross_itself_along_edges` |
+| A non-crossing result can still touch itself along a crease, which `FileMesh::new` refuses with `TouchingSurfaces` | Valid solid; refused when written to a file | `a_result_does_not_cross_itself_along_edges` |
 | A vanishing step thinner than a speck can leave a triangle carrying a neighbor face name. Open | Geometry is right; triangle lies 0.333 mm off its named face in the 3-box replay | `a_named_face_keeps_only_its_own_triangles` |
 | A stuck corner at an acute crease can let the second solid win a flush face. Open | Geometry is right; 0.158 mm² of a flush face takes the cutter's name | `the_first_solid_keeps_its_name_on_a_flush_face_beside_a_crease` |
 | Sheets under about two specks may count as nothing, and it can depend on the order | Up to 0.00004 mm thick | `sheets_under_two_specks_can_count_as_nothing_in_one_order` |
+
+Runs of edges shorter than a speck no longer walk a corner away in the tested replays (`a_corner_stays_beside_a_run_of_short_edges` and `Hostile::Fine` pass; edge merges and sliver swaps cap each surviving triangle's recorded drift at two specks across speck merges and in-plane slides, though triangles that collapse completely away drop their drift and `flatten` and `unfold` sit outside that cap).
 
 Steps that each reach less than a speck farther than the last are ignored one by one, and the error adds up. After 100 such steps up to
 0.0008 mm were measured. `steps_below_a_speck_add_up_to_a_few_thousandths_at_most` does the worst of them again.
 
 A speck is 0.00002 mm whatever the size of the part. A file in meters that was taken for millimeters, cut, and only then made 1,000 times larger
-has specks of 0.02 mm: round sides with points closer than that got flattened by up to 0.27 mm in `tests/units.rs`. Read with its unit, the same
-part is cut without that.
+has specks of 0.02 mm: round sides with points closer than that still flatten by about a speck (up to 0.021 mm in `tests/units.rs`), though the
+two-speck drift cap keeps runs of short edges from walking farther away. Read with its unit, the same part is cut without that.
 
 Measured once, and by no test here: cuts moved the surface of text, SVG drawings, repaired scans and hulls by at most 0.000023 mm, and by 0.00013 mm
 in a drawing with an arc of a thousandth of its unit.

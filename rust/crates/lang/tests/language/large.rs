@@ -253,9 +253,11 @@ fn many_requirements_take_no_longer_than_the_model_that_makes_them() {
         "//! An example
 
 fn build() -> Result<Design> {
-    let own = part(\"own\", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
-    let all = for i in 1..=60000 { volume_at_most(own, i * 1mm3)? }
-    design(parts: [own], requirements: for i in 0..59999 { all[i] })
+    let shape = box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
+    let own = part(\"own\", shape)?
+    let other = part(\"other\", shape)?
+    let all = for i in 1..=60000 { own.clearance(other, gap: 1mm, pulled: (i * 1mm, 0mm, 0mm))? }
+    design(parts: [own, other], fits: for i in 0..59999 { all[i] })
 }
 ",
     );

@@ -395,7 +395,7 @@ fn a_check_whose_time_is_over_gives_no_report_and_no_tip() {
     // what a caller keeps from inside is refused, and says nothing about a better way up
     let refused = inside.unwrap().unwrap_err();
     assert!(tips(&refused.report).is_empty(), "{}", refused.report);
-    let [only] = refused.report.answers.as_slice() else {
+    let [only] = &refused.report.answers[..] else {
         panic!("{}", refused.report);
     };
     assert_eq!(

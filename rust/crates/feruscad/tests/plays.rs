@@ -99,7 +99,7 @@ fn a_drawer_is_locked_by_its_pin_and_comes_out_without_it() {
         Some(mm(0.2)),
         "toward -x, until it meets pin",
     );
-    assert_eq!(found[0].id(), "play:drawer");
+    assert_eq!(found[0].id(), "play:drawer/-x/at-most");
     assert_eq!(found[0].limits, Some(Limits::AtMost(mm(0.5).into())));
     // the front of the pin is at 12 mm
     let place = found[0].place.unwrap();
@@ -134,7 +134,7 @@ fn a_drawer_is_locked_by_its_pin_and_comes_out_without_it() {
         Some(mm(0.2)),
         "toward -x, until pin meets case",
     );
-    assert_eq!(found[5].id(), "play:drawer+pin");
+    assert_eq!(found[5].id(), "play:drawer+pin/-x/at-most");
 }
 
 #[test]
