@@ -1,0 +1,32 @@
+# a workspace of its own, so that no other build of the project ever needs it
+[workspace]
+
+[package]
+name = "bloodcad-proofs-units"
+description = "Looks for faults in the arithmetic with units, in the types of Rust and in the language"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+bloodcad = { path = "../../../crates/bloodcad" }
+bloodcad-lang = { path = "../../../crates/lang" }
+clap = { version = "4.6", features = ["derive"] }
+color-eyre = { version = "0.6", default-features = false }
+mimalloc = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+bloodcad-units = { path = "../../../crates/units" }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+# as in the workspace of the product
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package.bloodcad-lang]
+opt-level = 0

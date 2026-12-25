@@ -1,0 +1,59 @@
+//! A track for 16 mm marbles that drops and leans into its bend, in two pieces on four posts
+
+/// How high the middle of the groove starts
+input high: Length = 60mm in 55mm..=80mm
+
+/// The straight part before the bend and the one after it
+let bank = 150mm
+/// The radius of the bend, seen from above
+let round = 100mm
+/// The whole way, seen from above
+let bow = round * 90deg.radians()
+let whole = 2 * bank + bow
+
+fn build() -> Result<Design> {
+    // both ends go on for 2 mm and are cut off upright
+    let bend = wire_through(for i in 0..=90 { on_track(bank + bow * i / 90) })?
+    let before = wire([(-2mm, 0mm, high + 0.12mm), bend.start()])?
+    let last = on_track(whole)
+    let after = wire([bend.end(), (last.x, last.y + 2mm, last.z - 0.12mm)])?
+    let way = joined_wires([before, bend, after])?
+
+    let groove = circle(radius: 9mm)?.join(rectangle(width: 18mm, height: 9mm, at: (0mm, 4.5mm))?)?
+    let channel = rectangle(width: 36mm, height: 16mm, at: (0mm, -4mm))?.cut(groove)?
+    // it leans over the first 30 degrees of the bend, and comes back over the last 30
+    let stops = for (s, lean) in [(-2mm, 0deg), (bank, 0deg), (bank + bow / 3, -18deg), (bank + bow * 2 / 3, -18deg), (bank + bow, 0deg), (whole + 2mm, 0deg)] {
+        twist_at((s + 2mm) / (whole + 4mm), lean)
+    }
+    let track = channel.sweep(way, frame: .Upright(Z), twist: .EvenStops(stops))?
+    let track = track.cut(box(width: 5mm, depth: 60mm, height: 80mm, center: (-2.5mm, 0mm, high + 10mm))?)?
+    let track = track.cut(box(width: 60mm, depth: 5mm, height: 80mm, center: (250mm, 252.5mm, 40mm))?)?
+    let track = for s in [40mm, 190mm, 267mm, 417mm] with all = track {
+        let at = on_track(s)
+        let foot = cylinder(radius: 20mm, height: 4mm, at: (at.x, at.y, 0mm))?
+        let post = circle(radius: 7mm)?.extrude_to(track, into: 0.5mm, on: plane(at: (at.x, at.y, 4mm), facing: Z)?)?
+        all.join(foot)?.join(post)?
+    }
+
+    let middle = on_track(whole / 2)
+    let halves = track.halved(plane(at: middle, facing: direction((1mm, 1mm, 0mm))?)?)?
+    // the holes lie in the leaning cut of the channel, whose left side is lower
+    let holes = for side in [-13mm, 13mm] {
+        let left = (side * cos(18deg) - 4mm * sin(18deg)) * sin(45deg)
+        (middle.x - left, middle.y + left, middle.z - 4mm * cos(18deg) - side * sin(18deg))
+    }
+    let upper = for at in holes with all = halves.back.ok_or("the upper piece is missing")? { all.drill(at: at, way: direction((-1mm, -1mm, 0mm))?, radius: 2.6mm, depth: 8.2mm)? }
+    let lower = for at in holes with all = halves.front.ok_or("the lower piece is missing")? { all.drill(at: at, way: direction((1mm, 1mm, 0mm))?, radius: 2.6mm, depth: 8.2mm)? }
+    design(parts: [
+        part("upper", upper, supports: .Everywhere, most_overhang: 20000mm2)?,
+        part("lower", lower, supports: .Everywhere, most_overhang: 20000mm2)?,
+        part("pin", cylinder(radius: 2.5mm, height: 16mm, at: (0mm, -60mm, 0mm))?)?,
+    ])
+}
+
+/// The middle of the groove, so far along the track as seen from above
+fn on_track(s: Length) -> Point3 {
+    let turned = 90deg * clamp((s - bank) / bow, 0, 1)
+    let after = max(s - bank - bow, 0mm)
+    (min(s, bank) + round * sin(turned), round * (1 - cos(turned)) + after, high - 0.06 * s)
+}

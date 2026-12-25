@@ -1,6 +1,7 @@
 //! Every check, on parts whose numbers are known by hand
 
 mod balance;
+mod bodies;
 mod file;
 mod fits;
 mod foot;
@@ -8,6 +9,7 @@ mod gaps;
 mod layout;
 mod part;
 mod reach;
+mod relief;
 mod tip;
 mod width;
 

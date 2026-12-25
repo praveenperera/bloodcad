@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::{env, fs, thread};
+use std::sync::Mutex;
+use std::{env, fs, iter, thread};
 
 use bloodcad_check::{Limits, Point, read_file};
 use bloodcad_compare::{
@@ -83,7 +84,7 @@ const TOP: usize = 5;
 const BACK: usize = 4;
 
 /// None of the exact numbers comes from the engine
-fn listed() -> [Listed; 5] {
+fn listed() -> [Listed; 6] {
     // the tongue ends at 76 degrees. It is the inner 1.1 mm of a wall of 2.4 mm, whose outer radius
     // grows from 26 mm at 42 degrees to 34 mm at 138 degrees, around a middle that is 330 mm from
     // the axle
@@ -144,6 +145,14 @@ fn listed() -> [Listed; 5] {
                     },
                 },
             ],
+        },
+        // the flange is 4 mm thick, from x = 45 to 49. Without a disk of 0.01 mm and 1665 mm2 the
+        // middle lies here
+        Listed {
+            case: "hose-elbow",
+            reason: "the reference lets the flange start 0.01 mm earlier than the request says, so that it meets the pipe",
+            facts: (26, "Dec 24, 2026"),
+            values: one("part", ExactValue::Center([20.4609, 0.0, 25.6423])),
         },
         // the distance to the nearest point of the half ellipses that the request gives for each
         // place along the spine, found by a search on that formula alone
@@ -313,6 +322,36 @@ fn compared(mut frozen: Frozen, placed: &Path, is_here: impl Fn(&str) -> bool) -
         }
     }
     all
+}
+
+/// One run of the command
+type Run<'a> = Box<dyn FnOnce() + Send + 'a>;
+
+/// Does all runs, only as many at once as there are processors. Each has a limit on its time, and with all of them side by side a slow
+/// machine would give each one too little of it
+fn in_turn(runs: Vec<Run<'_>>) {
+    let at_once = thread::available_parallelism().map_or(1, usize::from);
+    let count = runs.len();
+    let waiting = Mutex::new(runs);
+    let next = || waiting.lock().expect("the runs").pop();
+    let good: usize = thread::scope(|scope| {
+        let workers: Vec<_> = (0..at_once)
+            .map(|_| {
+                scope.spawn(|| {
+                    // a failed run is told by its panic, and the others go on
+                    iter::from_fn(next)
+                        .map(|run| thread::scope(|own| own.spawn(run).join().is_ok()))
+                        .filter(|good| *good)
+                        .count()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|own| own.join().expect("a worker"))
+            .sum()
+    });
+    assert_eq!(good, count, "runs that ended well");
 }
 
 /// Runs the command on a model, which must end well
@@ -624,15 +663,18 @@ fn the_ladder_agrees_with_the_reference() {
         let name = path.file_stem().expect("a name").to_string_lossy();
         models.push((name.into_owned(), path.clone()));
     }
-    assert!(models.len() >= 39, "{models:?}");
+    assert!(models.len() >= 47, "{models:?}");
 
     let out = TempDir::new().expect("a folder");
-    thread::scope(|scope| {
-        for (name, path) in &models {
-            scope.spawn(|| check(path, name));
-            scope.spawn(|| export(path, name, out.path()));
-        }
+    let out_path = out.path();
+    let runs = models.iter().flat_map(|(name, path)| {
+        let (first, second) = (
+            move || check(path, name),
+            move || export(path, name, out_path),
+        );
+        [Box::new(first) as Run<'_>, Box::new(second)]
     });
+    in_turn(runs.collect());
 
     let frozen = Frozen::read(&rust.join("reference/ladder.json")).expect("the frozen results");
     let is_here = |id: &str| models.iter().any(|(name, _)| name == id);

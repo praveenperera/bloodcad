@@ -169,8 +169,8 @@ impl ProgramInput {
                     let (low, high) = ends();
                     return Err(outside(low, high));
                 }
-                // a bare zero has the dimension of the input
-                let same = Quantity::new(quantity.value, *dimension).to_string();
+                // a bare zero has the dimension of the input, and a zero has no sign
+                let same = Quantity::new(value.get(), *dimension).to_string();
                 Ok((Kind::any(Code::constant(value)), same))
             }
             InputKind::Whole(low, high) => {
@@ -439,37 +439,39 @@ impl Checker<'_> {
             own.constant = Some("the declaration of an input");
             own.value_of(expr, ty, "the input")
         });
-        let code = framed(code.ok_or(Told)?, body.places);
-        Ok(match (ty, Real::known(code.clone())) {
-            (Type::Quantity(dimension), Some(real)) => {
-                let dimension = *dimension;
-                // the scale of a unit skips some values, and an end that no text says would refuse the text that stands for it
-                Kind::any(real.map(move |value| {
-                    let written = Quantity::new(value.get(), dimension).to_string();
-                    let same = Quantity::parse(&written).ok();
-                    same.and_then(|same| Real::finite(same.value))
-                        .unwrap_or(value)
-                }))
-            }
-            _ => code,
-        })
+        Ok(framed(code.ok_or(Told)?, body.places))
     }
 
     fn computed<K: Kind>(&mut self, code: AnyCode, span: Span) -> Result<K, Told> {
         let code = K::known(code).ok_or(Told)?;
         let mut value = None;
+        let mut machine = Machine::new(DECLARATION, &Places::default(), None);
         let kept = Budget::new()
             .time(DECLARATION.time)
             .triangles(DECLARATION.triangles)
             .run(|| {
-                value = Some(code.run(&mut Machine::new(DECLARATION, &Places::default(), None)));
+                value = Some(code.run(&mut machine));
                 Ok(())
             });
+        for warning in machine.unanswered() {
+            let _ = self.tell(warning);
+        }
+        // the caller reads the declarations before any run, so nobody would see the line
+        if let Some((place, _)) = machine.into_log().first() {
+            let problem = Diagnostic::new(
+                ErrorCode::BadInput,
+                *place,
+                "`dbg` prints nothing for the default or the range of an input",
+            );
+            return Err(
+                self.tell(problem.hint("leave out `dbg` here, and print the input in `build`"))
+            );
+        }
         let refused = |reason: String| Diagnostic::new(ErrorCode::BadInput, span, reason);
         match (value, kept) {
             (Some(Err(stop)), _) => Err(self.tell(match *stop {
                 Stop::Halt(problem) => problem,
-                Stop::Fail(raised) => refused(raised.cause.to_string()),
+                Stop::Fail(raised) => refused(raised.cause().to_string()),
             })),
             (_, Err(fault)) => Err(self.tell(refused(fault.to_string()))),
             (Some(Ok(value)), Ok(())) => Ok(value),

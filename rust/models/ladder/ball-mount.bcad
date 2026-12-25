@@ -1,0 +1,48 @@
+//! A mount for a small camera: a ball on a stem that tilts in a cup, and a ring that clamps it
+
+/// How far the stem reaches above the middle of the ball
+input stem: Length = 30mm in 20mm..=60mm
+
+/// The middle of the ball
+let middle = (0mm, 0mm, 30mm)
+let post = 13.8mm
+let bore = 15.3mm
+
+fn build() -> Result<Design> {
+    let foot = cylinder(radius: 25mm, height: 6mm, at: (0mm, 0mm, 0mm))?
+    let holes = for i in 0..3 { cylinder(radius: 2.25mm, height: 8mm, at: (20mm, 0mm, -1mm))?.moved(turn(120deg * i, around: Z))? }
+    let base = foot.join(cylinder(radius: post, height: 30mm, at: (0mm, 0mm, 0mm))?)?.join(ridge(post, inward: false)?)?
+    let base = base.cut(sphere(radius: 10.2mm, center: middle)?)?.cut_all(holes)?
+
+    let ball = sphere(radius: 10mm, center: middle)?.join(cylinder(radius: 4mm, height: stem, at: middle)?)?
+
+    // the room in the ring, from the side: it follows a ball of 10.3 mm between 1 mm and 6 mm above the middle
+    let room = path(from: (0mm, 16mm))?
+        .line((bore, 16mm))?
+        .line((bore, 31mm))?
+        .line(around_ball(1mm))?
+        .arc(through: around_ball(3.5mm), to: around_ball(6mm))?
+        .line((around_ball(6mm).x, 39mm))?
+        .line((0mm, 39mm))?
+        .close()?
+        .revolve(around: Z, on: FRONT)?
+    let ring = cylinder(radius: 20mm, height: 21mm, at: (0mm, 0mm, 17mm))?.cut(room)?
+    // half a turn away from the ridge of the post, so that the gap is the same on both sides
+    let ring = ring.join(ridge(bore, inward: true)?.moved(turn(180deg, around: Z))?)?
+
+    let base = part("base", base)?
+    let ball = part("ball", ball, print: turn(180deg, around: X), supports: .Everywhere)?
+    let ring = part("ring", ring, print: turn(180deg, around: X))?
+    design(
+        parts: [base, ball, ring],
+        fits: [clearance(base, ball, gap: 0.2mm)?, clearance(base, ring, gap: 0.29mm)?, clearance(ball, ring, gap: 0.3mm)?],
+    )
+}
+
+/// The place beside the ball that lies `up` above its middle, as the distance from the axis and the height
+fn around_ball(up: Length) -> Point2 { ((10.3mm.squared() - up.squared()).sqrt(), 30mm + up) }
+
+/// Three turns, 1.2 mm tall, 2 mm wide at the wall and 0.6 mm at the crest
+fn ridge(wall: Length, inward: Bool) -> Result<Solid> {
+    thread_ridge(radius: wall, pitch: 3mm, height: 9mm, depth: 1.2mm, half_width: 1mm, crest: 0.3mm, inward: inward)?.moved((0mm, 0mm, 19mm))
+}

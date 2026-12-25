@@ -530,3 +530,34 @@ fn a_head_goes_along_a_round_wall_that_falls_away_below_it() {
         assert_eq!(moved.euler(), part.euler());
     }
 }
+
+#[test]
+fn a_blind_hole_moves_down_as_far_as_there_is_material() {
+    let block = cube([60.0, 40.0, 20.0], [0.0; 3]);
+    let down = |s: &Solid, by: f64| s.move_feature(&only_holes(s)[0], v3(0.0, 0.0, -by));
+    let part = drilled(
+        &block,
+        v3(30.0, 20.0, 20.0),
+        3.0,
+        Some(9.0),
+        DrillHead::Plain,
+    );
+    let deep = down(&part, 10.5).unwrap();
+    let FeatureKind::Hole { depth, .. } = only_holes(&deep)[0].kind() else {
+        panic!("no hole");
+    };
+    assert_near(depth, 19.5, 1e-9);
+    // it would come out of the lower face, or end in a hollow on its way
+    let hollow = cube([10.0, 10.0, 4.0], [25.0, 15.0, 3.0]);
+    let hollowed = without(&part, &hollow);
+    for (name, made, height) in [
+        ("through the plate", down(&part, 13.0), 0.0..=0.0),
+        ("into a hollow", down(&hollowed, 6.0), 5.0..=7.0),
+    ] {
+        let Err(EditError::RunsInto(p)) = made else {
+            panic!("{name}: {made:?}");
+        };
+        let far = (p - v3(30.0, 20.0, p.z)).len();
+        assert!(far < 3.001 && height.contains(&p.z), "{name}: {p:?}");
+    }
+}

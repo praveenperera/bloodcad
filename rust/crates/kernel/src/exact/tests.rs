@@ -205,3 +205,13 @@ fn no_corner_has_a_number_that_the_answers_are_not_proven_for() {
         (v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0))
     );
 }
+
+#[test]
+fn what_rounding_leaves_of_a_sum_is_kept() {
+    // rounding makes this 0.1 + 0.2 - 0.3 twice as large
+    assert_eq!(0.1 + 0.2 - 0.3, 5.551_115_123_125_783e-17);
+    let left = Expansion::between(0.1, -0.2).minus(&Expansion::between(0.3, 0.0));
+    assert_eq!(left.sign(), Sign::Plus);
+    // the floats are 0.1 + 5.55112e-18, 0.2 + 1.11022e-17 and 0.3 - 1.11022e-17
+    assert_eq!(left.rounded(), 2.775_557_561_562_891_4e-17);
+}
