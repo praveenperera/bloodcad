@@ -8,6 +8,17 @@ fn brief(x: f64) -> String {
     format!("{}", (x * 100.0).round() / 100.0 + 0.0)
 }
 
+/// How many candidates stayed after a rule that none passed, when more than one did
+fn closest_kept(among: usize, kept: usize) -> String {
+    if kept <= 1 {
+        String::new()
+    } else if kept == among && kept > 2 {
+        format!("; all {kept} come closest")
+    } else {
+        format!("; {kept} come closest")
+    }
+}
+
 impl PrintDirections {
     /// Says in words why the first direction won, with the numbers that decided it
     ///
@@ -28,12 +39,18 @@ impl PrintDirections {
                 brief(up.z)
             ),
         }];
+        let steps = self.steps();
         let mut left = count;
-        for step in self.steps() {
+        for (i, &step) in steps.iter().enumerate() {
+            let kept = if step.left == 0 {
+                steps.get(i + 1).map_or(0, |next| next.among)
+            } else {
+                step.left
+            };
             if step.left < step.among {
-                out.push(best.told(*step, out.len() == 1));
+                out.push(best.told(step, kept, out.len() == 1));
             }
-            left = step.left;
+            left = kept;
         }
         if out.len() == 1 {
             out.push(if count == 1 {
@@ -54,7 +71,7 @@ impl PrintDirections {
 
 impl PrintDirection {
     /// A step that ruled something out, with the number of this direction that it went by
-    fn told(&self, step: DirectionStep, is_first: bool) -> String {
+    fn told(&self, step: DirectionStep, kept: usize, is_first: bool) -> String {
         let DirectionStep { rule, among, left } = step;
         let is_one = left == 1;
         let word = |one, several| if is_one { one } else { several };
@@ -68,17 +85,23 @@ impl PrintDirection {
                 format!("None of the {among} directions fits the printer.")
             }
             DirectionTest::Fits => format!("{who} {} the printer.", word("fits", "fit")),
-            DirectionTest::Stands if left == 0 => format!(
-                "None of them stands safely, and this one falls over when it leans by {} degrees.",
-                brief(self.lean.max(0.0))
-            ),
+            DirectionTest::Stands if left == 0 => {
+                let closest = closest_kept(among, kept);
+                format!(
+                    "None of them stands safely{closest}, and this one falls over when it leans by {} degrees.",
+                    brief(self.lean.max(0.0))
+                )
+            }
             DirectionTest::Stands => {
                 format!("{who} {} without falling over.", word("stands", "stand"))
             }
-            DirectionTest::HoldsOn if left == 0 => format!(
-                "None of them has much contact with the bed, and this one has {} mm2.",
-                brief(self.contact)
-            ),
+            DirectionTest::HoldsOn if left == 0 => {
+                let closest = closest_kept(among, kept);
+                format!(
+                    "None of them has much contact with the bed{closest}, and this one has {} mm2.",
+                    brief(self.contact)
+                )
+            }
             DirectionTest::HoldsOn => {
                 format!("{who} {} enough contact with the bed.", word("has", "have"))
             }

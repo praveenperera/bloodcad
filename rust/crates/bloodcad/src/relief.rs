@@ -1,7 +1,8 @@
 //! A narrower first layer, since a printer squeezes it wider than the rest
 
 use bloodcad_kernel::{
-    BoxPosition, CornerJoin, Direction, Drawing, Plane, ShapeError, Solid, Tolerance, block, v3,
+    BoxPosition, CornerJoin, Direction, Drawing, ON_BED, Plane, ShapeError, Solid, Tolerance,
+    block, v3,
 };
 use bloodcad_units::Length;
 
@@ -41,6 +42,9 @@ const LEAST_LEFT: f64 = 0.001;
 
 /// Two areas are the same up to this share, as rounding leaves less
 const SAME_AREA: f64 = 1e-6;
+
+/// A wall counts as vertical when its normal tilts from level by at most this share
+const VERTICAL: f64 = 1e-6;
 
 /// Refuses a width that no first layer needs
 pub(crate) fn check_relief(relief: Relief) -> Result<()> {
@@ -87,24 +91,24 @@ impl Step {
     /// step narrower. A slicer cuts a layer through its middle, so the outline there counts, and a
     /// part with bevels or a round bottom loses no more than one with upright walls
     pub(crate) fn tool(self, lying: &Solid) -> Result<Solid> {
-        let (_, kept) = self.outlines(lying)?;
+        let (_, _, kept) = self.outlines(lying)?;
         self.around(lying, kept)
     }
 
     /// The contact in mm² that is left of a part which lies on z = 0 and touches the bed with
     /// `contact`. Fails where [`tool`](Self::tool) does
     pub(crate) fn contact_left(self, lying: &Solid, contact: f64) -> Result<f64> {
-        let (outline, kept) = self.outlines(lying)?;
+        let (outline, z, kept) = self.outlines(lying)?;
         // over upright walls the outline is the contact, and a cut would take most of the time
-        if (outline.area() - contact).abs() <= SAME_AREA * contact {
+        if is_upright_to(lying, z) && (outline.area() - contact).abs() <= SAME_AREA * contact {
             return Ok(kept.area());
         }
         let left = lying.cut(&self.around(lying, kept)?).step("relief")?;
         Ok(left.bed_contact())
     }
 
-    /// The outline of the first layer, and what the relief keeps of it
-    fn outlines(self, lying: &Solid) -> Result<(Drawing, Drawing)> {
+    /// The outline of the first layer, the height where it was taken, and what the relief keeps
+    fn outlines(self, lying: &Solid) -> Result<(Drawing, f64, Drawing)> {
         let step = "relief";
         let around = lying.bounds();
         if around.high.z <= self.height {
@@ -115,9 +119,9 @@ impl Step {
                 .measured(Length::mm(around.high.z), Length::mm(self.height))
                 .hint("leave out the relief"));
         }
-        let outline = self.outline(lying)?;
+        let (outline, z) = self.outline(lying)?;
         let kept = self.narrowed(&outline)?;
-        Ok((outline, kept))
+        Ok((outline, z, kept))
     }
 
     /// Everything in the first layer around what it keeps
@@ -137,11 +141,11 @@ impl Step {
         slab.and_then(|slab| slab.cut(&kept?)).step(step)
     }
 
-    /// What a slicer prints as the first layer
-    fn outline(self, lying: &Solid) -> Result<Drawing> {
-        let at = |z: f64| -> std::result::Result<Option<Drawing>, ShapeError> {
+    /// What a slicer prints as the first layer, and the height where it was taken
+    fn outline(self, lying: &Solid) -> Result<(Drawing, f64)> {
+        let at = |z: f64| -> std::result::Result<Option<(Drawing, f64)>, ShapeError> {
             let sheet = lying.section(level(z)?)?;
-            Ok(sheet.map(|s| s.drawing().clone()))
+            Ok(sheet.map(|s| (s.drawing().clone(), z)))
         };
         let middle = self.height / 2.0;
         // outlines can touch at one height alone, so another one close by stands for it
@@ -182,6 +186,39 @@ impl Step {
             && kept.loops().count() == outline.loops().count();
         if is_same { Ok(kept) } else { Err(too_narrow()) }
     }
+}
+
+/// Whether the cross section at `height` has the same 2D footprint as the bed contact at z = 0
+///
+/// True only when every triangle reaching `z <= height` is either a flat downward face on the bed
+/// or a vertical wall, so no step, overhang or slant can shift or replace the footprint below
+/// `height`
+fn is_upright_to(lying: &Solid, height: f64) -> bool {
+    if height <= 2.0 * ON_BED {
+        return false;
+    }
+    let above = height + ON_BED;
+    let mut has_bed = false;
+    for t in lying.triangles() {
+        let corners = lying.triangle(t);
+        if corners.iter().all(|p| p.z > above) {
+            continue;
+        }
+        let n = lying.normal(t);
+        let len = n.len();
+        if len <= 1e-12 {
+            return false;
+        }
+        if corners.iter().all(|p| p.z.abs() <= ON_BED) {
+            if -n.z < (1.0 - VERTICAL) * len {
+                return false;
+            }
+            has_bed = true;
+        } else if n.z.abs() > VERTICAL * len {
+            return false;
+        }
+    }
+    has_bed
 }
 
 /// The plane at a height above the bed, in which a drawing has the x and y of the bed

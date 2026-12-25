@@ -79,7 +79,7 @@ impl DirectionOptions {
             least_contact: within(
                 "`least_contact`",
                 least_contact.in_mm2(),
-                REACH,
+                REACH * REACH,
                 least_contact.to_string(),
             )?,
             least_lean: within(

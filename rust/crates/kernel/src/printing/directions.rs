@@ -94,7 +94,7 @@ impl Default for DirectionRules {
 impl DirectionRules {
     fn check(&self) -> Result<(), InspectError> {
         let is_good = (0.0..=90.0).contains(&self.least_lean)
-            && (0.0..=REACH).contains(&self.least_contact)
+            && (0.0..=REACH * REACH).contains(&self.least_contact)
             && (0.0..=REACH).contains(&self.margin);
         if is_good {
             Ok(())

@@ -291,7 +291,8 @@ mod tests {
     use std::time::Duration;
 
     use bloodcad_kernel::{
-        BoxPosition, Budget as KernelBudget, RingOptions, Tolerance, block as kernel_block, sphere,
+        BoxPosition, Budget as KernelBudget, Loop, Profile, RingOptions, Tolerance,
+        block as kernel_block, extrude, sphere,
     };
     use bloodcad_units::Length;
 
@@ -377,5 +378,70 @@ mod tests {
             "{text}"
         );
         assert!(text.contains(&format!("its {count} triangles")), "{text}");
+    }
+
+    #[test]
+    fn contact_left_matches_real_relief_cut_on_stepped_and_sheared_parts() {
+        // disjoint bed foot on z in [0, 0.05] and equal-area leg crossing z = 0.1, bridged below
+        let corner_box = |x: f64, y: f64, z: f64, w: f64, d: f64, h: f64| {
+            kernel_block(v3(w, d, h), BoxPosition::Corner(v3(x, y, z))).unwrap()
+        };
+        let stepped = corner_box(0.0, 0.0, 0.0, 5.0, 5.0, 0.05)
+            .union(&corner_box(4.5, 0.0, 0.02, 6.0, 5.0, 0.03))
+            .unwrap()
+            .union(&corner_box(10.0, 0.0, 0.02, 5.0, 5.0, 9.98))
+            .unwrap();
+        let step_a = Relief::By(Length::mm(0.15))
+            .step(&Printer::unmeasured())
+            .unwrap();
+        let exact_a = stepped
+            .cut(&step_a.tool(&stepped).unwrap())
+            .unwrap()
+            .bed_contact();
+        let got_a = step_a
+            .contact_left(&stepped, stepped.bed_contact())
+            .unwrap();
+        assert!(exact_a < 1e-6, "real cut leaves no bed contact: {exact_a}");
+        assert!(
+            (got_a - exact_a).abs() < 1e-6,
+            "stepped contact_left {got_a} != exact {exact_a}"
+        );
+
+        // 1.0 x 12.0 mm rib sheared 60 degrees from vertical along +X
+        let shift = 0.2 * 3.0_f64.sqrt();
+        let rib_profile = Loop::polygon(&[
+            v2(0.0, 0.0),
+            v2(1.0, 0.0),
+            v2(1.0 + shift, 0.2),
+            v2(0.7, 0.55),
+            v2(0.5, 0.7),
+            v2(0.15, 0.45),
+            v2(shift, 0.2),
+        ])
+        .unwrap();
+        let sheared = extrude(
+            &Profile::new(rib_profile).unwrap(),
+            12.0,
+            Tolerance::STANDARD,
+        )
+        .unwrap()
+        .moved(Affine::turn_x(90.0))
+        .unwrap();
+        let step_b = Relief::By(Length::mm(0.05))
+            .step(&Printer::unmeasured())
+            .unwrap();
+        let exact_b = sheared
+            .cut(&step_b.tool(&sheared).unwrap())
+            .unwrap()
+            .bed_contact();
+        let got_b = step_b
+            .contact_left(&sheared, sheared.bed_contact())
+            .unwrap();
+        let expected = (1.0 - 0.05 - 0.1 * 3.0_f64.sqrt()) * 11.9;
+        assert!((exact_b - expected).abs() < 1e-4, "{exact_b} vs {expected}");
+        assert!(
+            (got_b - exact_b).abs() < 1e-6,
+            "sheared contact_left {got_b} != exact {exact_b}"
+        );
     }
 }

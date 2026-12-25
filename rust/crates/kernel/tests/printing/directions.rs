@@ -8,7 +8,7 @@ use bloodcad_kernel::trig::{acos, atan2, sin_cos_degrees};
 use bloodcad_kernel::{
     Affine, BedFit, BetterDirection, Budget, Direction, DirectionGain, DirectionRules,
     DirectionTest, InspectErrorKind, Limit, Mesh, ORIGIN, PrintDirection, PrintDirections,
-    PrintGoal, PrintRoom, RingOptions, RoundOptions, ShapeErrorKind, Solid, Tolerance, V3,
+    PrintGoal, PrintRoom, REACH, RingOptions, RoundOptions, ShapeErrorKind, Solid, Tolerance, V3,
     cylinder, sphere, v2, v3,
 };
 
@@ -841,4 +841,72 @@ fn a_better_direction_that_nobody_knows_is_never_none() {
         inside.unwrap().unwrap_err().kind,
         InspectErrorKind::Shape(ShapeErrorKind::OverBudget(Limit::Time))
     );
+}
+
+#[test]
+fn large_beds_allow_least_contact_up_to_reach_squared() {
+    let rules = DirectionRules {
+        room: PrintRoom::new(2_000.0, 2_000.0, 2_000.0).unwrap(),
+        least_contact: 2_000_000.0,
+        ..DirectionRules::default()
+    };
+    let slab = boxed(1_500.0, 1_500.0, 100.0);
+    let d = by(&slab, &rules);
+    assert!(d.best().is_present);
+    assert_near(d.best().contact, 2_250_000.0, 1e-6);
+    assert_eq!(
+        (d.steps()[2].rule, d.steps()[2].left),
+        (DirectionTest::HoldsOn, 2)
+    );
+
+    let too_large = DirectionRules {
+        least_contact: REACH * REACH * 2.0,
+        ..rules
+    };
+    let refused = slab.print_directions(&too_large).unwrap_err();
+    assert_eq!(refused.kind, InspectErrorKind::BadNumber);
+}
+
+#[test]
+fn why_introduces_tied_closest_survivors_when_none_passes() {
+    // 6 directions, all fit; none stands at least_lean 80 deg, and 2 tie as closest (~63.4 deg)
+    let block = boxed(30.0, 20.0, 10.0);
+    let steep = DirectionRules {
+        least_lean: 80.0,
+        ..DirectionRules::default()
+    };
+    let d_stands = by(&block, &steep);
+    assert_eq!(
+        (d_stands.steps()[1].rule, d_stands.steps()[1].left),
+        (DirectionTest::Stands, 0)
+    );
+    assert_eq!(d_stands.steps()[2].among, 2);
+    let why_stands = d_stands.why();
+    let closest = why_stands
+        .find("2 come closest")
+        .unwrap_or_else(|| panic!("missing survivor count in: {why_stands}"));
+    let of_these = why_stands
+        .find("Of these 2")
+        .unwrap_or_else(|| panic!("missing follow-up in: {why_stands}"));
+    assert!(closest < of_these, "{why_stands}");
+
+    // 6 directions, all fit and stand; none meets least_contact 1000, and 2 tie as closest (600)
+    let needy = DirectionRules {
+        least_contact: 1_000.0,
+        ..DirectionRules::default()
+    };
+    let d_holds = by(&block, &needy);
+    assert_eq!(
+        (d_holds.steps()[2].rule, d_holds.steps()[2].left),
+        (DirectionTest::HoldsOn, 0)
+    );
+    assert_eq!(d_holds.steps()[3].among, 2);
+    let why_holds = d_holds.why();
+    let closest = why_holds
+        .find("2 come closest")
+        .unwrap_or_else(|| panic!("missing survivor count in: {why_holds}"));
+    let of_these = why_holds
+        .find("Of these 2")
+        .unwrap_or_else(|| panic!("missing follow-up in: {why_holds}"));
+    assert!(closest < of_these, "{why_holds}");
 }

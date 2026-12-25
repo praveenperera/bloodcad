@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use bloodcad::{
-    Angle, Axis, Budget, Design, Direction, Exceptions, FaultCode, Loop, Move, Note, Part, Point2,
-    Point3, Printer, Relief, Report, Solid, Subject, Verdict, degrees, mm,
+    Angle, Area, Axis, Budget, Design, Direction, Exceptions, FaultCode, Loop, Move, Note, Part,
+    Point2, Point3, Printer, Relief, Report, Solid, Subject, Verdict, degrees, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -402,4 +402,60 @@ fn a_check_whose_time_is_over_gives_no_report_and_no_tip() {
         (only.subject, only.verdict),
         (Subject::Bodies, Verdict::NotClear)
     );
+}
+
+#[test]
+fn a_tip_with_relief_never_recommends_a_stepped_or_sheared_way_that_fails_contact() {
+    let printer = Printer::unmeasured();
+
+    // stepped bottom: two 2.5x5 feet at z in [0, 0.05] straddling the center (25 mm2 total),
+    // bridged at z in [0.02, 0.05] to a 5x5 column at z in [0.02, 3.5] (25 mm2 at z = 0.1), with a
+    // 2x2 cap on top. Upside down it has 4 mm2 (< 20 mm2); flipped onto the stepped bottom it
+    // stands solidly, yet relief cuts away the feet and leaves 0 mm2
+    let stepped = Solid::join_all(&[
+        block([2.5, 5.0, 0.05], [-10.0, -2.5, 0.0]),
+        block([2.5, 5.0, 0.05], [7.5, -2.5, 0.0]),
+        block([16.0, 5.0, 0.03], [-8.0, -2.5, 0.02]),
+        block([5.0, 5.0, 3.48], [-2.5, -2.5, 0.02]),
+        block([2.0, 2.0, 0.6], [-1.0, -1.0, 3.4]),
+    ])
+    .unwrap();
+    // without relief the stepped bottom has 25 mm2 and stands, so the tip recommends flipping
+    let without_relief = part(&stepped)
+        .with_print(turn(degrees(180.0), Direction::X))
+        .unwrap()
+        .with_least_contact(Area::mm2(20.0))
+        .unwrap();
+    assert!(told(&printer, without_relief.clone()).is_some());
+    // with relief, the stepped bottom leaves 0 mm2 and must not be recommended
+    let stepped_part = without_relief.with_relief(Relief::By(mm(0.15))).unwrap();
+    assert_eq!(told(&printer, stepped_part), None);
+
+    // 1.0 x 12.0 mm rib sheared 60 degrees along +X: raw contact is 12 mm2, outline area is 12 mm2,
+    // kept area is 10.71 mm2 (> 10 mm2), but real relief cut leaves 9.24 mm2 (< 10 mm2)
+    let shift = 0.2 * 3.0_f64.sqrt();
+    let corners = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0 + shift, 0.2),
+        (0.7, 0.55),
+        (0.5, 0.7),
+        (0.15, 0.45),
+        (shift, 0.2),
+    ]
+    .map(|(x, y)| Point2::new(mm(x), mm(y)));
+    let sheared = Loop::polygon(&corners)
+        .unwrap()
+        .extrude(mm(12.0))
+        .unwrap()
+        .moved(turn(degrees(90.0), Direction::X))
+        .unwrap();
+    let sheared_without_relief = part(&sheared)
+        .with_print(turn(degrees(180.0), Direction::X))
+        .unwrap();
+    assert!(told(&printer, sheared_without_relief.clone()).is_some());
+    let sheared_part = sheared_without_relief
+        .with_relief(Relief::By(mm(0.05)))
+        .unwrap();
+    assert_eq!(told(&printer, sheared_part), None);
 }

@@ -185,3 +185,29 @@ fn a_search_without_time_has_no_answer() {
     assert_eq!(late.unwrap_err().code, FaultCode::OverBudget);
     assert_eq!(inside, Some(true));
 }
+
+#[test]
+fn large_beds_allow_large_least_contact() {
+    let huge = Printer::unmeasured()
+        .with_bed(Bed {
+            width: mm(2000.0),
+            depth: mm(2000.0),
+            height: mm(2000.0),
+        })
+        .unwrap();
+    let slab = Solid::block(mm(1500.0), mm(1500.0), mm(100.0), at(0.0, 0.0, 50.0)).unwrap();
+    let options = DirectionOptions {
+        least_contact: Area::mm2(2_000_000.0),
+        ..DirectionOptions::default()
+    };
+    let ways = slab.print_directions(&huge, &options).unwrap();
+    assert!(near(ways.best().contact.in_mm2(), 2_250_000.0));
+    assert!(ways.best().is_present);
+
+    let too_large = DirectionOptions {
+        least_contact: Area::mm2(2e12),
+        ..DirectionOptions::default()
+    };
+    let refused = slab.print_directions(&huge, &too_large).unwrap_err();
+    assert_eq!(refused.code, FaultCode::OutOfRange);
+}
