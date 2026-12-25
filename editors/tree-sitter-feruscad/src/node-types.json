@@ -1254,6 +1254,14 @@
             "named": true
           },
           {
+            "type": "record_expression",
+            "named": true
+          },
+          {
+            "type": "return_expression",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -1373,6 +1381,14 @@
           "named": true
         },
         {
+          "type": "record_expression",
+          "named": true
+        },
+        {
+          "type": "return_expression",
+          "named": true
+        },
+        {
           "type": "string_literal",
           "named": true
         },
@@ -1487,6 +1503,14 @@
           },
           {
             "type": "quantity_literal",
+            "named": true
+          },
+          {
+            "type": "record_expression",
+            "named": true
+          },
+          {
+            "type": "return_expression",
             "named": true
           },
           {
@@ -1721,6 +1745,14 @@
           },
           {
             "type": "quantity_literal",
+            "named": true
+          },
+          {
+            "type": "record_expression",
+            "named": true
+          },
+          {
+            "type": "return_expression",
             "named": true
           },
           {
@@ -2879,6 +2911,14 @@
           },
           {
             "type": "quantity_literal",
+            "named": true
+          },
+          {
+            "type": "record_expression",
+            "named": true
+          },
+          {
+            "type": "return_expression",
             "named": true
           },
           {

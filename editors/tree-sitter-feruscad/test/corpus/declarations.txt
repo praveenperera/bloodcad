@@ -171,3 +171,51 @@ struct Pair(first: Length, second: Length)
       (field_declaration
         name: (identifier)
         type: (type_identifier)))))
+
+================================================================================
+Inch defaults in input declarations with and without ranges
+================================================================================
+
+input width: Length = 3in in 2in..=4in
+input total: Length = 1in + 2in in 2in..=4in
+input bare: Length = 3.5in
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (input_declaration
+    name: (identifier)
+    type: (type_identifier)
+    default: (quantity_literal
+      value: (integer_literal)
+      unit: (unit_suffix))
+    (input_range
+      start: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix))
+      end: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix))))
+  (input_declaration
+    name: (identifier)
+    type: (type_identifier)
+    default: (binary_expression
+      left: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix))
+      right: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix)))
+    (input_range
+      start: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix))
+      end: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix))))
+  (input_declaration
+    name: (identifier)
+    type: (type_identifier)
+    default: (quantity_literal
+      value: (float_literal)
+      unit: (unit_suffix))))

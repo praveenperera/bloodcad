@@ -371,3 +371,111 @@ fn headers(size: Size, mode: Fit, items: List<State>) -> Length {
           body: (block
             (identifier))))
       (identifier))))
+
+================================================================================
+Brace-built records and variants in control-flow headers
+================================================================================
+
+fn brace_headers(p: P, items: List<P>) -> Length {
+    let a = if p == P { x: 1mm } { 1mm } else { 2mm }
+    let b = if p == .B { x: 1mm } { 3mm } else { 4mm }
+    let c = match P { x: 1mm } {
+        _ => a
+    }
+    let d = for x in items if x == P { x: 1mm } { x }
+    c
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier))
+      (parameter
+        name: (identifier)
+        type: (generic_type
+          name: (type_identifier)
+          (type_identifier))))
+    return_type: (type_identifier)
+    body: (block
+      (let_declaration
+        target: (identifier)
+        value: (if_expression
+          condition: (binary_expression
+            left: (identifier)
+            right: (record_expression
+              type: (type_identifier)
+              arguments: (brace_argument_list
+                (named_argument
+                  name: (identifier)
+                  value: (quantity_literal
+                    value: (integer_literal)
+                    unit: (unit_suffix))))))
+          consequence: (block
+            (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))
+          alternative: (block
+            (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))))
+      (let_declaration
+        target: (identifier)
+        value: (if_expression
+          condition: (binary_expression
+            left: (identifier)
+            right: (enum_variant_expression
+              variant: (enum_variant_name)
+              arguments: (brace_argument_list
+                (named_argument
+                  name: (identifier)
+                  value: (quantity_literal
+                    value: (integer_literal)
+                    unit: (unit_suffix))))))
+          consequence: (block
+            (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))
+          alternative: (block
+            (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))))
+      (let_declaration
+        target: (identifier)
+        value: (match_expression
+          value: (record_expression
+            type: (type_identifier)
+            arguments: (brace_argument_list
+              (named_argument
+                name: (identifier)
+                value: (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix)))))
+          body: (match_block
+            (match_arm
+              pattern: (identifier)
+              value: (identifier)))))
+      (let_declaration
+        target: (identifier)
+        value: (for_expression
+          target: (identifier)
+          source: (for_source
+            (identifier))
+          (for_guard
+            condition: (binary_expression
+              left: (identifier)
+              right: (record_expression
+                type: (type_identifier)
+                arguments: (brace_argument_list
+                  (named_argument
+                    name: (identifier)
+                    value: (quantity_literal
+                      value: (integer_literal)
+                      unit: (unit_suffix)))))))
+          body: (block
+            (identifier))))
+      (identifier))))

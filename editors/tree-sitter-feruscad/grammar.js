@@ -25,6 +25,12 @@ module.exports = grammar({
 
   word: $ => $.identifier,
 
+  conflicts: $ => [
+    [$.record_expression, $._expression],
+    [$.enum_variant_expression],
+    [$.qualified_case_expression],
+  ],
+
   rules: {
     source_file: $ => repeat(seq(
       $._item,
@@ -238,48 +244,15 @@ module.exports = grammar({
       $.return_expression,
     ),
 
-    // Expressions allowed before `{` in `if`, `match`, and `for` headers
-    // (excludes brace-constructed records and brace-argument enum variants so `{` opens the block)
-    _non_brace_expression: $ => choice(
-      $.quantity_literal,
-      $.float_literal,
-      $.integer_literal,
-      $.boolean_literal,
-      $.string_literal,
-      $.identifier,
-      $.type_identifier,
-      alias($._non_brace_enum_variant_expression, $.enum_variant_expression),
-      alias($._non_brace_qualified_case_expression, $.qualified_case_expression),
-      $.call_expression,
-      alias($._non_brace_method_call_expression, $.method_call_expression),
-      alias($._non_brace_field_expression, $.field_expression),
-      alias($._non_brace_index_expression, $.index_expression),
-      alias($._non_brace_try_expression, $.try_expression),
-      alias($._non_brace_unary_expression, $.unary_expression),
-      alias($._non_brace_binary_expression, $.binary_expression),
-      $.parenthesized_expression,
-      $.tuple_expression,
-      $.list_expression,
-      $.block,
-      $.if_expression,
-      $.match_expression,
-      $.for_expression,
+    enum_variant_expression: $ => seq(
+      field('variant', $.enum_variant_name),
+      optional(choice(
+        field('arguments', $.argument_list),
+        field('arguments', $.brace_argument_list),
+      )),
     ),
 
-    enum_variant_expression: $ => prec.right(PREC.call, seq(
-      field('variant', $.enum_variant_name),
-      optional(choice(
-        field('arguments', $.argument_list),
-        field('arguments', $.brace_argument_list),
-      )),
-    )),
-
-    _non_brace_enum_variant_expression: $ => prec.right(PREC.call, seq(
-      field('variant', $.enum_variant_name),
-      optional(field('arguments', $.argument_list)),
-    )),
-
-    qualified_case_expression: $ => prec.right(PREC.call, seq(
+    qualified_case_expression: $ => seq(
       field('type', $.type_identifier),
       choice(
         field('variant', alias($._immediate_enum_variant_name, $.enum_variant_name)),
@@ -289,26 +262,17 @@ module.exports = grammar({
         field('arguments', $.argument_list),
         field('arguments', $.brace_argument_list),
       )),
-    )),
-
-    _non_brace_qualified_case_expression: $ => prec.right(PREC.call, seq(
-      field('type', $.type_identifier),
-      choice(
-        field('variant', alias($._immediate_enum_variant_name, $.enum_variant_name)),
-        seq(token.immediate('::'), field('variant', $.type_identifier)),
-      ),
-      optional(field('arguments', $.argument_list)),
-    )),
+    ),
 
     call_expression: $ => prec(PREC.call, seq(
       field('function', choice($.identifier, $.type_identifier)),
       field('arguments', $.argument_list),
     )),
 
-    record_expression: $ => prec(PREC.call, seq(
+    record_expression: $ => seq(
       field('type', $.type_identifier),
       field('arguments', $.brace_argument_list),
-    )),
+    ),
 
     argument_list: $ => seq(
       token.immediate('('),
@@ -361,21 +325,8 @@ module.exports = grammar({
       field('arguments', $.argument_list),
     )),
 
-    _non_brace_method_call_expression: $ => prec(PREC.postfix, seq(
-      field('receiver', $._non_brace_expression),
-      '.',
-      field('method', $.identifier),
-      field('arguments', $.argument_list),
-    )),
-
     field_expression: $ => prec(PREC.postfix, seq(
       field('object', $._expression),
-      '.',
-      field('field', $.identifier),
-    )),
-
-    _non_brace_field_expression: $ => prec(PREC.postfix, seq(
-      field('object', $._non_brace_expression),
       '.',
       field('field', $.identifier),
     )),
@@ -387,31 +338,14 @@ module.exports = grammar({
       ']',
     )),
 
-    _non_brace_index_expression: $ => prec(PREC.postfix, seq(
-      field('target', $._non_brace_expression),
-      token.immediate('['),
-      field('index', $._expression),
-      ']',
-    )),
-
     try_expression: $ => prec(PREC.postfix, seq(
       field('value', $._expression),
-      '?',
-    )),
-
-    _non_brace_try_expression: $ => prec(PREC.postfix, seq(
-      field('value', $._non_brace_expression),
       '?',
     )),
 
     unary_expression: $ => prec(PREC.unary, seq(
       field('operator', choice('-', '!')),
       field('operand', $._expression),
-    )),
-
-    _non_brace_unary_expression: $ => prec(PREC.unary, seq(
-      field('operator', choice('-', '!')),
-      field('operand', $._non_brace_expression),
     )),
 
     binary_expression: $ => choice(
@@ -431,26 +365,6 @@ module.exports = grammar({
         field('left', $._expression),
         field('operator', choice('*', '/', '%')),
         field('right', $._expression),
-      )),
-    ),
-
-    _non_brace_binary_expression: $ => choice(
-      prec.left(PREC.or, seq(field('left', $._non_brace_expression), field('operator', '||'), field('right', $._non_brace_expression))),
-      prec.left(PREC.and, seq(field('left', $._non_brace_expression), field('operator', '&&'), field('right', $._non_brace_expression))),
-      prec.left(PREC.compare, seq(
-        field('left', $._non_brace_expression),
-        field('operator', choice('==', '!=', '<', '<=', '>', '>=')),
-        field('right', $._non_brace_expression),
-      )),
-      prec.left(PREC.add, seq(
-        field('left', $._non_brace_expression),
-        field('operator', choice('+', '-')),
-        field('right', $._non_brace_expression),
-      )),
-      prec.left(PREC.mul, seq(
-        field('left', $._non_brace_expression),
-        field('operator', choice('*', '/', '%')),
-        field('right', $._non_brace_expression),
       )),
     ),
 
@@ -479,7 +393,7 @@ module.exports = grammar({
 
     if_expression: $ => seq(
       'if',
-      field('condition', $._non_brace_expression),
+      field('condition', $._expression),
       field('consequence', $.block),
       optional(seq(
         'else',
@@ -489,7 +403,7 @@ module.exports = grammar({
 
     match_expression: $ => seq(
       'match',
-      field('value', $._non_brace_expression),
+      field('value', $._expression),
       field('body', $.match_block),
     ),
 
@@ -515,23 +429,23 @@ module.exports = grammar({
     ),
 
     for_source: $ => seq(
-      $._non_brace_expression,
+      $._expression,
       optional(seq(
         field('range_operator', choice('..', '..=')),
-        $._non_brace_expression,
+        $._expression,
       )),
     ),
 
     for_guard: $ => seq(
       'if',
-      field('condition', $._non_brace_expression),
+      field('condition', $._expression),
     ),
 
     for_state: $ => seq(
       'with',
       field('name', choice($.identifier, $.type_identifier)),
       '=',
-      field('value', $._non_brace_expression),
+      field('value', $._expression),
     ),
 
     return_expression: $ => prec.right(PREC.return, seq(
@@ -613,7 +527,7 @@ module.exports = grammar({
       field('unit', $.unit_suffix),
     ),
 
-    unit_suffix: _ => token.immediate(choice(
+    unit_suffix: _ => token.immediate(prec(1, choice(
       'g/cm3',
       'kg/m3',
       'turn',
@@ -649,7 +563,7 @@ module.exports = grammar({
       'h',
       'K',
       'N',
-    )),
+    ))),
 
     float_literal: _ => token(choice(
       /[0-9](_?[0-9])*\.[0-9](_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?/,
