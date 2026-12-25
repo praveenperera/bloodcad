@@ -1,7 +1,7 @@
 //! Tells what is worth knowing about a part from an STL file: its size, its volume, and every face with its place
 
 /// The part, in millimeters
-input file: File = "../rust/models/ladder/given/machine.stl"
+input file: File = "../models/ladder/given/machine.stl"
 /// Whether to list every face, with its place, direction, radius or angle
 input list_faces: Bool = false
 

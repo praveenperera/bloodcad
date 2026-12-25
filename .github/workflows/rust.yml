@@ -44,9 +44,6 @@ jobs:
               cargo test --locked --target x86_64-unknown-linux-musl --package feruscad-trig --package feruscad-units
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: rust
     env:
       CARGO_BUILD_JOBS: ${{ matrix.jobs }}
       # nothing is built twice in one run
@@ -62,7 +59,7 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: crates-${{ hashFiles('rust/Cargo.lock') }}
+          key: crates-${{ hashFiles('Cargo.lock') }}
           restore-keys: crates-
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: ${{ matrix.run }}

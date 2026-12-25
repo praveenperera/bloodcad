@@ -1,0 +1,236 @@
+# Design
+
+One geometry engine, one typed SDK on top of it, and two ways to write a part: a Rust program, or a model in the
+FerusCAD language that runs without a compiler. Both call the same SDK. An
+older engine is the reference that results are compared with, and its kept results are in `reference/`.
+
+## Crates
+
+| Crate | Holds | May use |
+| --- | --- | --- |
+| `trig` | sines, roots and powers of plain numbers, with the same bits on every machine | nothing here |
+| `units` | quantities, dimensions, the table of units | `trig` |
+| `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | `trig` |
+| `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
+| `feruscad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
+| `check` | reads finished files and judges them against facts | nothing here, on purpose |
+| `view` | pictures of parts as PNG files, the self-contained offline HTML 3D viewer, and the program that builds both | `kernel`, `files` |
+| `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
+| `lang` | syntax, types, evaluator, diagnostics | `units`, `feruscad` |
+| `cli` | the `feruscad` command | all |
+| `models` | five of the models in `models/` as Rust programs, to compare both ways | `feruscad` |
+| `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
+| `release` | the papers of a release: licences, notices, version | nothing here |
+
+`check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
+requirement and no verdict: if a model needs one, it goes into the SDK, where Rust models get it too.
+
+## Quantities
+
+- Values are stored as `f64` in one consistent system: mm, tonne, second, newton, degree, kelvin. So force over
+  area is MPa without a factor, and a right angle is exactly 90
+- `Dimension` has whole exponents of length, mass, time, temperature and **angle**. Angle is a dimension of its own.
+  It turns into a plain number only by name, as in `angle.radians()`
+- Rust has a type for each dimension that the SDK takes: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Force`,
+  `Pressure`, `Density`, `Time`, `Torque`. Operators exist only where the result has a type. `Quantity { value,
+  dimension }` is the form for the language, with checked conversion to and from each type
+- One table of units serves literals, parsing and printing in both
+- `Positive<Q>` and `Clearance` can only be made from a finite value above zero. Contact, clearance and press fit are
+  separate calls, so a gap of zero is an error and never a kind of clearance
+- What two parts have in common is a type with a state for "could not be computed", which is `not_clear` in every check
+  and never contact. Only shared material can be asked for its depth, and that is told together with a proof that no
+  place is deeper than the limit. A search that ends early gives no depth
+
+## Geometry
+
+- `Path` (open) → `Loop` (closed, does not cross itself) → `Drawing` (outlines with holes) → `Solid` (closed, sound).
+  Each step can fail, and a value of a later kind has passed it. There is no way to extrude an open path
+- All operations take references and return `Result<_, Fault>`. No operation returns a damaged solid: refusing is
+  right, guessing is not
+- Measurements (`bounds`, `area`, `volume`, `gap`) return numbers at once, so that later sizes can depend on them.
+  A measurement that cannot be decided is an error or an `Unclear`, and never a number
+- Faces keep their identity and exact surface through operations. Names of faces survive changed sizes, or say why not
+- Long work looks at a `Budget` (time, triangles, a flag to stop) and fails with `Fault` code `budget`. The caller sets it
+  with `Budget::run(|| ..)`, and the language always does
+- Long runs that need nothing from each other go on several threads: the checks of each part and each pair of parts, the pieces of
+  a split part, the halves of a long join, and packing files. Only `in_parallel` of the kernel does that. It takes the budget along
+  and keeps the order of the answers, so any number of threads gives the same bytes. A thread that waits for the others puts its
+  own budget aside, since it can take on work of another caller meanwhile
+
+### What the SDK offers to a model
+
+Rust models and the language call the same functions. The language takes its types from them.
+
+- Every value is cheap to clone, and functions take references. Nothing is changed in place: `cut`, `line` or `moved` return a
+  new value
+- `Path` starts at a point and grows by `line`, `arc` and `close`. `close` is where a loop that crosses itself is refused, so
+  a `Loop` becomes a `Drawing` without a failure
+- `Part`, `Body`, `Seam`, a fit between two parts and a requirement are values. A `Design` is made from lists of them in one
+  call, which checks that names are unique and that every fit and requirement names a part of this design
+- A clearance of a number and one of a `Fit` class are both above zero, and the printer turns a class into a gap.
+  `PartFit::of_class` takes any class, also a press fit, for a model whose fit is an input
+- A gap is larger than what its measure may be off, so parts that touch never pass as a clearance. A length is refused
+  where the fit is made, and a class by `Design::new`, which knows the printer
+- The closest place cannot tell whether a lid sits in the middle, so `PartFit::on_sides` also asks for the way to each side.
+  It is a proof like that of `play_along`, and a side that nothing is proven about does not pass
+- `PartFit::press_by` takes an overlap that no printer changes. It is larger than what it may be off by, or parts that only
+  touch would pass as pressed, and an overlap whose depth is not known does not pass
+- `PartFit::rests_on_with` takes `RestOptions`: the way that the weight pulls, and how far the part may still go that way
+- A fit is between two sides, each an object that prints or one body of a part that prints in place. `Part::body_at` finds the
+  body by a point in it, and `Design::new` looks again in its own part of that name. Only whole objects press
+- A `PartItem` is an object that prints: a whole part, or a piece or loose pin of a split one by its number. Only the cut tells
+  how many there are, so a number that is too large fails when the design is judged, and never passes
+- A volume or a mass is that of the facets that print. The answer says so, as a round shape has a little more or less
+- Files such as fonts come in as bytes that the caller has read. Their content is part of the digest
+
+## Faults
+
+`Fault { code, subject, reason, place, measured, required, hints }`. `code` is an enum with a stable text form, `place` a
+point in the part, `measured` and `required` are quantities. A limit that was computed goes through `AtMost` or `AtLeast`
+(`Fault::at_most`, `at_least`), which round it to the side that works, so what a text names is not refused when somebody types
+it. Every hint is something the reader can do. The language adds the span in the source and the chain of calls. JSON output has
+the same fields.
+
+A model can `match` on a fault by its code and go on. A fault of the budget is no such value: it ends the run, so no model can
+hide that a limit was reached.
+
+## From sizes to a file
+
+```text
+Inputs (declared sizes with ranges) + Printer
+        │ build: no files, no clock, no network, no randomness
+        ▼
+      Design (named parts, fits, movements, requirements)
+        │ verify, consumes the design
+        ▼
+   Verified (the design, its report, a digest of name + inputs + printer + geometry + requirements)
+        │ export
+        ▼
+   3MF, STL, parts.json, report.json with the digest
+```
+
+- Only `Verified` can be exported, and it cannot be changed. Changing a part starts from a new `Design`. So a report about
+  an older shape cannot travel with a newer one
+- `Verified` also holds which piece lies on which plate. A folder that has files already keeps its plates, since OrcaSlicer
+  knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
+- `Verified` and `Refused` list every `PrintedPiece` with what its files ask of the slicer and its thinnest wall. That number comes
+  from the exact search through all walls, measured on demand under an inner time limit so an early search yields `Walls::NotKnown`
+  without refusing a verified design (while still honoring any outer budget's stop or shorter deadline without caching that stop)
+- An `Input` keeps its kind and its unit (whole counts as exact JSON integers), and a file puts its path in `value` and its SHA-256
+  and byte size under `file` in `report.json` (version 1). The digest still covers `"path sha256:..."` for files and ignores `is_default`
+- `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
+  also when the program is killed. It may then know a part that no project has. A fresh export that is cut off is followed
+  only by another one
+- All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
+  and one that is stopped leaves each file whole, old or new. A loss of power is not covered. The same design gives the same bytes
+- 3MF files, STL files and `parts.json` are those of the reference, entry by entry, with the same sine and cosine in both.
+  Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, the reference has
+  points in turned parts that lie up to 0.00001 mm elsewhere
+- An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and
+  no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
+  built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
+- A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
+  the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
+  and names them all. It refuses only a folder that nobody can judge
+- The digest covers each field by its value and never by the text of the code, so new names in the code change none. A new field
+  does not compile until it is part of the digest. An option that came later is written only when
+  somebody sets it, so that older designs keep theirs. A digest that has to change gets another mark at its start
+- A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
+  `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
+  which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
+  at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
+- No two answers of a report have the same ID, so an exception is for one answer. The ID tells the whole question: the subject, the
+  parts, and behind a `/` which named body, body point or way of pulling it is about, as in `closed:sign/letters`,
+  `clearance:base+lid/0,0,2` or `clearance:hinge+hinge/-5,0,2+5,0,2`. It never depends on what else the design asks, and has no numbers from a list. What a check finds in
+  several places without a name, such as loose bodies that are too close, is one answer: `Answers::gather`, the only way into a
+  report, takes the worst verdict with its number and place, and its text tells every other one that does not hold or is a warning.
+  A design that asks the same question twice is refused, as is a part with a name that a piece or a loose pin of a split part could
+  have
+- An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
+  a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
+- A relief narrows the first layer before anything is judged, so checks, pictures, files and requirements are about the part that
+  prints. Its step is no overhang, as the layer spreads over it again, and an explicit `least_width` checks the walls before the
+  relief while the default slicer-line check warns on what actually prints. It takes the outline through the middle of the layer,
+  as a slicer does, so a bevel or a round foot loses no more than an upright wall. The reference takes only what lies flat on the bed, and
+  measures all thin walls before the relief
+- `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
+  looked for in the solid as it was made, since rounding tilts flat faces
+- Two proofs that share no code tell whether the triangles of a part are closed and free of crossings, and whether bodies share
+  material, in one file and between the files of the bodies of one part: that of the kernel and that of `check`. Both have to
+  pass, and neither excuses the other. The report of `check` is taken apart field by field, so a new field does not compile until
+  `verify` uses it or leaves it out by name. Gaps, fits, slides, sizes, volume and mass are the engine's own answers, and
+  `check` stays a second opinion on them
+- This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `feruscad-check` over the
+  files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
+  itself. The independent views there are the proof of the kernel and the comparison with the kept results of the reference
+- Bodies may share a film that rounding in the files makes. Whether what they share is thicker somewhere has three answers:
+  a ball that fits, none that fits, or not known. What is not known is refused like an overlap
+- The checks are those of the reference with the same limits, in `checks`. They judge the whole design in one go, so one
+  run shows all faults. A plate layout that only an export makes is checked before the first file is written
+- Every answer gives its assumptions. No years of service from a static strength
+
+## The language
+
+Files end in `.fcad` (existing `.bcad` files remain supported). A model declares inputs with ranges, builds with functions, and returns a `Design`.
+
+- **Language design principle:** prefer syntax and behavior that agents already know from mainstream languages. Every
+  departure from familiar syntax should eliminate a class of errors, improve verification, or make CAD operations
+  substantially easier to express. Use this rule when reviewing new language features
+- Unit literals (`2.5mm`, `30deg`, `2kg`), arithmetic with dimensions, named arguments, immutable bindings, local
+  inference with types at function borders, records, closed variants with payloads, `match` that has to be complete,
+  `Result` with `?`, bounded `for`, no recursion without a bound
+- Solids, drawings and designs are opaque values. The states above are types of the language too
+- Fonts and other files are declared inputs. Nothing else reaches outside
+- Limits on steps, depth, memory, list lengths, triangles and time, each with a clear error
+- An error has a code, a span, what was found, what was expected, and a hint. `--json` prints the same
+
+## Comparing with the reference
+
+A ported operation is done when its cases agree with the reference, its negative cases are refused for the same reason,
+and an independent judge accepts the results. The same triangles are the aim where the method is the same. Where the method
+is better on purpose, the volume, the bounds, the faces and the judge decide, and the difference is written down.
+
+## Release
+
+A tag such as `v0.1.0` makes a draft of a release on GitHub, and a person publishes it. `.github/workflows/release.yml` does the work with the
+scripts in `release/`, which also run by hand from the root of the repository:
+
+| Step | Does |
+| --- | --- |
+| `release/pack.sh TARGET SYSTEM` | builds the programs, and packs them with their papers into `target/pack` |
+| `release/try.sh ARCHIVE FOLDER` | installs the archive as a user does, runs each program on the models, and leaves their files in a folder |
+| `release/same.sh FOLDER` | compares these files with those of Linux x64, byte by byte, and names each one that differs |
+| `release/sums.sh FOLDER` | writes `SHA256SUMS`, if there is one archive for each system |
+| `release/draft.sh TAG FOLDER` | makes the draft. Only the workflow calls it, and only for a tag |
+
+To make one:
+
+1. Change the version in `Cargo.toml`, and write `release/notes.md` anew. Its first line is `# ` and that version, and a test refuses the text of
+   another one
+2. Get that commit onto master, and wait until its checks have passed. The workflow of the release does not repeat them
+3. Start the workflow Release by hand on master. It publishes nothing, and keeps the archives with the run as `release` for 30 days. Try one
+4. Tag the commit with `v` and the version, and push the tag. Another version in the tag stops the run before it builds
+5. Look at the draft with its six files, and publish it. The installer finds it from then on. A version such as `0.2.0-rc.1` becomes a
+   pre-release, which the installer only takes by its name
+
+What a release promises, and what sees to it:
+
+- **It runs on older systems.** The programs for Linux have the C library inside, those for Windows the library of the compiler, and those for macOS are
+  built for version 11. `try.sh` looks into each program for that
+- **The same bytes everywhere.** `try.sh` exports four models on each system. No archive is kept before all systems have made the same files
+- **One export at a time.** Two into one folder must not mix. Windows locks no folders, so there an empty file in the temporary folder stands for each,
+  and the run tests that on Windows itself
+- **Licences.** The crate `release` reads what Cargo knows about each dependency, also those that only build or test. A licence that is not in its list,
+  or that it cannot read, fails its test, and so the checks of every push. The list is in `crates/release/src/licence.rs`
+- **Papers.** Each archive has `LICENSE`, `NOTICES.md`, `LICENSES.txt` with the text for each package that goes into a program, and
+  `RUST-LIBRARY.html`, which the Rust project makes for its standard library. A package without the text of its licence stops the release until somebody
+  puts it into `release/texts`, where that of the C library for Linux is
+- **Data of others.** `NOTICES.md` beside this file is for what is no package. It may be missing only as long as no package that goes into a program
+  has a file with a licence in its folder. The run then says so, and the archive has a page that says so too. With such a file, `NOTICES.md` has to
+  have its whole text
+
+No job has a right that it does not need: all read the repository, and only the one that makes the draft may write. There are no secrets, no cache that
+another run could fill, and no actions but those of GitHub, each by its full hash. Nothing is signed, since that needs keys.
+
+The names of the product and its programs are in `release/names.sh` for all scripts but `release/install.sh`, which people run without the rest and
+which has its own at the top.

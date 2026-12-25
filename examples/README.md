@@ -7,7 +7,7 @@ feruscad check examples/starter.fcad width=80mm
 feruscad export examples/starter.fcad --out out/starter
 ```
 
-If `feruscad` is not installed yet, see [rust/docs/install.md](../rust/docs/install.md) or build from `rust/` with `cargo build --release -p feruscad-cli`.
+If `feruscad` is not installed yet, see [docs/install.md](../docs/install.md) or build with `cargo build --release -p feruscad-cli`.
 
 | Example | What it shows |
 | --- | --- |
@@ -27,4 +27,4 @@ If `feruscad` is not installed yet, see [rust/docs/install.md](../rust/docs/inst
 | [vase.fcad](vase.fcad) | Lithophane vase with a procedural height-map texture |
 | [measure.fcad](measure.fcad) | Inspects an STL file and reports its bounds, volume, and faces |
 
-[rust/models/ladder/](../rust/models/ladder/) has 47 more `.fcad` models, from simple brackets to gearboxes. To write your own, start with [rust/docs/quick.md](../rust/docs/quick.md).
+[models/ladder/](../models/ladder/) has 47 more `.fcad` models, from simple brackets to gearboxes. To write your own, start with [docs/quick.md](../docs/quick.md).
