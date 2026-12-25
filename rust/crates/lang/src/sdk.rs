@@ -32,7 +32,7 @@ use bloodcad::{
     TextAlign, TextOptions, TextRoom, Verified, Volume,
 };
 
-use crate::asks::{About, Asked};
+use crate::asks::{About, Asked, Sort};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, List, Opaque, OrEnd, Outcome, Registry, WhichFault};
 use crate::machine::{Cause, Flow, Machine, Raised, Shared, halt};
@@ -1888,7 +1888,7 @@ fn designs(all: &mut Registry) {
             None => fit,
         };
         let fit = if round_hole == Some(true) { fit.in_round_hole()? } else { fit };
-        Ok(About::new(fit, [&first, &second]))
+        Ok(About::new(fit, Sort::Clearance, [&first, &second]))
     })
     .in_order();
     all.function(
@@ -1896,8 +1896,12 @@ fn designs(all: &mut Registry) {
         "what a class of fit asks for, for a class that is an input: `press` for `.Press`, and a clearance with the second part `pulled` before the gap is measured for any other",
         ["first", "second", "class", "!pulled"],
         |first: Part, second: Part, class: Fit, pulled: Point3| {
+            let sort = match class {
+                Fit::Press => Sort::Press,
+                _ => Sort::Clearance,
+            };
             let fit = PartFit::of_class(&first, &second, class, pulled);
-            fit.map(|fit| About::new(fit, [&first, &second]))
+            fit.map(|fit| About::new(fit, sort, [&first, &second]))
         },
     )
     .in_order();
@@ -1906,7 +1910,8 @@ fn designs(all: &mut Registry) {
         "parts that go together with force",
         ["first", "second"],
         |first: Part, second: Part| {
-            PartFit::press(&first, &second).map(|fit| About::new(fit, [&first, &second]))
+            PartFit::press(&first, &second)
+                .map(|fit| About::new(fit, Sort::Press, [&first, &second]))
         },
     )
     .in_order();
@@ -1915,7 +1920,8 @@ fn designs(all: &mut Registry) {
         "the first part lies on the second one",
         ["upper", "lower"],
         |upper: Part, lower: Part| {
-            PartFit::rests_on(&upper, &lower).map(|fit| About::new(fit, [&upper, &lower]))
+            PartFit::rests_on(&upper, &lower)
+                .map(|fit| About::new(fit, Sort::RestsOn, [&upper, &lower]))
         },
     )
     .in_order();
@@ -1924,7 +1930,8 @@ fn designs(all: &mut Registry) {
         "the part has at most this much material",
         ["part", "limit"],
         |part: Part, limit: Volume| {
-            Requirement::volume_at_most(&part, limit).map(|own| About::new(own, [&part]))
+            Requirement::volume_at_most(&part, limit)
+                .map(|own| About::new(own, Sort::VolumeAtMost, [&part]))
         },
     );
     all.function(
@@ -1932,7 +1939,8 @@ fn designs(all: &mut Registry) {
         "the part has at least this much material",
         ["part", "limit"],
         |part: Part, limit: Volume| {
-            Requirement::volume_at_least(&part, limit).map(|own| About::new(own, [&part]))
+            Requirement::volume_at_least(&part, limit)
+                .map(|own| About::new(own, Sort::VolumeAtLeast, [&part]))
         },
     );
     all.function(
@@ -1940,7 +1948,8 @@ fn designs(all: &mut Registry) {
         "the part weighs at most this much, printed without hollows",
         ["part", "limit", "density"],
         |part: Part, limit: Mass, density: Density| {
-            Requirement::mass_at_most(&part, limit, density).map(|own| About::new(own, [&part]))
+            Requirement::mass_at_most(&part, limit, density)
+                .map(|own| About::new(own, Sort::MassAtMost, [&part]))
         },
     );
     all.function(
@@ -1948,7 +1957,7 @@ fn designs(all: &mut Registry) {
         "the part as modeled is no larger than this along x, y and z",
         ["part", "size"],
         |part: Part, size: Point3| {
-            Requirement::fits_in(&part, size).map(|own| About::new(own, [&part]))
+            Requirement::fits_in(&part, size).map(|own| About::new(own, Sort::FitsIn, [&part]))
         },
     );
     all.function(

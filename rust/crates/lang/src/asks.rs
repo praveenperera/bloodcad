@@ -3,10 +3,12 @@
 //! A fit or a requirement does nothing by itself: only a design that has it is checked for it. One that gets lost on the way would
 //! give files that look as if it held. The checker refuses a name, a field and a parameter that nobody reads, and it cannot see a
 //! list whose elements are only counted. So the machine knows each one that a run makes, and a finished design has all that are
-//! about its parts, or the run ends. A name that begins with `_` gives one up
+//! about its parts, or the run ends. A name such as `_limit` gives one up, and `_` alone, which names nothing, does not
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::iter;
 
 use bloodcad::{Design, Name, Part, PartFit, Requirement};
 
@@ -20,8 +22,24 @@ use crate::place::{Place, Places, alone};
 use crate::source::Span;
 use crate::types::Type;
 
+#[cfg(test)]
+mod tests;
+
 /// The most places that one problem names
 const MOST_TOLD: usize = 6;
+
+/// What a fit or a requirement asks about, whatever its limit is. A search asks the same of each shape that it tries, and the design only
+/// of the last one, which then stands for the others
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sort {
+    Clearance,
+    Press,
+    RestsOn,
+    VolumeAtMost,
+    VolumeAtLeast,
+    MassAtMost,
+    FitsIn,
+}
 
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
 #[derive(Clone)]
@@ -34,14 +52,16 @@ pub struct Asked<T> {
 /// A fit or a requirement that a call has made, with the parts that it is about
 pub struct About<T> {
     ask: T,
+    sort: Sort,
     parts: Vec<Shape>,
 }
 
 impl<T> About<T> {
     /// It asks something of these parts
-    pub fn new<const N: usize>(ask: T, parts: [&Part; N]) -> Self {
+    pub fn new<const N: usize>(ask: T, sort: Sort, parts: [&Part; N]) -> Self {
         Self {
             ask,
+            sort,
             parts: parts.map(Shape::of).into(),
         }
     }
@@ -66,13 +86,6 @@ impl From<Requirement> for Ask {
 }
 
 impl Ask {
-    fn is_in(&self, design: &Design) -> bool {
-        match self {
-            Self::Fit(own) => design.fits().contains(own),
-            Self::Requirement(own) => design.requirements().contains(own),
-        }
-    }
-
     /// Which one it is, and the parameter of `design` that takes it
     fn words(&self) -> (String, &'static str) {
         match self {
@@ -114,6 +127,7 @@ where
         let number = machine.asks.0.len();
         machine.asks.0.push(Made {
             ask: self.ask.clone().into(),
+            sort: self.sort,
             parts: self.parts,
             span,
             given_up: false,
@@ -163,56 +177,229 @@ impl Shape {
 /// What a run knows of a fit or a requirement that it made
 struct Made {
     ask: Ask,
+    sort: Sort,
     parts: Vec<Shape>,
     span: Span,
     given_up: bool,
+}
+
+impl Made {
+    /// What it is about, whatever its limit is and whatever shape the parts had
+    fn about(&self) -> (Sort, Vec<&Name>) {
+        let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
+        // which one lies on the other matters, and a gap is the same from both sides
+        if self.sort != Sort::RestsOn {
+            names.sort();
+        }
+        (self.sort, names)
+    }
 }
 
 /// All fits and requirements that a run made
 #[derive(Default)]
 pub struct Asks(Vec<Made>);
 
-impl Asks {
-    /// The problem of the design that `build` returns, if it lacks some of them though it has the parts that they are about. They are
-    /// compared with all that they ask for, so a loose limit in the design does not stand for a strict one that got lost
-    pub fn lost(&self, design: &Design) -> Option<Diagnostic> {
-        let open = self.0.iter().filter(|own| !own.given_up);
-        let mut lacking = open.filter(|own| !own.ask.is_in(design)).peekable();
-        lacking.peek()?;
-        let parts: BTreeSet<Shape> = design.parts().iter().map(Shape::of).collect();
-        // a call in a loop is one place, and one that makes many parts has many of them
-        let mut told: BTreeSet<(Span, String)> = BTreeSet::new();
-        let mut lost: Vec<(Span, String, &str)> = Vec::new();
-        for own in lacking.filter(|own| own.parts.iter().all(|part| parts.contains(part))) {
-            let (what, place) = own.ask.words();
-            if told.insert((own.span, what.clone())) {
-                lost.push((own.span, what, place));
+/// The fits or the requirements of a design, to find an equal one without a look at all of them
+struct Known<'d, T>(HashMap<u64, Vec<&'d T>>);
+
+/// Something that asks about parts with a name
+trait OfParts: Debug + PartialEq {
+    /// Their names, in the order that matters to it
+    fn names(&self) -> impl Iterator<Item = &Name>;
+}
+
+impl OfParts for PartFit {
+    fn names(&self) -> impl Iterator<Item = &Name> {
+        self.parts().into_iter()
+    }
+}
+
+impl OfParts for Requirement {
+    fn names(&self) -> impl Iterator<Item = &Name> {
+        iter::once(self.part())
+    }
+}
+
+impl<'d, T: OfParts> Known<'d, T> {
+    fn new(all: &'d [T], pace: &mut Pace<'_>) -> Flow<Self> {
+        let mut known: HashMap<u64, Vec<&T>> = HashMap::with_capacity(all.len());
+        for own in all {
+            pace.one()?;
+            let same = known.entry(Self::key(own)).or_default();
+            if !Self::is_in(same, own, pace)? {
+                same.push(own);
             }
         }
-        let (span, what, place) = lost.first()?;
+        Ok(Self(known))
+    }
+
+    fn has(&self, own: &T, pace: &mut Pace<'_>) -> Flow<bool> {
+        let same = self.0.get(&Self::key(own));
+        same.map_or(Ok(false), |all| Self::is_in(all, own, pace))
+    }
+
+    fn is_in(all: &[&T], own: &T, pace: &mut Pace<'_>) -> Flow<bool> {
+        for one in all {
+            pace.one()?;
+            if *one == own {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The same number for two that are equal, and hardly ever for others
+    ///
+    /// The SDK does not say what is in them other than by their text. Its minus signs stay out, as a zero below zero equals zero.
+    /// So the names go in once more, as those can differ in a `-` alone
+    fn key(own: &T) -> u64 {
+        struct Letters(DefaultHasher);
+        impl fmt::Write for Letters {
+            fn write_str(&mut self, text: &str) -> fmt::Result {
+                text.bytes()
+                    .filter(|letter| *letter != b'-')
+                    .for_each(|letter| self.0.write_u8(letter));
+                Ok(())
+            }
+        }
+        let mut letters = Letters(DefaultHasher::new());
+        own.names().for_each(|name| name.hash(&mut letters.0));
+        write!(letters, "{own:?}").expect("a number takes all letters");
+        letters.0.finish()
+    }
+}
+
+/// Looks at the time and the memory of a run from time to time, in work behind its last step
+struct Pace<'m> {
+    machine: &'m mut Machine,
+    /// The place that is told if there is too little of them
+    span: Span,
+    done: usize,
+}
+
+impl Pace<'_> {
+    /// Goes on by one of many short pieces of work
+    fn one(&mut self) -> Flow<()> {
+        self.done += 1;
+        // reading the clock costs more than a piece
+        if self.done.is_multiple_of(1024) {
+            self.machine.look(self.span)?;
+        }
+        Ok(())
+    }
+}
+
+impl Asks {
+    /// How many there are
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Forgets all but the first ones. Nobody may have the others any more
+    pub fn keep_first(&mut self, count: usize) {
+        self.0.truncate(count);
+    }
+
+    /// The problem of the design that `build` returns, if it lacks some of them though it has the parts that they are about. They are
+    /// compared with all that they ask for, so a loose limit in the design does not stand for a strict one that got lost. One about an
+    /// earlier shape of a part may only stay behind if the design has one of its sort, as after a search over sizes
+    ///
+    /// `build` is the place of the function, for a run whose time ends in here
+    pub fn lost(
+        &self,
+        design: &Design,
+        machine: &mut Machine,
+        build: Span,
+    ) -> Flow<Option<Diagnostic>> {
+        let mut pace = Pace {
+            machine,
+            span: build,
+            done: 0,
+        };
+        let fits = Known::new(design.fits(), &mut pace)?;
+        let requirements = Known::new(design.requirements(), &mut pace)?;
+        let mut lacking = Vec::new();
+        let mut asked = HashSet::new();
+        for own in &self.0 {
+            pace.one()?;
+            let is_there = match &own.ask {
+                Ask::Fit(own) => fits.has(own, &mut pace)?,
+                Ask::Requirement(own) => requirements.has(own, &mut pace)?,
+            };
+            if is_there {
+                asked.insert(own.about());
+            } else if !own.given_up {
+                lacking.push(own);
+            }
+        }
+        if lacking.is_empty() {
+            return Ok(None);
+        }
+        let mut parts: BTreeSet<Shape> = BTreeSet::new();
+        for part in design.parts() {
+            // one with many points takes a while
+            pace.machine.look(build)?;
+            parts.insert(Shape::of(part));
+        }
+        let names: HashSet<&Name> = design.parts().iter().map(Part::name).collect();
+        // a call in a loop is one place, and one that makes many parts has many of them
+        let mut told: BTreeSet<(Span, String)> = BTreeSet::new();
+        let mut lost: Vec<(Span, String, &str, bool)> = Vec::new();
+        for own in lacking {
+            pace.one()?;
+            let is_earlier = !own.parts.iter().all(|part| parts.contains(part));
+            let is_there = own.parts.iter().all(|part| names.contains(&part.name));
+            if is_earlier && (!is_there || asked.contains(&own.about())) {
+                continue;
+            }
+            let (what, place) = own.ask.words();
+            if told.insert((own.span, what.clone())) {
+                lost.push((own.span, what, place, is_earlier));
+            }
+        }
+        let Some((span, what, place, is_earlier)) = lost.first() else {
+            return Ok(None);
+        };
+        let (whose, cure) = if *is_earlier {
+            (
+                ", which was made for an earlier shape",
+                format!(
+                    "finish the part first, ask for it then, and hand it on with `design(.., {place})`"
+                ),
+            )
+        } else {
+            (
+                "",
+                format!(
+                    "hand it on to that design with `design(.., {place})`, as one that the model tried before does not count"
+                ),
+            )
+        };
         let mut problem = Diagnostic::new(
             ErrorCode::LostRequirement,
             *span,
-            format!("the design that `build` returns lacks {what}, so nothing would check it"),
+            format!("the design that `build` returns lacks {what}{whose}, so nothing would check it"),
         )
         .mismatch("a design that has it", "a design without it")
         .hint(format!(
-            "hand it on to that design with `design(.., {place})`, as one that the model tried before does not count. A name with `_` in front says that it does not have to hold"
+            "{cure}. A name such as `_limit` says that it does not have to hold, which `_` alone does not"
         ));
-        for (span, what, _) in &lost[1..lost.len().min(MOST_TOLD)] {
+        for (span, what, ..) in &lost[1..lost.len().min(MOST_TOLD)] {
             problem = problem.note(*span, format!("{what} is missing too"));
         }
         if let Some((span, ..)) = lost.get(MOST_TOLD) {
             let more = lost.len() - MOST_TOLD;
             problem = problem.note(*span, format!("and {more} more from here on"));
         }
-        Some(problem)
+        Ok(Some(problem))
     }
 }
 
-/// The same value under a name with `_` in front. What it asks for does not have to hold any more, and a failure in it does not matter
-pub fn given_up(ty: &Type, code: AnyCode, span: Span) -> AnyCode {
-    if ty.must_use().is_none() {
+/// The same value under this name of a variable, a parameter or a field, which may be one such as `_limit`. Then a failure in it does not
+/// matter, and what it asks for does not have to hold any more. `_` alone is no name and says nothing: another line may take the same value
+pub fn given_up(name: &str, ty: &Type, code: AnyCode, span: Span) -> AnyCode {
+    let is_meant = name.starts_with('_') && name != "_";
+    if !is_meant || ty.must_use().is_none() {
         return code;
     }
     let ty = ty.clone();

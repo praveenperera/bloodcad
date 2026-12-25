@@ -24,6 +24,7 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
         brackets: Vec::new(),
         last: None,
         before: None,
+        code: None,
         generics: &parsed.generics,
     };
     writer.run(&lexed.tokens, &lexed.comments);
@@ -60,6 +61,8 @@ struct Writer<'a> {
     // the piece before, and the token before that one in its line
     last: Option<Piece>,
     before: Option<Kind>,
+    // the token before, whatever comments lie between
+    code: Option<Kind>,
     generics: &'a [Span],
 }
 
@@ -75,8 +78,12 @@ impl Writer<'_> {
                 // a comment stays in the line that it is about
                 let line = self.new_line(Piece::Comment(comment), false);
                 if line {
-                    // a comment before a closing bracket belongs to what is inside
-                    indent = self.brackets.last().map_or(0, |open| open.indent + 1);
+                    indent = match self.brackets.last() {
+                        // a comment before a closing bracket belongs to what is inside
+                        Some(open) if closes(token.kind) => open.indent + 1,
+                        // and any other to the line below, as to the next call of a chain
+                        _ => self.indent(token),
+                    };
                     self.out.push_str(&INDENT.repeat(indent));
                 } else {
                     self.out.push(' ');
@@ -167,6 +174,7 @@ impl Writer<'_> {
         }
         self.before = self.last_token();
         self.last = Some(Piece::Token(*token));
+        self.code = Some(token.kind);
     }
 
     fn last_token(&self) -> Option<Kind> {
@@ -207,15 +215,15 @@ impl Writer<'_> {
             // `.Case` starts an arm or a value, and `.method` does not
             Some(Sign::Dot | Sign::Colons) => !next.is_some_and(char::is_uppercase),
             Some(own @ (Sign::Minus | Sign::Bar)) => {
-                own == Sign::Bar || self.last_token().is_some_and(ends_value)
+                own == Sign::Bar || self.code.is_some_and(ends_value)
             }
             Some(own) => is_operator(own) || own == Sign::Arrow,
             None => {
                 matches!(token.kind, Kind::Word(Word::In | Word::With | Word::Else))
-                    && self.last_token() != Some(Kind::Sign(Sign::CloseCurly))
+                    && self.code != Some(Kind::Sign(Sign::CloseCurly))
             }
         };
-        let left_open = self.last_token().and_then(sign).is_some_and(|last| {
+        let left_open = self.code.and_then(sign).is_some_and(|last| {
             is_operator(last)
                 || matches!(last, Sign::Equals | Sign::FatArrow | Sign::Arrow)
                 || last == Sign::Minus

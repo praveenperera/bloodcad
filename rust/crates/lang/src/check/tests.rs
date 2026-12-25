@@ -10,6 +10,8 @@ use crate::host::Registry;
 use crate::sdk;
 use crate::source::Source;
 
+mod names;
+
 /// Types whose lists, `Option`s and pairs are tried as well
 const HELD: [&str; 12] = [
     "Number", "Int", "Length", "Angle", "Bool", "Text", "Point2", "Point3", "Loop", "Drawing",
@@ -17,7 +19,7 @@ const HELD: [&str; 12] = [
 ];
 
 /// Values that are no variables. Many of them get their type from the parameter
-const WRITTEN: [&str; 34] = [
+const WRITTEN: [&str; 37] = [
     "0",
     "2",
     "0.5",
@@ -52,6 +54,9 @@ const WRITTEN: [&str; 34] = [
     "if key.own == 1 { [] } else { [2] }",
     "match key.own { 1 => None, _ => 2 }",
     ".Auto",
+    "{ 2 }",
+    "{ None }",
+    "if key.own == 1 { { .Auto } } else { .Auto }",
 ];
 
 /// The code of the first error in each line of a model that has one

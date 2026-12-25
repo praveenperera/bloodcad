@@ -231,6 +231,69 @@ fn a_shape_and_a_condition_have_the_same_name_without_mixing() {
             "faces().cylinder() = part of a cylinder",
         ]
     );
+    // with a value that it works on, it is the condition, also where another call takes more
+    assert_eq!(
+        printed("dbg(cylinder(faces()))\ndbg(sphere(finder: faces()))"),
+        [
+            "cylinder(faces()) = part of a cylinder",
+            "sphere(finder: faces()) = part of a ball",
+        ]
+    );
+    // where no call takes all values, the one that fits the first says what is wrong
+    for (line, code, message) in [
+        (
+            "dbg(cylinder(faces(), radius: 4mm))",
+            "unknown_argument",
+            "`cylinder` has no `radius`",
+        ),
+        (
+            "dbg(cylinder(faces(), radius: \"wide\"))",
+            "unknown_argument",
+            "`cylinder` has no `radius`",
+        ),
+        (
+            "dbg(area(4mm))",
+            "type_mismatch",
+            "`area` does not work on a Length",
+        ),
+        (
+            "dbg(area(sphere(radius: 4mm, center: (0mm, 0mm, 0mm))))",
+            "ignored_failure",
+            "this step can fail, so it has no value yet",
+        ),
+        (
+            "dbg(part(true, name: \"lid\")?)",
+            "type_mismatch",
+            "`solid` of `part` is a Solid, and this is a Bool",
+        ),
+        (
+            "dbg(with_radius(radius: 4mm))",
+            "missing_argument",
+            "`with_radius` needs a value that it works on",
+        ),
+        // values go in order, and one that only fits a parameter that always takes its name asks for that
+        (
+            "let own = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?\ndbg(blend(own, own, 2mm)?)",
+            "unnamed_argument",
+            "this could be `radius` or `cell` of `blend`",
+        ),
+        // no name helps a value that fits nowhere
+        (
+            "let own = box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?\ndbg(blend(own, own, \"wide\")?)",
+            "type_mismatch",
+            "`beside` of `blend` is an Option<Faces>, and this is a Text",
+        ),
+    ] {
+        let told = check_only(&source(line)).problems;
+        let [problem] = &told[..] else {
+            panic!("{line}: {told:#?}");
+        };
+        assert_eq!(
+            (problem.code_text(), &*problem.message),
+            (code, message),
+            "{line}"
+        );
+    }
     // a surface is only an answer, and a wire can be flat as well as a joint
     assert_eq!(
         printed("let joint = Joint.Flat\ndbg(joint)"),

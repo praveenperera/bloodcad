@@ -12,7 +12,7 @@ use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{ReadFile as ParseFile, raised_problem};
 use crate::kinds::{AnyCode, Shared, Variant};
-use crate::machine::{Limits, Machine, Raised, Stop};
+use crate::machine::{Limits, Machine, Raised, Ran, Stop};
 use crate::nearest::nearest;
 use crate::place::{Step, Variable};
 use crate::sdk;
@@ -126,13 +126,10 @@ pub fn run(job: &Job<'_>) -> Outcome {
         let start = Instant::now();
         match sizes(&program, job) {
             Ok((values, inputs)) => {
-                let (made, unanswered, log) = build(&program, job, values);
+                let (design, problems, log) = build(&program, job, values);
                 outcome.log = log;
-                match made {
-                    Ok(design) => outcome.design = Some(design.with_inputs(inputs)),
-                    Err(problem) => outcome.checked.problems.push(problem),
-                }
-                outcome.checked.problems.extend(unanswered);
+                outcome.design = design.map(|own| own.with_inputs(inputs));
+                outcome.checked.problems.extend(problems);
             }
             Err(problems) => outcome.checked.problems.extend(problems),
         }
@@ -285,11 +282,12 @@ fn file(
 
 type Log = Vec<(Span, String)>;
 
+/// Runs a model. There is a design unless one of the problems is an error
 fn build(
     program: &Program,
     job: &Job<'_>,
     values: Vec<(Variable, AnyCode)>,
-) -> (Result<Design, Diagnostic>, Vec<Diagnostic>, Log) {
+) -> (Option<Design>, Vec<Diagnostic>, Log) {
     let printer = Some(job.printer.clone());
     let mut machine = Machine::new(job.limits, &program.outermost, printer);
     let budget = Budget::new()
@@ -302,23 +300,26 @@ fn build(
         made = Some(steps(program, values, &mut machine));
         Ok(())
     });
-    let design = match (made, kept) {
-        (Some(Err(problem)), _) => Err(*problem),
-        (_, Err(fault)) => Err(raised_problem(&Raised::new(
-            crate::machine::Cause::Step(fault),
-            program.build_span,
-        ))),
-        (Some(Ok(design)), Ok(())) => Ok(design),
+    let (design, ending, ran) = match (made, kept) {
+        (Some(Err(problem)), _) => (None, Some(*problem), Ran::UpToAnError),
+        (_, Err(fault)) => {
+            let raised = Raised::new(crate::machine::Cause::Step(fault), program.build_span);
+            (None, Some(raised_problem(&raised)), Ran::UpToAnError)
+        }
+        (Some(Ok((design, lost))), Ok(())) => (Some(design), lost, Ran::Through),
         (None, Ok(())) => unreachable!("the budget runs its work"),
     };
-    (design, machine.unanswered(), machine.into_log())
+    let problems: Vec<Diagnostic> = ending.into_iter().chain(machine.unanswered(ran)).collect();
+    let is_good = !problems.iter().any(Diagnostic::is_error);
+    (design.filter(|_| is_good), problems, machine.into_log())
 }
 
+/// The design that `build` returns, with the problem of a fit or a requirement that it lacks
 fn steps(
     program: &Program,
     values: Vec<(Variable, AnyCode)>,
     machine: &mut Machine,
-) -> Result<Design, Box<Diagnostic>> {
+) -> Result<(Design, Option<Diagnostic>), Box<Diagnostic>> {
     let ended = |stop: Box<Stop>| {
         Box::new(match *stop {
             Stop::Halt(problem) => problem,
@@ -339,10 +340,9 @@ fn steps(
         // with nobody else who has it, it is moved out and not copied
         drop(made);
         let design = design.into_inner();
-        return match machine.asks.lost(&design) {
-            Some(problem) => Err(Box::new(problem)),
-            None => Ok(design),
-        };
+        let asks = std::mem::take(&mut machine.asks);
+        let lost = asks.lost(&design, machine, program.build_span);
+        return Ok((design, lost.map_err(ended)?));
     }
     // nobody in the file calls `build`
     let mut raised: Raised = made.only().map_err(ended)?;

@@ -18,7 +18,7 @@ fn build() -> Result<Design> {
 
 fn case() -> Result<Solid> {
     let block = outline(14mm)?.extrude_shaped(front, taper: -3deg)?.fillet(edges().at((40mm, 0mm, 0mm)), radius: 6mm)?
-    let hollow = block.shell(open: faces().facing(Z), wall: wall)?
+    let hollow = block.shell(open: faces().flat().facing(Z), wall: wall)?
 
     let bars = rectangle(width: 100mm, height: rib, at: (0mm, -20mm))?
         .join(rectangle(width: 100mm, height: rib, at: (0mm, 20mm))?)?
@@ -27,7 +27,7 @@ fn case() -> Result<Solid> {
     let ribs = bars.offset(2mm)?.offset(-2mm)?.extrude(10.8mm, on: GROUND.moved((0mm, 0mm, 1.2mm))?)?
     let inside = ribs.join(at_posts(4mm, from: 1.2mm, to: 30mm)?)?.common(block)?
     // the flat tops stay free of the round
-    let case = hollow.blend(inside, radius: 2mm, beside: inside.find_faces(faces().facing(Z))?, cell: 0.4mm)?
+    let case = hollow.blend(inside, radius: 2mm, beside: inside.find_faces(faces().flat().facing(Z))?, cell: 0.4mm)?
 
     let holes = at_posts(1.45mm, from: 8mm, to: 31mm)?
     let left = for i in -2..=2 { box(width: 30mm, depth: 2.5mm, height: 17mm, center: (-45mm, 6mm * i, 7.5mm))? }
