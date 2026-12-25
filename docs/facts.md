@@ -152,6 +152,43 @@ and angles. `min`, `max` and `A to B` are exact limits.
 The wall of a hole or a post is looked at all around, in steps of less than 0.8 mm, and over its full length. So `post d 40 at 0 0 from 0 to 5 within 0.05` also says that no
 flat piece is more than 0.05 mm off the true circle. Models from `cad` stay within 0.05 mm. Files with coarser curves need more.
 
+## What a wall is
+
+`wall min MM` asks all of the part, or with `from X Y Z to X Y Z` a box of it. This is what it measures:
+
+- **A way through a wall** begins at a place of the surface, goes straight in, and ends where it comes out of the material. It is one through a wall
+  when it comes out nearly straight too, at most 40 degrees off. Its length is the thickness there.
+- **In a dent** more than one way is straight. The bottom of a groove, the edge of a pocket and the corner of one have material more than halfway around
+  them, and there each way between those of the faces beside it is straight. So the wall below a groove counts however steep its sides are, and so
+  does the one between two pockets that stand corner to corner.
+- **On a curve** too. An edge that turns by at most 50 degrees is part of a curve that the file has in flat pieces, and each way between those of its
+  faces is straight there. A way that is quite straight at both ends always counts. So a pin is as thick as it is across, whatever number of flat
+  pieces goes around it, and a low roof is as thick as it is below its ridge.
+- **A tip is no wall.** Where two sides run together until they meet, each way has a thinner one further on, down to nothing. A way does not count
+  when there is one further on, where its sides run together, that is thinner by at least 1 mm for each 10 mm in between. So the pointed end of a
+  wedge, the point and the rim of a cone, the rim of a countersink that ends in a sharp edge, and the edge or corner where faces meet are no walls. A
+  rounded or beveled edge of a plate is none either.
+- **What does count** beside a tip: the end of a wedge that is cut off blunt, with the thickness that it has there, and sides that run together more slowly
+  than 1 mm in 10 mm, down to the edge where they meet. An edge that turns by more than 50 degrees is an end. One that is cut
+  off to less than 0.02 mm counts as sharp. Between sides that are more than 40 degrees apart no way comes out straight, so what stands between a hole
+  and the countersink of 90 degrees beside it is a beveled edge and no wall, also with a narrow flat on it.
+- **A step is no wall.** What stands out of a surface by less than a twentieth of its thickness, or by less than 0.02 mm, such as the rim that is left
+  where two round faces in flat pieces nearly meet, is only looked at together with what is behind it.
+
+No wall is thinner than MM when no way that counts is shorter. This speaks of the shape alone. How its flat faces are cut into triangles changes nothing.
+Round faces are taken as the flat pieces that the file has, so a pin of 3 mm can be 2.99 mm thick. Where a wall runs out in a curve, such as the round
+edge of a plate, these pieces may be up to 1% thinner than MM.
+
+A box takes the walls whose ways begin in it. A wedge that the box cuts before its tip counts with its thickness there, unless its sides meet in a sharp edge
+not far outside.
+
+Of a sum such as `part a + b` each solid is measured by itself. Nobody can tell from a file how well solids hold together where they touch, so when some
+of them do and nothing else is too thin, the answer is `????`.
+
+The judge in Rust looks at every face, edge and corner of the file for this. Where that takes more work than it allows itself, it says `????` in place of `ok`,
+unless it has found a thin wall already. The judge in Blood looks straight in from 30,000 places and from some on each triangle. It can miss the wall below a groove
+and the one between two corners.
+
 ## Facts and other sizes
 
 A list of facts belongs to the values that its files were exported with, which are those of the request. `check --ends` of a
