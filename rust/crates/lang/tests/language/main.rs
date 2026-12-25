@@ -6,6 +6,7 @@ mod broken;
 mod choosing;
 mod counted;
 mod details;
+mod directions;
 mod docs;
 mod edges;
 mod editing;

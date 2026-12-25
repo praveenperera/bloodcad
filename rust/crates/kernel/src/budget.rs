@@ -1,6 +1,7 @@
 //! Limits on time and triangles for everything that runs inside of them
 
 use std::cell::{Cell, RefCell};
+use std::convert::Infallible;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -50,6 +51,39 @@ pub(crate) fn step(count: usize) -> Result<(), Limit> {
     }
     STEPPED.set(0);
     limit_now().map_or(Ok(()), Err)
+}
+
+/// How work asks for its budget, where the same work also has callers that cannot fail
+pub(crate) trait Pace {
+    /// What ends the work early
+    type End;
+
+    /// Counts small steps, as the function [`step`] does
+    fn step(count: usize) -> Result<(), Self::End>;
+}
+
+/// Ends with the budget of the thread
+pub(crate) struct Watched;
+
+impl Pace for Watched {
+    type End = Limit;
+
+    #[inline]
+    fn step(count: usize) -> Result<(), Limit> {
+        step(count)
+    }
+}
+
+/// Goes on to its end whatever the budget says, so its results are always whole
+pub(crate) struct ToTheEnd;
+
+impl Pace for ToTheEnd {
+    type End = Infallible;
+
+    #[inline]
+    fn step(_: usize) -> Result<(), Infallible> {
+        Ok(())
+    }
 }
 
 /// The steps of a question about two curves, such as where they meet

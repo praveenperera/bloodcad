@@ -27,6 +27,7 @@ mod checks;
 mod design;
 mod detail;
 mod digest;
+mod directions;
 mod drawing;
 mod edge;
 mod export;
@@ -79,6 +80,7 @@ mod stretch;
 mod sweep;
 mod text;
 mod thread;
+mod tips;
 mod topology;
 mod verify;
 mod walls;
@@ -104,6 +106,7 @@ pub use detail::{
     ReliefPrint, Skin, Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
 };
 pub use digest::Digest;
+pub use directions::{DirectionGain, DirectionOptions, PrintDirection, PrintDirections, PrintGoal};
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::{Export, FilesIn};
@@ -198,6 +201,10 @@ struct MechanismsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/measuring.md")]
 struct MeasuringGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/directions.md")]
+struct DirectionsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/detail.md")]

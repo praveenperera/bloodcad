@@ -2,17 +2,27 @@
 
 use super::{ON_BED, flat_length};
 use crate::bounds::{Bounds, Bounds2};
+use crate::budget::{Pace, ToTheEnd};
 use crate::ids::{Id, PointId, Table, Triangle, id};
 use crate::solid::Solid;
 use crate::tree::rank_of;
 use crate::vector::{V2, V3, v2};
 
 /// Cells along the longer side of a part. Overhangs are measured in pieces no longer than a cell
-const SUPPORT_CELLS: f64 = 160.0;
+pub(super) const SUPPORT_CELLS: f64 = 160.0;
+/// The same for a look that only has to tell which of two ways to print is clearly better. It
+/// takes a sixteenth of the pieces
+pub(super) const FEWER_CELLS: f64 = 40.0;
 
 /// A place this close to the border of a face lies on it, in mm, so that none falls between two
 /// faces
 pub(super) const ON_BORDER: f64 = 1e-7;
+
+/// A piece whose box takes up more cells is cut before anybody looks what is below it
+const MOST_CELLS: usize = 64;
+
+/// The steps of a look at what is below or above a place, for the budget
+pub(super) const LOOK: usize = 32;
 
 /// A face that looks up by less than this, as a sine, is a wall that rounding has tilted, and
 /// nothing stands on it
@@ -53,6 +63,60 @@ impl FacePiece {
     pub(super) fn middle(&self) -> V3 {
         let [a, b, c] = self.at;
         (a + b + c) * (1.0 / 3.0)
+    }
+}
+
+/// A piece of a face that may have to be cut further, with the lengths of its sides seen from above
+struct Splitting {
+    piece: FacePiece,
+    lengths: [f64; 3],
+}
+
+impl Splitting {
+    fn new(at: [V3; 3]) -> Self {
+        let lengths = [
+            flat_length(at[0], at[1]),
+            flat_length(at[1], at[2]),
+            flat_length(at[2], at[0]),
+        ];
+        let piece = FacePiece { at, share: 1.0 };
+        Self { piece, lengths }
+    }
+
+    fn longest(&self) -> f64 {
+        self.lengths[0].max(self.lengths[1]).max(self.lengths[2])
+    }
+
+    /// Both halves of a cut through the middle of its longest side
+    fn halves(&self) -> [Self; 2] {
+        let FacePiece { at: q, share } = self.piece;
+        let (mut longest, mut side) = (0.0, 0);
+        for (k, &length) in self.lengths.iter().enumerate() {
+            if length > longest {
+                (longest, side) = (length, k);
+            }
+        }
+        let (a, b, c) = (q[side], q[(side + 1) % 3], q[(side + 2) % 3]);
+        // each half keeps one side as it is, and both share the cut
+        let half = (a + b) * 0.5;
+        let across = flat_length(half, c);
+        let part = |at, lengths| Self {
+            piece: FacePiece {
+                at,
+                share: share / 2.0,
+            },
+            lengths,
+        };
+        [
+            part(
+                [a, half, c],
+                [flat_length(a, half), across, self.lengths[(side + 2) % 3]],
+            ),
+            part(
+                [half, b, c],
+                [flat_length(half, b), self.lengths[(side + 1) % 3], across],
+            ),
+        ]
     }
 }
 
@@ -114,13 +178,24 @@ pub(super) struct SupportGrid<'a> {
     /// No face of a cell is taller than this, so those around a height are found without a look at
     /// the others
     tallest: Table<Cell, f64>,
+    /// No face reaches lower than this
+    lowest: f64,
 }
 
 impl<'a> SupportGrid<'a> {
     pub(super) fn new(s: &'a Solid, facing: Facing) -> Self {
+        let Ok(grid) = Self::at_pace::<ToTheEnd>(s, facing, SUPPORT_CELLS);
+        grid
+    }
+
+    pub(super) fn at_pace<P: Pace>(
+        s: &'a Solid,
+        facing: Facing,
+        cells: f64,
+    ) -> Result<Self, P::End> {
         let around = s.bounds();
         let size = around.size();
-        let step = size.x.max(size.y) / SUPPORT_CELLS;
+        let step = size.x.max(size.y) / cells;
         let (wide, deep) = (
             (size.x / step).ceil() as usize + 1,
             (size.y / step).ceil() as usize + 1,
@@ -134,6 +209,7 @@ impl<'a> SupportGrid<'a> {
             first: vec![0; wide * deep + 1],
             landings: Vec::new(),
             tallest: Table::filled(wide * deep, 0.0),
+            lowest: f64::INFINITY,
         };
         let way = match facing {
             Facing::Up => 1.0,
@@ -147,6 +223,7 @@ impl<'a> SupportGrid<'a> {
             })
             .map(|t| (rank_of(Bounds::of(&s.triangle(t)).high.z), t))
             .collect();
+        P::step(faces.len())?;
         faces.sort_unstable();
         // a long face reaches into many cells, so what is found of it is kept once until the lists
         // have their lengths
@@ -156,13 +233,14 @@ impl<'a> SupportGrid<'a> {
             let face = s.triangle(triangle);
             let around = Bounds::of(&face);
             let (low, high) = (around.low.z, around.high.z);
+            g.lowest = g.lowest.min(low);
             tops.push(Landing {
                 triangle,
                 low,
                 high,
                 around: covered_box(around, s.normal(triangle).z),
             });
-            for c in g.cells_under(face, around) {
+            for c in g.cells_under::<P>(face, around)? {
                 found.push((c, i));
                 g.first[c.row() + 1] += 1;
                 g.tallest[c] = g.tallest[c].max(high - low);
@@ -171,10 +249,16 @@ impl<'a> SupportGrid<'a> {
         for c in 0..wide * deep {
             g.first[c + 1] += g.first[c];
         }
-        // stable, so each cell keeps the order from the highest top down
-        found.sort_by_key(|&(c, _)| c);
+        P::step(found.len())?;
+        // each goes to the next free place of its cell, which keeps the order from the highest top
+        // down
         g.landings = found.iter().map(|&(_, i)| tops[i as usize]).collect();
-        g
+        let mut next = g.first.clone();
+        for &(c, i) in &found {
+            g.landings[next[c.row()]] = tops[i as usize];
+            next[c.row()] += 1;
+        }
+        Ok(g)
     }
 
     /// The faces in the list of a cell, from the highest top to the lowest one
@@ -191,21 +275,24 @@ impl<'a> SupportGrid<'a> {
     }
 
     /// The cells that a face with this box reaches into
-    fn cells_under(&self, p: [V3; 3], around: Bounds) -> Vec<Cell> {
+    fn cells_under<P: Pace>(&self, p: [V3; 3], around: Bounds) -> Result<Vec<Cell>, P::End> {
         // a little more than half a cell, as rounding must not lose a cell at the border
         let reach = 0.5001 * self.step;
         let first = self.cell_at(super::from_above(around.low));
         let last = self.cell_at(super::from_above(around.high));
         if first == last {
-            return vec![first];
+            P::step(1)?;
+            return Ok(vec![first]);
         }
-        self.block(first, last)
-            .filter(|&c| {
-                covers(p, self.middle_of(c), |along| {
-                    (along.x.abs() + along.y.abs()) * reach
-                })
-            })
-            .collect()
+        let mut out = Vec::new();
+        for c in self.block(first, last) {
+            P::step(1)?;
+            let slack = |along: V2| (along.x.abs() + along.y.abs()) * reach;
+            if covers(p, self.middle_of(c), slack) {
+                out.push(c);
+            }
+        }
+        Ok(out)
     }
 
     /// The cells that the way between two places runs through
@@ -234,41 +321,18 @@ impl<'a> SupportGrid<'a> {
 
     /// A face in pieces that are no longer than a cell
     pub(super) fn pieces(&self, p: [V3; 3]) -> Vec<FacePiece> {
-        let whole = [
-            flat_length(p[0], p[1]),
-            flat_length(p[1], p[2]),
-            flat_length(p[2], p[0]),
-        ];
-        if whole[0].max(whole[1]).max(whole[2]) <= self.step {
-            return vec![FacePiece { at: p, share: 1.0 }];
+        let whole = Splitting::new(p);
+        if whole.longest() <= self.step {
+            return vec![whole.piece];
         }
         let mut out = Vec::new();
-        let mut open = vec![(p, whole, 1.0)];
-        while let Some((q, lengths, share)) = open.pop() {
-            let (mut longest, mut side) = (0.0, 0);
-            for (k, &length) in lengths.iter().enumerate() {
-                if length > longest {
-                    (longest, side) = (length, k);
-                }
+        let mut open = vec![whole];
+        while let Some(next) = open.pop() {
+            if next.longest() <= self.step {
+                out.push(next.piece);
+            } else {
+                open.extend(next.halves());
             }
-            if longest <= self.step {
-                out.push(FacePiece { at: q, share });
-                continue;
-            }
-            let (a, b, c) = (q[side], q[(side + 1) % 3], q[(side + 2) % 3]);
-            // each half keeps one side as it is, and both share the cut
-            let half = (a + b) * 0.5;
-            let across = flat_length(half, c);
-            open.push((
-                [a, half, c],
-                [flat_length(a, half), across, lengths[(side + 2) % 3]],
-                share / 2.0,
-            ));
-            open.push((
-                [half, b, c],
-                [flat_length(half, b), lengths[(side + 1) % 3], across],
-                share / 2.0,
-            ));
         }
         out
     }
@@ -283,6 +347,93 @@ impl<'a> SupportGrid<'a> {
                 middle.z - self.room_at(middle) > ON_BED
             })
             .fold(0.0, |sum, piece| sum + piece.share)
+    }
+
+    /// Volume of the room straight below some faces, down to the part or to the bed, in mm³. A
+    /// result above `most` only says that it is more, as nothing is added up from there on
+    pub(super) fn room_below<P: Pace>(&self, faces: &[Triangle], most: f64) -> Result<f64, P::End> {
+        let mut sum = 0.0;
+        for &t in faces {
+            // the middle of a piece has the mean height of the piece, so a slope over level ground
+            // is exact too
+            let mut gap = 0.0;
+            let mut open = vec![Splitting::new(self.s.triangle(t))];
+            while let Some(next) = open.pop() {
+                let FacePiece { at, share } = next.piece;
+                let room = if next.longest() <= self.step {
+                    P::step(LOOK)?;
+                    Some(self.room_at(next.piece.middle()))
+                } else {
+                    self.even_room_below::<P>(at)?
+                };
+                match room {
+                    Some(room) => gap += share * room,
+                    None => open.extend(next.halves()),
+                }
+            }
+            sum += gap * self.s.normal(t).z.abs() / 2.0;
+            if sum > most {
+                break;
+            }
+        }
+        Ok(sum)
+    }
+
+    /// The mean height of the room below a piece with the bed alone below it, or a single face
+    /// below all of it. `None` where more than that may be there, so that smaller pieces have to
+    /// tell
+    fn even_room_below<P: Pace>(&self, p: [V3; 3]) -> Result<Option<f64>, P::End> {
+        let around = Bounds::of(&p);
+        let middle = (p[0] + p[1] + p[2]) * (1.0 / 3.0);
+        if self.lowest > around.high.z + ON_BED {
+            return Ok(Some(middle.z));
+        }
+        let (low, high) = (
+            super::from_above(around.low),
+            super::from_above(around.high),
+        );
+        let near = Bounds2::around(low).with(high);
+        let (first, last) = (self.cell_at(low), self.cell_at(high));
+        let across = last.row() % self.wide - first.row() % self.wide + 1;
+        let up = last.row() / self.wide - first.row() / self.wide + 1;
+        // a long and narrow piece covers few cells of the box around it, and its halves fewer
+        if across * up > MOST_CELLS {
+            P::step(1)?;
+            return Ok(None);
+        }
+        // smaller pieces cost less than a longer look
+        let mut looks = 2 * across * up;
+        let mut only: Option<Triangle> = None;
+        for c in self.block(first, last) {
+            let all = self.landings_in(c);
+            let top = around.high.z + 2.0 * ON_BED + self.tallest[c];
+            for l in &all[all.partition_point(|l| l.high > top)..] {
+                P::step(1)?;
+                if looks == 0 {
+                    return Ok(None);
+                }
+                looks -= 1;
+                let is_apart = l.low > around.high.z + ON_BED || !l.around.meets(near);
+                if is_apart || only == Some(l.triangle) {
+                    continue;
+                }
+                if only.is_some() {
+                    return Ok(None);
+                }
+                only = Some(l.triangle);
+            }
+            P::step(1)?;
+        }
+        let Some(floor) = only else {
+            return Ok(Some(middle.z));
+        };
+        let (face, turn) = (self.s.triangle(floor), self.s.normal(floor));
+        let is_floor = p.iter().all(|&corner| {
+            let at = super::from_above(corner);
+            covers(face, at, border) && height_on(face, turn, at) <= corner.z
+        });
+        let room = || middle.z - height_on(face, turn, super::from_above(middle));
+        Ok(is_floor.then(room))
     }
 
     /// The height of the next face above a place at height `z`, and infinity without one

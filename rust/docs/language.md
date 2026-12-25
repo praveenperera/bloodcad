@@ -520,6 +520,13 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - Pieces that print in one part need `pieces: 2` and a gap. `body_gap:` is the least one, a class such as `.Loose` or a length. Without it
   a sliding fit counts
 
+When a part would print clearly better another way up, a note in the report names the `print:` for it. The model can ask too:
+
+- `solid.print_directions(printer)?` compares ways to lay a part down. `.best` won, `.all` has every way, `.all[ways.present_at]` is how the part
+  lies now, and `.why` says what decided. `.is_worth_a_turn` tells whether `best` is clearly better than that
+- Each way has its `support`, `contact`, `height`, `lean` and more, and `lay` is the move for `print:`
+- `loads: [Z]` names where the part is pulled, and `goals: [.AlongLayers, .LeastSupport]` what counts first
+
 ## Filaments
 
 `filament(slot: 2, name: "blue", color: rgb(20, 40, 200))?` is what is loaded in a slot of the printer. A slot stands for one filament in all of a

@@ -79,9 +79,10 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `path_spline` | `path/spline.rs` | Ported |
 | `plane` | `plane.rs` | Ported. `Plane::facing` of the SDK turns a drawing in another way: its y goes up, and its x to the right on a level plane. In Blood a drawing for a lid lies a quarter off the ground, and no check sees that |
 | `primitive` | `primitive.rs` | Ported. An ellipsoid without an end is out of reach, and not too fine as in Blood. `box` is called `block`, since `box` is a reserved word |
-| `printing` | `printing.rs`, `printing/{places,bed}.rs`, `solid/bodies.rs`, `nearest.rs` | Changed: angles and layers are types that only hold good values, so a search cannot refuse them. `print_problems`, `support_volume` and `overhanging_faces` not yet |
+| `printing` | `printing.rs`, `printing/{places,bed,grid}.rs`, `solid/bodies.rs`, `nearest.rs` | Changed: angles and layers are types that only hold good values, so a search cannot refuse them. `support_volume` takes a piece of a face with one level below it whole, which is exact there. `print_problems` and `overhanging_faces` not yet |
 | `printing_air` | `printing/air.rs` | Ported |
 | `printing_crossing` | `tangle/line.rs` | Ported |
+| `printing_direction` | `printing/directions.rs`, `printing/directions/{better,choice,sides,steadiness,words}.rs` | Changed: the present way is kept beside the list, so it is never missing. The turn on the bed is part of `BedFit`. A part with no body on the bed has a margin of minus infinity and leans by -90 degrees, where Blood says plus infinity. Numbers without sense are refused as `BadNumber`. New: `better_print_direction` answers in a small part of the time whether another way is clearly better, from an estimate of the support |
 | `printing_overhang` | `printing/{grid,places,sets}.rs` | Ported |
 | `printing_reach` | `printing/{reach,bridges}.rs` | Ported |
 | `printing_unaided` | `printing/unaided.rs` | Ported |
@@ -121,7 +122,6 @@ These files have no Rust code yet. They stand by what they are for.
 | --- | --- |
 | Free surfaces | `freeform_sweep` |
 | Joints | `joint`, `joint_ball`, `joint_bayonet`, `joint_box_hinge`, `joint_hinge`, `joint_hinge_pin`, `joint_latch`, `joint_latch_change`, `joint_lid`, `joint_pocket`, `joint_slide`, `joint_snap`, `joint_tongue` |
-| Measuring and printing | `printing_direction` |
 
 ## What a part is told
 

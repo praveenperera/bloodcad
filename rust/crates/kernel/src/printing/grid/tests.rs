@@ -114,10 +114,11 @@ fn an_edge_is_held_by_the_same_faces_as_after_a_look_at_all_in_its_cells() {
     for l in &mut wide.landings {
         l.around = Bounds2::around(v2(-1e6, -1e6)).with(v2(1e6, 1e6));
     }
-    let (near, all) = (
-        Surroundings::new(&s, &up, layer),
-        Surroundings::new(&s, &wide, layer),
-    );
+    let around = |grid| {
+        let Ok(around) = Surroundings::new::<ToTheEnd>(&s, grid, layer);
+        around
+    };
+    let (near, all) = (around(&up), around(&wide));
     let told = |b: &Bridge| (b.gap, b.corners, b.ends);
     let (mut free, mut resting) = (0, 0);
     for h in s.corners().ids() {
@@ -126,8 +127,9 @@ fn an_edge_is_held_by_the_same_faces_as_after_a_look_at_all_in_its_cells() {
             continue;
         }
         let (mut own, mut of_all) = (Vec::new(), Vec::new());
-        let rests = near.bridges_along(LowEdge { ends }, &mut own);
-        assert_eq!(rests, all.bridges_along(LowEdge { ends }, &mut of_all));
+        let Ok(rests) = near.bridges_along::<ToTheEnd>(LowEdge { ends }, &mut own);
+        let Ok(rests_of_all) = all.bridges_along::<ToTheEnd>(LowEdge { ends }, &mut of_all);
+        assert_eq!(rests, rests_of_all);
         let same = own.iter().map(told).eq(of_all.iter().map(told));
         assert!(same, "{ends:?}");
         free += own.len();

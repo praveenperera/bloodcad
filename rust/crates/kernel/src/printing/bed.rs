@@ -1,12 +1,15 @@
 //! Whether a part fits on a bed
 
 use super::{ON_BED, from_above};
+use crate::bounds::Bounds;
+use crate::budget::{Pace, step};
 use crate::curve::by_place;
 use crate::error::{ShapeError, ShapeErrorKind::BadSize};
+use crate::ids::{PointId, Table};
 use crate::solid::Solid;
 use crate::tolerance::REACH;
 use crate::trig::sin_cos_degrees;
-use crate::vector::{V2, v2};
+use crate::vector::{V2, V3, v2};
 
 /// The room in which a printer can print, in mm. The bed starts at x = 0 and y = 0
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,6 +20,13 @@ pub struct PrintRoom {
 }
 
 impl PrintRoom {
+    /// 256 mm each way, as many printers have
+    pub(super) const USUAL: Self = Self {
+        width: 256.0,
+        depth: 256.0,
+        height: 256.0,
+    };
+
     /// Fails with `BadSize` unless each size is above 0 and at most [`REACH`]
     pub fn new(width: f64, depth: f64, height: f64) -> Result<Self, ShapeError> {
         if [width, depth, height]
@@ -53,6 +63,16 @@ pub enum BedFit {
     },
 }
 
+impl BedFit {
+    /// Whether it fits, if need be after a turn
+    pub fn fits(self) -> bool {
+        match self {
+            Self::Fits | Self::FitsTurned { .. } => true,
+            Self::TooWide | Self::TooTall { .. } => false,
+        }
+    }
+}
+
 impl Solid {
     /// Whether the solid fits in a printer as it stands, with `margin` mm free around it
     ///
@@ -60,10 +80,22 @@ impl Solid {
     /// only between two steps counts as too wide. Fails with `BadSize` for a margin that is no
     /// size
     pub fn bed_fit(&self, room: PrintRoom, margin: f64) -> Result<BedFit, ShapeError> {
+        room.fit_of(self.points(), margin)
+    }
+}
+
+impl PrintRoom {
+    /// Whether these points fit as they are
+    pub(super) fn fit_of(
+        self,
+        points: &Table<PointId, V3>,
+        margin: f64,
+    ) -> Result<BedFit, ShapeError> {
         if !(0.0..=REACH).contains(&margin) {
             return Err(BadSize.into());
         }
-        let size = self.bounds().size();
+        let room = self;
+        let size = Bounds::of(points).size();
         // rounding must not refuse a part of exactly the size of the bed
         if size.z > room.height + ON_BED {
             return Ok(BedFit::TooTall {
@@ -78,15 +110,15 @@ impl Solid {
         if size.y <= width && size.x <= depth {
             return Ok(BedFit::FitsTurned { degrees: 90.0 });
         }
-        let rim = outer_points(self.points().iter().map(|&p| from_above(p)).collect());
-        let fits = |degrees: &f64| {
-            let (sin, cos) = sin_cos_degrees(*degrees);
-            span_of(&rim, v2(cos, -sin)) <= width && span_of(&rim, v2(sin, cos)) <= depth
-        };
-        Ok((1..720)
-            .map(|step| f64::from(step) / 4.0)
-            .find(fits)
-            .map_or(BedFit::TooWide, |degrees| BedFit::FitsTurned { degrees }))
+        let rim = outer_points(points.iter().map(|&p| from_above(p)).collect());
+        for degrees in (1..720).map(|quarters| f64::from(quarters) / 4.0) {
+            step(2 * rim.len())?;
+            let (sin, cos) = sin_cos_degrees(degrees);
+            if span_of(&rim, v2(cos, -sin)) <= width && span_of(&rim, v2(sin, cos)) <= depth {
+                return Ok(BedFit::FitsTurned { degrees });
+            }
+        }
+        Ok(BedFit::TooWide)
     }
 }
 
@@ -129,13 +161,14 @@ pub(super) fn outer_points(mut all: Vec<V2>) -> Vec<V2> {
 }
 
 /// The longest distance between two of the points, seen from above
-pub(super) fn reach_of(points: impl IntoIterator<Item = V2>) -> f64 {
+pub(super) fn reach_of<P: Pace>(points: impl IntoIterator<Item = V2>) -> Result<f64, P::End> {
     let rim = outer_points(points.into_iter().collect());
     let mut longest: f64 = 0.0;
     for (i, &p) in rim.iter().enumerate() {
+        P::step(i)?;
         for &q in &rim[..i] {
             longest = longest.max((p - q).len());
         }
     }
-    longest
+    Ok(longest)
 }
