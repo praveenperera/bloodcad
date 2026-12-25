@@ -7,6 +7,7 @@ use super::found::{Finding, Found, Verdict, axis_of, end_named, listed};
 use super::shape::{SPECK, Shape, Span, air_of, upward};
 use crate::point::Point;
 use crate::text::{brief, spot};
+use crate::trig::{atan2, sin, sin_cos, tan};
 
 const AXES: [&str; 3] = ["x", "y", "z"];
 
@@ -309,7 +310,7 @@ impl Shape<'_> {
                     (-(p.x * way.x + p.y * way.y) / long).clamp(0.0, 1.0)
                 };
                 let at = p.along(way, share);
-                around += (p.x * q.y - p.y * q.x).atan2(p.x * q.x + p.y * q.y);
+                around += atan2(p.x * q.y - p.y * q.x, p.x * q.x + p.y * q.y);
                 let d = (at.x * at.x + at.y * at.y).sqrt();
                 if best.is_none_or(|(x, _)| if is_far { d > x } else { d < x }) {
                     best = Some((d, f.at.along(f.u, at.x).along(f.v, at.y).along(f.way, at.z)));
@@ -336,7 +337,7 @@ impl Shape<'_> {
             let (low, high) = (r.low(), r.high());
             let sides: Vec<Vec<Ridge>> = (0..LINES)
                 .map(|i| {
-                    let (a, b) = (i as f64 / LINES as f64 * 2.0 * PI).sin_cos();
+                    let (a, b) = sin_cos(i as f64 / LINES as f64 * 2.0 * PI);
                     let at = f.at.along(f.u, w.radius * b).along(side, w.radius * a);
                     let cut = |m: &Span| Span {
                         from: m.from.max(low),
@@ -480,7 +481,7 @@ impl Shape<'_> {
                         .map_or(sides[0].at + 2.0 * PI, |next| next.at);
                     widths = widths.with((to - from) * t.radius);
                     // slanted teeth lie farther on with each mm up
-                    let turned = (t.lean * PI / 180.0).tan() * (up - r.low()) / t.radius;
+                    let turned = tan(t.lean * PI / 180.0) * (up - r.low()) / t.radius;
                     let phase = (from + to) / 2.0 - turned;
                     let base = *base.get_or_insert(phase);
                     phases = phases
@@ -523,7 +524,7 @@ impl Shape<'_> {
         let floor = each()
             .flat_map(|(t, up)| t.at.map(|p| p.dot(up)))
             .fold(f64::INFINITY, f64::min);
-        let steep = -(degrees * PI / 180.0).sin();
+        let steep = -sin(degrees * PI / 180.0);
         let mut out = Hanging {
             hangs: 0.0,
             lies: 0.0,
@@ -644,7 +645,7 @@ fn sides_of(points: &[super::cut::Spot], radius: f64) -> Vec<Side> {
                 let (x, y) = (p[0] + dx * t, p[1] + dy * t);
                 // material lies to the left of an outline, and the circle runs counterclockwise
                 out.push(Side {
-                    at: y.atan2(x),
+                    at: atan2(y, x),
                     is_start: dx * x + dy * y > 0.0,
                 });
             }

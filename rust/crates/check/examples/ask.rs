@@ -4,6 +4,8 @@
 //! where the part has something, `OUT.true.txt` with the same after the answers of this judge were taken over, and
 //! `OUT.bad.txt` with broken lines. PART is an STL file, a folder of them, or one with parts.json. The same seed writes the same lists
 
+#![expect(clippy::disallowed_methods, reason = "a test needs no last bit")]
+
 use std::error::Error;
 use std::fmt::Write as _;
 use std::fs::{read_dir, read_to_string, write};

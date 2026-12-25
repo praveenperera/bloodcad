@@ -1,5 +1,6 @@
 //! Places and boxes, in mm
 
+use crate::trig::sin_cos;
 use std::ops::{Add, Mul, Neg, Sub};
 
 use serde::{Deserialize, Serialize};
@@ -104,7 +105,7 @@ impl Point {
 
     /// A turn around a line by the right-hand rule
     pub(crate) fn turned(self, at: Self, around: Self, degrees: f64) -> Self {
-        let (s, c) = (degrees * std::f64::consts::PI / 180.0).sin_cos();
+        let (s, c) = sin_cos(degrees * std::f64::consts::PI / 180.0);
         let r = self - at;
         at + r * c + around.cross(r) * s + around * (around.dot(r) * (1.0 - c))
     }

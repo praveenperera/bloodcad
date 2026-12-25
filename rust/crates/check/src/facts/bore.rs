@@ -11,6 +11,7 @@ use super::found::{Finding, end_named};
 use super::shape::{SPECK, Shape, Span, air_of, upward};
 use crate::point::Point;
 use crate::text::{brief, fixed, spot};
+use crate::trig::atan2;
 use rim::{Rim, Spots};
 
 /// Where to look how wide a wall is, as shares of its height
@@ -1039,5 +1040,5 @@ impl Probe<'_> {
 
 /// How many degrees a part of a turn has that goes from one place to another
 fn degrees_between(a: &Rim, b: &Rim) -> f64 {
-    (a.x * b.y - a.y * b.x).atan2(a.x * b.x + a.y * b.y) * 180.0 / PI
+    atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y) * 180.0 / PI
 }

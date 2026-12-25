@@ -2,13 +2,16 @@
 
 use std::fs::{create_dir, write};
 
-use bloodcad_check::{Limits, PartsError, PartsReport, ReadError, check_parts, read_parts};
+use bloodcad_check::{
+    Limits, NamedMesh, PartsError, PartsReport, ReadError, check_parts, overlapping, read_bytes,
+    read_parts,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use crate::asking::ask;
-use crate::shapes::{P, Shape, all, block, cavity, faces, file, mesh, wedge};
+use crate::shapes::{P, Shape, all, block, cavity, faces, file, mesh, moved, post, wedge};
 
 const STILL: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
 
@@ -266,6 +269,91 @@ fn word() -> Shape {
         block([4.0, 4.0, 1.0], [2.0, 2.0, 3.0]),
         block([4.0, 4.0, 1.0], [10.0, 2.0, 3.0]),
     ])
+}
+
+/// Whether two shapes share material as two parts of an assembly, as two bodies of a part, as two items of a file and as two
+/// bodies of an item
+fn share(a: &Shape, b: &Shape) -> [bool; 4] {
+    // each file lies on the bed, one beside the other
+    let height = |shape: &Shape| {
+        shape
+            .iter()
+            .flatten()
+            .fold(f64::INFINITY, |z, p| z.min(p[2]))
+    };
+    let filed = |shape: &Shape| file(&moved(shape, |[x, y, z]| [x, y, z - height(shape)]));
+    let part = |id: &str, shape: &Shape, x: f64| {
+        json!({"id": id, "mesh": format!("{id}.stl"), "sha256": sum(&filed(shape)), "print_transform": shifted(x, 0.0),
+            "assembly_transform": shifted(0.0, height(shape))})
+    };
+    let list = json!({
+        "format": "printable-parts", "version": 1, "unit": "mm", "bed_mm": {"width": 900.0, "depth": 900.0},
+        "parts": [part("a", a, -200.0), part("b", b, 100.0)],
+        "plates": [{"number": 1, "name": "all", "parts": ["a", "b"]}],
+    });
+    let both = check(&list, &[("a.stl", filed(a)), ("b.stl", filed(b))]);
+    let overlaps = ["parts overlap in the assembly"];
+    assert!(
+        both.is_sound() || both.faults == overlaps,
+        "{:?}",
+        both.faults
+    );
+    let read = |shape: &Shape, item| {
+        let mut all = read_bytes(&file(shape), "a.stl", &Limits::USUAL).expect("it is a file");
+        NamedMesh {
+            item,
+            ..all.remove(0)
+        }
+    };
+    [
+        !both.is_sound(),
+        faults(&[a.clone(), b.clone()]).contains(&"sign.b0 and sign.b1 share material".to_owned()),
+        !overlapping(&[read(a, 0), read(b, 1)]).is_empty(),
+        !overlapping(&[read(a, 0), read(b, 0)]).is_empty(),
+    ]
+}
+
+#[test]
+fn bodies_with_one_outline_share_material_wherever_that_is_asked() {
+    for (wide, deep) in [(0.4, 0.003), (10.0, 0.04), (200.0, 1.0)] {
+        let low = post(wide, 0.0, false, wide);
+        let cases = [
+            ("on it", post(wide, wide, false, 2.0 * wide), false),
+            ("leaning on it", post(wide, wide, true, 3.0 * wide), false),
+            // both have no more than a thin wedge along one edge
+            (
+                "leaning into it",
+                post(wide, wide - deep, true, 3.0 * wide),
+                true,
+            ),
+            (
+                "a little into it",
+                post(wide, wide - deep, false, 2.0 * wide),
+                true,
+            ),
+            (
+                "half into it",
+                post(wide, wide / 2.0, false, 1.5 * wide),
+                true,
+            ),
+            ("the same", low.clone(), true),
+            ("cut short", post(wide, 0.0, false, wide / 2.0), true),
+            (
+                "its middle",
+                post(wide, wide / 4.0, false, wide / 2.0),
+                true,
+            ),
+        ];
+        for (name, other, want) in cases {
+            assert_eq!(share(&low, &other), [want; 4], "{wide} {name}");
+            assert_eq!(share(&other, &low), [want; 4], "{wide} {name}, turned");
+            // as pieces of one mesh. Those that have the same edges are at fault for that already
+            let whole = mesh(&all(&[low.clone(), other])).report();
+            let has_twins = matches!(name, "on it" | "leaning on it" | "the same" | "cut short");
+            assert_eq!(whole.edges.has_passed(), !has_twins, "{wide} {name}");
+            assert_eq!(whole.is_clean(), !has_twins && !want, "{wide} {name}");
+        }
+    }
 }
 
 #[test]
