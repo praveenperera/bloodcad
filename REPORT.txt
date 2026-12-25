@@ -1,0 +1,123 @@
+How two parts fit: four things that Blood had and Rust did not
+
+SHA to merge: 7decc9d8d6d00fa24a78ce21997434165f6625b6 (branch cloud/fits). The commit above it only adds this file.
+It holds origin/master 9067fe7b.
+
+Commits
+  4d429994  Ask for the gap on each side of a clearance
+  73cae077  Name one body of a part as a side of a fit
+  b79d31aa  Let a design choose how far pressed parts overlap
+  88f14261  Say which way a part rests, and how closely
+  7decc9d8  Try a body whose first layer gets narrower
+  cd8479ad, df692819, 7e243752, 5e98ad63, 1fa41777  merges of master, which moved while the checks ran
+
+
+1. WHAT WAS PORTED, FILE BY FILE
+
+kit/design.blood:122, kit/judge.blood:38, kit/sides.blood, kit/sides_tests.blood
+  -> bloodcad/src/require.rs       Sides {Closest, Along, Around}, PartFit::on_sides
+  -> bloodcad/src/checks/fits/sides.rs   the check, an answer "side-gap" for each side
+  -> language: clearance(.., along: X) and clearance(.., around: Z)
+
+kit/design.blood:71, kit/movement.blood:145-162, kit/play_tests.blood:104-133
+  -> bloodcad/src/require/side.rs  FitSide (a part or a body of it), Part::body_at
+  -> bloodcad/src/checks/fits/bodies.rs  finds the body again in what the files hold
+  -> piece.rs Part::placed_bodies, design.rs asks PartFit::is_about, gaps.rs lends its labels of bodies
+  -> language: hinge.body_at((-20mm, 0mm, 2mm))?, which goes where a part goes
+
+kit/printer.blood:14 (Gap below zero), kit/printer_tests.blood:90-121
+  -> bloodcad/src/require.rs       PartFit::press_by, and `within` and `in_round_hole` for it
+  -> bloodcad/src/checks/fits/pressed.rs
+  -> language: press(a, b, overlap: 0.05mm, within: .., round_hole: true)
+
+kit/rests_on.blood:7,9, kit/rests_on_tests.blood
+  -> bloodcad/src/require.rs       RestOptions {down, within}, PartFit::rests_on_with
+  -> bloodcad/src/checks/fits/rest.rs    (moved out of fits.rs, the same slide as before)
+  -> language: rests_on(lid, cup, down: X, within: 0.25mm)
+
+Docs: rust/docs/language.md "Parts that go together", rust/DESIGN.md, rust/PORTED.md "How two parts fit".
+Tests: checks/tests/fits.rs, checks/fits/pressed.rs, tests/digests.rs, lang/tests/language/fits.rs, stress/tests/sides.rs.
+checks/relation.rs, checks/layout.rs and kernel ball.rs are untouched. In the language, nothing in check, machine or run is
+changed. One line in lang/src/kinds.rs and `mod fits` in sdk.rs were needed for the new kind of value. The four functions
+for fits moved from sdk.rs to sdk/fits.rs.
+
+
+2. DECISIONS
+
+- Not proven is `not_clear`, where Blood says failed for a side or a rest. Neither passes
+- The digest of every fit that could be written before is the same. Each new form has a tag of its own
+- Sides use the proof of `play_of`. `rests_on` keeps `slide_to`, which it had before, also for other directions
+- A side with a part that is cut into pieces is `not_supported`, as the other fits are
+- `body_at` looks for the body at once, so a wrong point is refused where it is written. `Design::new` looks again in its own
+  part of that name, and the check a third time in what the files hold. If rounding moved the point out, it is `not_clear`
+- `press` and `press_by` take only parts, so a press fit between bodies cannot be written down. In the language it is a
+  type error before anything runs
+- The answers keep the names of parts in `parts` (hinge, hinge) and tell the bodies in the text. Blood has the labels of the
+  bodies there, and a name in Rust cannot hold them
+- A chosen overlap has to be larger than what it may be off by (0.02 mm unless `within` says otherwise), as the gap of a
+  clearance has to
+- In a round hole the chosen overlap is the one after printing. The model may then have less of it, none, or a gap
+- An overlap whose depth is not known (the comparison failed, or no ball was found in what the two share) is `not_clear`
+- A peg exactly as wide as its hole counts as 0 mm when the kernel says that the two share nothing
+- In the merges: a relief narrows the first layer of what prints, so a point of `body_at` in the material that it takes away
+  is `not_clear` in the check
+- In the merges: master follows each fit from its call to the design (lang/src/asks.rs). All four calls hand on their parts,
+  also those with a body, and a test loses such a fit and sees `lost_requirement`
+
+
+3. FAULTS FOUND
+
+In Blood (by reading, as it cannot be run here)
+- kit/design.blood:272 only guards clearances. `.Gap(-0.01)` passes parts that are 0.01 mm apart as pressed. Refused in Rust
+- kit/design.blood:139 and 272: a chosen overlap in a round hole is refused when the hole allowance leaves a gap up to
+  `within` in the model, though the print would overlap as asked. Accepted in Rust
+- kit/contact.blood:169-178 takes parts whose comparison failed for 0 mm apart, so `.Press` passes. See the next point
+
+In Rust, NOT changed, as other work is on those lines or results would change
+- bloodcad/src/checks/fits.rs:126: for the class `press`, `Relation::Stuck` counts as 0 mm. With the gap of 0 mm of a printer
+  that nobody measured, that passes. It is right for a peg as wide as its hole, and wrong when the intersection failed for
+  another reason, as then nobody knows the overlap. `measure_overlap` in checks/fits/pressed.rs tells the two apart and can
+  serve as a pattern
+- bloodcad/src/checks/relation.rs:63: `depth` is 0 when no ball was found in material that is shared. For the class `press`
+  that passes in the same way
+- kernel/src/motion/play.rs:84 and slide.rs:110: where parts meet at a slant, the stop is told where a ball of 0.02 mm fits in,
+  and not at the first touch, up to 0.48 mm later in the random cases (Blood does the same). `slide_to` finds that ball up to
+  17 percent too small in a corner, as ball.rs says. For a rest, late can only fail a part, never pass one. For a side, a gap
+  that is too small could pass on its side, and the answer for the closest place, which is always asked too, then fails.
+  The random cases check this
+- bloodcad/src/print/tests/save.rs:392 and cli/tests/command.rs:618 fail for the user root, as root may write where the mode
+  forbids it. They pass when that right is taken away
+
+
+4. WHAT WAS RUN
+
+By hand, on the SHA to merge, from rust/ with Rust 1.101.0. The machine works as root, so everything ran without the right of
+root to pass over file modes (setpriv, without dac_override and dac_read_search)
+- cargo fmt --check: clean. cargo clippy --locked --workspace --all-targets -- -D warnings: clean
+- engine, --workspace without stress, lang and cli: 2730 passed, 0 failed, 13 ignored
+- bloodcad-stress: 195 passed, 0 failed, 2 ignored
+- bloodcad-lang and bloodcad-cli: 276 passed, 0 failed, 0 ignored
+- No test of this piece is ignored. The ones that are were ignored on master before
+
+While these ran, master went on to 7cc5c5d2. The SHA to merge goes into it without a conflict. Tried once and not pushed (78448d43),
+on that state: fmt and clippy clean, the unit tests of bloodcad 233 passed, 0 failed, 3 ignored, its digests 4, 0, 0 and
+models 21, 0, 1, the language tests 257, 0, 0, and stress/tests/sides.rs 2, 0, 0. The other suites did not run on it
+
+On GitHub, all five parts passed for df692819, an earlier merge that has all four pieces: run 51680356146
+- engine 2628 passed, 0 failed, 13 ignored. stress 182, 0, 0. language 221, 0, 0. same bits 16, 0, 0. lints clean
+
+More random cases than the tests keep (300 seeds each, 6 seconds): 7000 seeds for the sides of a clearance, and 4000 for the way
+that a part rests, all as the slow measure says, within the limits that part 3 names
+
+Not run
+- The part "same bits" (musl) on the SHA to merge. This piece changes nothing in bloodcad-trig and bloodcad-units
+- The checks on GitHub for the SHA to merge: run 51683502568 of the merge before it was cancelled, and since ede8d11e only
+  master is checked there
+- The proofs under rust/proofs. None of them is about a function that this piece changes
+
+5. OPEN
+
+- The two places in part 3 where a class `press` takes an unknown overlap for none
+- `Unproven` of `play_of` could not be provoked with a small design. That a side is not known is tested with a way that is longer
+  than the reach and with a budget that ended. The same holds for a rest
+- In Blood, movements and `play` take `body_at` as well. In Rust these take solids and not parts, and are as they were
