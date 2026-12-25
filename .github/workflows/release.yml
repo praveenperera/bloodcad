@@ -4,8 +4,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    # only until this file is on master, from where it can be started by hand
-    branches: ["cloud/release"]
   workflow_dispatch:
 
 # each job says what it needs
