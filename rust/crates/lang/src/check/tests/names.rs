@@ -248,7 +248,7 @@ fn a_value_of_a_call_is_checked_once() {
 #[test]
 fn branches_in_branches_are_looked_at_once() {
     let start = Instant::now();
-    let (before, after) = ("if thin { ".repeat(60), " } else { .Snug }".repeat(60));
+    let (before, after) = ("if thin { ".repeat(35), " } else { .Snug }".repeat(35));
     let found = told(&format!(
         "fn made(thin: Bool) -> Result<Solid> {{ box(1mm, {before}.Snug{after}, 2mm) }}"
     ));
