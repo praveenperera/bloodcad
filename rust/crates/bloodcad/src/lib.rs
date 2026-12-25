@@ -79,6 +79,7 @@ mod text;
 mod thread;
 mod topology;
 mod verify;
+mod walls;
 mod wire;
 
 pub use assembly::{Assembly, Mate, Mated, Seat};
@@ -164,6 +165,7 @@ pub use sweep::{
 pub use thread::{RidgeOptions, ThreadOptions, ThreadSize};
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
+pub use walls::{Thinnest, Wall, Walls};
 pub use wire::Wire;
 
 /// So many millimeters

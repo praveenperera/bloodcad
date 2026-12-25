@@ -9,8 +9,8 @@ use std::str::FromStr;
 use bloodcad::{
     Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export, Fault,
     FaultCode, Filament, FilesIn, Fit, Joint, Length, Loop, Mass, Move, Part, Plane, Point2,
-    Point3, Printer, Project, Requirement, Seam, Solid, StepFile, Supports, Verified, degrees, mm,
-    write_obj, write_stl_text,
+    Point3, Printer, Project, Relief, Requirement, Seam, Solid, StepFile, Supports, Verified,
+    degrees, mm, write_obj, write_stl_text,
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
@@ -570,6 +570,67 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
     );
     let exceptions = report["exceptions"].as_array().unwrap();
     assert!(exceptions.contains(&"size:sign".into()));
+}
+
+#[test]
+fn the_report_says_how_each_part_prints_and_how_thin_it_is() {
+    let base = TempDir::new().unwrap();
+    let sign = mixed().parts()[2].clone();
+    let sign = Part::of_bodies("sign", sign.bodies()).unwrap();
+    let sign = sign
+        .with_supports(Supports::FromBed)
+        .with_brim(Brim::Width(mm(4.0)))
+        .unwrap()
+        .with_relief(Relief::By(mm(0.25)))
+        .unwrap();
+    let auto = cube("two", 10.0).with_supports(Supports::Off);
+    let auto = auto.with_brim(Brim::Auto).unwrap();
+    let made = verified(design(vec![sign, cube("one", 10.0), auto]));
+    made.export(base.path()).unwrap();
+    let report = json(&base.path().join("report.json"));
+    let part = |id: &str| {
+        let all = report["parts"].as_array().unwrap();
+        all.iter().find(|p| p["id"] == id).unwrap().clone()
+    };
+    let asked = |id: &str| {
+        let own = part(id);
+        let keys = [
+            "slots",
+            "first_layer_relief_mm",
+            "supports",
+            "brim",
+            "brim_mm",
+        ];
+        Value::from(keys.map(|key| own[key].clone()).to_vec())
+    };
+    assert_eq!(
+        asked("sign"),
+        serde_json::json!([[1, 3], 0.25, "from-bed", "width", 4.0])
+    );
+    assert_eq!(
+        asked("one"),
+        serde_json::json!([[1], null, null, null, null])
+    );
+    assert_eq!(
+        asked("two"),
+        serde_json::json!([[1], null, "off", "auto", null])
+    );
+
+    // the bar lies in the plate, and nothing of that counts as a wall
+    let walls = &part("sign")["walls"];
+    assert_eq!(walls["is_known"], true);
+    assert_eq!(walls["thinnest"]["size_mm"], 4.0);
+    assert_eq!(walls["thinnest"]["at_mm"][2], 2.0);
+    assert_eq!(
+        (&walls["reason"], &walls["sharp_edge_at_mm"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let told = made.pieces()[0].to_string();
+    let words = "sign: 50 x 20 x 4 mm, 3993.1 mm3, plate 1, filament 1 and 3, first layer 0.25 mm \
+                 narrower on each side, supports from the bed, brim 4 mm wide, without the narrower \
+                 first layer, thinnest wall 4 mm at (";
+    assert!(told.starts_with(words), "{told}");
 }
 
 #[test]

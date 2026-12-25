@@ -92,6 +92,17 @@ pub enum Supports {
     Off,
 }
 
+impl Supports {
+    /// Its name in the files of an export
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Everywhere => "everywhere",
+            Self::FromBed => "from-bed",
+            Self::Off => "off",
+        }
+    }
+}
+
 impl Digested for Supports {
     fn digest_into(&self, d: &mut Digester) {
         d.text(match self {
@@ -111,6 +122,17 @@ pub enum Brim {
     Width(Length),
     /// None
     Off,
+}
+
+impl Brim {
+    /// Its name in the files of an export, with the width in mm beside
+    pub(crate) fn told(self) -> (&'static str, Option<f64>) {
+        match self {
+            Self::Auto => ("auto", None),
+            Self::Width(wide) => ("width", Some(wide.in_mm())),
+            Self::Off => ("off", None),
+        }
+    }
 }
 
 impl Digested for Brim {
