@@ -172,8 +172,8 @@ impl ProgramInput {
                     let (low, high) = ends();
                     return Err(outside(low, high));
                 }
-                // a bare zero has the dimension of the input
-                let same = Quantity::new(quantity.value, *dimension).to_string();
+                // a bare zero has the dimension of the input, and a zero has no sign
+                let same = Quantity::new(value.get(), *dimension).to_string();
                 Ok((Kind::any(Code::constant(value)), same))
             }
             InputKind::Whole(low, high) => {
@@ -461,20 +461,7 @@ impl Checker<'_> {
             own.constant = Some("the declaration of an input");
             own.value_of(expr, ty, "the input")
         });
-        let code = framed(code.ok_or(Told)?, body.places);
-        Ok(match (ty, Real::known(code.clone())) {
-            (Type::Quantity(dimension), Some(real)) => {
-                let dimension = *dimension;
-                // the scale of a unit skips some values, and an end that no text says would refuse the text that stands for it
-                Kind::any(real.map(move |value| {
-                    let written = Quantity::new(value.get(), dimension).to_string();
-                    let same = Quantity::parse(&written).ok();
-                    same.and_then(|same| Real::finite(same.value))
-                        .unwrap_or(value)
-                }))
-            }
-            _ => code,
-        })
+        Ok(framed(code.ok_or(Told)?, body.places))
     }
 
     fn computed<K: Kind>(&mut self, code: AnyCode, span: Span) -> Result<K, Told> {

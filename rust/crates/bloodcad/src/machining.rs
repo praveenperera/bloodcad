@@ -302,6 +302,13 @@ impl Fault {
                 p,
             )
             .hint("move the faces beside it too, or by less"),
+            EditError::RunsInto(p) => at(
+                FaultCode::NoWallRoom,
+                "what moves would run into another face or come out of the part",
+                p,
+            )
+            .hint("move it by less, or cut away what is in its way first")
+            .hint("to let a blind hole go through, remove it and drill it through"),
             EditError::TooLarge(p) => at(
                 FaultCode::NoWallRoom,
                 "a face would vanish or run into another one",

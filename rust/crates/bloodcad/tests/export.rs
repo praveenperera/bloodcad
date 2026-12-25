@@ -14,8 +14,9 @@ use bloodcad::{
 };
 use bloodcad_check::{
     Bounds, Limits, NamedMesh, Point, Sound, Verdict, check_parts, overlapping, read_file,
+    read_project,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 /// A block with the lowest corner of its box at a place
@@ -780,6 +781,61 @@ fn a_design_has_a_free_name_and_brims_that_print() {
             (refused.code, refused.subject.as_str()),
             (FaultCode::OutOfRange, "part one, brim")
         );
+    }
+}
+
+#[test]
+fn the_files_carry_the_supports_and_the_brim_that_the_parts_ask_for() {
+    // a plate with a post, and a larger plate on top
+    let top = block([30.0, 20.0, 5.0], [-10.0, -10.0, 0.0])
+        .join(&block([10.0, 10.0, 26.0], [-5.0, -5.0, 4.0]))
+        .and_then(|s| s.join(&block([60.0, 20.0, 5.0], [-40.0, -10.0, 30.0])))
+        .unwrap();
+    let table = Part::new("table", &top).unwrap();
+    let table = table.with_supports(Supports::Everywhere);
+    let table = table.with_brim(Brim::Width(mm(3.0))).unwrap();
+    let plain = Part::new("plain", &block([20.0, 20.0, 5.0], [100.0, 0.0, 0.0])).unwrap();
+    let ink = Filament::new(1, "white", Color::rgb(255, 255, 255)).unwrap();
+    let half = |name, z| Body::new(name, &block([20.0, 20.0, 5.0], [200.0, 0.0, z]), &ink).unwrap();
+    let pair = Part::of_bodies("pair", vec![half("low", 0.0), half("high", 5.0)]).unwrap();
+    let pair = pair.with_supports(Supports::Off);
+    let folder = TempDir::new().unwrap();
+    export(vec![table, plain, pair], folder.path()).unwrap();
+
+    let wanted = [
+        (
+            "table",
+            json!({"supports": "everywhere", "brim": "width", "brim_mm": 3.0}),
+            vec![
+                ("brim_type", "outer_only"),
+                ("brim_width", "3"),
+                ("enable_support", "1"),
+                ("support_on_build_plate_only", "0"),
+            ],
+        ),
+        ("plain", json!({}), vec![]),
+        (
+            "pair",
+            json!({"supports": "off"}),
+            vec![("enable_support", "0")],
+        ),
+    ];
+    let listed = json(&folder.path().join("parts.json"));
+    for (part, (name, asked, _)) in listed["parts"].as_array().unwrap().iter().zip(&wanted) {
+        assert_eq!(part["id"], *name);
+        for key in ["supports", "brim", "brim_mm"] {
+            assert_eq!(part.get(key), asked.get(key), "{name}: {key}");
+        }
+    }
+    for file in ["design.3mf", "plate-1.3mf"] {
+        let project = read_project(&folder.path().join(file), &Limits::USUAL).unwrap();
+        assert_eq!(project.items.len(), wanted.len());
+        for (item, (name, _, settings)) in project.items.iter().zip(&wanted) {
+            assert_eq!(item.name, *name);
+            let own = item.settings.iter().filter(|(key, _)| *key != "name");
+            let own: Vec<_> = own.map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            assert_eq!(own, *settings, "{file}: {name}");
+        }
     }
 }
 
