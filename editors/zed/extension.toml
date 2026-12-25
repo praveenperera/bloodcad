@@ -8,6 +8,5 @@ repository = "https://github.com/praveenperera/feruscad"
 
 [grammars.feruscad]
 repository = "https://github.com/praveenperera/feruscad"
-# Pin `rev` to the landed commit SHA on `master` before publishing the extension.
-rev = "master"
+rev = "3ce536ef6224aeb25755c9865708e11d3f1a27df"
 path = "editors/tree-sitter-feruscad"
