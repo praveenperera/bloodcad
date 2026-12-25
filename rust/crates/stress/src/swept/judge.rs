@@ -1,6 +1,6 @@
 //! Judges random sweeps without the code that made them
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Profile, ShapeError, Solid, SweepError, SweepOptions, SweepTwist, SweepWall, v3,
 };
 

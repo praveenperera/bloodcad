@@ -1,6 +1,6 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Corner, CornerCut, Drawing, Loop, Path, RectanglePosition, ShapeError, ShapeErrorKind,
     trig::atan2, v2,
 };

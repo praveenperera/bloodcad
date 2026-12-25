@@ -1,6 +1,6 @@
 //! What the triangles of a part show after a file has held them
 
-use bloodcad_kernel::{Affine, FaceNumber, Id, ShapeError, Solid, Sureness};
+use feruscad_kernel::{Affine, FaceNumber, Id, ShapeError, Solid, Sureness};
 
 use super::Hash;
 use super::features::digest_solid as digest_all;

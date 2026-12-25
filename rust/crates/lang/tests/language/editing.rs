@@ -1,6 +1,6 @@
 //! Holes, pockets and bosses on a finished part, and changes of what is there
 
-use bloodcad_lang::source::Source;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -89,7 +89,7 @@ let _roof = dbg(rectangle(width: 10mm, height: 6mm)?.roof(45deg)?.volume())";
         ]
     );
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around(&format!("{PLATE}let _same = plate.resized()?")),
     );
     let outcome = run_with(&source, &[]);
@@ -106,7 +106,7 @@ fn an_edit_without_room_names_the_place_and_changes_nothing() {
         "{PLATE}let drilled = plate.drill(at: (20mm, 0mm, 4mm), way: -Z, radius: 2.2mm)?
 let _far = drilled.move_feature(drilled.find_feature(features().holes())?, by: (9mm, 0mm, 0mm))?"
     ));
-    let source = Source::new("example.bcad", text.as_str());
+    let source = Source::new("example.fcad", text.as_str());
     let outcome = run_with(&source, &[]);
     let told = errors(&outcome);
     let [fault] = &told[..] else {

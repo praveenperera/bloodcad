@@ -6,15 +6,16 @@ use std::io::{Write as _, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use bloodcad_kernel::{FileError, Solid};
-use bloodcad_stress::arrays::{Array, array_judge};
-use bloodcad_stress::broken::{BrokenVerdict, Damage, broken_judge};
-use bloodcad_stress::cases::{Case, Family};
-use bloodcad_stress::chains::{ChainVerdict, chain_judge, line_judge};
-use bloodcad_stress::cuts::{
+use eyre::{Result, bail};
+use feruscad_kernel::{FileError, Solid};
+use feruscad_stress::arrays::{Array, array_judge};
+use feruscad_stress::broken::{BrokenVerdict, Damage, broken_judge};
+use feruscad_stress::cases::{Case, Family};
+use feruscad_stress::chains::{ChainVerdict, chain_judge, line_judge};
+use feruscad_stress::cuts::{
     CutTimes, cut_judge, large_ball, large_lattice, part_of_off, time_cuts,
 };
-use bloodcad_stress::digest::{
+use feruscad_stress::digest::{
     digest_any_shells, digest_array, digest_broken, digest_chain, digest_edges, digest_edited,
     digest_features, digest_file, digest_flat, digest_found, digest_frame, digest_free,
     digest_grip, digest_grown, digest_inlay, digest_laid, digest_machined, digest_made,
@@ -23,37 +24,36 @@ use bloodcad_stress::digest::{
     digest_stored, digest_stretched, digest_swept, digest_texture, digest_thinned, digest_trimmed,
     digest_walls, digest_wire,
 };
-use bloodcad_stress::drawings::{Flat, FlatVerdict, flat_judge};
-use bloodcad_stress::edges::family::Edges;
-use bloodcad_stress::edges::verdict::EdgeVerdict;
-use bloodcad_stress::edited::{Edited, EditedVerdict, edited_judge};
-use bloodcad_stress::exact::{ExactVerdict, exact_judge, save_exact};
-use bloodcad_stress::frames::{FrameVerdict, Framed, frame_judge};
-use bloodcad_stress::free::{Free, FreeVerdict, free_judge};
-use bloodcad_stress::grown::{Grown, GrownVerdict, grown_judge};
-use bloodcad_stress::hostile::judge::HostileVerdict;
-use bloodcad_stress::hostile::recipes::{Hostile, Recipe};
-use bloodcad_stress::judge::{Verdict, judge};
-use bloodcad_stress::known::{Known, KnownVerdict, known_judge};
-use bloodcad_stress::laid::{LaidPart, LaidVerdict, laid_judge};
-use bloodcad_stress::machined::Machined;
-use bloodcad_stress::mechanisms::{Mechanism, MechanismVerdict};
-use bloodcad_stress::pictures::{PictureVerdict, Pictured, picture_judge};
-use bloodcad_stress::repeated::{RepeatVerdict, Repeated, repeat_judge};
-use bloodcad_stress::shells::family::Shells;
-use bloodcad_stress::shells::judge::{WallCalls, WallVerdict, shell_judge};
-use bloodcad_stress::shown::{ShownVerdict, shown_judge};
-use bloodcad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
-use bloodcad_stress::stops::{Task as LongTask, stop_early, tasks};
-use bloodcad_stress::stored::Digits;
-use bloodcad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
-use bloodcad_stress::swept::Swept;
-use bloodcad_stress::swept::judge::{SweptVerdict, swept_judge};
-use bloodcad_stress::swept::made::Made;
-use bloodcad_stress::thinned::{Thinned, ThinnedVerdict, thinned_judge};
-use bloodcad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
-use bloodcad_stress::written::{FileVerdict, Written, file_judge};
-use eyre::{Result, bail};
+use feruscad_stress::drawings::{Flat, FlatVerdict, flat_judge};
+use feruscad_stress::edges::family::Edges;
+use feruscad_stress::edges::verdict::EdgeVerdict;
+use feruscad_stress::edited::{Edited, EditedVerdict, edited_judge};
+use feruscad_stress::exact::{ExactVerdict, exact_judge, save_exact};
+use feruscad_stress::frames::{FrameVerdict, Framed, frame_judge};
+use feruscad_stress::free::{Free, FreeVerdict, free_judge};
+use feruscad_stress::grown::{Grown, GrownVerdict, grown_judge};
+use feruscad_stress::hostile::judge::HostileVerdict;
+use feruscad_stress::hostile::recipes::{Hostile, Recipe};
+use feruscad_stress::judge::{Verdict, judge};
+use feruscad_stress::known::{Known, KnownVerdict, known_judge};
+use feruscad_stress::laid::{LaidPart, LaidVerdict, laid_judge};
+use feruscad_stress::machined::Machined;
+use feruscad_stress::mechanisms::{Mechanism, MechanismVerdict};
+use feruscad_stress::pictures::{PictureVerdict, Pictured, picture_judge};
+use feruscad_stress::repeated::{RepeatVerdict, Repeated, repeat_judge};
+use feruscad_stress::shells::family::Shells;
+use feruscad_stress::shells::judge::{WallCalls, WallVerdict, shell_judge};
+use feruscad_stress::shown::{ShownVerdict, shown_judge};
+use feruscad_stress::skins::{Host, SkinRun, SkinVerdict, TextureRun};
+use feruscad_stress::stops::{Task as LongTask, stop_early, tasks};
+use feruscad_stress::stored::Digits;
+use feruscad_stress::stretched::{StretchVerdict, Stretched, stretch_judge};
+use feruscad_stress::swept::Swept;
+use feruscad_stress::swept::judge::{SweptVerdict, swept_judge};
+use feruscad_stress::swept::made::Made;
+use feruscad_stress::thinned::{Thinned, ThinnedVerdict, thinned_judge};
+use feruscad_stress::trimmed::{Trimmed, TrimmedVerdict, trimmed_judge};
+use feruscad_stress::written::{FileVerdict, Written, file_judge};
 use mimalloc::MiMalloc;
 use rayon::prelude::*;
 

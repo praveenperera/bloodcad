@@ -1,7 +1,7 @@
 //! Where a part changes when one of its round holes or bosses does
 
-use bloodcad_kernel::trig::{hypot, tan};
-use bloodcad_kernel::{Bounds, Feature, FeatureKind, HoleEnd, RoundRow, RowEnd, Solid, V3, v3};
+use feruscad_kernel::trig::{hypot, tan};
+use feruscad_kernel::{Bounds, Feature, FeatureKind, HoleEnd, RoundRow, RowEnd, Solid, V3, v3};
 
 use super::{FACETS, Wanted, round_box};
 

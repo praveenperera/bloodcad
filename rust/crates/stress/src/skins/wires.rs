@@ -1,6 +1,6 @@
 //! Lines of drawings on round faces: outlines that fit, and paths that go around the part or off it
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Curve, DetailError, DetailErrorKind, Loop, Path, ShapeError, Skin, V2, V3, Wire, v2,
 };
 

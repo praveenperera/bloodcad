@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ChainPen, Curve, ORIGIN,
     ShapeErrorKind::{OutOfReach, TooFine},
     V2, V3,

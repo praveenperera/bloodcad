@@ -2,7 +2,7 @@
 
 use std::f64::consts::SQRT_2;
 
-use bloodcad_kernel::{BoxPosition, Solid, block as solid_block, v3};
+use feruscad_kernel::{BoxPosition, Solid, block as solid_block, v3};
 
 use crate::layer::{Seen, Spare};
 use crate::scene::Scene;

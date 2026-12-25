@@ -4,12 +4,12 @@ A spring is wound from its sizes. `wind` checks that they fit together and tells
 Threads come as a rod, or as the solid to cut from a part for its hole.
 
 ```rust
-use bloodcad::{
+use feruscad::{
     CompressionSpring, ExtensionSpring, FaultCode, Point3, Solid, SpringEnds, SpringRise, SpringWire, ThreadOptions,
     ThreadSize, mm,
 };
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // 2 mm wire on a coil of 16 mm, with 5 turns that move and ends that stand flat
     let wire = SpringWire::Round(mm(2.0));
     let sizes = CompressionSpring::new(wire, mm(16.0), 5.0, SpringRise::Length(mm(40.0)));

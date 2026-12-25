@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, Meeting, ORIGIN, RoundOptions, SPECK, ShapeErrorKind, Solid, V3, cylinder,
     v3,
 };

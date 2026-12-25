@@ -1,6 +1,6 @@
 //! Every unit with its exact size, and literals beside whole numbers of our own that say what they are
 
-use bloodcad_units::{Dimension, ParseError, Quantity, UNITS, Unit};
+use feruscad_units::{Dimension, ParseError, Quantity, UNITS, Unit};
 
 /// The exact size of a unit: a whole number times a power of ten, in stored units
 struct Size {

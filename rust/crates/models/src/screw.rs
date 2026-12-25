@@ -1,6 +1,6 @@
 //! A screw with a hexagon head, and its nut
 
-use bloodcad::{
+use feruscad::{
     Clearance, Design, Length, Loop, Part, PartFit, Printer, Result, Solid, ThreadOptions,
     ThreadSize, mm,
 };

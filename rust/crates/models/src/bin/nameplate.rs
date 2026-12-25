@@ -1,6 +1,6 @@
 //! A plate with a name on it
 
-use bloodcad_models::{Nameplate, run};
+use feruscad_models::{Nameplate, run};
 use mimalloc::MiMalloc;
 
 #[global_allocator]

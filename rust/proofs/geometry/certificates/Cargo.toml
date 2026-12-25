@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-certificates"
+name = "feruscad-certificates"
 description = "A trial: results of the engine with a certificate, and a small checker whose yes is proven"
 version = "0.1.0"
 edition = "2024"
@@ -10,10 +10,10 @@ publish = false
 [workspace]
 
 [dependencies]
-bloodcad = { path = "../../../crates/bloodcad" }
-bloodcad-check = { path = "../../../crates/check" }
-bloodcad-kernel = { path = "../../../crates/kernel" }
-bloodcad-trig = { path = "../../../crates/trig" }
+feruscad = { path = "../../../crates/feruscad" }
+feruscad-check = { path = "../../../crates/check" }
+feruscad-kernel = { path = "../../../crates/kernel" }
+feruscad-trig = { path = "../../../crates/trig" }
 clap = { version = "4.6", features = ["derive"] }
 color-eyre = "0.6"
 mimalloc = "0.1"

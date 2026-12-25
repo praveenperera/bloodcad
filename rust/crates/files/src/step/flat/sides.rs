@@ -1,6 +1,6 @@
 //! Whether the sides of a face keep apart from each other
 
-use bloodcad_kernel::{PointId, V2};
+use feruscad_kernel::{PointId, V2};
 
 use super::{APART, Walk, steps_of};
 

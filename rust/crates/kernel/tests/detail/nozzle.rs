@@ -1,7 +1,7 @@
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::{atan, cos, hypot};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{atan, cos, hypot};
+use feruscad_kernel::{
     Affine2, BoxPosition, Budget, DetailErrorKind, Direction, Drawing, Font, Grip, GripEnd,
     GripOptions, GripPattern, HeightMap, Loop, Nozzle, PrintedFace, Profile, ReliefPrint, Skin,
     Solid, TextOptions, TextureOptions, TextureSpan, Tolerance, V2, block, v2, v3,
@@ -260,8 +260,8 @@ fn bold_capitals_hold_from_9_mm_on_and_small_letters_from_11_mm() {
         assert_eq!(read("abcdefghijklmnopqrstuvwxyz", size), wanted, "{size}");
     }
     // the thinnest stroke has 0.47 mm here, so a line fits into it, but a slicer needs more
-    assert_eq!(read("BloodCAD", 8.0), (false, true));
-    assert!(!read("BloodCAD", 3.0).0);
+    assert_eq!(read("FerusCAD", 8.0), (false, true));
+    assert!(!read("FerusCAD", 3.0).0);
 }
 
 /// Samples in the middle of the pixels, from the top left corner

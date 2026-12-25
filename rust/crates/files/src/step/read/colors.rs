@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::Color;
+use feruscad_kernel::Color;
 
 use super::book::{Book, Id};
 use super::drawing::MOST_STEPS;

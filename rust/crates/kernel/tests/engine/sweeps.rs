@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, Loop, Profile, Section, ShapeErrorKind, Solid, Tolerance, V2, V3, extrude,
     loft, revolve, trig::cos, v2, v3,
 };
@@ -175,7 +175,7 @@ fn lines_that_join_curves_of_a_thin_strip_get_the_same_facets() {
 }
 
 /// A square tower whose top is turned against its foot
-fn twisted(degrees: f64) -> Result<Solid, bloodcad_kernel::ShapeError> {
+fn twisted(degrees: f64) -> Result<Solid, feruscad_kernel::ShapeError> {
     let square = profile(rectangle(4.0, 4.0));
     let top = Section {
         profile: square.clone(),

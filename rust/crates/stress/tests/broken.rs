@@ -1,6 +1,6 @@
 //! Damaged triangles of known parts, which a repair mends, refuses or tells its doubt about
 
-use bloodcad_stress::broken::{BrokenVerdict, Damage, broken_judge};
+use feruscad_stress::broken::{BrokenVerdict, Damage, broken_judge};
 
 /// Judges the first seeds. No result may be another part without a word
 #[track_caller]

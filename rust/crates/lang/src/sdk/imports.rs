@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use bloodcad::{
+use feruscad::{
     DrawingFile, DxfOptions, FileOutline, FileUnit, HeightMap, HeightPicture, Length, Loop,
     MeshFile, Path, PictureChannel, ScaleSource, ScannedPart, StepBody, StepFile,
 };
@@ -72,7 +72,7 @@ pub(super) fn register(all: &mut Registry) {
 fn bought(all: &mut Registry) {
     all.function(
         "read_step",
-        "a STEP file, such as a maker offers for a motor or a bearing. `bloodcad listing motor.step` says what is in one. It knows its unit",
+        "a STEP file, such as a maker offers for a motor or a bearing. `feruscad listing motor.step` says what is in one. It knows its unit",
         ["file"],
         |file: File| StepFile::read(&file.0),
     );
@@ -84,7 +84,7 @@ fn bought(all: &mut Registry) {
     );
     all.function(
         "body",
-        "the body with this name, as `bloodcad listing` shows it, or with a part of a name that no other body has",
+        "the body with this name, as `feruscad listing` shows it, or with a part of a name that no other body has",
         ["file", "name"],
         |file: StepFile, name: String| file.body(&name),
     );
@@ -323,7 +323,7 @@ fn drawings(all: &mut Registry) {
         "loops",
         "its closed lines",
         ["outline"],
-        |own: FileOutline| -> bloodcad::Result<List<Loop>> { own.loops().map(List) },
+        |own: FileOutline| -> feruscad::Result<List<Loop>> { own.loops().map(List) },
     );
     all.function(
         "open_paths",

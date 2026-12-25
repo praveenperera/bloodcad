@@ -1,7 +1,7 @@
 //! Rounds of different sizes that meet, made at once
 
-use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::atan2;
+use feruscad_kernel::{
     Affine, ChamferSize, EdgeError, EdgeRound, ORIGIN, ShapeErrorKind, Solid, Tolerance, V3, v3,
 };
 

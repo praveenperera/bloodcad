@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{acos, asin, atan, atan2, cos, sin, tan};
-use bloodcad_kernel::{GearHand, GearSpec, Teeth, ToothPlane, V3, WormSpec};
+use feruscad_kernel::trig::{acos, asin, atan, atan2, cos, sin, tan};
+use feruscad_kernel::{GearHand, GearSpec, Teeth, ToothPlane, V3, WormSpec};
 
 /// A gear or the space inside a ring, in a cut across its axis
 pub(super) struct Truth {

@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use bloodcad_kernel::trig::{acos, atan2, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{acos, atan2, sin_cos_degrees};
+use feruscad_kernel::{
     Affine, BedFit, BetterDirection, Budget, Direction, DirectionGain, DirectionRules,
     DirectionTest, InspectErrorKind, Limit, Mesh, ORIGIN, PrintDirection, PrintDirections,
     PrintGoal, PrintRoom, REACH, RingOptions, RoundOptions, ShapeErrorKind, Solid, Tolerance, V3,

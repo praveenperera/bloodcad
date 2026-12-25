@@ -1,6 +1,6 @@
 //! Places that turn and move a part, and the maps that are none
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, ORIGIN, Placement, PlacementError, Plane, PlaneName, V3, v3,
 };
 

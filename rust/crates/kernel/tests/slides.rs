@@ -2,7 +2,7 @@
 
 use std::f64::consts::SQRT_2;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BallOver, BoxPosition, Direction, PressedCorners, ShapeErrorKind, Slide, SlideError,
     Solid, V3, block, v3,
 };
@@ -123,7 +123,7 @@ fn a_way_out_of_the_reach_of_the_kernel_is_refused() {
     let nothing = SlideError::Shape(ShapeErrorKind::Nothing.into());
     assert_eq!(
         nothing.to_string(),
-        bloodcad_kernel::ShapeError::from(ShapeErrorKind::Nothing).to_string()
+        feruscad_kernel::ShapeError::from(ShapeErrorKind::Nothing).to_string()
     );
 }
 

@@ -2,8 +2,8 @@
 
 use std::iter::repeat_n;
 
-use bloodcad_kernel::ShapeErrorKind::Mismatch;
-use bloodcad_kernel::{EdgeCurve, EdgeSpline, SurfaceSpline, V3};
+use feruscad_kernel::ShapeErrorKind::Mismatch;
+use feruscad_kernel::{EdgeCurve, EdgeSpline, SurfaceSpline, V3};
 
 use super::book::{Id, Record};
 use super::drawing::{Drawing, Unread};

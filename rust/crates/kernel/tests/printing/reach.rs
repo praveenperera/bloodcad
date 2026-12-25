@@ -1,6 +1,6 @@
 //! How far overhangs reach out from what holds them
 
-use bloodcad_kernel::{Affine, OverhangHold, RingOptions, Solid, V2, sphere, trig, v2, v3};
+use feruscad_kernel::{Affine, OverhangHold, RingOptions, Solid, V2, sphere, trig, v2, v3};
 
 use super::super::*;
 

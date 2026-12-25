@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, ChosenFaces, Direction, Drawing, FaceFinder, FaceName, FaceNameErrorKind,
     FaceNumber, Id, Loop, Mesh, ORIGIN, Plane, PlaneName, PointId, Profile, RectanglePosition,
     RoundOptions, ShapeErrorKind, Solid, StretchError, StretchErrorKind, Surface, Tolerance,
@@ -600,7 +600,7 @@ fn a_part_from_a_grid_keeps_the_error_of_its_faces() {
     let bar = box_at(v3(30.0, 6.0, 6.0), ORIGIN);
     let ball = rod(5.0, 6.0, v3(30.0, 3.0, 0.0), Direction::Z);
     let grown = ball
-        .voxel_offset(1.0, bloodcad_kernel::Sampling::STANDARD)
+        .voxel_offset(1.0, feruscad_kernel::Sampling::STANDARD)
         .unwrap();
     let part = bar.union(&grown).unwrap();
     let error = part.most_grid_error();

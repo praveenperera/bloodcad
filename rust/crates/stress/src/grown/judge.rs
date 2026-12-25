@@ -1,7 +1,7 @@
 //! What must hold for parts from fields, by formulas and triangle counts that the kernel does not
 //! know
 
-use bloodcad_kernel::{FieldErrorKind, Solid};
+use feruscad_kernel::{FieldErrorKind, Solid};
 
 use super::{Grown, Trial};
 use crate::dice::Dice;
@@ -90,7 +90,7 @@ impl GrownVerdict {
             astray = astray.max(truth.at(on).abs() / error);
             let at = if i % 3 == 0 {
                 room.low
-                    + bloodcad_kernel::v3(
+                    + feruscad_kernel::v3(
                         d.between(0.0, room.size().x),
                         d.between(0.0, room.size().y),
                         d.between(0.0, room.size().z),

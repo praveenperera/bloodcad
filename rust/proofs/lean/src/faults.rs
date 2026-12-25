@@ -29,8 +29,8 @@ impl Finder {
     /// Whether nothing is wrong, and all that was said
     fn look(self, copy: &Copy) -> Result<(bool, String)> {
         let (package, test) = match self {
-            Self::Kernel(test) => ("bloodcad-kernel", test),
-            Self::Check(test) => ("bloodcad-check", test),
+            Self::Kernel(test) => ("feruscad-kernel", test),
+            Self::Check(test) => ("feruscad-check", test),
             Self::Lean(part) => {
                 let folder = copy.rust.join("proofs/lean");
                 let (is_good, said) = lean::lake(&folder, &["build", part])?;
@@ -40,7 +40,7 @@ impl Finder {
             Self::Kani(proof) => {
                 return heard(
                     Command::new("cargo")
-                        .args(["kani", "-p", "bloodcad-kernel", "-Z", "stubbing"])
+                        .args(["kani", "-p", "feruscad-kernel", "-Z", "stubbing"])
                         .args(["--harness", proof])
                         .env("CARGO_TARGET_DIR", copy.built.join("kani"))
                         .current_dir(&copy.rust),

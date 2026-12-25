@@ -6,7 +6,7 @@
 //! edge has none. Two triangles have one shortest way between them, or a whole field of them when they
 //! are parallel, so to look at every close pair of triangles finds all such places
 //!
-//! It shares no code with the check of the SDK, the one of `bloodcad-check` or `Solid::thinnest_wall`
+//! It shares no code with the check of the SDK, the one of `feruscad-check` or `Solid::thinnest_wall`
 
 use std::collections::HashMap;
 

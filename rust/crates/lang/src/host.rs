@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use bloodcad::{
+use feruscad::{
     Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
     FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
     GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, Hand, HoleEnd, Inlaid, InnerFacing,
@@ -15,7 +15,7 @@ use bloodcad::{
     ThinParts, ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled,
     WholeSkin,
 };
-use bloodcad_units::{
+use feruscad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 

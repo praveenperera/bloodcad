@@ -10,7 +10,7 @@ use std::fmt;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-use bloodcad_trig::{atan2, cbrt, hypot, sin_cos_degrees};
+use feruscad_trig::{atan2, cbrt, hypot, sin_cos_degrees};
 
 use crate::{Dimension, Quantity};
 

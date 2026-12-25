@@ -1,6 +1,6 @@
 //! Outlines that several tests work on, and what they compare
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, BoxPosition, Drawing, Loop, ORIGIN, Plane, PlaneName, Profile, RectanglePosition,
     Section, Sheet, Solid, SweepError, SweepStop, Tolerance, TurnOptions, V2, V3, Wire, block, v2,
     v3,
@@ -96,7 +96,7 @@ pub(crate) fn refused<T>(made: Result<T, SweepError>) -> SweepError {
 
 /// Whether a refusal comes from the core for this reason
 #[track_caller]
-pub(crate) fn assert_shape(e: SweepError, kind: bloodcad_kernel::ShapeErrorKind) {
+pub(crate) fn assert_shape(e: SweepError, kind: feruscad_kernel::ShapeErrorKind) {
     match e {
         SweepError::Shape(e) => assert_eq!(e.kind, kind),
         _ => panic!("{e:?} and not {kind:?}"),

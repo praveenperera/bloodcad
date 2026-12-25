@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bloodcad_kernel::Placement;
+use feruscad_kernel::Placement;
 
 use super::book::{Book, Id};
 use super::fault::StepFault;

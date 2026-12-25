@@ -8,7 +8,7 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-const PROGRAM: &str = "bloodcad";
+const PROGRAM: &str = "feruscad";
 const SYSTEMS: [&str; 5] = [
     "linux-x64",
     "linux-arm64",

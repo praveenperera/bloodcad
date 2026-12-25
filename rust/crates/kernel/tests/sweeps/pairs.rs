@@ -1,6 +1,6 @@
 //! Which outline and hole of a drawing go to which of the next one
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, Drawing, LoftOptions, ShapeErrorKind, Sheet, Solid, SweepError, V2, V3, v2, v3,
 };
 

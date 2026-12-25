@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use bloodcad_kernel::trig::{acos, sin_cos, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{acos, sin_cos, tan};
+use feruscad_kernel::{
     ChamferSize, ChosenEdges, Direction, Loop, ORIGIN, Plane, RectanglePosition, Side, Solid,
     Tolerance, V2, v2, v3,
 };

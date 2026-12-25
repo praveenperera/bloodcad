@@ -1,6 +1,6 @@
 //! Texts for solids from free surfaces
 
-use bloodcad_kernel::{FreeformError, FreeformErrorKind, Solid};
+use feruscad_kernel::{FreeformError, FreeformErrorKind, Solid};
 
 use super::{Hash, digest_of};
 use crate::dice::Dice;

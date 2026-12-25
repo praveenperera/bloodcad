@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, CornerNumber, Direction, EdgeCurve, EdgeNumber, EdgeSpline, Id, ORIGIN,
     ShapeErrorKind::{Degenerate, Mismatch, OutOfReach},
     Solid, Surface, Table, Tolerance, TrimmedBody, TrimmedEdge, TrimmedError,

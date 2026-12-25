@@ -4,9 +4,9 @@ No printer makes exactly the sizes of a model. Holes come out smaller, the first
 printer jams it on another. So a model asks for a class of fit, and a small profile of your printer turns it into millimeters:
 
 ```rust
-use bloodcad::{Fit, Printer, mm};
+use feruscad::{Fit, Printer, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let printer = Printer::parse(
         r#"{
           "format": "kit-printer",
@@ -27,7 +27,7 @@ fn main() -> bloodcad::Result<()> {
 }
 ```
 
-`bloodcad export part.bcad --printer myprinter.json` takes the same file. **Without one, all values are defaults that nobody has measured on
+`feruscad export part.fcad --printer myprinter.json` takes the same file. **Without one, all values are defaults that nobody has measured on
 your printer.** Print the calibration plate first whenever a fit matters.
 
 | Fit | What it is for | Default gap |
@@ -52,7 +52,7 @@ It is a plate of 88 x 66 mm, a key and seven small feet. Every number on it is i
 metal rod of 3 to 8 mm with a caliper, and give its diameter:
 
 ```sh
-cargo run --release -p bloodcad-models --bin calibration -- out/calibration rod=4.98
+cargo run --release -p feruscad-models --bin calibration -- out/calibration rod=4.98
 ```
 
 Open `out/calibration/calibration.3mf`, and slice it with the printer, nozzle, material and settings that you want to measure:

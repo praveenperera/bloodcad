@@ -9,7 +9,7 @@ mod wall;
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{Color, FaceNumber, PointId, Solid, Table, Triangle, V3};
+use feruscad_kernel::{Color, FaceNumber, PointId, Solid, Table, Triangle, V3};
 
 pub(super) use self::face::{MOST_CORNERS, axes};
 use self::groups::{Group, Groups, Join};

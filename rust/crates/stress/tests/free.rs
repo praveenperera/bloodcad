@@ -1,10 +1,10 @@
 //! Solids from random free surfaces, judged by the places that the surfaces were made from
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     FreeSurface, FreeformError, FreeformErrorKind, Plane, PlaneName, Tolerance, V3, v3,
 };
-use bloodcad_stress::dice::Dice;
-use bloodcad_stress::free::{FREE_CHORD, Free, Skin, free_judge};
+use feruscad_stress::dice::Dice;
+use feruscad_stress::free::{FREE_CHORD, Free, Skin, free_judge};
 use rayon::prelude::*;
 
 /// Judges seeds and returns how many solids came out

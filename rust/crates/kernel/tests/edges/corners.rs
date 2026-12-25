@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{asin, atan2, cos, sin, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{asin, atan2, cos, sin, tan};
+use feruscad_kernel::{
     Affine, ChamferSize, FilletStop, Loop, ORIGIN, Path, Plane, PlaneName, RectanglePosition,
     RingOptions, Solid, sphere, v2, v3,
 };
@@ -347,12 +347,12 @@ fn a_rim_is_rounded_up_to_the_radius_of_its_corners() {
 
 #[test]
 fn a_boss_beside_the_middle_of_a_tube_gets_a_round() {
-    let boss = bar(6.0, 60.0, bloodcad_kernel::Direction::X)
+    let boss = bar(6.0, 60.0, feruscad_kernel::Direction::X)
         .intersect(&cornered(50.0, 50.0, 50.0, v3(0.0, -25.0, -25.0)))
         .unwrap()
         .moved(Affine::shift(v3(0.0, 10.0, 0.0)))
         .unwrap();
-    let s = bar(20.0, 60.0, bloodcad_kernel::Direction::Z)
+    let s = bar(20.0, 60.0, feruscad_kernel::Direction::Z)
         .union(&boss)
         .unwrap();
     // the volumes with facets of 0.001 mm
@@ -367,7 +367,7 @@ fn a_boss_beside_the_middle_of_a_tube_gets_a_round() {
 fn a_round_may_be_wider_than_half_of_a_plate() {
     // the ball reaches through the plate, but rolls on its top and its side only
     let outline = Loop::rounded_rectangle(80.0, 140.0, 14.0, RectanglePosition::default()).unwrap();
-    let sheet = bloodcad_kernel::Drawing::filled(&[outline])
+    let sheet = feruscad_kernel::Drawing::filled(&[outline])
         .unwrap()
         .on(Plane::named(PlaneName::Xy, 0.0).unwrap());
     let plate = sheet.extrude(3.0, STANDARD).unwrap();
@@ -398,5 +398,5 @@ fn an_edge_that_no_round_can_go_around_is_refused() {
     let s = ground.union(&rod(4.0, 17.0, v3(4.0, 0.0, -2.0))).unwrap();
     let at = v3(8.0, 0.0, 0.0);
     let error = refused(round(&s, &[at], 0.5));
-    assert_eq!(error, bloodcad_kernel::EdgeError::BadEdge);
+    assert_eq!(error, feruscad_kernel::EdgeError::BadEdge);
 }

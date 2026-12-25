@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{Affine2, trig::tan, v2};
+use feruscad_kernel::{Affine2, trig::tan, v2};
 
 use super::scan::Scan;
 use crate::error::ImportErrorKind::{self, BadSyntax};

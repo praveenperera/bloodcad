@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, BoxPosition, CornerJoin, Direction, Drawing, Loop, ORIGIN, Plane, PlaneName, Profile,
     PunchOptions, RectanglePosition, ShapeErrorKind, Solid, Tolerance, Triangle, TurnOptions, Wire,
     block, v2, v3,

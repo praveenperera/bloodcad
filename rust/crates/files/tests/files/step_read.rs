@@ -2,15 +2,15 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_files::ImportErrorKind::{
+use feruscad_files::ImportErrorKind::{
     BadNumber, BadSyntax, BadUnit, Cycle, Empty, Missing, TooDeep, TooMany, Truncated, Unsupported,
 };
-use bloodcad_files::{
+use feruscad_files::{
     FilePlace, ImportErrorKind, PartName, RoundFaces, StepChild, StepFault, StepGroup, StepMissing,
     StepModel, StepPart, read_step, write_step,
 };
-use bloodcad_kernel::ShapeErrorKind::InsideOut;
-use bloodcad_kernel::{
+use feruscad_kernel::ShapeErrorKind::InsideOut;
+use feruscad_kernel::{
     Affine, Color, FaceNumber, Id, ORIGIN, Placement, Solid, Surface, Tolerance, TrimmedErrorKind,
     v3,
 };
@@ -214,7 +214,7 @@ fn surfaces_without_a_body_are_told() {
 }
 
 #[test]
-fn what_bloodcad_writes_comes_back_the_same() {
+fn what_feruscad_writes_comes_back_the_same() {
     let holed = plate(20.0, 10.0, 3.0).cut(&rod(2.0, 9.0, ORIGIN)).unwrap();
     let inner = stood(3.0, 2.0, 1.0, v3(3.0, 3.0, 3.0));
     let hollow = hollowed(&plate(9.0, 9.0, 9.0), &inner);

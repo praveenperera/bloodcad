@@ -1,6 +1,6 @@
 //! Lofts from drawing to drawing, prisms that change on the way up, and leaning walls, as the SDK makes them
 
-use bloodcad::{
+use feruscad::{
     Direction, Drawing, ExtrudeOptions, LoftCourse, LoftOptions, Loop, Plane, Point3, PunchOptions,
     Solid, degrees, faces, mm,
 };

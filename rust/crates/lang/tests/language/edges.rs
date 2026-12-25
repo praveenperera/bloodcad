@@ -1,6 +1,6 @@
 //! Rounds and chamfers, and faces that go away again
 
-use bloodcad_lang::source::Source;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -80,7 +80,7 @@ fn a_round_that_does_not_fit_says_what_fits() {
         "{POST}let rim = part.named_edges(post_side(), feature(\"post\").end())?\nlet _big = part.fillet(rim, radius: 8mm)?"
     )
     .replace("post_side()", "feature(\"post\").side(0, 1)");
-    let source = Source::new("example.bcad", around(&lines));
+    let source = Source::new("example.fcad", around(&lines));
     let outcome = run_with(&source, &[]);
     let found = errors(&outcome);
     let shown: Vec<String> = found.iter().map(|own| own.render(&source)).collect();

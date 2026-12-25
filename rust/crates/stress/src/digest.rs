@@ -24,7 +24,7 @@ mod walls;
 
 use std::fmt::Write as _;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Bounds, ChamferSize, Curve, Drawing, EdgeError, EdgeTrouble, Growth, Id, LargestEdge,
     LayerHeight, NoEdgeRoom, OverhangAngle, OverhangHold, OverhangPlace, ShapeError, Solid, V3, v3,
 };
@@ -154,7 +154,7 @@ pub fn digest_chain(family: Family, seed: u64) -> String {
     let mut part = chain.first.p.clone();
     for _ in 0..CHAIN {
         let (tool, op) = chain.next_step();
-        let made = Answer::from(part.combine(tool, op, bloodcad_kernel::Look::Changed));
+        let made = Answer::from(part.combine(tool, op, feruscad_kernel::Look::Changed));
         out.push(digest_answer(&made));
         if let Answer::Solid(s) = made {
             part = s;

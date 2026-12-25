@@ -1,6 +1,6 @@
 //! Drawings cut into faces and raised from them
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, ChosenFaces, Drawing, FeatureErrorKind, Loop, Profile, RectanglePosition,
     ShapeErrorKind, Solid, Tolerance, Triangle, V3, v2, v3,
 };

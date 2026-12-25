@@ -1,6 +1,6 @@
 //! Pictures of random pairs of solids, held against rays through all of their triangles
 
-use bloodcad_stress::pictures::{PictureVerdict, Pictured, picture_judge};
+use feruscad_stress::pictures::{PictureVerdict, Pictured, picture_judge};
 use rayon::prelude::*;
 
 /// Judges the first pictures of a family and returns what was compared

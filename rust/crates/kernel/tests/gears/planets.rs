@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     GearWarning, GivesWay, Meeting, ORIGIN, PlanetaryGear, PlanetaryGearOptions, PlanetaryLayout,
     PlanetarySetSpec, PlanetarySpec, planetary_gear, planetary_layout, print_in_place_planetary,
     v3, validate_planetary,
@@ -373,8 +373,8 @@ fn a_planetary_set_prints_where_its_gears_belong() {
         "set-ring",
     ];
     assert_eq!(names, wanted);
-    let place = bloodcad_kernel::Placement::shift(v3(50.0, 0.0, 8.0)).unwrap();
-    let whole = bloodcad_kernel::Assembly::new("box").unwrap();
+    let place = feruscad_kernel::Placement::shift(v3(50.0, 0.0, 8.0)).unwrap();
+    let whole = feruscad_kernel::Assembly::new("box").unwrap();
     let whole = whole.with_child(tree.with_placement(place)).unwrap();
     let parts = whole.print_parts().unwrap();
     assert_eq!((parts.len(), parts[1].name.as_str()), (5, "set-planet-1"));

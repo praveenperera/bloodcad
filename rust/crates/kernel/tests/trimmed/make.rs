@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Axis, CornerNumber, Direction, EdgeCurve, EdgeNumber, EdgeUse, FaceNumber, Id, ORIGIN,
     ShapeError, Solid, Surface, SurfaceSpline, Tolerance, TrimmedBody, TrimmedEdge,
     TrimmedErrorKind, TrimmedFace, TrimmedSurface, V2, V3, v2, v3,

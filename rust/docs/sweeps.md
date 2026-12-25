@@ -4,12 +4,12 @@ A drawing that moves along a path gives a handle, a hose or a duct. Between draw
 that lean come from `extrude_shaped`, `punch` and `draft`.
 
 ```rust
-use bloodcad::{
+use feruscad::{
     Direction, DrawingAt, ExtrudeOptions, FaultCode, LoftOptions, Loop, PipeArm, Plane, Point3, PunchOptions, Solid,
     SweepChange, SweepOptions, SweepWall, Wire, degrees, faces, mm,
 };
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let at = |x: f64, y: f64, z: f64| Point3::new(mm(x), mm(y), mm(z));
     let level = |height: f64| Plane::ground().moved(at(0.0, 0.0, height));
 
@@ -59,7 +59,7 @@ fn main() -> bloodcad::Result<()> {
 
     // a post that ends on whatever is over it
     let roof = Solid::cylinder(mm(30.0), mm(80.0), at(0.0, 0.0, 0.0))?;
-    let roof = roof.moved(bloodcad::Move::turn(degrees(90.0), Direction::X))?.moved(at(0.0, 40.0, 60.0))?;
+    let roof = roof.moved(feruscad::Move::turn(degrees(90.0), Direction::X))?.moved(at(0.0, 40.0, 60.0))?;
     let post = Loop::circle(mm(4.0))?.drawing().extrude_to(Plane::ground(), &roof, mm(0.2))?;
     assert!(post.bounds().high().z > mm(30.0) && post.bounds().high().z < mm(31.0));
     Ok(())

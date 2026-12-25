@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{BoxPosition, ORIGIN, RoundOptions, Solid, V3, block, cone, v3};
+use feruscad_kernel::trig::atan2;
+use feruscad_kernel::{BoxPosition, ORIGIN, RoundOptions, Solid, V3, block, cone, v3};
 
 use super::support::{STANDARD, assert_near, centered, cornered, shaped, sound};
 

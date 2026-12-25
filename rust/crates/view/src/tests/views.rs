@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::V3;
+use feruscad_kernel::V3;
 
 use crate::paint::{INK, brightness, part_color, shaded};
 use crate::test_support::{

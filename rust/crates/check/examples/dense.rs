@@ -1,6 +1,6 @@
 //! Writes STL files of many triangles, to see how long judges take
 //!
-//! `cargo run --release -p bloodcad-check --example dense split FILE.stl TIMES OUT.stl` cuts every triangle into four,
+//! `cargo run --release -p feruscad-check --example dense split FILE.stl TIMES OUT.stl` cuts every triangle into four,
 //! TIMES times. `dense ring AROUND ACROSS RIPPLE OUT.stl` makes a rippled ring of 2 AROUND ACROSS triangles, no two of
 //! which lie in one plane
 
@@ -11,7 +11,7 @@ use std::f64::consts::TAU;
 use std::fs::write;
 use std::path::Path;
 
-use bloodcad_check::{Limits, Point, read_file};
+use feruscad_check::{Limits, Point, read_file};
 
 type Faces = Vec<[Point; 3]>;
 

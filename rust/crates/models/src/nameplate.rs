@@ -1,6 +1,6 @@
 //! A plate with a name on it
 
-use bloodcad::{
+use feruscad::{
     Body, Color, Design, Drawing, Filament, Font, Length, Loop, Part, Printer, Result, Solid,
     TextAlign, TextOptions, mm,
 };

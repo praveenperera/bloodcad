@@ -3,14 +3,14 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use bloodcad_files::{
+use eyre::Result;
+use feruscad_files::{
     PartName, RoundFaces, StepChild, StepFile, StepGroup, StepPart, StepWriteError, read_step,
     write_step,
 };
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Bounds, FaceNumber, Placement, ShapeError, Solid, Surface, Table, Tolerance, V3,
 };
-use eyre::Result;
 
 use crate::machined::{Machined, MachinedPart};
 

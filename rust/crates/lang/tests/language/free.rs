@@ -1,7 +1,7 @@
 //! Free surfaces, longer parts, inlays, frames, and what a nozzle can print
 
 use crate::model::{around, errors, printed, run_with};
-use bloodcad_lang::source::Source;
+use feruscad_lang::source::Source;
 
 /// What stands behind the equals signs
 fn values_of(lines: &str) -> Vec<String> {
@@ -213,7 +213,7 @@ let _up = dbg((size.z - 11mm * sin(45deg)).abs() < 0.000001mm)",
 #[test]
 fn two_places_are_compared_by_their_distance() {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around("dbg((1mm, 2mm, 3mm) == (1mm, 2mm, 3mm))"),
     );
     let outcome = run_with(&source, &[]);

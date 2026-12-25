@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, FeatureKind, InspectErrorKind, ORIGIN, RoundOptions, RowEnd, Solid, cone, v3,
 };
 
@@ -134,7 +134,7 @@ fn a_cone_with_a_groove_all_around_it_is_two_and_the_row_knows_how_thin_it_is_th
         .cut(&cube([10.0, 1.0, 30.0], [-1.0, -0.5, -5.0]))
         .unwrap();
     let t = slit.topology().unwrap();
-    let is_cone = |f: &&bloodcad_kernel::Feature| matches!(f.kind(), FeatureKind::Cone { .. });
+    let is_cone = |f: &&feruscad_kernel::Feature| matches!(f.kind(), FeatureKind::Cone { .. });
     assert_eq!(t.features().iter().filter(is_cone).count(), 1);
 }
 

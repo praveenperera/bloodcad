@@ -2,12 +2,12 @@
 //! again from the sides of the boxes that they are made of, with nothing of the engine. How far a lid
 //! falls until it rests on its box is measured in the same way
 
-use bloodcad::{
+use feruscad::{
     Answer, Clearance, Design, Direction, Exceptions, Limits, Move, Part, PartFit, Point3, Printer,
     RestOptions, Sides, Solid, Subject, Verdict, degrees, mm,
 };
-use bloodcad_kernel::{Affine, V3, v3};
-use bloodcad_stress::dice::Dice;
+use feruscad_kernel::{Affine, V3, v3};
+use feruscad_stress::dice::Dice;
 use rayon::prelude::*;
 
 /// A part stops when a ball of this radius fits into what it shares with the other one, in mm
@@ -40,7 +40,7 @@ impl Place {
         turn.then(Affine::turn_z(z)).then(Affine::shift(self.to))
     }
 
-    fn put(self, s: &Solid) -> bloodcad::Result<Solid> {
+    fn put(self, s: &Solid) -> feruscad::Result<Solid> {
         let [x, y, z] = self.turns.map(degrees);
         let turn = Move::turn(x, Direction::X).then(Move::turn(y, Direction::Y));
         s.moved(turn.then(Move::turn(z, Direction::Z)).then(point(self.to)))
@@ -59,7 +59,7 @@ struct Brick {
 }
 
 impl Brick {
-    fn solid(self) -> bloodcad::Result<Solid> {
+    fn solid(self) -> feruscad::Result<Solid> {
         let V3 { x, y, z } = self.size;
         let made = Solid::block(mm(x), mm(y), mm(z), Point3::ORIGIN)?;
         self.at.put(&made)
@@ -373,13 +373,13 @@ impl Case {
         }
     }
 
-    fn part(&self, name: &str, bricks: &[Brick]) -> bloodcad::Result<Part> {
-        let solids: bloodcad::Result<Vec<Solid>> = bricks.iter().map(|b| b.solid()).collect();
+    fn part(&self, name: &str, bricks: &[Brick]) -> feruscad::Result<Part> {
+        let solids: feruscad::Result<Vec<Solid>> = bricks.iter().map(|b| b.solid()).collect();
         Part::new(name, &self.whole.put(&Solid::join_all(&solids?)?)?)
     }
 
     /// The answer for a lid that falls along the axis from where it was pulled to
-    fn rest(&self) -> bloodcad::Result<Option<Answer>> {
+    fn rest(&self) -> feruscad::Result<Option<Answer>> {
         let tray = self.part("tray", &self.tray)?;
         let lid = self.part("lid", &self.lid)?;
         let lid = lid.with_place(Move::shift(point(self.pull)))?;
@@ -453,7 +453,7 @@ impl Case {
     }
 
     /// The answer for the closest place, and then one for each side
-    fn answers(&self) -> bloodcad::Result<Vec<Answer>> {
+    fn answers(&self) -> feruscad::Result<Vec<Answer>> {
         let tray = self.part("tray", &self.tray)?;
         let lid = self.part("lid", &self.lid)?;
         let axis = Direction::toward(point(self.axis))?;

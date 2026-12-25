@@ -9,10 +9,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bloodcad::{Budget, Design, Exceptions};
-use bloodcad_lang::Limits;
-use bloodcad_lang::source::Source;
 use color_eyre::eyre::{Result, bail};
+use feruscad::{Budget, Design, Exceptions};
+use feruscad_lang::Limits;
+use feruscad_lang::source::Source;
 
 use crate::cases::{Case, outcome, read_all};
 

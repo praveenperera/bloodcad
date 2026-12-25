@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use bloodcad::{
+use feruscad::{
     Clearance, Design, Length, Part, PartFit, Point3, Printer, Requirement, Solid, Volume,
 };
 

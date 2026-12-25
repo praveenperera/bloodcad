@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use bloodcad_lang::{calls, said_here};
+use feruscad_lang::{calls, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
 const NOT_REACHED: [&str; 4] = ["solid()", "faces_colored", "new", "with_touching"];
@@ -48,7 +48,7 @@ fn every_name_in_a_hint_of_the_sdk_works_here() {
     known.insert("anew".into());
 
     let mut files = Vec::new();
-    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bloodcad/src");
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../feruscad/src");
     sources(&sdk, &mut files);
     let mut seen = 0;
     let mut wrong = Vec::new();

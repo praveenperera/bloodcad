@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use bloodcad_files::{
+use feruscad_files::{
     PartName, RoundFaces, StepChild, StepFile, StepForm, StepGroup, StepPart, StepWriteError,
     write_step,
 };
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Color, Direction, Id, Loop, Mesh, ORIGIN, Painted, Placement, Profile, RingOptions,
     RoundOptions, Solid, Tolerance, V3, cylinder, extrude, sphere, v2, v3,
 };
@@ -223,7 +223,7 @@ fn a_file_starts_and_ends_as_the_format_wants_in_millimeters() {
     let name = r"'Bob''s \\ \X2\00D8\X0\ \X2\65E5\X0\'";
     let start: Vec<&str> = f.text().lines().take(6).collect();
     let file_name =
-        format!("FILE_NAME({name},'1970-01-01T00:00:00',(''),(''),'BloodCAD','BloodCAD','');");
+        format!("FILE_NAME({name},'1970-01-01T00:00:00',(''),(''),'FerusCAD','FerusCAD','');");
     assert_eq!(
         start,
         [

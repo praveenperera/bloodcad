@@ -1,6 +1,6 @@
 //! The thinnest walls and narrowest gaps of a solid
 
-use bloodcad_kernel::{Affine, Axis, Direction, Limit, ORIGIN, Solid, Span, Taper, v3};
+use feruscad_kernel::{Affine, Axis, Direction, Limit, ORIGIN, Solid, Span, Taper, v3};
 
 use super::Hash;
 use crate::cases::{Case, Family};

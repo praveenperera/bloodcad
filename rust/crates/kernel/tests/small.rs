@@ -2,7 +2,7 @@
 //! and in the crates that we use
 //!
 //! ```text
-//! cargo +nightly miri test -p bloodcad-kernel --features libm/force-soft-floats --test small
+//! cargo +nightly miri test -p feruscad-kernel --features libm/force-soft-floats --test small
 //! ```
 //!
 //! That takes about a minute. The feature takes the square roots of `libm` in Rust in place of one
@@ -11,7 +11,7 @@
 //! The kernel has no `unsafe` code of its own, so this is about `libm` and the standard library, and
 //! about overflow in the parts of the kernel that these run through
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, FileMesh, Look, ORIGIN, Operation, RoundOptions, Tolerance, block,
     cylinder, v3,
 };

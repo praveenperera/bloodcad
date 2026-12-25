@@ -2,7 +2,7 @@
 //!
 //! All of them have an exact volume, area and number of shells, taken from the cells of a grid
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, RoundOptions, ShapeError, ShapeErrorKind, Solid, Tolerance, V3, block,
     cylinder, v3,
 };

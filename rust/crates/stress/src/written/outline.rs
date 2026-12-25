@@ -2,8 +2,8 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{sin, sin_cos};
-use bloodcad_kernel::{V2, v2};
+use feruscad_kernel::trig::{sin, sin_cos};
+use feruscad_kernel::{V2, v2};
 
 use crate::dice::Dice;
 

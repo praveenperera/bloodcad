@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use bloodcad_kernel::{Affine, Solid};
+use feruscad_kernel::{Affine, Solid};
 
 use crate::checker::read::Step;
 use crate::checker::{Certificate, Claim, Mesh, No, check};
@@ -264,15 +264,15 @@ fn borrowed(f: &False) -> Vec<Vec<u8>> {
     }
     // the same parts a little farther away, or far away, or with the one shrunk
     for m in [
-        Affine::shift(bloodcad_kernel::v3(0.0, 0.0, 0.05)),
-        Affine::shift(bloodcad_kernel::v3(0.0, 0.0, 500.0)),
-        Affine::shift(bloodcad_kernel::v3(500.0, 0.0, 0.0)),
-        Affine::scale(0.9, 0.9, 0.9, bloodcad_kernel::ORIGIN),
+        Affine::shift(feruscad_kernel::v3(0.0, 0.0, 0.05)),
+        Affine::shift(feruscad_kernel::v3(0.0, 0.0, 500.0)),
+        Affine::shift(feruscad_kernel::v3(500.0, 0.0, 0.0)),
+        Affine::scale(0.9, 0.9, 0.9, feruscad_kernel::ORIGIN),
     ] {
         let mut b = f.b.clone();
         for c in &mut b.corners {
             let [x, y, z] = c.map(f64::from_bits);
-            let p = m.point(bloodcad_kernel::v3(x, y, z));
+            let p = m.point(feruscad_kernel::v3(x, y, z));
             *c = [p.x, p.y, p.z].map(f64::to_bits);
         }
         all.extend(apart(&f.a, &b, f.gap()));

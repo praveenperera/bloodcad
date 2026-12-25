@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, CutFace, Mesh, ORIGIN, RepairErrorKind, RepairOptions, Repaired, RoundOptions, Solid,
     Tolerance, V3, cylinder, ellipsoid, trig, v3,
 };

@@ -1,6 +1,6 @@
 //! What a file does to the numbers of a part
 
-use bloodcad_kernel::{Id, Mesh, ShapeError, Solid, Triangle, V3, v3};
+use feruscad_kernel::{Id, Mesh, ShapeError, Solid, Triangle, V3, v3};
 
 /// The same triangles with other places for their corners
 pub(crate) fn with_points(s: &Solid, at: impl FnMut(&V3) -> V3) -> Result<Solid, ShapeError> {

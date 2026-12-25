@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, sin, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, sin, tan};
+use feruscad_kernel::{
     Affine, EdgeError, EdgeRound, FilletRoom, InspectError, RoundOptions, ShapeError, Solid,
     Tolerance, V3, cylinder, v3,
 };

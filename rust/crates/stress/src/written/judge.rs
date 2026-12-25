@@ -2,11 +2,11 @@
 
 use std::time::{Duration, Instant};
 
-use bloodcad_files::{
+use feruscad_files::{
     DxfOptions, FileUnit, ImportError, PictureChannel, PictureError, SvgScale, read_dxf, read_glb,
     read_height_picture, read_obj, read_stl, read_svg, read_threemf,
 };
-use bloodcad_kernel::{Mesh, Profile};
+use feruscad_kernel::{Mesh, Profile};
 
 use super::{Contents, Written, step};
 

@@ -8,13 +8,13 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use bloodcad::{
+use feruscad::{
     Angle, Axis, Direction, FileUnit, Follow, Font, MeshFile, Motion, Move, Nozzle, Point3, Solid,
     degrees, mm,
 };
-use bloodcad_check::{Limits, Model, Point, read_file};
-use bloodcad_compare::{Asked, AskedOfCases, Frozen, Limit, Outcome, Sameness, Verdict, against};
-use bloodcad_trig::{asin, atan2, hypot, sin, sin_cos_degrees};
+use feruscad_check::{Limits, Model, Point, read_file};
+use feruscad_compare::{Asked, AskedOfCases, Frozen, Limit, Outcome, Sameness, Verdict, against};
+use feruscad_trig::{asin, atan2, hypot, sin, sin_cos_degrees};
 use tempfile::TempDir;
 
 fn rust() -> PathBuf {
@@ -32,10 +32,10 @@ struct Told {
 }
 
 fn run(command: &str, model: &str, options: &[&str], values: &[&str]) -> Told {
-    let output = Command::new(env!("CARGO_BIN_EXE_bloodcad"))
+    let output = Command::new(env!("CARGO_BIN_EXE_feruscad"))
         .arg(command)
         .args(options)
-        .arg(rust().join(format!("models/{model}.bcad")))
+        .arg(rust().join(format!("models/{model}.fcad")))
         .args(values)
         .output()
         .expect("the command runs");
@@ -221,6 +221,10 @@ fn agrees(set: &str, model: &str, folder: Option<&str>, files: Asked) {
 
 /// A size as the reference writes it in the name of a case, for the command
 fn argument(case: &str) -> Option<String> {
+    // the frozen Blood reference signs were built with the old default text
+    if case == "label" {
+        return Some("text=BloodCAD".into());
+    }
     let (name, value) = case.split_once('/')?.1.split_once('=')?;
     Some(match name {
         "fit" => {
@@ -662,7 +666,7 @@ fn the_signs_agree_with_the_reference() {
 
 #[test]
 fn both_signs_are_whole_and_sized_by_their_text() {
-    let letters = font().draw("BloodCAD", mm(10.0)).expect("letters");
+    let letters = font().draw("FERUS", mm(10.0)).expect("letters");
     let bounds = letters.bounds();
     let [wide, high] = [bounds.width(), bounds.height()].map(|size| size.in_mm() + 6.0);
     let made = Made::new("label", &[]);
@@ -709,7 +713,7 @@ fn a_nozzle_draws_letters_from_a_size_on() {
         [[true, false], [true, true]]
     );
     assert_eq!(
-        [read("BloodCAD", 10.0), read("BloodCAD", 3.0)],
+        [read("FERUS", 10.0), read("FERUS", 3.0)],
         [[true, true], [false, false]]
     );
 }
@@ -734,7 +738,7 @@ fn signs_that_a_nozzle_cannot_draw_or_a_bed_cannot_hold_are_refused() {
         "a gap or a hole fills up",
     );
     // about 480 mm long
-    let long = ["size=50mm", "text=BloodCADBloodCAD"];
+    let long = ["size=50mm", "text=FerusCADFerusCAD"];
     refused(
         "label",
         &long,
@@ -742,7 +746,7 @@ fn signs_that_a_nozzle_cannot_draw_or_a_bed_cannot_hold_are_refused() {
         "the sign would be longer than 400mm",
     );
     // about 300 mm long, which the model allows and the usual bed of 256 mm does not
-    let told = run("check", "label", &[], &["size=50mm", "text=BloodCADBl"]);
+    let told = run("check", "label", &[], &["size=50mm", "text=FerusCADFe"]);
     assert!(
         !told.is_good && told.text.contains("fails bed:label-raised: "),
         "{}",
@@ -755,7 +759,7 @@ fn signs_that_a_nozzle_cannot_draw_or_a_bed_cannot_hold_are_refused() {
     let made = Made::with(
         "label",
         &["--printer", &printer],
-        &["size=50mm", "text=BloodCADBl"],
+        &["size=50mm", "text=FerusCADFe"],
     );
     made.has("part label-raised, label-engraved\nbodies 1\ntunnels 0");
 }
@@ -773,13 +777,13 @@ fn measured(file: &Path, values: &[&str]) -> Told {
 
 /// Builds a small model into the file of its one part, `part`
 fn built(out: &TempDir, solid: &str) -> PathBuf {
-    let model = out.path().join("part.bcad");
+    let model = out.path().join("part.fcad");
     let text = format!(
         "//! A part to measure\n\nfn build() -> Result<Design> {{\n    let solid = {solid}\n    design(parts: [part(\"part\", solid)?])\n}}\n"
     );
     fs::write(&model, text).expect("a file");
     let files = out.path().join("files");
-    let made = Command::new(env!("CARGO_BIN_EXE_bloodcad"))
+    let made = Command::new(env!("CARGO_BIN_EXE_feruscad"))
         .args(["export", "--out"])
         .args([&files, &model])
         .output()

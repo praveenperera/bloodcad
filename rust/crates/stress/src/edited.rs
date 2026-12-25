@@ -7,7 +7,7 @@ mod tools;
 mod tubes;
 mod workshop;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Bounds, Feature, FeatureKind, ShapeError, Solid, V3, closest_on_triangle, v3,
 };
 
@@ -309,7 +309,7 @@ impl Told {
 
 #[cfg(test)]
 mod tests {
-    use bloodcad_kernel::Solid;
+    use feruscad_kernel::Solid;
 
     use super::{Findings, Source, Tried, dials, roofs, tools, workshop};
 
@@ -354,7 +354,7 @@ mod tests {
         let [bad, all] = noticed(|seed| {
             let mut r = roofs::Roofed::of(seed)?;
             let raised = r.made.ok()?;
-            let flatter = bloodcad_kernel::Affine::scale(1.0, 1.0, 0.99, bloodcad_kernel::ORIGIN);
+            let flatter = feruscad_kernel::Affine::scale(1.0, 1.0, 0.99, feruscad_kernel::ORIGIN);
             r.made = raised.moved(flatter).map_err(|e| e.to_string());
             Some(r.judged())
         });

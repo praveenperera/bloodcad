@@ -1,6 +1,6 @@
 //! A funnel whose mouth is a rounded square and whose spout is round
 
-use bloodcad_models::{Funnel, run};
+use feruscad_models::{Funnel, run};
 use mimalloc::MiMalloc;
 
 #[global_allocator]

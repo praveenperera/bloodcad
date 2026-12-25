@@ -1,6 +1,6 @@
 //! Heights as solids
 
-use bloodcad_kernel::{FeatureErrorKind, ReliefOptions, ShapeErrorKind, relief};
+use feruscad_kernel::{FeatureErrorKind, ReliefOptions, ShapeErrorKind, relief};
 
 use crate::support::assert_near;
 

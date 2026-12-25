@@ -4,9 +4,9 @@
 and nobody knows how it was made: find the feature, then move it, give it another size or another edge.
 
 ```rust
-use bloodcad::{Direction, Drawing, Drill, EdgeFinish, Loop, Point3, Solid, degrees, edges, faces, features, mm};
+use feruscad::{Direction, Drawing, Drill, EdgeFinish, Loop, Point3, Solid, degrees, edges, faces, features, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let plate = Solid::block(mm(60.0), mm(40.0), mm(8.0), Point3::ORIGIN)?;
     let top = faces().facing(Direction::Z);
 

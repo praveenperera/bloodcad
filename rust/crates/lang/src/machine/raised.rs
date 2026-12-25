@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
-use bloodcad::Fault;
+use feruscad::Fault;
 
 use super::made::Text;
 use super::{Flow, Machine, Stop};

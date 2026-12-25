@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     DetailError,
     DetailErrorKind::{OverlapsItself, TooSteep},
     Direction, MOST_STRETCH, Plane, RingOptions, Room, Skin, Solid, Tolerance, torus,

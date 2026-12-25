@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 use std::sync::{Arc, atomic::AtomicBool};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, Budget, Drawing, FillRule, Limit, Loop, Profile, RectanglePosition, ShapeErrorKind,
     Solid, Tolerance, V2, v2,
 };
@@ -136,7 +136,7 @@ fn the_skeleton_of_a_rectangle_has_a_ridge_and_four_hips() {
     };
     assert_eq!(lines.len(), 5);
     let (level, rising): (Vec<_>, Vec<_>) = lines.iter().partition(|l| l.from.z == l.to.z);
-    let length = |lines: &[&bloodcad_kernel::SkeletonLine]| -> f64 {
+    let length = |lines: &[&feruscad_kernel::SkeletonLine]| -> f64 {
         lines.iter().map(|l| (l.to - l.from).len()).sum()
     };
     assert_near(length(&level), 4.0, 1e-9);

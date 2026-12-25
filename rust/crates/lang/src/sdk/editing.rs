@@ -1,6 +1,6 @@
 //! Holes, pockets and bosses on a finished part, and changes of what a part has already
 
-use bloodcad::{
+use feruscad::{
     Angle, Drawing, Drill, EdgeFinish, Fault, FaultCode, Feature, Halves, Length, Plane, Point3,
     Quantity, Resize, Result, Solid,
 };
@@ -122,7 +122,7 @@ fn additions(all: &mut Registry) {
         ["solid", "!at", "!way", "!radius", "!depth", "!head"],
         |solid: Solid,
          at: Point3,
-         way: bloodcad::Direction,
+         way: feruscad::Direction,
          radius: Length,
          depth: Option<Length>,
          head: Option<DrillHead>| {

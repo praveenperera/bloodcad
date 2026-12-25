@@ -28,20 +28,20 @@ jobs:
           # a new crate is in this part until somebody takes it out. All tests include those of the docs
           - part: engine
             jobs: 4
-            run: cargo test --locked --no-fail-fast --workspace --exclude bloodcad-stress --exclude bloodcad-lang --exclude bloodcad-cli
+            run: cargo test --locked --no-fail-fast --workspace --exclude feruscad-stress --exclude feruscad-lang --exclude feruscad-cli
           - part: stress
             jobs: 4
-            run: cargo test --locked --no-fail-fast --package bloodcad-stress
+            run: cargo test --locked --no-fail-fast --package feruscad-stress
           # the compiler takes up to 6 GB for the language, and the machine has 16
           - part: language
             jobs: 2
-            run: cargo test --locked --no-fail-fast --package bloodcad-lang --package bloodcad-cli
+            run: cargo test --locked --no-fail-fast --package feruscad-lang --package feruscad-cli
           # sines, roots and powers have the same bits on a system whose own ones differ
           - part: same bits
             jobs: 4
             run: >-
               rustup target add x86_64-unknown-linux-musl &&
-              cargo test --locked --target x86_64-unknown-linux-musl --package bloodcad-trig --package bloodcad-units
+              cargo test --locked --target x86_64-unknown-linux-musl --package feruscad-trig --package feruscad-units
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     defaults:

@@ -5,7 +5,7 @@ use std::collections::hash_map::Entry;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use bloodcad_kernel::{Affine, Color, V3, v3};
+use feruscad_kernel::{Affine, Color, V3, v3};
 
 use crate::error::{ImportError, ImportErrorKind};
 use crate::mesh::MOST_TRIANGLES;

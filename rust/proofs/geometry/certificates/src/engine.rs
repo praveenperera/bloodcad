@@ -1,7 +1,7 @@
 //! What the engine says about two parts
 
-use bloodcad::{Design, Exceptions, Fault, Part, Printer, Subject, Verdict};
-use bloodcad_kernel::Solid;
+use feruscad::{Design, Exceptions, Fault, Part, Printer, Subject, Verdict};
+use feruscad_kernel::Solid;
 
 /// What a design with two parts hears about them
 #[derive(Clone, Debug, PartialEq, Eq)]

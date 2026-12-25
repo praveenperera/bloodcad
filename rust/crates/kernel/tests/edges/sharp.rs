@@ -1,6 +1,6 @@
 //! Rounds and chamfers that go away again, so that the edges are sharp
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ChosenFaces, Direction, FaceReach, Place, RemoveError, RoundOptions, ShapeErrorKind, Solid,
     Surface, Triangle, V3, cylinder, v3,
 };

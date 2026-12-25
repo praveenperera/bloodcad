@@ -1,6 +1,6 @@
 //! Differences between what a slicer reads from two 3MF files
 
-use bloodcad_compare::{Asked, Comparison, Held, Limit, Sameness, Verdict, What};
+use feruscad_compare::{Asked, Comparison, Held, Limit, Sameness, Verdict, What};
 
 use crate::made::{block, close, compared, folder, mesh, three_mf, wrong};
 
@@ -52,6 +52,21 @@ fn the_same_project_agrees() {
         matches!(c.verdict(), Verdict::Agree { holds, .. } if holds > 60),
         "{}",
         c.verdict()
+    );
+}
+
+#[test]
+fn blood_reference_application_metadata_agrees_with_feruscad() {
+    let blood = model().replacen(">one<", ">BloodCAD<", 1);
+    let ferus = model().replacen(">one<", ">FerusCAD<", 1);
+    let other = model().replacen(">one<", ">Other<", 1);
+    let one = folder(&[("kit.3mf", three_mf(&blood, SETTINGS))]);
+    let two = folder(&[("kit.3mf", three_mf(&ferus, SETTINGS))]);
+    let three = folder(&[("kit.3mf", three_mf(&other, SETTINGS))]);
+    assert_eq!(wrong(&compared(one.path(), two.path(), &close())), []);
+    assert_eq!(
+        wrong(&compared(two.path(), three.path(), &close())),
+        [What::Setting]
     );
 }
 
@@ -162,7 +177,7 @@ fn where_a_part_lies_is_apart_from_its_shape() {
     let of_shape = c
         .groups
         .iter()
-        .filter(|g| matches!(g.about, bloodcad_compare::Subject::ItemBody { .. }))
+        .filter(|g| matches!(g.about, feruscad_compare::Subject::ItemBody { .. }))
         .flat_map(|g| &g.findings)
         .filter(|f| f.what == What::SurfaceThere)
         .map(|f| f.apart.expect("it was measured").by);

@@ -1,6 +1,6 @@
 //! Meshes of other programs that are no solid yet, and solids with more triangles than they need
 
-use bloodcad::{
+use feruscad::{
     Angle, DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerFacing, InnerSurface, Length,
     MeshFaults, Plane, Repair, RepairReport, Repaired, ScannedPart, Solid, ThinParts, Volume,
 };

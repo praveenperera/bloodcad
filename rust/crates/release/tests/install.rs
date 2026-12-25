@@ -8,9 +8,9 @@ use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
-const PRODUCT: &str = "BloodCAD";
-const PROGRAM: &str = "bloodcad";
-const REPOSITORY: &str = "https://github.com/praveenperera/bloodcad";
+const PRODUCT: &str = "FerusCAD";
+const PROGRAM: &str = "feruscad";
+const REPOSITORY: &str = "https://github.com/praveenperera/feruscad";
 
 /// Takes files from the folder `server` instead of GitHub, and writes down what it was asked for
 const CURL: &str = r#"#!/bin/sh

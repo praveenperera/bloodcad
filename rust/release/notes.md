@@ -6,8 +6,8 @@ that the model asks for holds.
 - One program runs models in a small language of their own, without a compiler. Three more judge, compare and draw
   finished files
 - The same model gives the same files on Linux, macOS and Windows, byte by byte
-- How to install it: [install.md](https://github.com/praveenperera/bloodcad/blob/master/rust/docs/install.md)
-- How to write a model: [language.md](https://github.com/praveenperera/bloodcad/blob/master/rust/docs/language.md)
+- How to install it: [install.md](https://github.com/praveenperera/feruscad/blob/master/rust/docs/install.md)
+- How to write a model: [language.md](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md)
 
 It is early. Names still change, and nothing made with it has been printed yet. Look at every part in your slicer before
 you print it.

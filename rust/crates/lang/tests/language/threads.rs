@@ -1,6 +1,6 @@
 //! Screw threads, on rods, in holes and on round walls
 
-use bloodcad::{Hand, Point3, RidgeOptions, Solid, ThreadOptions, ThreadSize, mm};
+use feruscad::{Hand, Point3, RidgeOptions, Solid, ThreadOptions, ThreadSize, mm};
 
 use crate::exact::{assert_caught, assert_listed, assert_same, assert_wrong_unit};
 use crate::model::printed;

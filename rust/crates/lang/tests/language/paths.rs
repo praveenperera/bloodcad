@@ -1,6 +1,6 @@
 //! Drawings along a path, the paths, and pipes with arms, as the SDK makes them
 
-use bloodcad::{
+use feruscad::{
     Direction, Drawing, DrawingAt, Hand, Loop, PipeArm, SizeAt, Solid, SweepChange, SweepFrame,
     SweepGuides, SweepOptions, SweepSize, SweepTwist, SweepWall, TwistAt, Wire, degrees, mm,
 };
@@ -29,7 +29,7 @@ let bar = circle(radius: 5mm)?
 let _known = (corners, bar)
 ";
 
-fn corners() -> [bloodcad::Point3; 4] {
+fn corners() -> [feruscad::Point3; 4] {
     [
         at(0.0, 0.0, 0.0),
         at(0.0, 0.0, 30.0),
@@ -338,6 +338,6 @@ fn the_lists_show_every_call() {
     ] {
         assert_listed(name, &words);
     }
-    let meaning = bloodcad_lang::explain("bend_too_tight").expect("the SDK has this code");
+    let meaning = feruscad_lang::explain("bend_too_tight").expect("the SDK has this code");
     assert!(meaning.text.len() > 20, "{}", meaning.text);
 }

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bloodcad::{Budget, Design, Input, InputFile, InputValue, Printer};
+use feruscad::{Budget, Design, Input, InputFile, InputValue, Printer};
 
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};

@@ -2,8 +2,8 @@
 
 use std::fmt::{Display, Write as _};
 
-use bloodcad_files::{ImportError, StepModel, read_step};
-use bloodcad_kernel::Tolerance;
+use feruscad_files::{ImportError, StepModel, read_step};
+use feruscad_kernel::Tolerance;
 
 pub const MILLI: &str = "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))";
 const RADIAN: &str = "(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))";

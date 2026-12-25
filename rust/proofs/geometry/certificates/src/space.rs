@@ -1,6 +1,6 @@
 //! Places of a part in the steps of the checker, and a tree of boxes over its triangles
 
-use bloodcad_kernel::{V3, v3};
+use feruscad_kernel::{V3, v3};
 
 /// So many steps of the checker are a mm
 pub const STEPS: f64 = 1_099_511_627_776.0;

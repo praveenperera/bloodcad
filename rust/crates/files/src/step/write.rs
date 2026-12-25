@@ -2,7 +2,7 @@
 
 use std::ptr;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Color, FaceNumber, InspectError, InspectErrorKind, Limit, Painted, Placement,
     ShapeErrorKind::OverBudget, Solid, Table, V3, in_parallel,
 };
@@ -364,7 +364,7 @@ impl Shown<'_> {
 
 #[cfg(test)]
 mod tests {
-    use bloodcad_kernel::{BoxPosition, ORIGIN, RingOptions, block, sphere, v3};
+    use feruscad_kernel::{BoxPosition, ORIGIN, RingOptions, block, sphere, v3};
 
     use super::*;
 

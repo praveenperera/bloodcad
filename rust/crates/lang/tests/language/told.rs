@@ -1,11 +1,11 @@
 //! What directions, fonts and parts of files tell about themselves
 
-use bloodcad::{
+use feruscad::{
     Body, Color, Design, Exceptions, Filament, Font, MeshFile, Part, Point3, Printer, Solid, mm,
     write_stl_text,
 };
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, run};
 
 use crate::exact::{assert_caught, assert_listed, assert_same, assert_wrong_unit, at};
 use crate::model::{around, errors, printed};
@@ -13,7 +13,7 @@ use crate::shapes::told_with;
 
 #[test]
 fn a_direction_has_three_shares() {
-    let way = bloodcad::Direction::toward(at(1.0, -2.0, 0.5)).unwrap();
+    let way = feruscad::Direction::toward(at(1.0, -2.0, 0.5)).unwrap();
     let [x, y, z] = [way.x(), way.y(), way.z()].map(|share| 5.0 * share.abs());
     assert_same(
         "let way = direction(toward: (1mm, -2mm, 0.5mm))?
@@ -35,7 +35,7 @@ fn with_font(lines: &str) -> Vec<String> {
     let text = around(&format!(
         "/// Letters\ninput font: Font = \"any.ttf\"\nfn all() -> Result<Bool> {{\n{lines}\ntrue\n}}\nlet _all = all()"
     ));
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     let outcome = run(&Job {
         source: &source,
         sizes: &[],

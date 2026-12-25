@@ -1,7 +1,7 @@
 //! Random numbers that are the same each time
 
-use bloodcad_kernel::{V3, v3};
-use bloodcad_trig::{exp, ln};
+use feruscad_kernel::{V3, v3};
+use feruscad_trig::{exp, ln};
 
 /// Rolls numbers from a seed
 pub struct Dice(u64);

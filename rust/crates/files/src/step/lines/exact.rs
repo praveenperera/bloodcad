@@ -1,7 +1,7 @@
 //! The lines for a body with exact round faces
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Axis, Color, CornerNumber, EdgeCurve, EdgeNumber, EdgeSpline, EdgeUse, FaceNumber, Surface,
     Table, TrimmedSurface, V3,
 };

@@ -1,6 +1,6 @@
 //! Signs between values, with their dimensions
 
-use bloodcad_units::Dimension;
+use feruscad_units::Dimension;
 
 use super::expr::same_kind;
 use super::{Checked, Checker, Told, Typed, article, usual_unit};

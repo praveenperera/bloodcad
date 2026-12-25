@@ -1,6 +1,6 @@
 //! More about a code, with a mistake and its cure
 
-use bloodcad::FaultCode;
+use feruscad::FaultCode;
 
 use crate::diagnostic::Code;
 
@@ -125,7 +125,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
         ),
         Code::UnknownCode => (
-            "`bloodcad explain` without a code lists all of them. A code stands in brackets behind the word error, as in error[open_path].",
+            "`feruscad explain` without a code lists all of them. A code stands in brackets behind the word error, as in error[open_path].",
             "",
             "",
         ),
@@ -150,7 +150,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "fn half(x: Number) -> Number { x / 2 }",
         ),
         Code::UnknownCall => (
-            "No function has this name, or none that works on this value. `bloodcad calls` lists all, and `bloodcad calls Solid` those of a type.",
+            "No function has this name, or none that works on this value. `feruscad calls` lists all, and `feruscad calls Solid` those of a type.",
             "let ring = circle(radius: width)?.extruded(5mm)?",
             "let ring = circle(radius: width)?.extrude(5mm)?",
         ),
@@ -230,7 +230,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let post = cylinder(radius: 3mm, height: 9mm, at: (0mm, 0mm, 0mm))?",
         ),
         Code::UnknownArgument => (
-            "The function has no parameter with this name, or fewer than the call gives. `bloodcad calls NAME` shows them.",
+            "The function has no parameter with this name, or fewer than the call gives. `feruscad calls NAME` shows them.",
             "let ring = circle(r: 5mm)?",
             "let ring = circle(radius: 5mm)?",
         ),
@@ -350,7 +350,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
         ),
         Code::Internal => (
-            "This is a mistake in BloodCAD, and not in the model. Please report it with the file that shows it.",
+            "This is a mistake in FerusCAD, and not in the model. Please report it with the file that shows it.",
             "",
             "",
         ),

@@ -9,7 +9,7 @@ use crate::shapes::{Shape, all, block, cavity, file, moved};
 
 /// The exit status, what was printed and what was complained about
 fn run(folder: &Path, args: &[&str], input: &[u8]) -> (i32, String, String) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bloodcad-check"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_feruscad-check"))
         .args(args)
         .current_dir(folder)
         .stdin(Stdio::piped())
@@ -52,7 +52,7 @@ fn a_reader_that_leaves_early_gets_the_status_of_the_answer() {
         // the other end is closed before the program begins
         let (reader, writer) = pipe().expect("a pipe can be made");
         drop(reader);
-        let out = Command::new(env!("CARGO_BIN_EXE_bloodcad-check"))
+        let out = Command::new(env!("CARGO_BIN_EXE_feruscad-check"))
             .args(args)
             .current_dir(at)
             .stdout(writer)
@@ -144,7 +144,7 @@ fn the_exit_status_tells_sound_from_wrong_and_from_not_measured() {
             &["facts", "cube.stl"],
             2,
             "",
-            "usage: bloodcad-check facts ",
+            "usage: feruscad-check facts ",
         ),
     ];
     for (args, status, said, complaint) in cases {

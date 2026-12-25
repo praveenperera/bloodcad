@@ -1,6 +1,6 @@
 //! Texts for solids from trimmed bodies
 
-use bloodcad_kernel::{Id, TrimmedError, TrimmedErrorKind};
+use feruscad_kernel::{Id, TrimmedError, TrimmedErrorKind};
 
 use super::{Hash, digest_of};
 use crate::trimmed::{Trimmed, TrimmedAnswers, trimmed_answers};

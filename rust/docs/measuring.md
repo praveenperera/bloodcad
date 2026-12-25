@@ -4,9 +4,9 @@ A solid answers questions about itself with typed values, so a length never pass
 is a fault with the reason and never a number.
 
 ```rust
-use bloodcad::{Balance, Density, Direction, Mass, Point3, Solid, mm};
+use feruscad::{Balance, Density, Direction, Mass, Point3, Solid, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let post = Solid::cylinder(mm(6.0), mm(20.0), Point3::ORIGIN)?;
 
     // two materials that balance as one part

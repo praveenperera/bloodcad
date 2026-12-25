@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{pow, sin, sin_cos};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{pow, sin, sin_cos};
+use feruscad_kernel::{
     Curve, Drawing, Loop, ORIGIN, Path, Plane, PlaneName, Profile, RectanglePosition, SPECK,
     ShapeErrorKind, Tolerance, V2, V3, Wire, toward, v2, v3,
 };

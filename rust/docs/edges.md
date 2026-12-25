@@ -4,9 +4,9 @@
 outward and inward edges alike: an outward one loses material, and an inward one, such as the foot of a post, gains some.
 
 ```rust
-use bloodcad::{Across, Direction, FaceName, FaultCode, Point3, RoundRoom, Solid, degrees, edges, faces, mm};
+use feruscad::{Across, Direction, FaceName, FaultCode, Point3, RoundRoom, Solid, degrees, edges, faces, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let plate = Solid::block(mm(60.0), mm(40.0), mm(6.0), Point3::ORIGIN)?.named("plate")?;
     let post = Solid::cylinder(mm(6.0), mm(20.0), Point3::ORIGIN)?.named("post")?;
     let part = plate.join(&post)?;

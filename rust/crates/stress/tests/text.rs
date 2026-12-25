@@ -1,7 +1,7 @@
 //! Letters of a real font on plates, judged by the separate checker
 
-use bloodcad_check::{Limits, read_bytes};
-use bloodcad_kernel::{
+use feruscad_check::{Limits, read_bytes};
+use feruscad_kernel::{
     Affine, BoxPosition, Drawing, FileMesh, Font, Plane, PlaneName, Solid, TextOptions, Tolerance,
     block, v3,
 };

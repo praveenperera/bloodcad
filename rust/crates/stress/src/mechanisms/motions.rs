@@ -6,7 +6,7 @@ mod rails;
 mod sleds;
 mod swings;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Direction, MotionError, PartMove, Play, ShapeError, Solid, V3, block, v3,
 };
 

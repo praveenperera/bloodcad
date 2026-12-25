@@ -1,6 +1,6 @@
 //! What the SDK advises, in the words of the language
 
-use bloodcad::{Fault, FaultCode, FaultPlace, Length, Point2, Point3};
+use feruscad::{Fault, FaultCode, FaultPlace, Length, Point2, Point3};
 
 /// The usual reason why a drawing crosses its axis: it lies on the ground, and the axis is upright
 const HALF: &str = "a turned part takes half of its section, with the distance from the axis as x and the height as y: `half.revolve(around: Z, on: FRONT)?`";
@@ -118,7 +118,7 @@ fn rounded(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bloodcad::{FaultPlace, Length, Point3};
+    use feruscad::{FaultPlace, Length, Point3};
 
     use super::{place_text, without_noise};
 

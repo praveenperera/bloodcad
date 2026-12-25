@@ -15,7 +15,7 @@ does a picture that cannot be written. `Export::notes` has both in words, and a 
 same without a folder:
 
 ```rust
-use bloodcad::{Design, Exceptions, Part, Point3, Printer, Solid, mm};
+use feruscad::{Design, Exceptions, Part, Point3, Printer, Solid, mm};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let post = Solid::cylinder(mm(20.0), mm(12.0), Point3::ORIGIN)?;
@@ -34,23 +34,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Pictures of files
 
-`bloodcad-view` draws finished files as one PNG with several views and a cut through the middle. It needs no graphics card, window or
+`feruscad-view` draws finished files as one PNG with several views and a cut through the middle. It needs no graphics card, window or
 network.
 ```sh
-bloodcad-view base.stl lid.stl -o parts.png                    # six views of two files
-bloodcad-view out/box -o plate.png --plate 1                   # a folder with parts.json, as it lies on the plate
-bloodcad-view base.stl -o cut.png --cut x=12 --sides cut,open  # where a wall is thin
-bloodcad-view base.stl -o hole.png --features --zoom 20,8,5,6  # 6 mm around a place, with the holes numbered
+feruscad-view base.stl lid.stl -o parts.png                    # six views of two files
+feruscad-view out/box -o plate.png --plate 1                   # a folder with parts.json, as it lies on the plate
+feruscad-view base.stl -o cut.png --cut x=12 --sides cut,open  # where a wall is thin
+feruscad-view base.stl -o hole.png --features --zoom 20,8,5,6  # 6 mm around a place, with the holes numbered
 ```
 
 It finds two parts in the same place, a surface that is not closed, and a part that floats over its plate, and prints what the heading
 says. A broken file gives no picture but with `--flawed`, which shows its open edges.
 
-The library `bloodcad_view` gives the same sheets to a program:
+The library `feruscad_view` gives the same sheets to a program:
 
 ```rust
-use bloodcad_kernel::{BoxPosition, RoundOptions, block, cylinder, v3};
-use bloodcad_view::{Cut, Mesh, Part, Sheet, View};
+use feruscad_kernel::{BoxPosition, RoundOptions, block, cylinder, v3};
+use feruscad_view::{Cut, Mesh, Part, Sheet, View};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let plate = block(v3(40.0, 30.0, 6.0), BoxPosition::Corner(v3(0.0, 0.0, 0.0)))?;

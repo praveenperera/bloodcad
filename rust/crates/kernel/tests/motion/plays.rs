@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{asin, atan2};
-use bloodcad_kernel::{Affine, Axis, Direction, MotionError, PartMove, Play, play_of};
+use feruscad_kernel::trig::{asin, atan2};
+use feruscad_kernel::{Affine, Axis, Direction, MotionError, PartMove, Play, play_of};
 
 use super::super::*;
 

@@ -1,8 +1,8 @@
 //! Rounds on several edges of a rim at once, against what each one leaves when it is made alone
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{EdgeError, Solid, Tolerance, V3, v3};
-use bloodcad_stress::dice::Dice;
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{EdgeError, Solid, Tolerance, V3, v3};
+use feruscad_stress::dice::Dice;
 use rayon::prelude::*;
 
 const STANDARD: Tolerance = Tolerance::STANDARD;

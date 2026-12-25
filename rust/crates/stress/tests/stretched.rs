@@ -1,6 +1,6 @@
 //! Random parts that get longer or shorter, compared place by place with the parts before
 
-use bloodcad_stress::stretched::{Stretched, stretch_judge};
+use feruscad_stress::stretched::{Stretched, stretch_judge};
 use rayon::prelude::*;
 
 /// Judges the first 60 seeds and returns how many solids came out, and how many were refused

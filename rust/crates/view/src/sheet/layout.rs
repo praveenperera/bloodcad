@@ -1,6 +1,6 @@
 //! The size and the scale of each view
 
-use bloodcad_kernel::{V3, v3};
+use feruscad_kernel::{V3, v3};
 
 use crate::camera::View;
 use crate::mesh::bounds_of;

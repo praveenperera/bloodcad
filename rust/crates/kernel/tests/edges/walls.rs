@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, hypot, sin, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, hypot, sin, tan};
+use feruscad_kernel::{
     Affine, ChamferSize, EdgeError, EdgeRound, FilletRoom, Loop, ORIGIN, Solid, Tolerance, V2, V3,
     v2, v3,
 };

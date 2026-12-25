@@ -2,7 +2,7 @@
 [workspace]
 
 [package]
-name = "bloodcad-proofs-rounding"
+name = "feruscad-proofs-rounding"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
@@ -11,7 +11,7 @@ description = "How far a file moves a point, for every point"
 
 # only the proofs use it, and only Kani builds those
 [target.'cfg(kani)'.dependencies]
-bloodcad-kernel = { path = "../../../../crates/kernel" }
+feruscad-kernel = { path = "../../../../crates/kernel" }
 
 [lints.rust]
 missing_docs = "warn"

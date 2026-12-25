@@ -3,7 +3,7 @@
 //! Nothing says what the part would be with other sizes from the start, so the judge asks points
 //! near the change, and takes the edit back
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Bounds, Direction, EdgeFinish, FaceReach, Feature, FeatureKind, Solid, Surface, Topology,
     Triangle, V3, closest_on_triangle, v3,
 };
@@ -453,7 +453,7 @@ fn pushed(at: V3, out: V3, by: f64, p: V3) -> Wanted {
 
 #[cfg(test)]
 mod tests {
-    use bloodcad_kernel::EdgeFinish;
+    use feruscad_kernel::EdgeFinish;
 
     use super::{Change, Source, Work};
 

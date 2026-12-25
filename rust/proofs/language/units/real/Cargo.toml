@@ -2,7 +2,7 @@
 [workspace]
 
 [package]
-name = "bloodcad-proofs-real"
+name = "feruscad-proofs-real"
 description = "Proofs that Kani checks about the numbers of a running model"
 version = "0.1.0"
 edition = "2024"

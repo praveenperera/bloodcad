@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, DetailError, DetailErrorKind as Kind, Direction, FileMesh, Grip, GripEnd,
     GripEnd::{Open, RunOut},
     GripOptions,

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
-use bloodcad_kernel::{Affine, V3};
+use feruscad_kernel::{Affine, V3};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 

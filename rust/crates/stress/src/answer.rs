@@ -1,6 +1,6 @@
 //! What a Boolean says
 
-use bloodcad_kernel::{ShapeError, ShapeErrorKind, Solid};
+use feruscad_kernel::{ShapeError, ShapeErrorKind, Solid};
 
 /// The outcome of a Boolean
 #[derive(Clone, Debug)]

@@ -1,6 +1,6 @@
 //! Which samples a triangle covers, and how high it is there
 
-use bloodcad_kernel::V3;
+use feruscad_kernel::V3;
 
 /// Steps of the grid that corners are rounded to, per sample
 const STEPS: i64 = 256;
@@ -162,7 +162,7 @@ impl Patch {
 
 #[cfg(test)]
 mod tests {
-    use bloodcad_kernel::v3;
+    use feruscad_kernel::v3;
 
     use super::*;
 

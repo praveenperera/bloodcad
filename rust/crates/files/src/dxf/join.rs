@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{Chain, Path, ShapeError, V2, V3, v2, v3};
+use feruscad_kernel::{Chain, Path, ShapeError, V2, V3, v2, v3};
 
 use super::{DxfOutline, JOIN};
 

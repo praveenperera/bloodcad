@@ -20,8 +20,8 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::slice;
 
-use bloodcad::Design;
-use bloodcad_units::{Dimension, Unit};
+use feruscad::Design;
+use feruscad_units::{Dimension, Unit};
 
 pub use self::call::habit;
 pub use self::core::{CORE, CoreFunction};
@@ -346,7 +346,7 @@ pub fn check(source: &Source, registry: &Registry) -> Report {
         let message = "the checker found no way through this file, and no reason for that";
         let problem = Diagnostic::new(ErrorCode::Internal, Span::default(), message);
         problems
-            .push(problem.hint("this is a mistake in BloodCAD. Please report it with the file"));
+            .push(problem.hint("this is a mistake in FerusCAD. Please report it with the file"));
     }
     if refused {
         // what nobody reads is worth a look once the rest holds
@@ -920,7 +920,7 @@ impl Checker<'_> {
     fn combined(
         &mut self,
         span: Span,
-        dimension: Result<Dimension, bloodcad_units::TooManyPowers>,
+        dimension: Result<Dimension, feruscad_units::TooManyPowers>,
     ) -> Result<Type, Told> {
         dimension.map(Type::Quantity).map_err(|error| {
             self.tell(Diagnostic::new(

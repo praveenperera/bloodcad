@@ -1,9 +1,9 @@
 //! Whether a call of a model gives the very solid that the SDK gives
 
-use bloodcad::{Point3, Solid, mm};
-use bloodcad_lang::calls;
-use bloodcad_lang::diagnostic::{Code, Diagnostic};
-use bloodcad_lang::source::Source;
+use feruscad::{Point3, Solid, mm};
+use feruscad_lang::calls;
+use feruscad_lang::diagnostic::{Code, Diagnostic};
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -28,7 +28,7 @@ pub fn assert_same(lines: &str, wanted: &Solid) {
         "//! An example\n\n/// Along x\ninput width: Length = 20mm in 1mm..=90mm\n\nfn build() -> Result<Design> {{\n{}    let _width = width\n    design(parts: [part(\"made\", made)?])\n}}\n",
         steps.collect::<String>()
     );
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     let outcome = run_with(&source, &[]);
     let problems: Vec<String> = errors(&outcome)
         .iter()
@@ -59,7 +59,7 @@ pub fn assert_caught(before: &str, call: &str, code: &str) {
 /// The only problem of lines that should not get past the checker
 #[track_caller]
 pub fn only_problem(lines: &str) -> Diagnostic {
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let found = errors(&outcome);
     let shown: Vec<String> = found.iter().map(|own| own.render(&source)).collect();
@@ -79,7 +79,7 @@ pub fn assert_wrong_unit(lines: &str) {
     assert!(is_unit, "{problem:?}\n{lines}");
 }
 
-/// Looks whether `bloodcad calls` shows a call with each of these words in its signature, and a text
+/// Looks whether `feruscad calls` shows a call with each of these words in its signature, and a text
 #[track_caller]
 pub fn assert_listed(name: &str, words: &[&str]) {
     let all = calls(Some(name));

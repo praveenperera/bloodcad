@@ -1,6 +1,6 @@
 //! How two parts of a design go together
 
-use bloodcad::{
+use feruscad::{
     Direction, Fault, FaultCode, Fit, FitSide, Length, Part, PartFit, Point3, RestOptions, Result,
     Sides,
 };

@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{Direction, FileMesh, OffsetError, Solid, Tolerance, v3};
+use feruscad_kernel::{Direction, FileMesh, OffsetError, Solid, Tolerance, v3};
 
 use super::foot::round_at_crossing;
 use super::support::{STANDARD, assert_near, bar, faces_at, refused, rod, shaped, sound};

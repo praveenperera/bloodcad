@@ -1,7 +1,7 @@
 //! Inlays in random round walls. Body and inlay have to fill the wall together
 
-use bloodcad_kernel::trig::{cos, hypot, sin, sin_cos};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, hypot, sin, sin_cos};
+use feruscad_kernel::{
     Affine2, CornerJoin, DetailError, DetailErrorKind, Direction, Drawing, Inlay, InlayLip,
     MOST_STRETCH, Meeting, Plane, Solid, Tolerance, V3, v2,
 };

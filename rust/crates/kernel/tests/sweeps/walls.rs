@@ -2,8 +2,8 @@
 
 use std::f64::consts::{FRAC_PI_8, PI, TAU};
 
-use bloodcad_kernel::trig::{cos, hypot};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, hypot};
+use feruscad_kernel::{
     Blend, BoxPosition, Direction, Loop, ORIGIN, Plane, Profile, RoundOptions, Solid, SweepChange,
     SweepError, SweepGuides, SweepOptions, SweepSize, SweepStop, SweepTwist, SweepWall, Taper,
     Tolerance, TurnOptions, V2, V3, Wire, block, cylinder, sweep, sweep_between, v2, v3,

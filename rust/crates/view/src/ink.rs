@@ -1,6 +1,6 @@
 //! Lines over a view: outlines, sharp edges and torn borders
 
-use bloodcad_kernel::V3;
+use feruscad_kernel::V3;
 
 use crate::crowd::TILE;
 use crate::layer::Layer;

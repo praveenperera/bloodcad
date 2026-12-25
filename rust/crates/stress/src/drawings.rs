@@ -2,9 +2,9 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_check::{Limits, read_bytes};
-use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{
+use feruscad_check::{Limits, read_bytes};
+use feruscad_kernel::trig::atan2;
+use feruscad_kernel::{
     Affine2, CornerCut, CornerJoin, Curve, Drawing, FileError, FileMesh, FillRule, Loop, Place,
     Plane, PlaneName, RectanglePosition, ShapeError, ShapeErrorKind, Tolerance, V2, toward,
 };

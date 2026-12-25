@@ -5,8 +5,8 @@ mod judge;
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{
     Affine, Axis, Blend, BoxPosition, FieldError, Graded, Implicit, LatticeSurface, LatticeWall,
     Mesh, ORIGIN, PathEnds, Ramp, RingOptions, RoundOptions, Sampling, Solid, ThinParts, V3, block,
     cone, cylinder, sphere, v3, voxel_cut, voxel_intersect, voxel_union,

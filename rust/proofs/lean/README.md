@@ -11,7 +11,7 @@ numbers, and that says nothing about `f64` until something connects the two. Two
 Two small proofs run on the Rust code itself, with [Kani](https://github.com/model-checking/kani) 0.68.0. They say that every corner has the
 numbers that the rounding model starts from.
 
-All of this is optional. No build and no test of BloodCAD needs Lean. The ties are ordinary tests of the crates.
+All of this is optional. No build and no test of FerusCAD needs Lean. The ties are ordinary tests of the crates.
 
 ## The command
 
@@ -26,7 +26,7 @@ cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A 
 
 `lean` takes a minute or two the first time, with two threads and less than 4 GB. `faults` builds a crate for each mistake in the code and takes
 much longer, so `WORD` picks those with it in their name or file. The two proofs of Kani run with
-`cargo kani -p bloodcad-kernel -Z stubbing --harness exact::proofs::settled` in `rust/`, and with all others of [their tool](../code/README.md).
+`cargo kani -p feruscad-kernel -Z stubbing --harness exact::proofs::settled` in `rust/`, and with all others of [their tool](../code/README.md).
 
 There are 399 written theorems. Lean makes more of its own for each formula, such as one for every case of it. With those it counts 2,825.
 `lean` tells both numbers and looks at all of them.

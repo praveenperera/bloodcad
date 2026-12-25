@@ -61,7 +61,7 @@ fn a_large_drawing_of_arcs_says_when_it_has_too_many() {
     assert_eq!(arcs.loops().count(), 52 * 52 + 1);
     assert_refused(
         grid.as_arcs(0.001, 10_000),
-        ShapeErrorKind::TooManyPoints(bloodcad_kernel::Excess {
+        ShapeErrorKind::TooManyPoints(feruscad_kernel::Excess {
             count,
             most: 10_000,
         }),
@@ -98,7 +98,7 @@ fn a_nearly_straight_side_stays_within_the_fit() {
             assert!(
                 arcs.loops()
                     .flat_map(Loop::curves)
-                    .all(|c| !matches!(c, bloodcad_kernel::Curve::Bezier { .. }))
+                    .all(|c| !matches!(c, feruscad_kernel::Curve::Bezier { .. }))
             );
             let off = farthest(&arcs, &d).max(farthest(&d, &arcs));
             assert!(off <= fit, "{off} with a rise of {rise} and a fit of {fit}");
@@ -170,7 +170,7 @@ fn a_drawing_can_do_with_lines_and_arcs() {
         for l in arcs.loops() {
             let curves = l.curves();
             for (i, c) in curves.iter().enumerate() {
-                assert_eq!(c.kind(), bloodcad_kernel::CurveKind::Circle);
+                assert_eq!(c.kind(), feruscad_kernel::CurveKind::Circle);
                 // no corner between two arcs
                 let next = curves[(i + 1) % curves.len()];
                 assert!((c.heading(1.0) - next.heading(0.0)).len() < 1e-6);
@@ -188,7 +188,7 @@ fn a_drawing_can_do_with_lines_and_arcs() {
     let most = count - 1;
     assert_refused(
         e.as_arcs(0.001, most),
-        ShapeErrorKind::TooManyPoints(bloodcad_kernel::Excess { count, most }),
+        ShapeErrorKind::TooManyPoints(feruscad_kernel::Excess { count, most }),
     );
     assert_refused(e.as_arcs(0.0, MOST), ShapeErrorKind::BadSize);
 }

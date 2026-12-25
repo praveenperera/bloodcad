@@ -1,6 +1,6 @@
 //! Drawings out of the outlines of a file
 
-use bloodcad_kernel::{Drawing, FillRule, Loop, ShapeErrorKind};
+use feruscad_kernel::{Drawing, FillRule, Loop, ShapeErrorKind};
 
 use crate::error::ImportErrorKind;
 

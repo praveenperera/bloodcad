@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{Affine, Axis, Direction, ORIGIN, ShapeError, Solid, Tolerance, V3, v3};
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{Affine, Axis, Direction, ORIGIN, ShapeError, Solid, Tolerance, V3, v3};
 
 use super::{CaseError, EdgeCase, EdgeWork, block_at};
 use crate::dice::Dice;

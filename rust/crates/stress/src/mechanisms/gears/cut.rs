@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{GearGeometry, Solid, V2, v2};
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{GearGeometry, Solid, V2, v2};
 
 /// The edges around the flat end of a solid, with the material on their left
 #[derive(Clone)]

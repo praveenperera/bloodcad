@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fmt::{self, Display, Formatter, Write as _};
 
-use bloodcad_kernel::{Color, Placement, PointId, Table, V3};
+use feruscad_kernel::{Color, Placement, PointId, Table, V3};
 
 use super::flat::{Anchor, FlatBody, FlatFace, decimals_for, steps_of};
 use super::text::{Number, PLACE_DECIMALS, Quoted, TURN_DECIMALS, triple};
@@ -130,7 +130,7 @@ impl Lines {
         let mut t = Self {
             out: format!(
                 "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('{what}'),'2;1');\n\
-                 FILE_NAME({},'1970-01-01T00:00:00',(''),(''),'BloodCAD','BloodCAD','');\n\
+                 FILE_NAME({},'1970-01-01T00:00:00',(''),(''),'FerusCAD','FerusCAD','');\n\
                  FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",
                 Quoted(&name.to_string())
             ),

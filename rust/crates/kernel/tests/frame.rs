@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BarRadius, BoxPosition, FrameBodies, FrameError, FrameErrorKind, FrameOptions, LayerHeight,
     ORIGIN, OverhangAngle, REACH, ShapeErrorKind, Solid, Tolerance, V3, block, frame, rod,
     rod_lean, trig, v3,

@@ -7,7 +7,7 @@ mod judge;
 mod truth;
 mod turning;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ExternalGearOptions, Gear, GearError, GearGeometry, GearHand, GearKind, GearSpec,
     InternalGearOptions, Teeth, Tolerance, ToothPlane, external_gear, internal_gear,
 };

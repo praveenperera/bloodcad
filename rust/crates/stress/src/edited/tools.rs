@@ -1,7 +1,7 @@
 //! Holes, pockets and bosses in parts from a workshop, judged by points of the tool
 
-use bloodcad_kernel::trig::{pow, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{pow, tan};
+use feruscad_kernel::{
     Direction, Drawing, DrillHead, DrillOptions, Loop, Plane, Profile, RectanglePosition,
     Tolerance, V3, v2,
 };

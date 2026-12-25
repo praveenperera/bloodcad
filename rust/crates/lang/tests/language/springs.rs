@@ -1,6 +1,6 @@
 //! Springs that are pushed, pulled or turned
 
-use bloodcad::{
+use feruscad::{
     CompressionSpring, ExtensionSpring, Hand, SpringEnds, SpringHook, SpringRise, SpringShape,
     SpringWire, TorsionSpring, mm,
 };
@@ -177,6 +177,6 @@ fn the_lists_show_every_spring() {
     ] {
         assert_listed(name, &words);
     }
-    let meaning = bloodcad_lang::explain("coils_touch").expect("the SDK has this code");
+    let meaning = feruscad_lang::explain("coils_touch").expect("the SDK has this code");
     assert!(meaning.text.len() > 20, "{}", meaning.text);
 }

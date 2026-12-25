@@ -1,6 +1,6 @@
 //! Broken and dense meshes of other programs
 
-use bloodcad::{Point3, Solid, mm, write_stl_text};
+use feruscad::{Point3, Solid, mm, write_stl_text};
 
 use crate::shapes::told_with;
 

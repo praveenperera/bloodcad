@@ -1,6 +1,6 @@
 //! Rounds and flats that are mostly too large, to see what a refusal says
 
-use bloodcad_kernel::{ChamferSize, FilletStop, LargestEdge, ShapeError};
+use feruscad_kernel::{ChamferSize, FilletStop, LargestEdge, ShapeError};
 
 use super::corners::{CornerShape, flat_edges, middles};
 use super::{EdgeCase, EdgeWork};

@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, Direction, FaceFinder, InspectErrorKind, MaterialDensity, ORIGIN,
     RingOptions, RoundOptions, Tolerance, V3, VolumeProps, block, cone, sphere,
     trig::sin_cos_degrees, v3,

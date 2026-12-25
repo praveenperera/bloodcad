@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{hypot, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{hypot, sin_cos_degrees};
+use feruscad_kernel::{
     BoxPosition, CornerJoin, Direction, Drawing, Inlay, InlayLip, LoftCourse, LoftOptions, Loop,
     MOST_STRETCH, Meeting, Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section,
     ShapeErrorKind, Solid, Tolerance, V3, block, closest_on_triangle, cylinder, extrude,
@@ -10,7 +10,7 @@ use bloodcad_kernel::{
 
 use super::made::{assert_sound, bar, disk, standing, upright};
 use crate::support::assert_near;
-use bloodcad_kernel::{Affine2, DetailError, DetailErrorKind as Kind};
+use feruscad_kernel::{Affine2, DetailError, DetailErrorKind as Kind};
 
 const PLAIN: Tolerance = Tolerance::STANDARD;
 

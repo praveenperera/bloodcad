@@ -1,10 +1,10 @@
 //! Random solids that get fewer triangles, against a judge that shares nothing with the kernel
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, FewerOptions, ORIGIN, RingOptions, Tolerance, block, sphere, v3,
 };
-use bloodcad_stress::cases::Family;
-use bloodcad_stress::thinned::{Thinned, ThinnedPart, ThinnedVerdict, fault_of, thinned_judge};
+use feruscad_stress::cases::Family;
+use feruscad_stress::thinned::{Thinned, ThinnedPart, ThinnedVerdict, fault_of, thinned_judge};
 
 /// Every solid of the seeds has to come out right, and some triangles have to go
 fn all_right(kind: Thinned, seeds: &[u64]) {

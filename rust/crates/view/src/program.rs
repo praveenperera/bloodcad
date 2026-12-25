@@ -6,9 +6,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::{fs, process};
 
-use bloodcad_files::{FileUnit, ImportError, mesh_of, read_stl_facets};
-use bloodcad_kernel::{Bounds, Color, V3};
-use bloodcad_view::{Bed, Look, Mesh, MeshError, Part, Sheet, SheetError, View, usual_cut};
+use feruscad_files::{FileUnit, ImportError, mesh_of, read_stl_facets};
+use feruscad_kernel::{Bounds, Color, V3};
+use feruscad_view::{Bed, Look, Mesh, MeshError, Part, Sheet, SheetError, View, usual_cut};
 use thiserror::Error;
 
 use crate::args::{Args, CutPlace, Side};

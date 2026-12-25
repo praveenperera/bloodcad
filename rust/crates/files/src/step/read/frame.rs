@@ -1,7 +1,7 @@
 //! Points, directions and axes of a file
 
-use bloodcad_kernel::ShapeErrorKind::OutOfReach;
-use bloodcad_kernel::{Affine, Placement, V3, v3};
+use feruscad_kernel::ShapeErrorKind::OutOfReach;
+use feruscad_kernel::{Affine, Placement, V3, v3};
 
 use super::book::{Book, Id, Record};
 use super::units::Units;

@@ -1,6 +1,6 @@
 //! The usual rounds: along the outline of a rounded rectangle, inside and outside, above and below
 
-use bloodcad_kernel::{Affine, ShapeError, Solid, v3};
+use feruscad_kernel::{Affine, ShapeError, Solid, v3};
 
 use super::lids::rounded_block;
 use super::{EdgeCase, EdgeWork, block_at};

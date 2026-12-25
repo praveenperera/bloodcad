@@ -4,9 +4,9 @@ use std::f64::consts::PI;
 use std::fs;
 use std::path::Path;
 
-use bloodcad::{Bed, Exceptions, Fit, Font, Printer, Subject, Verified, mm};
-use bloodcad_check::{Limits, Verdict, check_parts, read_file};
-use bloodcad_models::{Calibration, Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
+use feruscad::{Bed, Exceptions, Fit, Font, Printer, Subject, Verified, mm};
+use feruscad_check::{Limits, Verdict, check_parts, read_file};
+use feruscad_models::{Calibration, Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use rayon::ThreadPoolBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -246,7 +246,7 @@ fn a_lid_can_press_into_its_box() {
     let answers = &made.report().answers;
     let overlap = answers.iter().find(|a| a.subject == Subject::Overlap);
     let overlap = overlap.unwrap();
-    assert_eq!(overlap.verdict, bloodcad::Verdict::Holds);
+    assert_eq!(overlap.verdict, feruscad::Verdict::Holds);
     assert!(overlap.text.contains("except for pressed ones"));
     // the lip is as wide as the room, 56 x 36 mm, and the plate is 60 x 40
     let lid = volumes(&made)[1];
@@ -275,7 +275,7 @@ fn every_slot_hole_and_foot_has_the_size_that_its_number_says() {
         assert!(
             answers
                 .iter()
-                .all(|a| a.verdict == bloodcad::Verdict::Holds)
+                .all(|a| a.verdict == feruscad::Verdict::Holds)
         );
         let volumes = volumes(&made);
         assert_eq!(volumes.len(), 9);
@@ -316,9 +316,9 @@ fn a_funnel_is_open_from_its_mouth_to_its_spout() {
         "{volume}"
     );
     // a rod goes all the way through, and touches nothing
-    let rod = bloodcad::Solid::cylinder(mm(5.0), mm(90.0), (mm(0.0), mm(0.0), mm(-5.0))).unwrap();
+    let rod = feruscad::Solid::cylinder(mm(5.0), mm(90.0), (mm(0.0), mm(0.0), mm(-5.0))).unwrap();
     let fault = funnel.common(&rod).unwrap_err();
-    assert_eq!(fault.code, bloodcad::FaultCode::NothingLeft);
+    assert_eq!(fault.code, feruscad::FaultCode::NothingLeft);
     assert_eq!(exported(&made).len(), 1);
 }
 

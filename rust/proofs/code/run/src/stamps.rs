@@ -37,16 +37,16 @@ const MODELED: [(&str, &str, &str); 14] = [
         "fn part_fans(\n    points",
     ),
     ("joins", "crates/kernel/src/clip.rs", "fn settle_joins("),
-    ("lists", "crates/bloodcad/src/plates/pack.rs", "fn pack("),
-    ("lists", "crates/bloodcad/src/plates/pack.rs", "fn center("),
+    ("lists", "crates/feruscad/src/plates/pack.rs", "fn pack("),
+    ("lists", "crates/feruscad/src/plates/pack.rs", "fn center("),
     (
         "lists",
-        "crates/bloodcad/src/plates.rs",
+        "crates/feruscad/src/plates.rs",
         "fn of(pieces: &[Piece], bed: Bed, before: &Order)",
     ),
     (
         "lists",
-        "crates/bloodcad/src/plates/order.rs",
+        "crates/feruscad/src/plates/order.rs",
         "fn followed_by(",
     ),
 ];

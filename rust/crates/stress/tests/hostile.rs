@@ -1,12 +1,12 @@
 //! What joining, cutting and intersecting give, judged with whole numbers of any length
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{
     Affine, BoxPosition, FaceName, FileMesh, Look, Loop, Operation, Profile, RingOptions,
     RoundOptions, ShapeErrorKind, Solid, Tolerance, V3, block, cone, extrude, sphere, v2, v3,
 };
-use bloodcad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY};
-use bloodcad_stress::hostile::recipes::{Hostile, Recipe};
+use feruscad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY};
+use feruscad_stress::hostile::recipes::{Hostile, Recipe};
 
 /// The verdicts of the first seeds of a family
 fn verdicts(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {

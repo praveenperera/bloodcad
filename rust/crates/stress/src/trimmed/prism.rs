@@ -1,6 +1,6 @@
 //! Walls over flat outlines
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     EdgeUse, ShapeError, Surface, SurfaceSpline, TrimmedSurface, V2, trig::sin_cos_degrees, v2, v3,
 };
 

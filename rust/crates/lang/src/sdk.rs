@@ -26,7 +26,7 @@ mod walls;
 
 use std::rc::Rc;
 
-use bloodcad::{
+use feruscad::{
     Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
     Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
     Fit, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2, Point3,
@@ -62,7 +62,7 @@ pub enum Gap {
 }
 
 impl Gap {
-    fn parse(self) -> Result<bloodcad::Gap> {
+    fn parse(self) -> Result<feruscad::Gap> {
         match self {
             Self::Fit(fit) => Ok(fit.into()),
             Self::Exact(length) => Ok(clearance(length)?.into()),
@@ -80,13 +80,13 @@ fn clearance(length: Length) -> Result<Clearance> {
 #[derive(Clone, Copy, Debug)]
 pub struct Joint {
     // with a gap and a count that do not matter
-    form: bloodcad::Joint,
+    form: feruscad::Joint,
     gap: Gap,
     count: i64,
 }
 
 impl Joint {
-    fn new(form: bloodcad::Joint, gap: Option<Gap>, count: Option<i64>, usual: usize) -> Self {
+    fn new(form: feruscad::Joint, gap: Option<Gap>, count: Option<i64>, usual: usize) -> Self {
         Self {
             form,
             gap: gap.unwrap_or(Gap::Fit(Fit::Snug)),
@@ -94,13 +94,13 @@ impl Joint {
         }
     }
 
-    fn parse(self) -> Result<bloodcad::Joint> {
+    fn parse(self) -> Result<feruscad::Joint> {
         let gap = self.gap.parse()?;
         let count = counted("joint", self.count)?;
         Ok(match self.form {
-            bloodcad::Joint::Flat => bloodcad::Joint::Flat,
-            bloodcad::Joint::Pins(pins) => bloodcad::Joint::Pins(Pins { gap, count, ..pins }),
-            bloodcad::Joint::Dovetails(tails) => bloodcad::Joint::Dovetails(Dovetails {
+            feruscad::Joint::Flat => feruscad::Joint::Flat,
+            feruscad::Joint::Pins(pins) => feruscad::Joint::Pins(Pins { gap, count, ..pins }),
+            feruscad::Joint::Dovetails(tails) => feruscad::Joint::Dovetails(Dovetails {
                 gap,
                 count,
                 ..tails
@@ -114,7 +114,7 @@ impl Joint {
 pub struct Color([i64; 3]);
 
 impl Color {
-    fn parse(self) -> Result<bloodcad::Color> {
+    fn parse(self) -> Result<feruscad::Color> {
         let part = |value: i64| {
             u8::try_from(value).map_err(|_| {
                 Fault::new(
@@ -125,12 +125,12 @@ impl Color {
             })
         };
         let [red, green, blue] = self.0;
-        Ok(bloodcad::Color::rgb(part(red)?, part(green)?, part(blue)?))
+        Ok(feruscad::Color::rgb(part(red)?, part(green)?, part(blue)?))
     }
 }
 
-impl From<bloodcad::Color> for Color {
-    fn from(own: bloodcad::Color) -> Self {
+impl From<feruscad::Color> for Color {
+    fn from(own: feruscad::Color) -> Self {
         Self([own.red, own.green, own.blue].map(i64::from))
     }
 }
@@ -169,11 +169,11 @@ impl Size {
 }
 
 /// A description of faces
-pub type FaceFinder = Description<bloodcad::FaceFinder>;
+pub type FaceFinder = Description<feruscad::FaceFinder>;
 /// A description of edges
-pub type EdgeFinder = Description<bloodcad::EdgeFinder>;
+pub type EdgeFinder = Description<feruscad::EdgeFinder>;
 /// A description of corners
-pub type CornerFinder = Description<bloodcad::CornerFinder>;
+pub type CornerFinder = Description<feruscad::CornerFinder>;
 
 /// A description that is wider than another one. It copies all that it holds, so the call pays for that before it is made
 struct Wider<F> {
@@ -555,7 +555,7 @@ fn values(all: &mut Registry) {
     all.function("reason", "what a fault says", ["fault"], |fault: Raised| {
         fault.cause().to_string()
     });
-    all.function("polar", "the point at a distance from the origin, in a direction that turns counterclockwise from +x", ["radius", "angle"], bloodcad::polar);
+    all.function("polar", "the point at a distance from the origin, in a direction that turns counterclockwise from +x", ["radius", "angle"], feruscad::polar);
     all.function(
         "distance_to",
         "how far two points of a drawing are apart",
@@ -1347,13 +1347,13 @@ macro_rules! conditions {
 use {combined_conditions, conditions};
 
 fn descriptions(all: &mut Registry) {
-    all.function("faces", "a description of all faces, to narrow down as in `faces().flat().facing(Z)`. All conditions have to hold", [], || FaceFinder::all(bloodcad::faces()));
-    all.function("edges", "a description of all edges, to narrow down as in `edges().round().with_radius(3mm)`. All conditions have to hold", [], || EdgeFinder::all(bloodcad::edges()));
+    all.function("faces", "a description of all faces, to narrow down as in `faces().flat().facing(Z)`. All conditions have to hold", [], || FaceFinder::all(feruscad::faces()));
+    all.function("edges", "a description of all edges, to narrow down as in `edges().round().with_radius(3mm)`. All conditions have to hold", [], || EdgeFinder::all(feruscad::edges()));
     all.function(
         "corners",
         "a description of all corners, to narrow down as in `corners().at((0mm, 0mm, 5mm))`",
         [],
-        || CornerFinder::all(bloodcad::corners()),
+        || CornerFinder::all(feruscad::corners()),
     );
     conditions! { all FaceFinder:
         "faces in one plane" flat();
@@ -1760,7 +1760,7 @@ fn printing(all: &mut Registry) {
     );
 
     all.case::<Joint, _, _>("Flat", "flat faces for glue", [], || {
-        Joint::new(bloodcad::Joint::Flat, None, None, 1)
+        Joint::new(feruscad::Joint::Flat, None, None, 1)
     });
     all.case::<Joint, _, _>("Pins", "round pins at a right angle to the cut. Fixed ones belong to one piece, and others are parts of their own", ["diameter", "depth", "count", "wall", "gap", "upright_holes", "fixed"], |diameter: Option<Length>, depth: Option<Length>, count: Option<i64>, wall: Option<Length>, gap: Option<Gap>, upright_holes: Option<bool>, fixed: Option<bool>| {
         let usual = Pins::default();
@@ -1772,7 +1772,7 @@ fn printing(all: &mut Registry) {
             fixed: fixed.unwrap_or(usual.fixed),
             ..usual
         };
-        Joint::new(bloodcad::Joint::Pins(pins), gap, count, usual.count)
+        Joint::new(feruscad::Joint::Pins(pins), gap, count, usual.count)
     });
     all.case::<Joint, _, _>(
         "Dovetails",
@@ -1791,7 +1791,7 @@ fn printing(all: &mut Registry) {
                 wall: wall.unwrap_or(usual.wall),
                 ..usual
             };
-            Joint::new(bloodcad::Joint::Dovetails(tails), gap, count, usual.count)
+            Joint::new(feruscad::Joint::Dovetails(tails), gap, count, usual.count)
         },
     );
     all.function(
@@ -1933,6 +1933,6 @@ fn designs(all: &mut Registry) {
     )
     .with_printer();
     all.function("verify", "looks at everything that the design has to hold. The command does that by itself, so a model needs it only to choose between designs", ["design"], |design: Design| -> Result<Verified> {
-        Ok(design.verify(&bloodcad::Exceptions::none())?)
+        Ok(design.verify(&feruscad::Exceptions::none())?)
     });
 }

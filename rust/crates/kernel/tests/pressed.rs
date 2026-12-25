@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BallOver, BoxPosition, InnerBall, ORIGIN, PressedCorners, RoundOptions, Solid, V3,
     block, cone, cylinder,
     trig::{atan, atan2, cos, sin, tan},

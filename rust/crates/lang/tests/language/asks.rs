@@ -1,7 +1,7 @@
 //! A fit or a requirement about a part of the design reaches the design, or the model does not pass
 
-use bloodcad_lang::Outcome;
-use bloodcad_lang::source::Source;
+use feruscad_lang::Outcome;
+use feruscad_lang::source::Source;
 
 use crate::model::{errors, run_with};
 
@@ -15,7 +15,7 @@ fn tray() -> Result<Part> { part(\"tray\", box(width: 20mm, depth: 20mm, height:
 ";
 
 fn made(lines: &str) -> (Source, Outcome) {
-    let source = Source::new("lid.bcad", format!("{PARTS}{lines}\n"));
+    let source = Source::new("lid.fcad", format!("{PARTS}{lines}\n"));
     let outcome = run_with(&source, &[]);
     (source, outcome)
 }

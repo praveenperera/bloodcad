@@ -4,12 +4,12 @@ A handle, a bottle or a cover that bulges has no drawing to extrude. Make a smoo
 loop of curves, and then a solid of it.
 
 ```rust
-use bloodcad::{
+use feruscad::{
     Direction, FreePatch, FreeSurface, GuidedLoft, Length, LoftEnd, Loop, PatchOptions, Plane, Point3,
     SurfaceOptions, WallSide, Wire, mm,
 };
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let level = |height: f64| Plane::ground().moved((mm(0.0), mm(0.0), mm(height)));
 
     // a bottle: outlines one after the other, upright at the foot and at the neck

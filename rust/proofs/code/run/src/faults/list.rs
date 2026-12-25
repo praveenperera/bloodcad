@@ -3,13 +3,13 @@
 use super::By::{Kani, Lean, Test, TestIn, Verus};
 use super::Fault;
 
-const UNITS: &str = "bloodcad-units";
-const KERNEL: &str = "bloodcad-kernel";
-const CHECK: &str = "bloodcad-check";
-const FILES: &str = "bloodcad-files";
-const SDK: &str = "bloodcad";
+const UNITS: &str = "feruscad-units";
+const KERNEL: &str = "feruscad-kernel";
+const CHECK: &str = "feruscad-check";
+const FILES: &str = "feruscad-files";
+const SDK: &str = "feruscad";
 /// The numbers of a running model, in a crate that takes in their file
-const REAL: &str = "bloodcad-proofs-real";
+const REAL: &str = "feruscad-proofs-real";
 /// The proofs of Lean about units, and their files
 const UNITS_IN_LEAN: &str = "proofs/language/units/lean";
 const ALGEBRA: &str = "proofs/language/units/lean/Proofs/Dimension.lean";
@@ -566,14 +566,14 @@ pub(super) const FAULTS: &[Fault] = &[
     ),
     fault(
         "only the axis that is surely the worst is looked at",
-        "crates/bloodcad/src/verify.rs",
+        "crates/feruscad/src/verify.rs",
         ("possible[may_be_out] > slack", "possible[is_out] > slack"),
         Kani(SDK, "a_size_holds_when_all_three_axes_surely_fit"),
         "assertion failed",
     ),
     fault(
         "only what a size surely is has to be a number",
-        "crates/bloodcad/src/verify.rs",
+        "crates/feruscad/src/verify.rs",
         (
             "sure[axis].is_nan() || possible[axis].is_nan()",
             "sure[axis].is_nan()",
@@ -600,7 +600,7 @@ pub(super) const FAULTS: &[Fault] = &[
     ),
     fault(
         "what is not above the limit is within it",
-        "crates/bloodcad/src/verify.rs",
+        "crates/feruscad/src/verify.rs",
         (
             "(high <= limit, low > limit)",
             "(!(high > limit), low > limit)",
@@ -610,14 +610,14 @@ pub(super) const FAULTS: &[Fault] = &[
     ),
     fault(
         "an error counts only upward",
-        "crates/bloodcad/src/verify.rs",
+        "crates/feruscad/src/verify.rs",
         ("(found - error, found + error)", "(found, found + error)"),
         Kani(SDK, "a_verdict_is_about_all_that_a_value_may_be"),
         "least",
     ),
     fault(
         "the most that a value may be has to stay below its limit",
-        "crates/bloodcad/src/verify.rs",
+        "crates/feruscad/src/verify.rs",
         (
             "(high <= limit, low > limit)",
             "(high < limit, low > limit)",
@@ -627,21 +627,21 @@ pub(super) const FAULTS: &[Fault] = &[
     ),
     fault(
         "a gap goes from far end to far end",
-        "crates/bloodcad/src/checks.rs",
+        "crates/feruscad/src/checks.rs",
         ("axis(b.low) - axis(a.high)", "axis(b.high) - axis(a.low)"),
         Kani(SDK, "boxes_with_a_gap_share_no_point"),
         "gap <= 0.0 || p != q",
     ),
     fault(
         "the left edge of the bed is not looked at",
-        "crates/bloodcad/src/checks/layout.rs",
+        "crates/feruscad/src/checks/layout.rs",
         ("(-b.low.x - width / 2.0)", "(b.low.x - width / 2.0)"),
         Kani(SDK, "a_box_has_room_exactly_when_it_lies_on_the_bed"),
         "assertion failed",
     ),
     fault(
         "a point that is no number is near",
-        "crates/bloodcad/src/print/mesh.rs",
+        "crates/feruscad/src/print/mesh.rs",
         (
             "all(|x| x.abs() <= MOST_DISTANCE)",
             "all(|x| !(x.abs() > MOST_DISTANCE))",
@@ -785,7 +785,7 @@ pub(super) const FAULTS: &[Fault] = &[
     ),
     fault(
         "the code forgets a part that is larger than the bed",
-        "crates/bloodcad/src/plates/pack.rs",
+        "crates/feruscad/src/plates/pack.rs",
         (
             "stack.found[i] = Some(Found { spot, room: None });\n                plate",
             "plate",
@@ -798,7 +798,7 @@ pub(super) const FAULTS: &[Fault] = &[
     ),
     fault(
         "the code lists the parts of a plate backwards",
-        "crates/bloodcad/src/plates.rs",
+        "crates/feruscad/src/plates.rs",
         (
             "plates[spot.plate - 1].push(Laid { piece, spot });",
             "plates[spot.plate - 1].insert(0, Laid { piece, spot });",
@@ -808,7 +808,7 @@ pub(super) const FAULTS: &[Fault] = &[
     ),
     fault(
         "the code forgets a part that a version left out",
-        "crates/bloodcad/src/plates/order.rs",
+        "crates/feruscad/src/plates/order.rs",
         (".skip(all.len())", ".skip(all.len() + 1)"),
         Test(SDK, "orders_follow_each_other_as_in_the_model_for_verus"),
         "assertion `left == right` failed",

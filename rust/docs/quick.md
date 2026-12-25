@@ -1,18 +1,18 @@
 # One page for most parts
 
-A part is one text file that ends in `.bcad`. The command `bloodcad` checks it, builds it and writes the files that a slicer opens.
+A part is one text file that ends in `.fcad`. The command `feruscad` checks it, builds it and writes the files that a slicer opens.
 Change the model below: this page is enough for most parts. Look up the rest only when you need it, as the last section shows.
 
 ## From nothing to a file
 
 Install the command once, as [start.md](start.md#install) shows: `cargo install --locked --path crates/cli`, in the folder `rust` of this
-repository. Then save the model below as `sensorbox.bcad`, in any folder, and type there:
+repository. Then save the model below as `sensorbox.fcad`, in any folder, and type there:
 
 ```sh
-bloodcad check sensorbox.bcad                    # builds it, and tells what is wrong. It writes no part
-bloodcad check sensorbox.bcad width=90mm vents=5 # the same in other sizes, without a change of the file
-bloodcad check sensorbox.bcad --ends             # also with each size at both ends of its range
-bloodcad export sensorbox.bcad                   # the same as `check`, and then writes the files
+feruscad check sensorbox.fcad                    # builds it, and tells what is wrong. It writes no part
+feruscad check sensorbox.fcad width=90mm vents=5 # the same in other sizes, without a change of the file
+feruscad check sensorbox.fcad --ends             # also with each size at both ends of its range
+feruscad export sensorbox.fcad                   # the same as `check`, and then writes the files
 ```
 
 The files are in `out/sensorbox`. Look at `pictures/overview.png` first, and open `sensorbox.3mf` in OrcaSlicer. For another slicer, take
@@ -21,7 +21,7 @@ After a change `check` calls the old files stale, so `export` again before you p
 
 ## A whole model
 
-```bcad sensorbox.bcad
+```fcad sensorbox.fcad
 //! A box for a circuit board, with a lid and two holes for screws into a wall
 
 /// Outside, along x
@@ -104,7 +104,7 @@ fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
 ## Read the answer
 
 ```sh
-bloodcad check sensorbox.bcad
+feruscad check sensorbox.fcad
 ```
 
 ```text
@@ -214,10 +214,10 @@ design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List
 ## Look up the rest
 
 ```sh
-bloodcad calls Drawing          # what makes a drawing and what works on one
-bloodcad calls thread           # every call with this word in it
-bloodcad explain no_edge_room   # what the code of an error means
-bloodcad fmt sensorbox.bcad     # puts the file into the usual form
+feruscad calls Drawing          # what makes a drawing and what works on one
+feruscad calls thread           # every call with this word in it
+feruscad explain no_edge_room   # what the code of an error means
+feruscad fmt sensorbox.fcad     # puts the file into the usual form
 ```
 
 [language.md](language.md) has the whole language with an example of nearly everything, and `models/` complete models.

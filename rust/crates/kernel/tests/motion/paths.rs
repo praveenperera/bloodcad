@@ -1,4 +1,4 @@
-use bloodcad_kernel::{Affine, Motion, PartPath, v3};
+use feruscad_kernel::{Affine, Motion, PartPath, v3};
 
 use super::super::*;
 

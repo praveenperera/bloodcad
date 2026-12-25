@@ -1,6 +1,6 @@
 //! A curved cable channel in pieces that a bed can hold
 
-use bloodcad::{
+use feruscad::{
     Angle, Design, Direction, Dovetails, Joint, Length, Move, Part, Path, Pins, Plane, Point3,
     Printer, Result, Seam, Solid, degrees, mm, polar,
 };

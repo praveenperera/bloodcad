@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bloodcad_check::{Judged, Limits, Mesh, Point, read_parts, read_project};
+use feruscad_check::{Judged, Limits, Mesh, Point, read_parts, read_project};
 use rayon::prelude::*;
 use serde::Serialize;
 

@@ -10,7 +10,7 @@ use std::num::NonZeroU8;
 use std::str::from_utf8;
 use std::sync::Arc;
 
-use bloodcad_kernel::Color;
+use feruscad_kernel::Color;
 
 use crate::colored::ColoredMesh;
 use crate::error::{ImportError, ImportErrorKind};

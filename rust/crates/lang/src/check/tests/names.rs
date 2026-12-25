@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use bloodcad::{Angle, Drawing, Length, Loop};
+use feruscad::{Angle, Drawing, Length, Loop};
 
 use super::{check, refused};
 use crate::diagnostic::Code as ErrorCode;
@@ -161,7 +161,7 @@ fn values_that_fit_two_calls_of_one_name_are_refused_with_both() {
         let text = format!(
             "let _shown = {call}\nfn build() -> Result<Design> {{ Err(fault(\"none\")) }}\n"
         );
-        let source = Source::new("example.bcad", text);
+        let source = Source::new("example.fcad", text);
         let problems = check(&source, &registry).problems;
         let errors = problems.into_iter().filter(|own| own.is_error());
         errors
@@ -184,7 +184,7 @@ fn values_that_fit_two_calls_of_one_name_are_refused_with_both() {
 /// The code, the text and the place of all problems of a model with this line, warnings as well
 fn told(line: &str) -> Vec<(ErrorCode, String, String)> {
     let text = format!("{line}\nfn build() -> Result<Design> {{ Err(fault(\"none\")) }}\n");
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     let problems = check(&source, &sdk::registry()).problems.into_iter();
     problems
         .map(|own| {
@@ -247,7 +247,7 @@ fn one_loose_value_cannot_fill_two_required_parameters() {
         );
     let check_line = |line: &str| {
         let text = format!("{line}\nfn build() -> Result<Design> {{ Err(fault(\"none\")) }}\n");
-        let source = Source::new("example.bcad", text);
+        let source = Source::new("example.fcad", text);
         check(&source, &registry)
             .problems
             .into_iter()
@@ -276,7 +276,7 @@ fn later_arguments_are_checked_before_dropping_widening_calls() {
             |_: Drawing, turn: Angle| turn,
         );
     let text = "fn make_angle() -> Angle { 30deg }\nfn made(ring: Loop) -> Angle { bend(ring, make_angle()) }\nfn build() -> Result<Design> { Err(fault(\"none\")) }\n";
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     let errors: Vec<_> = check(&source, &registry)
         .problems
         .into_iter()

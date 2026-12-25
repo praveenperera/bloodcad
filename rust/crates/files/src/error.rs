@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use bloodcad_kernel::ShapeError;
+use feruscad_kernel::ShapeError;
 use thiserror::Error;
 
 /// Where in a file something went wrong

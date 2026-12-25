@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, ChamferSize, ChosenEdges, Direction, EdgeError, EdgeRound, Loop, ORIGIN, Profile,
     RoundOptions, Section, Side, Solid, Tolerance, V2, V3, block, cylinder, extrude, loft, v3,
 };
@@ -80,7 +80,7 @@ fn bend(s: &Solid, side: Side) -> f64 {
         .triangle(pair.triangle())
         .map(|p| (p - s.points()[s.corners()[side]]).dot(one));
     let is_inward = lowest.iter().sum::<f64>() > 0.0;
-    let turn = bloodcad_kernel::trig::atan2(one.cross(two).len(), one.dot(two));
+    let turn = feruscad_kernel::trig::atan2(one.cross(two).len(), one.dot(two));
     if is_inward { -turn } else { turn }
 }
 
@@ -192,10 +192,10 @@ pub(crate) fn foot_post() -> Solid {
 
 /// A part of a disc of radius `r` beyond a line at `x`: its area and its outline
 pub(crate) fn disc_piece(r: f64, x: f64) -> (f64, f64) {
-    let half = bloodcad_kernel::trig::acos(x / r);
+    let half = feruscad_kernel::trig::acos(x / r);
     let (sin, cos) = (
-        bloodcad_kernel::trig::sin(half),
-        bloodcad_kernel::trig::cos(half),
+        feruscad_kernel::trig::sin(half),
+        feruscad_kernel::trig::cos(half),
     );
     (r * r * (half - sin * cos), 2.0 * r * (half + sin))
 }

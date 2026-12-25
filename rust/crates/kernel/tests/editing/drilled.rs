@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, DrillHead, DrillOptions, EditError, FaceName, Feature, FeatureKind, HoleEnd,
     Loop, ORIGIN, Profile, RingOptions, RoundOptions, ShapeErrorKind, Solid, Surface, Tolerance,
     V3, cone, cylinder, revolve, sphere, torus, v2, v3,
@@ -303,7 +303,7 @@ fn a_drill_point_stays_when_the_wall_or_the_mouth_above_it_changes() {
         assert_near(48000.0 - wider.volume(), gone, 0.01 * gone);
         let hole = only(&part, &any().holes());
         let sharp = part
-            .change_edge(&hole, bloodcad_kernel::EdgeFinish::Sharp)
+            .change_edge(&hole, feruscad_kernel::EdgeFinish::Sharp)
             .unwrap();
         assert_gains(&sharp, &part, head - 27.0 * PI, 0.01 * head);
         let left = only(&sharp, &any().holes()).kind();
@@ -330,7 +330,7 @@ fn only_the_mouth_of_a_hole_with_two_countersinks_changes() {
     ]);
     let hole = only(&part, &any().holes());
     let sharp = part
-        .change_edge(&hole, bloodcad_kernel::EdgeFinish::Sharp)
+        .change_edge(&hole, feruscad_kernel::EdgeFinish::Sharp)
         .unwrap();
     let low = 2.0 / 3.0 * PI * (25.0 + 15.0 + 9.0) - 18.0 * PI;
     let high = 36.0 * PI;

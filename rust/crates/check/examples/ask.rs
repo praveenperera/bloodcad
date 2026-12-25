@@ -1,6 +1,6 @@
 //! Writes lists of facts about a part, right and wrong ones, to compare judges with each other
 //!
-//! `cargo run --release -p bloodcad-check --example ask PART SEED COUNT OUT` writes `OUT.near.txt` with facts about places
+//! `cargo run --release -p feruscad-check --example ask PART SEED COUNT OUT` writes `OUT.near.txt` with facts about places
 //! where the part has something, `OUT.true.txt` with the same after the answers of this judge were taken over, and
 //! `OUT.bad.txt` with broken lines. PART is an STL file, a folder of them, or one with parts.json. The same seed writes the same lists
 
@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::fs::{read_dir, read_to_string, write};
 use std::path::{Path, PathBuf};
 
-use bloodcad_check::{Limits, Model, Point, read_file};
+use feruscad_check::{Limits, Model, Point, read_file};
 use serde_json::Value;
 
 /// Numbers that look random, by the method known as `SplitMix64`

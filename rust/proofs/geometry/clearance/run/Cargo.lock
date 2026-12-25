@@ -95,16 +95,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "bloodcad-proofs-clearance"
-version = "0.1.0"
-dependencies = [
- "clap",
- "color-eyre",
- "mimalloc",
- "tempfile",
-]
-
-[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -219,6 +209,16 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "feruscad-proofs-clearance"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "color-eyre",
+ "mimalloc",
+ "tempfile",
+]
 
 [[package]]
 name = "find-msvc-tools"

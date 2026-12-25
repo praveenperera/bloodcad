@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use bloodcad_units::Dimension;
+use feruscad_units::Dimension;
 
 use crate::kinds::KindId;
 

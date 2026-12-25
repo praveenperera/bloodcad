@@ -1,6 +1,6 @@
 //! Path data, point lists and transforms, byte by byte
 
-use bloodcad_kernel::{V2, v2};
+use feruscad_kernel::{V2, v2};
 
 use crate::error::ImportErrorKind::{self, BadNumber};
 use crate::text::number;

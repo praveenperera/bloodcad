@@ -1,6 +1,6 @@
 //! Pictures of heights on surfaces of any shape
 
-use bloodcad::{
+use feruscad::{
     FreeSurface, HeightMap, OpenEnds, Point3, Solid, SurfaceOptions, Texture, TextureSpan,
     WallSide, degrees, mm,
 };

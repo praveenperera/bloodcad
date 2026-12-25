@@ -1,6 +1,6 @@
 //! Why something cannot be drawn
 
-use bloodcad_kernel::{Limit, ShapeError, ShapeErrorKind, V3};
+use feruscad_kernel::{Limit, ShapeError, ShapeErrorKind, V3};
 use thiserror::Error;
 
 use crate::sheet::{MOST_VIEWS, NARROWEST, WIDEST};

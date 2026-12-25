@@ -2,9 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use bloodcad_lang::diagnostic::Severity;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{calls, check_only};
+use feruscad_lang::diagnostic::Severity;
+use feruscad_lang::source::Source;
+use feruscad_lang::{calls, check_only};
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -31,7 +31,7 @@ fn build() -> Result<Design> {{
 
 /// The code of the fault that ends the model, and the whole message
 fn fault_of(lines: &str) -> (String, String) {
-    let source = Source::new("example.bcad", around(&with_plate(lines)));
+    let source = Source::new("example.fcad", around(&with_plate(lines)));
     let outcome = run_with(&source, &[]);
     let [problem] = errors(&outcome)[..] else {
         panic!("one error for `{lines}`: {:#?}", outcome.checked.problems);
@@ -216,7 +216,7 @@ dbg(direction(toward: (3mm, 0mm, 4mm))?)";
 
 #[test]
 fn a_shape_and_a_condition_have_the_same_name_without_mixing() {
-    let source = |line: &str| Source::new("example.bcad", around(line));
+    let source = |line: &str| Source::new("example.fcad", around(line));
     // without a dot it is the shape, which wants its sizes by name
     let told = check_only(&source("dbg(cylinder(4mm, 5mm, (0mm, 0mm, 0mm))?)"));
     assert_eq!(told.problems[0].code_text(), "unnamed_argument");
@@ -389,7 +389,7 @@ fn a_description_cannot_grow_without_an_end() {
             "all.between(faces().flat(), faces().flat()) .and(all)",
         ),
     ] {
-        let source = Source::new("example.bcad", around(&format!("dbg({line})")));
+        let source = Source::new("example.fcad", around(&format!("dbg({line})")));
         let outcome = run_with(&source, &[]);
         let [problem] = errors(&outcome)[..] else {
             panic!("one error for `{line}`");
@@ -470,7 +470,7 @@ let _all = faces().any_of(empty)";
         (of_conditions, "faces().any_of(many)"),
         (of_nothing, "faces().any_of(empty)"),
     ] {
-        let source = Source::new("example.bcad", around(&with_plate(lines)));
+        let source = Source::new("example.fcad", around(&with_plate(lines)));
         let start = Instant::now();
         let outcome = run_with(&source, &[]);
         assert!(start.elapsed() < Duration::from_secs(5), "{at}");
@@ -603,7 +603,7 @@ fn a_choice_in_the_wrong_form_says_what_to_write() {
             "`_ => ..` for the others",
         ),
     ] {
-        let source = Source::new("example.bcad", around(&with_plate(&format!("dbg({line})"))));
+        let source = Source::new("example.fcad", around(&with_plate(&format!("dbg({line})"))));
         let problems = check_only(&source).problems;
         let [problem] = &problems[..] else {
             panic!("one error for `{line}`: {problems:#?}");
@@ -630,7 +630,7 @@ fn a_choice_in_the_wrong_form_says_what_to_write() {
                     "part.faces()?"
                 },
             );
-            let source = Source::new("example.bcad", around(&with_plate(&format!("dbg({code})"))));
+            let source = Source::new("example.fcad", around(&with_plate(&format!("dbg({code})"))));
             let mut problems = check_only(&source).problems;
             problems.retain(|own| own.severity == Severity::Error);
             assert!(problems.is_empty(), "`{code}`: {problems:#?}");
@@ -641,7 +641,7 @@ fn a_choice_in_the_wrong_form_says_what_to_write() {
 #[test]
 fn a_type_of_the_language_is_taken() {
     let lines = "enum Edge { Sharp, Round }\nfn size(edge: Edge) -> Length { match edge { .Sharp => 0mm, .Round => 1mm } }";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let told: Vec<_> = check_only(&source)
         .problems
         .into_iter()

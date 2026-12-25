@@ -3,7 +3,7 @@
 use std::fs::write;
 use std::path::Path;
 
-use bloodcad_compare::{Limit, PictureAnswer, PictureProblem, Verdict, compare_pictures};
+use feruscad_compare::{Limit, PictureAnswer, PictureProblem, Verdict, compare_pictures};
 use png::{BitDepth, ColorType, Encoder};
 use tempfile::{TempDir, tempdir};
 

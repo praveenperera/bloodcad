@@ -1,13 +1,13 @@
 //! Walls and offsets, measured from the faces of the part, and the judge that does so
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Loop, ORIGIN, Profile, RoundOptions, Solid, Tolerance, V2, V3, WallWay,
     block, cylinder, extrude, v2, v3,
 };
-use bloodcad_stress::cuts::jagged_pipe;
-use bloodcad_stress::shells::family::Shells;
-use bloodcad_stress::shells::judge::{WallCalls, WallLook, shell_judge};
-use bloodcad_stress::shells::{Opening, WallCase, WallWork};
+use feruscad_stress::cuts::jagged_pipe;
+use feruscad_stress::shells::family::Shells;
+use feruscad_stress::shells::judge::{WallCalls, WallLook, shell_judge};
+use feruscad_stress::shells::{Opening, WallCase, WallWork};
 
 const UP: V3 = v3(0.0, 0.0, 1.0);
 

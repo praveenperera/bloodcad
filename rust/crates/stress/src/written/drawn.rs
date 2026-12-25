@@ -3,8 +3,8 @@
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 use std::fmt::Write as _;
 
-use bloodcad_kernel::trig::{sin_cos, tan};
-use bloodcad_kernel::{V2, v2};
+use feruscad_kernel::trig::{sin_cos, tan};
+use feruscad_kernel::{V2, v2};
 
 use super::Contents;
 use super::damage::Damage;

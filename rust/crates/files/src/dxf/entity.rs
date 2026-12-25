@@ -2,7 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, ChainPen, SPECK, ShapeError, V2,
     trig::{atan, sin_cos, sin_cos_degrees},
     v2, v3,

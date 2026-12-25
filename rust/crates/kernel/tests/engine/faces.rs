@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, ChamferSize, ChosenFaces, Direction, Drawing, DrillOptions,
     END_FACE, FaceNumber, Loop, ORIGIN, Plane, PlaneName, Profile, RectanglePosition, RingOptions,
     RoundOptions, Section, ShapeErrorKind, Solid, Surface, Tolerance, V2, V3, block, cone,

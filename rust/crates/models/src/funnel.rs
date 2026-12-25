@@ -1,6 +1,6 @@
 //! A funnel whose mouth is a rounded square and whose spout is round
 
-use bloodcad::{
+use feruscad::{
     Design, Drawing, Length, LoftOptions, Loop, Part, Plane, Printer, Result, Solid, mm,
 };
 

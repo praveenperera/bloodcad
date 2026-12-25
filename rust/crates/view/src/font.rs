@@ -1,6 +1,6 @@
 //! The letters of a picture, as dots
 
-use bloodcad_kernel::Color;
+use feruscad_kernel::Color;
 
 use crate::picture::Picture;
 

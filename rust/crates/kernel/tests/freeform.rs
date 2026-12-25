@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     FaceNumber, FreeSurface, FreeformError, FreeformErrorKind, Id, LineEnds, ORIGIN, PointId, Side,
     Solid, SurfaceOptions, Tolerance, V3, trig::sin_cos_degrees, v3,
 };

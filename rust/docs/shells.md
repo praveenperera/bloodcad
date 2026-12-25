@@ -3,9 +3,9 @@
 `shell` hollows a part out and leaves a wall of even thickness. The faces that you choose stay open.
 
 ```rust
-use bloodcad::{Direction, FaultCode, Length, Point3, Solid, WallWay, edges, faces, mm};
+use feruscad::{Direction, FaultCode, Length, Point3, Solid, WallWay, edges, faces, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // a box with round corners, open at the top, with walls of 2 mm
     let block = Solid::block(mm(60.0), mm(40.0), mm(20.0), Point3::ORIGIN)?;
     let block = block.fillet(&block.find_edges(&edges().along(Direction::Z))?, mm(6.0))?;

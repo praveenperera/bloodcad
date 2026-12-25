@@ -1,7 +1,7 @@
 //! Booleans one after the other, each made with all triangles as well
 
-use bloodcad_stress::cases::Family;
-use bloodcad_stress::chains::{chain_judge, line_judge};
+use feruscad_stress::cases::Family;
+use feruscad_stress::chains::{chain_judge, line_judge};
 use rayon::prelude::*;
 
 #[test]

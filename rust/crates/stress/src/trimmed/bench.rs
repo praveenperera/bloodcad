@@ -1,6 +1,6 @@
 //! Builds a body somewhere in space from places in a frame of its own
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, CornerNumber, Direction, EdgeCurve, EdgeSpline, EdgeUse, ORIGIN, ShapeError,
     Surface, TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface, V3, v3,
 };

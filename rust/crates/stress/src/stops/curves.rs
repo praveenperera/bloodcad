@@ -2,7 +2,8 @@
 
 use std::slice::from_ref;
 
-use bloodcad_kernel::{
+use eyre::Result;
+use feruscad_kernel::{
     Affine, Affine2, CompressionSpec, Direction, Drawing, ExtrudeOptions, FaceReach, Hand, LapGaps,
     LapSpec, LoftCourse, LoftOptions, Loop, ORIGIN, Plane, PlaneName, Profile, PunchOptions,
     RectanglePosition, RoundOptions, Section, ShapeError, SpringEnds, SpringRise, SpringShape,
@@ -11,7 +12,6 @@ use bloodcad_kernel::{
     compression_spring, cylinder, extrude, extrude_shaped, loft_shaped, sweep, sweep_between,
     threaded_rod, v3,
 };
-use eyre::Result;
 
 use super::{Task, Work, drilled, plate, zigzag};
 use crate::cuts::large_ball;

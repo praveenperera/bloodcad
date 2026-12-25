@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{
     Affine, Axis, Direction, EdgeFinder, EdgeKind, FaceFinder, FaceSpot, Finder, FinderOrder, Loop,
     ORIGIN, RingOptions, RoundOptions, Surface, Tolerance, cylinder, torus, v2, v3,
 };

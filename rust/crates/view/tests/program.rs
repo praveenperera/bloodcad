@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use bloodcad_kernel::{BoxPosition, FileMesh, RoundOptions, Solid, block, cylinder, v3};
+use feruscad_kernel::{BoxPosition, FileMesh, RoundOptions, Solid, block, cylinder, v3};
 
 fn cube(size: f64) -> Solid {
     let corner = BoxPosition::Corner(v3(0.0, 0.0, 0.0));
@@ -24,7 +24,7 @@ fn without_last(mut file: Vec<u8>, triangles: usize) -> Vec<u8> {
 }
 
 fn run(folder: &Path, line: &str) -> Output {
-    let mut program = Command::new(env!("CARGO_BIN_EXE_bloodcad-view"));
+    let mut program = Command::new(env!("CARGO_BIN_EXE_feruscad-view"));
     program.current_dir(folder).args(line.split(' '));
     program.output().unwrap()
 }
@@ -44,7 +44,7 @@ fn refused(folder: &Path, line: &str, code: i32) -> String {
     assert!(out.stdout.is_empty());
     let said = String::from_utf8(out.stderr).unwrap();
     said.trim_end()
-        .trim_start_matches("bloodcad-view: ")
+        .trim_start_matches("feruscad-view: ")
         .to_owned()
 }
 

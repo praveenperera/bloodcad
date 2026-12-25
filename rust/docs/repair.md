@@ -4,9 +4,9 @@ A mesh of a scanner or a modeling program is often no solid: triangles are missi
 inside. `solids()` refuses such a mesh with the place. `repaired` makes a sound solid of it and tells what it changed.
 
 ```rust
-use bloodcad::{FaultCode, Fewer, FileUnit, MeshFile, Point3, Repair, Solid, mm, write_stl_text};
+use feruscad::{FaultCode, Fewer, FileUnit, MeshFile, Point3, Repair, Solid, mm, write_stl_text};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // a ball whose file lost a triangle
     let ball = Solid::sphere(mm(10.0), Point3::ORIGIN)?;
     let text = write_stl_text(&[ball.clone()], "ball")?;

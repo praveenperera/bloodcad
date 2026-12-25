@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bloodcad_kernel::{Direction, PointId, Triangle, V2, V3, v2, v3};
+use feruscad_kernel::{Direction, PointId, Triangle, V2, V3, v2, v3};
 
 use super::groups::{Group, Groups};
 use super::mesh::{FlatMesh, rounded};

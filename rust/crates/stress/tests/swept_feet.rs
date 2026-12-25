@@ -3,13 +3,13 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::atan2;
+use feruscad_kernel::{
     EdgeError, FaceReach, ORIGIN, RoundOptions, Solid, Tolerance, V3, cylinder, v3,
 };
-use bloodcad_stress::edges::CaseError;
-use bloodcad_stress::edges::ball::Crotch;
-use bloodcad_stress::edges::rolled::{
+use feruscad_stress::edges::CaseError;
+use feruscad_stress::edges::ball::Crotch;
+use feruscad_stress::edges::rolled::{
     FlangePipe, oval_on_flange, ridge_on_rod, stands, swept_stands,
 };
 use rayon::prelude::*;

@@ -1,6 +1,6 @@
-//! Checks the models of BloodCAD with WarpSpec, and compares them with real runs
+//! Checks the models of FerusCAD with WarpSpec, and compares them with real runs
 //!
-//! See the README beside it. It needs `warpspec` 0.4.0 in the path, and no part of BloodCAD needs it
+//! See the README beside it. It needs `warpspec` 0.4.0 in the path, and no part of FerusCAD needs it
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ mod warpspec;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Checks the models of `BloodCAD`, and compares them with real runs
+/// Checks the models of `FerusCAD`, and compares them with real runs
 #[derive(Parser)]
 struct Args {
     #[command(subcommand)]

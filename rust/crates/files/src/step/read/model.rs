@@ -1,6 +1,6 @@
 //! What a STEP file holds
 
-use bloodcad_kernel::{Bounds, Painted, Placement, Solid, TrimmedErrorKind};
+use feruscad_kernel::{Bounds, Painted, Placement, Solid, TrimmedErrorKind};
 use thiserror::Error;
 
 use super::fault::StepFault;

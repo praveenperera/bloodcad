@@ -41,7 +41,7 @@ With the old rule put back, the lines, the textures, the grips and 1,300 inlays 
 | `detail_nozzle` | `detail/nozzle.rs`, `detail/nozzle/picture.rs`, `detail/texture/drawn.rs` | same, but for the depth of a texture |
 | `detail_free` | `detail/texture/free.rs`, `detail/texture/free/{way,bent,net}.rs`, `detail/texture/ground.rs` | same |
 
-Models use these through `bloodcad`: `Solid::{skin_at, raised, engraved, pierced, raised_along, engraved_along}`, `Skin`,
+Models use these through `feruscad`: `Solid::{skin_at, raised, engraved, pierced, raised_along, engraved_along}`, `Skin`,
 `Projection`, `Projected`, `Unrolled::skin`, `Path::on_skin` and `Loop::on_skin`, as [docs/detail.md](docs/detail.md) shows, and
 `Solid::{gripped, whole_skin_at, raised_texture, engraved_texture}` with `Grip`, `HeightMap` and `Texture`, as
 [docs/textures.md](docs/textures.md) shows. On free surfaces it is `FreeSurface::{skin_at,
@@ -75,9 +75,9 @@ pierces the walls of `skins all` at 0.05 to 0.25 of their size: 9 refused, whose
   within the chord, all of one area the same number. So `stress digest skins` and `inlays` differ from Blood here. They were the
   same in every case at the merge of inlays, before this change
 - **A refusal says what fits**: the length around a part, the reach on a ball or the stretch where the surface leans. For a height or a
-  depth `bloodcad` looks for the largest that works, in steps of 0.01 mm, and has made the detail with it before it says so
+  depth `feruscad` looks for the largest that works, in steps of 0.01 mm, and has made the detail with it before it says so
 - **A cut that breaks through is called that.** Blood says that part of the drawing has no surface, as over an edge. When a smaller
-  depth works, `bloodcad` says `through_wall`, or `blocked` when a raised drawing runs into an overhang. Nobody has to name
+  depth works, `feruscad` says `through_wall`, or `blocked` when a raised drawing runs into an overhang. Nobody has to name
   the thickness of a wall, as Blood asks for
 - **Areas a hair apart are called areas that meet**, with the place between them. Two areas 0.00045 mm apart, as at seed 553 of `skins bulge`,
   end in a fold that no Boolean can undo, and Blood says that the surface of the part folds back onto itself, without a place
@@ -86,7 +86,7 @@ pierces the walls of `skins all` at 0.05 to 0.25 of their size: 9 refused, whose
 - **A wrong lip is refused before any geometry**, with both sizes
 - **An inlay can have a gap** for a piece that is printed on its own, `InlayFit::Gap`. Blood has none. A gap that would swallow a stroke of the
   drawing is refused
-- **Only a cut has open ends** in `bloodcad`. In Blood every texture takes them, and a raised one with them is refused
+- **Only a cut has open ends** in `feruscad`. In Blood every texture takes them, and a raised one with them is refused
 - **A wrong option of a texture is `BadTexture` and names the option**. Too many triangles are refused with the count and the limit
 - **The stretch of a projection is part of its direction**, `Projection`, and is refused below 1
 - **A drawing lands on the first surface below its plane.** Blood looks up and down from the plane and takes the topmost surface, so a drawing
@@ -109,7 +109,7 @@ pierces the walls of `skins all` at 0.05 to 0.25 of their size: 9 refused, whose
 - **A thin wall around a small radius can be pierced.** The first look for the end of a wall goes 2 mm deep, where the sides of a hole around
   a radius below that meet. Blood refuses it as too deep, also with a wall of 0.1 mm. The search now stops short of that place.
   Behind the wall the tool goes on for up to 1 mm, and where its sides or two areas meet on that way, it now ends right behind the wall
-- **A size that a fault recommends works.** For an inlay without a depth Blood has no advice, and `bloodcad` named depths below zero
+- **A size that a fault recommends works.** For an inlay without a depth Blood has no advice, and `feruscad` named depths below zero
 - **A wire lies within the reach all the way**, and not only at the points that make it, and is longer than 0.00002 mm. Only `Loop::on` can
   still pass the reach, on a plane near its end, as it cannot fail. What is made from it is refused
 - **A line follows an arc whose end was moved.** A Boolean of drawings moves the end of an arc onto its neighbor by up to 0.00006 mm. Blood
@@ -132,7 +132,7 @@ pierces the walls of `skins all` at 0.05 to 0.25 of their size: 9 refused, whose
 ### Left out
 
 - The thickness of the wall, which Blood takes for grips, textures and inlays. The faces that the cut meets tell the same
-- `bloodcad` makes grips and textures at the standard tolerance. The kernel takes any
+- `feruscad` makes grips and textures at the standard tolerance. The kernel takes any
 - Triangles that nobody recorded a surface for, as in a file, are refused with `Unrecorded`. Blood finds their surfaces first. That is
   `shapes*`, which is not ported yet
 

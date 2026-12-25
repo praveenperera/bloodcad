@@ -2,7 +2,7 @@
 //! loses its `ignore` once it is repaired
 
 use super::super::*;
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ExternalGearOptions, GearSpec, RackSpec, cone, external_gear, gear_rack, mesh_rack,
 };
 

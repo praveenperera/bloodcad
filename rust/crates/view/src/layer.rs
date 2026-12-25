@@ -2,7 +2,7 @@
 
 use std::mem::take;
 
-use bloodcad_kernel::V3;
+use feruscad_kernel::V3;
 
 use crate::ink::{Ink, Line};
 use crate::mesh::bounds_of;

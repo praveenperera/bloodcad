@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, read_to_string};
 use std::path::{Path, PathBuf};
 
-use bloodcad_check::{
+use feruscad_check::{
     Bounds, Judged, Limits, Mesh, Model, Point, ReadError, read_parts, read_project,
 };
 use rayon::prelude::*;
@@ -21,6 +21,7 @@ use crate::shape::{Inside, Measured};
 use crate::step::StepModel;
 
 const FORMAT: &str = "bloodcad-reference";
+const FERUS_FORMAT: &str = "feruscad-reference";
 const VERSION: u32 = 1;
 
 /// A set of some hundred parts takes less than two million bytes
@@ -99,7 +100,7 @@ pub struct Built {
     /// The STEP files by their paths
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub steps: BTreeMap<Within, StepModel>,
-    /// A list for `bloodcad-check facts`, and what the reference does not keep of it
+    /// A list for `feruscad-check facts`, and what the reference does not keep of it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts: Option<Facts>,
     /// What other checkers said about it
@@ -337,8 +338,11 @@ impl Frozen {
         }
         let text = read_to_string(path).map_err(FrozenError::io(path))?;
         let out: Self = serde_json::from_str(&text).map_err(|e| broken(e.to_string()))?;
-        if out.format != FORMAT || out.version != VERSION {
-            return Err(broken(format!("it is no {FORMAT} of version {VERSION}")));
+        let valid_format = out.format == FORMAT || out.format == FERUS_FORMAT;
+        if !valid_format || out.version != VERSION {
+            return Err(broken(format!(
+                "it is no {FORMAT} or {FERUS_FORMAT} of version {VERSION}"
+            )));
         }
         let ids: BTreeSet<&Within> = out.cases.iter().map(|c| &c.id).collect();
         if ids.len() != out.cases.len() || ids.is_empty() {

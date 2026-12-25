@@ -1,6 +1,6 @@
 [package]
-name = "bloodcad-cli"
-description = "The bloodcad command"
+name = "feruscad-cli"
+description = "The feruscad command"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,16 +8,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-bloodcad = { workspace = true }
-bloodcad-lang = { workspace = true }
+feruscad = { workspace = true }
+feruscad-lang = { workspace = true }
 clap = { workspace = true }
 mimalloc = { workspace = true }
 
 [dev-dependencies]
-bloodcad-check = { workspace = true }
-bloodcad-compare = { path = "../compare" }
-bloodcad-models = { path = "../models" }
-bloodcad-trig = { workspace = true }
+feruscad-check = { workspace = true }
+feruscad-compare = { path = "../compare" }
+feruscad-models = { path = "../models" }
+feruscad-trig = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -26,5 +26,5 @@ tempfile = "3"
 workspace = true
 
 [[bin]]
-name = "bloodcad"
+name = "feruscad"
 path = "src/main.rs"

@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-trig"
+name = "feruscad-trig"
 description = "Sines, roots and powers with the same bits on every machine"
 version.workspace = true
 edition.workspace = true

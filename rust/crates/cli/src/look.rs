@@ -3,11 +3,11 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use bloodcad::{Budget, Fault, StepFile};
-use bloodcad_lang::diagnostic::Code;
-use bloodcad_lang::json::Json;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{
+use feruscad::{Budget, Fault, StepFile};
+use feruscad_lang::diagnostic::Code;
+use feruscad_lang::json::Json;
+use feruscad_lang::source::Source;
+use feruscad_lang::{
     Limits, calls as calls_of, codes, explain as explanation_of, format, known_elsewhere, said_here,
 };
 
@@ -112,7 +112,7 @@ pub fn explain(code: Option<&str>, json: bool) -> Answer {
     let Some(code) = code else {
         let all: Vec<_> = codes().filter_map(explanation_of).collect();
         let text = if json {
-            let row = |own: &bloodcad_lang::Explanation| {
+            let row = |own: &feruscad_lang::Explanation| {
                 Json::Object(vec![("code", own.code.into()), ("text", own.text.into())])
             };
             line(vec![("codes", Json::List(all.iter().map(row).collect()))])
@@ -132,7 +132,7 @@ pub fn explain(code: Option<&str>, json: bool) -> Answer {
         .trim_start_matches("warning")
         .trim_matches(['[', ']', ':']);
     let Some(own) = explanation_of(word) else {
-        let hint = "`bloodcad explain` lists all codes";
+        let hint = "`feruscad explain` lists all codes";
         return failure(
             Code::UnknownCode,
             &format!("there is no code {word}"),
@@ -216,7 +216,7 @@ pub fn calls(word: Option<&str>, json: bool) -> Answer {
             Code::UnknownCall,
             &message,
             word.and_then(known_elsewhere)
-                .unwrap_or("`bloodcad calls` lists all"),
+                .unwrap_or("`feruscad calls` lists all"),
             json,
         );
     }

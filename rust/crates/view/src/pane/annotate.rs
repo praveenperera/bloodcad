@@ -1,7 +1,7 @@
 //! Names, rulers, axes, the scale and marked places over a view
 
-use bloodcad_kernel::trig::hypot;
-use bloodcad_kernel::{Bounds, Color, V3};
+use feruscad_kernel::trig::hypot;
+use feruscad_kernel::{Bounds, Color, V3};
 
 use crate::camera::Axis;
 use crate::font::text_width;

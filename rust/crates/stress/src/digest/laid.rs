@@ -1,6 +1,6 @@
 //! Texts for the way up that a part prints best
 
-use bloodcad_kernel::{BedFit, PrintDirection};
+use feruscad_kernel::{BedFit, PrintDirection};
 
 use super::{Things, box_numbers, digest_places, place_of};
 use crate::laid::LaidPart;

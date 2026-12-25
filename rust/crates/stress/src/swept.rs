@@ -7,7 +7,7 @@ pub mod made;
 mod necks;
 pub mod spread;
 
-use bloodcad_kernel::{Profile, ShapeError, Solid, SweepError, SweepOptions, V3, Wire, sweep};
+use feruscad_kernel::{Profile, ShapeError, Solid, SweepError, SweepOptions, V3, Wire, sweep};
 
 /// How closely the facets of these sweeps follow the surface, in mm
 pub const CHORD: f64 = 0.02;

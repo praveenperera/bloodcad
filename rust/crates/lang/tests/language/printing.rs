@@ -1,7 +1,7 @@
 //! How a part prints, as the options of its call say it
 
-use bloodcad::{Exceptions, Verdict};
-use bloodcad_lang::source::Source;
+use feruscad::{Exceptions, Verdict};
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -14,7 +14,7 @@ fn told_with(options: &str) -> Vec<(String, Verdict, bool)> {
     design(parts: [part(\"pair\", one.join(other)?, pieces: 2{options})?])
 }}"
     );
-    let source = Source::new("example.bcad", around(&model));
+    let source = Source::new("example.fcad", around(&model));
     let outcome = run_with(&source, &[]);
     assert!(errors(&outcome).is_empty(), "{:?}", errors(&outcome));
     let report = match outcome.design.unwrap().verify(&Exceptions::none()) {
@@ -81,7 +81,7 @@ fn a_relief_or_a_gap_that_no_part_can_have_is_refused() {
         let line = format!(
             "let _own = part(\"a\", box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?, {option})?"
         );
-        let source = Source::new("example.bcad", around(&line));
+        let source = Source::new("example.fcad", around(&line));
         let outcome = run_with(&source, &[]);
         let told = errors(&outcome);
         assert_eq!(told.len(), 1, "{option}: {told:?}");

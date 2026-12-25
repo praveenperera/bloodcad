@@ -1,14 +1,14 @@
 //! Parts that come from a grid, judged by the triangles in their files
 
-use bloodcad_check::{Limits, Mesh as FiledMesh, read_bytes};
-use bloodcad_kernel::{
+use feruscad_check::{Limits, Mesh as FiledMesh, read_bytes};
+use feruscad_kernel::{
     Affine, Axis, Blend, BoxPosition, FieldErrorKind, FileMesh, Graded, Implicit, LatticeSurface,
     LatticeWall, ORIGIN, Ramp, RingOptions, RoundOptions, Sampling, Solid, V3, block, cone,
     cylinder, sphere, v3,
 };
-use bloodcad_stress::cuts::{cut_judge, large_lattice};
-use bloodcad_stress::dice::Dice;
-use bloodcad_stress::grown::{Grown, grown_judge};
+use feruscad_stress::cuts::{cut_judge, large_lattice};
+use feruscad_stress::dice::Dice;
+use feruscad_stress::grown::{Grown, grown_judge};
 use rayon::prelude::*;
 
 /// What a program that prints reads in the file of a solid

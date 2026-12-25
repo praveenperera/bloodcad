@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     CompressionSpec, Direction, ExtensionSpec, Hand, ORIGIN, PipeArm, PipeOptions, Solid, Spring,
     SpringEnds, SpringHook, SpringRise, SpringShape, SpringWire, SweepError, Tolerance,
     TorsionSpec, V3, Wire, branched_pipe, compression_spring, extension_spring,

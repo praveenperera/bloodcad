@@ -62,7 +62,7 @@ fn main() -> Result<()> {
         What::Pairs => pairs()?,
         What::Swaps => {
             let found = calls::swaps(
-                bloodcad_lang::calls(None)
+                feruscad_lang::calls(None)
                     .iter()
                     .map(|call| call.signature.as_str()),
             );
@@ -81,7 +81,7 @@ fn main() -> Result<()> {
             start,
         } => orders(count, threads, start)?,
         What::Calls => {
-            for call in bloodcad_lang::calls(None) {
+            for call in feruscad_lang::calls(None) {
                 println!("{}", call.signature);
             }
         }

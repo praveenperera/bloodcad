@@ -1,6 +1,6 @@
 //! Which face a sketch lies on when nobody chose one
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, Drawing, DrillOptions, FeatureErrorKind, Loop, Path, Profile,
     RectanglePosition, RingOptions, Solid, Tolerance, V3, revolve, sphere, v2, v3,
 };

@@ -6,8 +6,8 @@ mod whole;
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{
     DetailError, DetailErrorKind, FreeSkin, HeightMap, HeightMapError, Skin, Solid, Texture,
     TextureOptions, Tolerance, V2, v2,
 };

@@ -2,8 +2,8 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::atan2;
+use feruscad_kernel::{
     Affine, Curve, DetailError, DetailErrorKind, Direction, Loop, Path, Profile, RoundOptions,
     ShapeError, Skin, Solid, Texture, TextureEnd, TextureOptions, TextureSpan, Tolerance, V2, V3,
     cylinder, revolve, v2, v3,

@@ -125,7 +125,7 @@ These files have no Rust code yet. They stand by what they are for.
 
 ## What a part is told
 
-These files of the package `kit` say how a part prints and what it is made of. Their Rust code is in `crates/bloodcad/src`.
+These files of the package `kit` say how a part prints and what it is made of. Their Rust code is in `crates/feruscad/src`.
 
 | Blood file | Rust module | State |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ These files of the package `kit` say how a part prints and what it is made of. T
 
 ## How two parts fit
 
-What a design asks about two of its parts is in the package `kit`, and here in `require.rs` and `checks/fits.rs` of the crate `bloodcad`.
+What a design asks about two of its parts is in the package `kit`, and here in `require.rs` and `checks/fits.rs` of the crate `feruscad`.
 
 | Blood | Rust | State |
 | --- | --- | --- |

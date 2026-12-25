@@ -4,9 +4,9 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use bloodcad_check::{Judged, Limits, Model, NamedMesh, Point, overlapping, read_bytes};
-use bloodcad_kernel::trig::{acos, asin, atan, atan2, cos, hypot, sin, tan};
-use bloodcad_kernel::{
+use feruscad_check::{Judged, Limits, Model, NamedMesh, Point, overlapping, read_bytes};
+use feruscad_kernel::trig::{acos, asin, atan, atan2, cos, hypot, sin, tan};
+use feruscad_kernel::{
     Axis, BevelSpec, Direction, FileMesh, GearDrive, ORIGIN, PartMove, Placement, PlanetaryGear,
     RackSpec, Solid, ToothPlane, V3, placement_at, v2,
 };
@@ -292,8 +292,8 @@ pub(in super::super) fn judge_rack(seed: u64) -> MechanismVerdict {
 /// Compares the gap between the flanks with what both sizes take off
 fn judge_rack_play(v: &mut MechanismVerdict, case: &RackCase, d: &GearDrive) {
     const PLACES: usize = 48;
-    let kind = bloodcad_kernel::GearKind::External;
-    let Ok(geometry) = bloodcad_kernel::GearGeometry::new(case.gear, kind) else {
+    let kind = feruscad_kernel::GearKind::External;
+    let Ok(geometry) = feruscad_kernel::GearGeometry::new(case.gear, kind) else {
         return;
     };
     let truth = Truth::of(&case.gear, false);
@@ -454,7 +454,7 @@ fn judge_planets(v: &mut MechanismVerdict, t: &PlanetaryGear, least: f64) {
     let mut add = |name: String, s: &Solid, place: Placement| {
         parts.extend(s.moved(place.map()).ok().map(|s| (name, s)));
     };
-    let teeth = |g: &bloodcad_kernel::Gear| g.geometry.spec().teeth as f64;
+    let teeth = |g: &feruscad_kernel::Gear| g.geometry.spec().teeth as f64;
     let back = |g| -360.0 / teeth(g);
     let sun = "sun".to_owned();
     let drive = Move::turn_z(sun.clone(), -back(&t.sun), [0.0; 2]);
@@ -536,7 +536,7 @@ pub(in super::super) fn judge_steps(seed: u64) -> MechanismVerdict {
     v.file("crank", &g.crank);
     v.file("wheel", &g.wheel);
     let turned = |s: &Solid, degrees: f64| {
-        s.moved(bloodcad_kernel::Affine::turn_z(degrees))
+        s.moved(feruscad_kernel::Affine::turn_z(degrees))
             .map_err(|e| format!("{e:?}"))
     };
     let step = 360.0 / case.spec.steps as f64;

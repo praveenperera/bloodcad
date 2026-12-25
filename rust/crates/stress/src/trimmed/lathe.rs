@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     CornerNumber, EdgeUse, FaceNumber, Id, ShapeError, Surface, SurfaceSpline, TrimmedSurface, V2,
     trig::atan2, v2, v3,
 };

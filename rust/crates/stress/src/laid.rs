@@ -1,7 +1,7 @@
 //! Families of parts that are laid on the bed in every way, judged from their triangles alone
 
-use bloodcad_kernel::trig::{asin, atan2, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{asin, atan2, sin_cos_degrees};
+use feruscad_kernel::{
     Affine, BetterDirection, BoxPosition, Direction, DirectionGain, DirectionRules, InspectError,
     PrintDirection, PrintDirections, PrintRoom, RoundOptions, ShapeError, Solid, Tolerance, V2, V3,
     block, cylinder, v2, v3,

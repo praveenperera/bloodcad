@@ -1,6 +1,6 @@
 //! Families of hard pairs of solids
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, BoxPosition, Loop, ORIGIN, Profile, RectanglePosition, RingOptions,
     RoundOptions, Section, ShapeError, ShapeErrorKind, Solid, Tolerance, V3, block, cylinder,
     extrude, loft, sphere, torus, v2, v3,

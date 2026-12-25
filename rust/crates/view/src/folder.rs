@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::{Component, Path};
 
-use bloodcad_kernel::{Color, V3, v3};
-use bloodcad_view::Bed;
+use feruscad_kernel::{Color, V3, v3};
+use feruscad_view::Bed;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -308,7 +308,7 @@ fn read_body(
 
 #[cfg(test)]
 mod tests {
-    use bloodcad_kernel::{BoxPosition, FileMesh, block};
+    use feruscad_kernel::{BoxPosition, FileMesh, block};
     use serde_json::{Value, json};
     use tempfile::TempDir;
 

@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{atan2, cos, hypot, sin_cos, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{atan2, cos, hypot, sin_cos, tan};
+use feruscad_kernel::{
     Affine, Loop, ORIGIN, Profile, RectanglePosition, RingOptions, Solid, V3, extrude, sphere, v3,
 };
 

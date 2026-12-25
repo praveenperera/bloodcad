@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{Axis, Solid, V3, v3};
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{Axis, Solid, V3, v3};
 
 /// The directions across an axis and along it, by which a [`Sight`] counts
 #[derive(Clone, Copy)]

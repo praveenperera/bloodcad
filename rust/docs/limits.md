@@ -1,6 +1,6 @@
 # Limits
 
-What a printer can do, and what BloodCAD does not know. **The checks look at the shape only.** A part that passes them can still break, or
+What a printer can do, and what FerusCAD does not know. **The checks look at the shape only.** A part that passes them can still break, or
 not do its job.
 
 ## What no check tells you
@@ -16,7 +16,7 @@ not do its job.
 | A cutter ended just below the surface | Let it stick out by 1 mm. The skin that stays is as thin as you left it, and passes |
 | The plastic gets soft in a hot car | Choose another material |
 
-As far as we know, nobody has printed a part that BloodCAD made yet. The numbers on this page come from the program, or are common rules
+As far as we know, nobody has printed a part that FerusCAD made yet. The numbers on this page come from the program, or are common rules
 where the page says so.
 
 ## What the checks warn about

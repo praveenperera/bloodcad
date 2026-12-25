@@ -1,9 +1,9 @@
 use std::f64::consts::PI;
 
-use bloodcad_files::{
+use feruscad_files::{
     ImportError, ImportErrorKind, ScaleSource, Svg, SvgScale, SvgShape, read_svg, read_svg_path,
 };
-use bloodcad_kernel::{Chain, Loop, ShapeErrorKind, Tolerance, V2, extrude, trig, v2};
+use feruscad_kernel::{Chain, Loop, ShapeErrorKind, Tolerance, V2, extrude, trig, v2};
 
 use super::support::{assert_near, on_line};
 

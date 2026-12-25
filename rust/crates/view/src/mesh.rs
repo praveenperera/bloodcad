@@ -2,8 +2,8 @@
 
 pub(crate) mod shells;
 
-use bloodcad_kernel::trig::cos;
-use bloodcad_kernel::{Affine, Bounds, Id, Solid, V3, closest_on_triangle};
+use feruscad_kernel::trig::cos;
+use feruscad_kernel::{Affine, Bounds, Id, Solid, V3, closest_on_triangle};
 use rustc_hash::FxHashMap;
 
 use crate::camera::radians;
@@ -130,7 +130,7 @@ impl Mesh {
     }
 
     /// Triangles that the kernel holds, which may be open
-    pub fn of_kernel(mesh: &bloodcad_kernel::Mesh) -> Result<Self, MeshError> {
+    pub fn of_kernel(mesh: &feruscad_kernel::Mesh) -> Result<Self, MeshError> {
         let corners: Vec<[u32; 3]> = mesh
             .triangles()
             .iter()

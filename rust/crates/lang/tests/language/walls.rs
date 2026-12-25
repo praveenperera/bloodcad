@@ -1,7 +1,7 @@
 //! Hollows, plates and offsets
 
-use bloodcad_lang::source::Source;
-use bloodcad_trig::sin_cos_degrees;
+use feruscad_lang::source::Source;
+use feruscad_trig::sin_cos_degrees;
 
 use crate::model::{around, errors, printed, run_with};
 use crate::shapes::told_with;
@@ -71,7 +71,7 @@ let _offset = dbg(match block.any_offset(1mm)?.way { .Exact => 0mm, .Grid(error,
 #[test]
 fn a_wall_without_room_says_what_to_change() {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around(&format!("{BLOCK}dbg(block.hollow(wall: 15mm)?)")),
     );
     let outcome = run_with(&source, &[]);

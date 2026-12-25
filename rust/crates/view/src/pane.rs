@@ -4,7 +4,7 @@ mod annotate;
 mod marks;
 mod outline;
 
-use bloodcad_kernel::{Color, V3, check_budget, v3};
+use feruscad_kernel::{Color, V3, check_budget, v3};
 
 use crate::camera::{Axis, Camera, Cut, View, rounding};
 use crate::error::SheetError;

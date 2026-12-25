@@ -3,8 +3,8 @@
 //! No simple formula describes such a curve. CAD programs write a spline next to it, and so does
 //! this, with as many pieces as it takes to stay as close to both surfaces as any other edge
 
-use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{EdgeCurve, EdgeSpline, Surface, V3};
+use feruscad_kernel::trig::atan2;
+use feruscad_kernel::{EdgeCurve, EdgeSpline, Surface, V3};
 
 use super::EXACT;
 use super::curves::{Fitted, Sweep, gap_from, settled, shares};

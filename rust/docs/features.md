@@ -4,9 +4,9 @@
 places. It goes by the shape alone, so it does not matter how the part was made.
 
 ```rust
-use bloodcad::{FeatureKind, HoleEnd, Point3, Solid, features, mm};
+use feruscad::{FeatureKind, HoleEnd, Point3, Solid, features, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let plate = Solid::block(mm(60.0), mm(40.0), mm(8.0), Point3::ORIGIN)?;
     let middle = Point3::new(mm(0.0), mm(0.0), mm(-5.0));
     let left = Point3::new(mm(-20.0), mm(0.0), mm(1.0));

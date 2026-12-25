@@ -9,7 +9,7 @@ mod whole;
 
 use std::cmp::Ordering;
 
-use bloodcad_kernel::{Bounds, Solid, V3};
+use feruscad_kernel::{Bounds, Solid, V3};
 use whole::Whole;
 
 /// Six times the volume of a tetrahedron in floats, and more than what it can be off by
@@ -187,7 +187,7 @@ pub fn deepest_crossing(s: &Solid) -> Option<Crossing> {
 mod tests {
     use std::cmp::Ordering;
 
-    use bloodcad_kernel::{BoxPosition, ORIGIN, block, v3};
+    use feruscad_kernel::{BoxPosition, ORIGIN, block, v3};
 
     use super::whole::Whole;
     use super::{deepest_crossing, side_of_triangle, winding};

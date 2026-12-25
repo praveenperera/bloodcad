@@ -5,9 +5,9 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Limits, format};
 use color_eyre::eyre::{Result, bail};
+use feruscad_lang::source::Source;
+use feruscad_lang::{Limits, format};
 
 use crate::cases::{outcome, read_all, told};
 use crate::random::Random;
@@ -134,7 +134,7 @@ fn dbg_value(line: String) -> String {
 
 /// What a text means, without its places
 fn meaning(text: &str) -> Vec<String> {
-    let source = Source::new("look.bcad", text);
+    let source = Source::new("look.fcad", text);
     let limits = Limits {
         time: Duration::from_secs(20),
         ..Limits::default()
@@ -168,11 +168,11 @@ pub fn run(files: &[PathBuf], seeds: Range<u64>) -> Result<usize> {
         let case = &cases[seed as usize % cases.len()];
         let text = respaced(&mut random, &case.text);
         all += 1;
-        let Ok(once) = format(&Source::new("look.bcad", text.clone())) else {
+        let Ok(once) = format(&Source::new("look.fcad", text.clone())) else {
             broken += 1;
             continue;
         };
-        let twice = format(&Source::new("look.bcad", once.clone()));
+        let twice = format(&Source::new("look.fcad", once.clone()));
         let problem = if twice.as_ref().ok() != Some(&once) {
             Some(format!(
                 "a second time changes it to\n{}",

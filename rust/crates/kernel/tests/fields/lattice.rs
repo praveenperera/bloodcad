@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Axis, Bounds, Direction, FieldErrorKind, Graded, Implicit, LatticeSurface, LatticeWall, Mesh,
     ORIGIN, Ramp, ThinParts, v3,
 };

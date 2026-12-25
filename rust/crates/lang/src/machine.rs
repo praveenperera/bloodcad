@@ -6,7 +6,7 @@ mod real;
 
 use std::time::{Duration, Instant};
 
-use bloodcad::Printer;
+use feruscad::Printer;
 
 use crate::asks::Asks;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};

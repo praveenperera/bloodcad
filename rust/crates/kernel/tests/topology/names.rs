@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, FaceFinder, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber,
     FewerOptions, Loop, ORIGIN, RingOptions, RoundOptions, ShapeError, Solid, Surface, Tolerance,
     Triangle, V3, cone, cylinder, ellipsoid, sphere, v2, v3,

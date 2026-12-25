@@ -1,6 +1,6 @@
 //! Makes certificates from finished parts. Nothing here has to be right for a yes to be right
 
-use bloodcad_kernel::{V3, v3};
+use feruscad_kernel::{V3, v3};
 
 use crate::checker::read::{More, Step};
 use crate::checker::{Certificate, Mesh, steps_of};

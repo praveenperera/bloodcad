@@ -3,7 +3,7 @@
 //! The part and its file have the same triangles, and the part has the surface of each on record. So
 //! each place of a found surface can be held against the true one
 
-use bloodcad_kernel::{ShapeError, Solid, Sureness, Surface, Triangle, V3};
+use feruscad_kernel::{ShapeError, Solid, Sureness, Surface, Triangle, V3};
 
 use crate::machined::{Machined, MachinedPart};
 use crate::stored::Digits;
@@ -37,7 +37,7 @@ fn gap(s: Surface, p: V3) -> Option<(f64, V3)> {
         Surface::Cone { axis, degrees, .. } => {
             let way = axis.direction.vector();
             let (along, out, side) = view(axis.through, way);
-            let (sin, cos) = bloodcad_kernel::trig::sin_cos_degrees(degrees);
+            let (sin, cos) = feruscad_kernel::trig::sin_cos_degrees(degrees);
             Some((out * cos - along * sin, side * cos - way * sin))
         }
         Surface::Sphere { center, radius, .. } => {

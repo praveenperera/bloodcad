@@ -1,8 +1,8 @@
 //! Whether the text of a coordinate in a 3MF file is that coordinate, for every one there is
 
-use bloodcad::{Direction, Move, degrees, mm};
-use bloodcad_kernel::{V3, point_in_file, v3};
-use bloodcad_proofs_files::{block, rod, stl_of};
+use feruscad::{Direction, Move, degrees, mm};
+use feruscad_kernel::{V3, point_in_file, v3};
+use feruscad_proofs_files::{block, rod, stl_of};
 
 /// The farthest that a file may hold, in mm
 const FAR: f32 = 100_000.0;

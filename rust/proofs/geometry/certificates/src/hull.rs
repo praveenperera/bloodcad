@@ -2,7 +2,7 @@
 //!
 //! This is the search of Gilbert, Johnson and Keerthi for the place of the difference of both hulls that is nearest to zero
 
-use bloodcad_kernel::{ORIGIN, V3};
+use feruscad_kernel::{ORIGIN, V3};
 
 /// What the search found
 #[derive(Clone, Copy, Debug)]

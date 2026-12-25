@@ -1,6 +1,6 @@
 //! The features of a solid with their rows, places and words
 
-use bloodcad_kernel::{Feature, FeatureKind, HoleEnd, Id, OutlineShape, RoundRow, RowEnd, Solid};
+use feruscad_kernel::{Feature, FeatureKind, HoleEnd, Id, OutlineShape, RoundRow, RowEnd, Solid};
 
 use super::Hash;
 use super::parts::error;

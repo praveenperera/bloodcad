@@ -1,6 +1,6 @@
 //! What is common to all views of a sheet
 
-use bloodcad_kernel::{Bounds, Color, V3, check_budget, in_parallel, v3};
+use feruscad_kernel::{Bounds, Color, V3, check_budget, in_parallel, v3};
 use rustc_hash::FxHashMap;
 
 use crate::camera::{Cut, rounding};

@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, ChosenFaces, Color, Direction, END_FACE, Face, FaceFinder, FaceName,
     FaceNumber, Id, Mesh, ORIGIN, PaintError, Painted, Plane, PlaneName, RingOptions, RoundOptions,
     ShapeErrorKind, Solid, Topology, Triangle, V3, block, closest_on_triangle, cylinder, sphere,

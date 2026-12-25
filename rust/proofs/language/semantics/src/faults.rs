@@ -14,7 +14,7 @@ use self::list::{CODE, PROOFS};
 use crate::core::{home, lake};
 
 /// Names the mistake that is awake
-const AWAKE: &str = "BLOODCAD_MISTAKE";
+const AWAKE: &str = "FERUSCAD_MISTAKE";
 /// Stands in the text of a mistake for the question whether it is awake
 const IS_AWAKE: &str = "IS_AWAKE";
 

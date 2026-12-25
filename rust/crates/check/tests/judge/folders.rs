@@ -2,7 +2,7 @@
 
 use std::fs::{create_dir, write};
 
-use bloodcad_check::{
+use feruscad_check::{
     Limits, NamedMesh, PartsError, PartsReport, ReadError, check_parts, overlapping, read_bytes,
     read_parts,
 };

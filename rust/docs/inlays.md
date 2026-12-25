@@ -4,9 +4,9 @@ A logo in a second color is an inlay: a piece of its own that lies in the part, 
 (see [detail.md](detail.md)), and give both pieces to one part as two bodies.
 
 ```rust
-use bloodcad::{Direction, Inlay, InlayLip, Loop, Nozzle, Point3, PrintedFace, Solid, mm};
+use feruscad::{Direction, Inlay, InlayLip, Loop, Nozzle, Point3, PrintedFace, Solid, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let knob = Solid::cylinder(mm(15.0), mm(30.0), Point3::ORIGIN)?;
     let side = knob.skin_at(Point3::new(mm(0.0), mm(-15.0), mm(15.0)), Direction::Z)?;
     let ring = Loop::circle(mm(6.0))?.drawing().cut(&Loop::circle(mm(3.0))?.drawing())?;
@@ -59,5 +59,5 @@ fn main() -> bloodcad::Result<()> {
 | `check_texture(&textured, face)` | a line smooths more than half of the texture, what the line leaves of it is too flat, or it leans out by more than 45 degrees |
 
 - `legibility`, `relief`, `grip` and `texture` give the numbers behind each check
-- Of the bold font that comes with BloodCAD, capitals print from a size of 9 mm on and small letters from 11 mm
+- Of the bold font that comes with FerusCAD, capitals print from a size of 9 mm on and small letters from 11 mm
 - These are rules of thumb. Print a small piece first when a detail is close to a limit

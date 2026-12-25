@@ -1,6 +1,6 @@
 //! Pairs of parts that are hard to tell apart, made by the engine
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, Direction, ORIGIN, RingOptions, RoundOptions, ShapeError, Solid,
     Tolerance, V3, block, cylinder, sphere, torus, v3,
 };

@@ -1,7 +1,7 @@
 //! Work on slanted cuts, and small parts beside the work
 
-use bloodcad_kernel::trig::tan;
-use bloodcad_kernel::{Affine, ChamferSize, EdgeError, ORIGIN, Solid, Tolerance, v3};
+use feruscad_kernel::trig::tan;
+use feruscad_kernel::{Affine, ChamferSize, EdgeError, ORIGIN, Solid, Tolerance, v3};
 
 use super::support::{
     GAP, STANDARD, around, assert_near, cornered, edges_where, every_edge, fineness, rod_of,

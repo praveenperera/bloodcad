@@ -1,6 +1,6 @@
 //! GLB files with nested places, materials and all kinds of numbers
 
-use bloodcad_kernel::{Affine, V3};
+use feruscad_kernel::{Affine, V3};
 
 use super::super::Contents;
 use super::super::damage::Damage;

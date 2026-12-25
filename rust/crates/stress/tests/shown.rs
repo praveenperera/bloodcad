@@ -1,8 +1,8 @@
 //! The surfaces found in files, against those that the parts were made with
 
-use bloodcad_stress::machined::Machined;
-use bloodcad_stress::shown::{ShownVerdict, shown_judge};
-use bloodcad_stress::stored::Digits;
+use feruscad_stress::machined::Machined;
+use feruscad_stress::shown::{ShownVerdict, shown_judge};
+use feruscad_stress::stored::Digits;
 
 fn told(family: Machined, seed: u64, digits: Digits) -> ShownVerdict {
     shown_judge(family, seed, digits).unwrap()

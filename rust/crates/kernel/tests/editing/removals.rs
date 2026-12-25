@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, ChosenFaces, Direction, DrillHead, FeatureKind, Loop, RemoveError, Solid,
     Surface, V3, trig, v2, v3,
 };
@@ -165,7 +165,7 @@ fn a_pocket_with_two_depths_does_not_lose_only_its_rounded_corners() {
             20.0,
             14.0,
             3.0,
-            bloodcad_kernel::RectanglePosition::Center(v2(0.0, 0.0)),
+            feruscad_kernel::RectanglePosition::Center(v2(0.0, 0.0)),
         );
         let outline = outline.unwrap().moved(Affine2::shift(20.0, 15.0)).unwrap();
         let tool = raised(outline, 15.0, STANDARD);

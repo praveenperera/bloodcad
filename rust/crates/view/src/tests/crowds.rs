@@ -1,6 +1,6 @@
 //! Lines that would run into each other
 
-use bloodcad_kernel::{BoxPosition, Loop, Profile, Solid, Tolerance, block, extrude, v2, v3};
+use feruscad_kernel::{BoxPosition, Loop, Profile, Solid, Tolerance, block, extrude, v2, v3};
 
 use crate::test_support::at;
 use crate::{Drawing, Mesh, Part, Sheet, View};

@@ -1,6 +1,6 @@
 //! Numbers, places and names as a listing says them
 
-use bloodcad_kernel::{Bounds, ShapeErrorKind, TrimmedErrorKind, V3, trig::sin};
+use feruscad_kernel::{Bounds, ShapeErrorKind, TrimmedErrorKind, V3, trig::sin};
 use std::f64::consts::PI;
 use std::fmt::{Display, Formatter, Result};
 

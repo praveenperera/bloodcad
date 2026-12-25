@@ -1,6 +1,6 @@
 //! The curves of edges
 
-use bloodcad_kernel::{EdgeCurve, REACH, V3};
+use feruscad_kernel::{EdgeCurve, REACH, V3};
 
 use super::book::{Id, Record};
 use super::drawing::{Drawing, MOST_STEPS, Unread};
@@ -127,7 +127,7 @@ impl Drawing<'_> {
             } else if let (Some(t), EdgeCurve::Ellipse { center, x, y }) = (v.real(), curve) {
                 let degrees = t * self.units.angle;
                 if degrees.abs() <= MOST_DEGREES {
-                    let (sin, cos) = bloodcad_kernel::trig::sin_cos_degrees(degrees);
+                    let (sin, cos) = feruscad_kernel::trig::sin_cos_degrees(degrees);
                     // a number is more exact than a place that was rounded
                     return Ok(Some(*center + *x * cos + *y * sin));
                 }

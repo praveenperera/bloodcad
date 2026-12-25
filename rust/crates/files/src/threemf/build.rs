@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::num::NonZeroU8;
 use std::sync::Arc;
 
-use bloodcad_kernel::{Affine, Color, Place, ShapeError, ShapeErrorKind::OutOfReach};
+use feruscad_kernel::{Affine, Color, Place, ShapeError, ShapeErrorKind::OutOfReach};
 
 use crate::colored::{ColoredMesh, ColoredTriangles};
 use crate::error::{ImportError, ImportErrorKind};

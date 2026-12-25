@@ -6,7 +6,7 @@ mod judge;
 mod profile;
 mod records;
 
-use bloodcad_kernel::{Affine, Color, v3};
+use feruscad_kernel::{Affine, Color, v3};
 
 use super::Contents;
 use super::damage::Damage;

@@ -87,8 +87,8 @@ said=$("$bin/$program" --version)
 # the box is what everybody starts with. The others have what differs first between systems: curves, turns, letters and sweeps
 for model in starter channel nameplate bassinet; do
   echo "== $model"
-  "$bin/$program" check "models/$model.bcad" || stop "$model does not hold"
-  "$bin/$program" export "models/$model.bcad" --out "$made/$model" --step "$made/$model.step" || stop "$model has no files"
+  "$bin/$program" check "models/$model.fcad" || stop "$model does not hold"
+  "$bin/$program" export "models/$model.fcad" --out "$made/$model" --step "$made/$model.step" || stop "$model has no files"
   "$bin/$program-check" parts "$made/$model" || stop "the files of $model"
   "$bin/$program-view" "$made/$model" --out "$made/$model.png" || stop "$model has no picture"
 done

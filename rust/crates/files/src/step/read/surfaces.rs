@@ -1,8 +1,8 @@
 //! The surfaces of faces
 
-use bloodcad_kernel::ShapeErrorKind::Mismatch;
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::ShapeErrorKind::Mismatch;
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Axis, Direction, EdgeCurve, REACH, Surface, SurfaceSpline, SweptSpline, TrimmedFace,
     TrimmedSurface, V3, v3,
 };

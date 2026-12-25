@@ -1,6 +1,6 @@
 //! Families of round bars between random points, joined with balls
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BarRadius, BoxPosition, FrameBodies, FrameError, FrameErrorKind, FrameOptions, ShapeError,
     Solid, Tolerance, V3, block, frame, v3,
 };

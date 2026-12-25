@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fmt::Debug;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, BoxPosition, Curve, Drawing, Loop, Mesh, ORIGIN, PointId, Profile,
     RectanglePosition, ShapeError, ShapeErrorKind, Solid, Table, Tolerance, V2, V3, block, v2, v3,
 };
@@ -95,14 +95,14 @@ pub fn corners_of(l: &Loop) -> Vec<V2> {
 
 /// The arc through three points
 pub fn arc(points: [V2; 3]) -> Curve {
-    let mut p = bloodcad_kernel::Path::start(points[0]).unwrap();
+    let mut p = feruscad_kernel::Path::start(points[0]).unwrap();
     p.arc_through(points[1], points[2]).unwrap();
     p.curves()[0]
 }
 
 /// The point numbers of each triangle of a solid
 pub fn numbers_of(s: &Solid) -> Vec<[u32; 3]> {
-    let number = |p: PointId| u32::try_from(bloodcad_kernel::Id::row(p)).unwrap();
+    let number = |p: PointId| u32::try_from(feruscad_kernel::Id::row(p)).unwrap();
     s.to_mesh()
         .triangles()
         .iter()

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use bloodcad_release::{Packages, Release, VERSION, check_licences, check_version, write_papers};
+use feruscad_release::{Packages, Release, VERSION, check_licences, check_version, write_papers};
 
 #[test]
 fn every_dependency_has_an_allowed_licence() {

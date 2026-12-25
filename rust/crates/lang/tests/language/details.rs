@@ -1,6 +1,6 @@
 //! What the part "Rules in detail" of docs/language.md says
 
-use bloodcad_lang::source::Source;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -17,7 +17,7 @@ fn values(lines: &str, all: &[(&str, &str)]) {
 
 /// The codes of all errors
 fn codes(lines: &str) -> Vec<String> {
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     errors(&run_with(&source, &[]))
         .iter()
         .map(|own| own.code_text().to_string())

@@ -1,6 +1,6 @@
 //! Walls of pipes that go from a round end to an oval one
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, Loop, ORIGIN, Profile, Solid, SweepChange, SweepOptions, SweepStop, Tolerance, V3,
     Wire, sweep_between, v3,
 };

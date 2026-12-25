@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use bloodcad_check::Settings;
+use feruscad_check::Settings;
 
 use crate::asked::Sameness;
 use crate::finding::{Finding, Value, What};

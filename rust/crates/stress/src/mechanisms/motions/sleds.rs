@@ -1,6 +1,6 @@
 //! A sled on thin feet that goes over thin ribs
 
-use bloodcad_kernel::{Affine, Direction, Motion, MotionError, PartRest, v3};
+use feruscad_kernel::{Affine, Direction, Motion, MotionError, PartRest, v3};
 
 use super::{Bar, MechanismVerdict, SURE, hash_of, slide, way, whole};
 use crate::dice::Dice;

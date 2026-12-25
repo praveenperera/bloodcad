@@ -1,6 +1,6 @@
 //! Shapes with a color on each face, and bodies that print them
 
-use bloodcad::{Body, Color as Shown, Filament, Move, Painted, Solid};
+use feruscad::{Body, Color as Shown, Filament, Move, Painted, Solid};
 
 use super::{Color, Describe, FaceChoice};
 use crate::host::{List, Registry};
@@ -29,7 +29,7 @@ fn shapes(all: &mut Registry) {
         "with_color",
         "colors the whole shape. Faces with a color of their own keep it",
         ["shape", "color"],
-        |shape: Painted, color: Color| -> bloodcad::Result<Painted> {
+        |shape: Painted, color: Color| -> feruscad::Result<Painted> {
             Ok(shape.with_color(color.parse()?))
         },
     );

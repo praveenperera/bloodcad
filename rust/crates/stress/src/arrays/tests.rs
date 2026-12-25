@@ -1,4 +1,4 @@
-use bloodcad_kernel::{Affine, ORIGIN};
+use feruscad_kernel::{Affine, ORIGIN};
 
 use super::{Act, Array, Brick, Plan, Ruler, Step};
 

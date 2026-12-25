@@ -1,6 +1,6 @@
 //! The thinnest walls and the narrowest gaps, against arithmetic
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, Direction, Loop, ORIGIN, Profile, RoundOptions, ShapeErrorKind,
     Solid, Span, Taper, Tolerance, V3, block, cylinder, extrude, trig::sin_cos_degrees, v2, v3,
 };

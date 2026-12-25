@@ -6,11 +6,11 @@ If you have not made a part yet, begin with [quick.md](quick.md).
 Save a program under the name of its part, and run it:
 
 ```sh
-bloodcad check tray.bcad
-bloodcad export tray.bcad
+feruscad check tray.fcad
+feruscad export tray.fcad
 ```
 
-`bloodcad calls shell` shows what a call takes, here for `shell`.
+`feruscad calls shell` shows what a call takes, here for `shell`.
 The numbers for screws and magnets are the usual ones: measure yours first.
 A program with `input file`, `font` or `logo` reads a file that lies beside it. Put yours there, and its name into the program.
 
@@ -29,7 +29,7 @@ A program with `input file`, `font` or `logo` reads a file that lies beside it. 
 
 `shell` hollows a block out and leaves the wall, and since the round at the foot is larger than the wall, the inside gets one too.
 
-```bcad tray.bcad
+```fcad tray.fcad
 //! An open box that is round inside and outside
 
 /// Along x
@@ -50,7 +50,7 @@ fn build() -> Result<Design> {
 
 Two cups fit over each other, and `fit_of` proves that the room between them is right for the fit that you ask for.
 
-```bcad lid.bcad
+```fcad lid.fcad
 //! A round box with a lid that goes over it
 
 /// Outside, across the box
@@ -84,7 +84,7 @@ fn cup(outer: Length, height: Length) -> Result<Solid> {
 
 Two arms bend inward and their hooks jump into windows in the walls; **no check tells whether an arm bends far enough or breaks**, so print it and try.
 
-```bcad snap.bcad
+```fcad snap.fcad
 //! A box with a cover whose two arms click into windows
 
 /// Along x
@@ -127,7 +127,7 @@ fn build() -> Result<Design> {
 
 A ridge on the neck and one in the lid run in each other's gaps, and `most_reach` accepts that each ridge hangs out a little.
 
-```bcad jar.bcad
+```fcad jar.fcad
 //! A jar with a lid that screws on
 
 /// Across the inside of the neck
@@ -174,7 +174,7 @@ fn ridge(wall: Length, inward: Bool) -> Result<Solid> {
 
 `drill` starts at `at` and goes the way of `way`, all the way through when it gets no `depth`, and `head` makes the cone.
 
-```bcad countersink.bcad
+```fcad countersink.fcad
 //! A plate with a hole for a flat head screw of 4 mm
 
 /// Thickness of the plate
@@ -192,7 +192,7 @@ fn build() -> Result<Design> {
 
 `.Counterbore` makes room for the whole head.
 
-```bcad capscrew.bcad
+```fcad capscrew.fcad
 //! A block with a hole for a cap screw, whose head goes in
 
 /// Height of the block
@@ -212,7 +212,7 @@ fn build() -> Result<Design> {
 
 `drill` with a `depth` makes a round pocket, and `pocket` presses any drawing into a face.
 
-```bcad magnet.bcad
+```fcad magnet.fcad
 //! A plate with a pocket for a round magnet and one for a nut
 
 /// Across the magnet
@@ -238,7 +238,7 @@ fn build() -> Result<Design> {
 
 `threaded_rod` and `thread_cutter` take the same sizes, so the nut fits on the bolt.
 
-```bcad bolt.bcad
+```fcad bolt.fcad
 //! A bolt with a six-sided head, and its nut
 
 /// Of the thread
@@ -270,7 +270,7 @@ fn build() -> Result<Design> {
 
 The head of the screw goes in at the round opening, and the slot above holds it.
 
-```bcad keyhole.bcad
+```fcad keyhole.fcad
 //! A plate that hangs on the head of a screw
 
 /// Across the head of the screw
@@ -289,7 +289,7 @@ fn build() -> Result<Design> {
 
 The plate finds the screw holes in the STEP file of the motor, so you copy no numbers from a drawing.
 
-```bcad motor.bcad
+```fcad motor.fcad
 //! A plate for a motor, whose holes come from the STEP file of its maker
 
 /// The motor, from a file beside the model
@@ -315,7 +315,7 @@ fn build() -> Result<Design> {
 
 Put all holes into one drawing and make it solid once.
 
-```bcad perforated.bcad
+```fcad perforated.fcad
 //! A plate with rows of holes
 
 /// How many holes stand side by side
@@ -341,7 +341,7 @@ fn build() -> Result<Design> {
 
 `polar` gives a point by its distance from the middle and its angle.
 
-```bcad flange.bcad
+```fcad flange.fcad
 //! A round flange with screw holes in a circle
 
 /// How many screws hold it
@@ -358,7 +358,7 @@ fn build() -> Result<Design> {
 
 Every second row moves by half a step, and `.turned(90deg)` puts a corner of each hole on top.
 
-```bcad honeycomb.bcad
+```fcad honeycomb.fcad
 //! A grille with holes that have six sides
 
 /// How many holes stand side by side
@@ -390,7 +390,7 @@ fn build() -> Result<Design> {
 
 `mirror` turns the finished part into its mirror image, with everything that is in it.
 
-```bcad pair.bcad
+```fcad pair.fcad
 //! Two feet, one for the left and one for the right side
 
 /// Along the foot
@@ -410,7 +410,7 @@ fn build() -> Result<Design> {
 
 Draw the right half of the section with `path`, and `revolve` turns it around the axis.
 
-```bcad sleeve.bcad
+```fcad sleeve.fcad
 //! A knob turned from half of its section, with a hole for a shaft
 
 /// Of the shaft
@@ -434,7 +434,7 @@ fn build() -> Result<Design> {
 
 Pick the edges by the face that they lie beside, and the bevel at the foot prints without supports.
 
-```bcad oneend.bcad
+```fcad oneend.fcad
 //! A disk with a round at its top and a bevel at its foot
 
 /// Of the round
@@ -452,7 +452,7 @@ fn build() -> Result<Design> {
 
 `loft` joins a drawing at the bottom with another one at the top.
 
-```bcad adapter.bcad
+```fcad adapter.fcad
 //! A funnel that goes from a square opening to a round one
 
 /// Across the round opening
@@ -480,7 +480,7 @@ fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
 
 `sweep` takes a drawing along a path, and `supports` asks the slicer to hold up what hangs over.
 
-```bcad hose.bcad
+```fcad hose.fcad
 //! A bent tube with an open end on each side
 
 /// Inside, across the tube
@@ -497,7 +497,7 @@ fn build() -> Result<Design> {
 
 `compression_spring` makes the shape, but no check knows how strong it pushes.
 
-```bcad spring.bcad
+```fcad spring.fcad
 //! A spring that can be pressed together
 
 /// Without a load
@@ -516,7 +516,7 @@ fn build() -> Result<Design> {
 
 Name two shapes before you join them, and `named_edges` finds the edge where they meet at every size.
 
-```bcad shelfbracket.bcad
+```fcad shelfbracket.fcad
 //! A bracket with a wall on a plate, and a round where they meet
 
 /// Along the wall
@@ -537,7 +537,7 @@ fn build() -> Result<Design> {
 
 A round hole gets a roof of 45 degrees, so that nothing hangs over far enough to need supports.
 
-```bcad teardrop.bcad
+```fcad teardrop.fcad
 //! A block with a large hole from the side that prints without supports
 
 /// Across the hole
@@ -559,7 +559,7 @@ fn build() -> Result<Design> {
 
 A flat roof between two walls that are up to 20 mm apart prints without supports, and the check knows that.
 
-```bcad bridge.bcad
+```fcad bridge.fcad
 //! A rail with a slot below it, whose roof is a short bridge
 
 /// Between both walls of the slot
@@ -576,7 +576,7 @@ fn build() -> Result<Design> {
 
 `infilled` puts a lattice into a block, and the check warns about the closed hollows, since no support gets out of them.
 
-```bcad panel.bcad
+```fcad panel.fcad
 //! A light panel: a lattice between two closed skins
 
 /// Along x
@@ -590,7 +590,7 @@ fn build() -> Result<Design> {
 ```
 
 ```sh
-bloodcad check panel.bcad
+feruscad check panel.fcad
 ```
 
 ```text
@@ -603,7 +603,7 @@ holds hollows:panel: 2 (should be at most 0) warning: sealed, so nobody sees the
 
 `mass_at_most` and `fits_in` hold no matter which size somebody asks for, and `ensure` refuses sizes that make no sense.
 
-```bcad light.bcad
+```fcad light.fcad
 //! A tray that has to fit into a drawer and to weigh little
 
 /// Along x
@@ -624,7 +624,7 @@ fn build() -> Result<Design> {
 
 `split` cuts a part into pieces that fit on your printer, with holes for pins that hold them together.
 
-```bcad longrail.bcad
+```fcad longrail.fcad
 //! A rail that is longer than the bed, in pieces with pins
 
 /// The whole rail
@@ -645,7 +645,7 @@ fn build() -> Result<Design> {
 
 `draw` turns a text into a drawing, and the plate gets as wide as the words.
 
-```bcad nameplate.bcad
+```fcad nameplate.fcad
 //! A plate with a raised text on it and an engraved one below
 
 /// The raised text
@@ -673,7 +673,7 @@ fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
 
 `skin_at` finds a place on the wall, and `raised` bends the letters around it.
 
-```bcad roundtext.bcad
+```fcad roundtext.fcad
 //! A cup with a text around its wall
 
 /// On the cup
@@ -702,7 +702,7 @@ fn build() -> Result<Design> {
 </svg>
 ```
 
-```bcad logo.bcad
+```fcad logo.fcad
 //! A coaster with a drawing from an SVG file pressed into it
 
 /// The drawing, from a file beside the model
@@ -725,7 +725,7 @@ fn build() -> Result<Design> {
 
 `inlaid` gives the button with a pocket and the star that fills it, and each one gets its own filament.
 
-```bcad twocolors.bcad
+```fcad twocolors.fcad
 //! A button with a star of a second color, flush with its face
 
 /// Across the button
@@ -749,7 +749,7 @@ fn build() -> Result<Design> {
 
 Draw the rail once, and the slot is the same drawing, larger by the gap on every side.
 
-```bcad dovetail.bcad
+```fcad dovetail.fcad
 //! A holder that slides onto a rail from the end
 
 /// Along the rail
@@ -779,7 +779,7 @@ fn along(drawing: Drawing, by: Length) -> Result<Solid> {
 
 Knuckles of the two leaves take turns along the pin; the checks prove the gaps in the position that you modeled, and not that the hinge turns.
 
-```bcad hinge.bcad
+```fcad hinge.fcad
 //! A hinge of two leaves with a loose pin
 
 /// Along the axis
@@ -827,7 +827,7 @@ fn leaf(knuckles: List<Int>, way: Int) -> Result<Solid> {
 
 `mate` makes the second gear for the first one, and `mesh` tells how far apart they go.
 
-```bcad gears.bcad
+```fcad gears.fcad
 //! Two gears that turn on the pins of a plate
 
 /// Of the larger gear
@@ -858,7 +858,7 @@ fn build() -> Result<Design> {
 
 An `enum` names the kinds, and `match` gives each one its own numbers.
 
-```bcad kinds.bcad
+```fcad kinds.fcad
 //! A hook for one screw or for two
 
 /// How the hook is held
@@ -890,7 +890,7 @@ fn build() -> Result<Design> {
 
 `gripped` cuts grooves for the fingers all around, and the flat side of the hole takes the shaft along.
 
-```bcad knob.bcad
+```fcad knob.fcad
 //! A knob with grooves for the fingers and a hole for a flat shaft
 
 /// Across the knob
@@ -912,7 +912,7 @@ fn build() -> Result<Design> {
 
 `read_stl` takes a part from somebody else, and `resize_feature` makes one of its holes wider.
 
-```bcad drilled.bcad
+```fcad drilled.fcad
 //! A part from somebody else with a wider hole and two new ones
 
 /// The part, from a file beside the model

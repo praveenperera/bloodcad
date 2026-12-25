@@ -1,7 +1,7 @@
 //! Numbers and places as a picture writes them
 
-use bloodcad_kernel::V3;
-use bloodcad_kernel::trig::{log10, pow};
+use feruscad_kernel::V3;
+use feruscad_kernel::trig::{log10, pow};
 
 /// Two decimals from 1 on and four below, without zeros at the end
 pub(crate) fn short(x: f64) -> String {

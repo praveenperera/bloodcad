@@ -1,8 +1,8 @@
 //! What a run of Booleans has to give, from nothing but the solids that went in
 
-use bloodcad_check::{Fault, Limits, read_bytes};
-use bloodcad_files::{PartName, RoundFaces, StepChild, StepGroup, StepPart, write_step};
-use bloodcad_kernel::{
+use feruscad_check::{Fault, Limits, read_bytes};
+use feruscad_files::{PartName, RoundFaces, StepChild, StepGroup, StepPart, write_step};
+use feruscad_kernel::{
     FileError, FileMesh, Mesh, Placement, ShapeErrorKind, Solid, Triangle, V3, point_in_file,
 };
 
@@ -83,9 +83,9 @@ pub struct HostileVerdict {
 impl HostileVerdict {
     /// Compares the volumes of all that two solids can give
     fn keep_books(&mut self, p: &Solid, q: &Solid) {
-        use bloodcad_kernel::Operation::{Cut, Intersect, Union};
+        use feruscad_kernel::Operation::{Cut, Intersect, Union};
         let volume =
-            |a: &Solid, b: &Solid, op| match a.combine(b, op, bloodcad_kernel::Look::Changed) {
+            |a: &Solid, b: &Solid, op| match a.combine(b, op, feruscad_kernel::Look::Changed) {
                 Ok(s) => Some(s.volume()),
                 Err(e) if e.kind == ShapeErrorKind::Nothing => Some(0.0),
                 Err(_) => None,
@@ -196,7 +196,7 @@ fn is_open(s: &Solid) -> bool {
     let mut sides = vec![0usize; s.points().len()];
     let mut first = vec![None; s.points().len()];
     for (h, &p) in corners.numbered() {
-        use bloodcad_kernel::Id;
+        use feruscad_kernel::Id;
         sides[p.row()] += 1;
         first[p.row()].get_or_insert(h);
     }
@@ -221,7 +221,7 @@ impl Recipe {
     /// Whether a place should lie inside after the first `steps` steps. Nothing where a line up
     /// from it meets an edge
     fn wants(&self, p: V3, steps: usize) -> Option<bool> {
-        use bloodcad_kernel::Operation::{Cut, Intersect, Union};
+        use feruscad_kernel::Operation::{Cut, Intersect, Union};
         let mut is_inside = winding(&self.first, p)? > 0;
         for (op, tool) in &self.steps[..steps] {
             let is_in_tool = winding(tool, p)? > 0;
@@ -274,7 +274,7 @@ impl Recipe {
             let Some(now) = &part else { break };
             v.steps += 1;
             v.keep_books(now, tool);
-            match now.combine(tool, *op, bloodcad_kernel::Look::Changed) {
+            match now.combine(tool, *op, feruscad_kernel::Look::Changed) {
                 Ok(s) => {
                     v.open |= is_open(&s);
                     part = Some(s);
@@ -292,7 +292,7 @@ impl Recipe {
 
     /// The same with one call for all tools
     fn judged_together(&self, seed: u64, tries: usize) -> HostileVerdict {
-        use bloodcad_kernel::Operation::Cut;
+        use feruscad_kernel::Operation::Cut;
         let mut v = HostileVerdict {
             steps: self.steps.len(),
             ..HostileVerdict::default()
@@ -466,7 +466,7 @@ fn has_step(s: &Solid) -> bool {
 
 /// A place close to a corner, an edge or a triangle of a solid
 fn place_beside(s: &Solid, d: &mut Dice) -> V3 {
-    use bloodcad_kernel::Id;
+    use feruscad_kernel::Id;
     let [a, b, c] = s.triangle(Triangle::new(d.row(s.triangle_count())));
     let on = match d.pick(4) {
         0 => a,

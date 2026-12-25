@@ -1,6 +1,6 @@
 //! Slots, and what looks like one
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, FeatureKind, Loop, ORIGIN, OutlineShape, Path, RowEnd, Solid, Surface, V3,
     v2, v3,
 };

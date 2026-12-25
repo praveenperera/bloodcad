@@ -3,8 +3,8 @@
 use std::f64::consts::PI;
 use std::fmt::Display;
 
-use bloodcad_check::{Limits, read_bytes};
-use bloodcad_kernel::{
+use feruscad_check::{Limits, read_bytes};
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, ChamferSize, ChosenEdges, CopyCircle, CopyRow, Direction, DrillHead,
     DrillOptions, ExtrudeOptions, FaceReach, FileMesh, Hand, LoftOptions, Loop, ORIGIN, Plane,
     PlaneName, Profile, RingOptions, RoundOptions, Section, Solid, SweepOptions, SweepSize,
@@ -461,7 +461,7 @@ fn bent_and_twisted_bars_tapers_and_lofts_are_sound_at_all_sizes() {
             ..ExtrudeOptions::default()
         };
         let tall = 0.7 * d;
-        let end = r - tall * bloodcad_kernel::trig::tan(5.0_f64.to_radians());
+        let end = r - tall * feruscad_kernel::trig::tan(5.0_f64.to_radians());
         let frustum = 4.0 * (r * r + r * end + end * end) * tall / 3.0;
         let made = extrude_shaped(&square(r), 0.5 * d, &tapered);
         judge.between("tapered", near(frustum, 1e-9), made);

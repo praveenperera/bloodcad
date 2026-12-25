@@ -43,7 +43,7 @@ fn a_wrong_rule_does_not_agree_with_the_checker() {
 
 #[test]
 fn no_call_takes_values_that_could_change_places_without_a_name() {
-    let all = bloodcad_lang::calls(None);
+    let all = feruscad_lang::calls(None);
     let found = calls::swaps(all.iter().map(|call| call.signature.as_str()));
     assert_eq!(found.taken, [""; 0]);
     assert_eq!(found.unclear, [""; 0]);
@@ -276,7 +276,7 @@ fn the_ends_of_a_clamp_do_not_change_places_without_a_word() {
 #[test]
 fn the_rules_know_every_type_with_a_name() {
     let known: Vec<&str> = types().iter().map(|(name, _)| *name).collect();
-    for name in bloodcad_units::Dimension::names() {
+    for name in feruscad_units::Dimension::names() {
         assert!(known.contains(&name), "{name}");
     }
 }

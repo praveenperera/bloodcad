@@ -20,7 +20,7 @@ families, refusals among them.
 | `lattice` | `implicit/lattice.rs` | same |
 | `simplify*` | `simplify.rs` | no step on a grid makes its triangles fewer. See PORTED-topology.md |
 
-Models use these through `bloodcad`: `Solid::blend`, `infilled`, `latticed`, `voxel_*`, `Implicit`, `Graded` and `Sampling`.
+Models use these through `feruscad`: `Solid::blend`, `infilled`, `latticed`, `voxel_*`, `Implicit`, `Graded` and `Sampling`.
 [docs/fields.md](docs/fields.md) shows them.
 
 `stress fields` judges the parts by their files and by exact shapes that the kernel does not know. Of 4,957 parts from 300 seeds
@@ -30,7 +30,7 @@ of each family, no point of 518,640 lies farther off than the part itself says, 
 
 - **A solid carries the error of its grid**, one number for each face: the diagonal of a cell for a field, twice that where
   distances were measured again or a blend filled a seam. It stays with the face through moves, cuts and joins, and exact faces keep zero.
-  Checks in `bloodcad` answer `not_clear` within it
+  Checks in `feruscad` answer `not_clear` within it
 - **A grid that is too fine says which cell fits**, and a wall that is too thin says how thick it is and where, when one number
   or place tells. Blood says only what is wrong. `Sampling::across` and `padded` refuse numbers of cells that no grid can have
   before a grid is asked for
@@ -72,7 +72,7 @@ Of 7,136 solids and refusals of free surfaces 7,098 are the same. The others are
 several places. Since the core searches faster, it can come upon another one of these first. Of 6,000 stretches and refusals 5,981 are
 the same. One refusal differs on purpose, and so do the corners of 18 parts, which stay in place (both below).
 
-Models use these through `bloodcad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
+Models use these through `feruscad`: `Wire`, `FreeSurface`, `FreePatch`, `GuidedLoft`, `Solid::stretched` and
 `Solid::stretched_at`. [docs/surfaces.md](docs/surfaces.md) and [docs/stretch.md](docs/stretch.md) show them.
 
 `stress free` judges walls, blocks and filled solids of eight kinds of surfaces by points that the kernel does not see, on the
@@ -135,7 +135,7 @@ ball in halves whose rim does not say which half is meant.
 `stress digest frames all 1 850` gives the same 1,700 solids and refusals in both engines. `stress frames` judges places around all bars
 by the distance to their middle lines and balls: 3,000 frames, 0 wrong.
 
-Models use these through `bloodcad`: `Bar`, `Solid::frame` and `FrameOptions`. [docs/frames.md](docs/frames.md) shows them.
+Models use these through `feruscad`: `Bar`, `Solid::frame` and `FrameOptions`. [docs/frames.md](docs/frames.md) shows them.
 
 ### Changed on purpose
 
@@ -144,4 +144,4 @@ Models use these through `bloodcad`: `Bar`, `Solid::frame` and `FrameOptions`. [
 - Balls that are too small are refused at the point that needs the largest one. Blood names the first point, and the size that it
   tells can be too small for the next one
 - Whether a frame may fall apart is `FrameBodies::One` or `Several`, and not `true`
-- In `bloodcad` a bar goes from place to place. Nobody numbers points, so no number can be wrong and no point can be left over
+- In `feruscad` a bar goes from place to place. Nobody numbers points, so no number can be wrong and no point can be left over

@@ -9,9 +9,9 @@ others, and a model can write one for them.
 Do not open the file, since it has thousands of lines of numbers. `listing` says what is in it:
 
 ```rust
-use bloodcad::{Point3, Solid, StepFile, features, mm};
+use feruscad::{Point3, Solid, StepFile, features, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let bytes = std::fs::read("tests/samples/motor.step").expect("the file is there");
     let file = StepFile::read(&bytes)?;
     println!("{}", file.listing("motor.step"));
@@ -88,9 +88,9 @@ narrower, such as one for a key. Copies that lie another way round have a line t
 For printing you do not need a STEP file: give the slicer the exported design.
 
 ```rust
-use bloodcad::{Color, Move, Solid, StepAssembly, mm, write_step};
+use feruscad::{Color, Move, Solid, StepAssembly, mm, write_step};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let plate = Solid::block(mm(40.0), mm(20.0), mm(4.0), (mm(0.0), mm(0.0), mm(2.0)))?;
     let bolt = Solid::cylinder(mm(3.0), mm(12.0), (mm(0.0), mm(0.0), mm(4.0)))?;
 

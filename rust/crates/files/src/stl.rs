@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     FileError, FileMesh, Mesh, ORIGIN, ShapeErrorKind::OutOfReach, Solid, V3, point_in_file, v3,
 };
 

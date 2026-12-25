@@ -1,8 +1,8 @@
-use bloodcad_files::{
+use feruscad_files::{
     FilePlace, FileUnit, ImportError, ImportErrorKind, PartName, read_stl, read_stl_facets,
     write_stl_text,
 };
-use bloodcad_kernel::{FileError, FileMesh, Mesh, ORIGIN, ShapeErrorKind, Solid, v3};
+use feruscad_kernel::{FileError, FileMesh, Mesh, ORIGIN, ShapeErrorKind, Solid, v3};
 
 use super::support::{assert_near, cube, on_line, plate, rod, stood};
 

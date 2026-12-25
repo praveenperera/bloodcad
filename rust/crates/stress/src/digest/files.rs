@@ -2,12 +2,12 @@
 
 use std::fmt::Write as _;
 
-use bloodcad_files::{
+use feruscad_files::{
     ColoredMesh, DxfOptions, FilePlace, FileUnit, ImportError, ImportErrorKind, PictureChannel,
     PictureError, StepFault, StepModel, SvgScale, read_dxf, read_glb, read_height_picture,
     read_obj, read_step, read_stl, read_svg, read_threemf,
 };
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Chain, Color, Drawing, FillRule, Id, Mesh, Tolerance, TrimmedError, TrimmedErrorKind,
 };
 

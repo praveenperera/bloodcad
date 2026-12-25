@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{Bounds, V3, v3};
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{Bounds, V3, v3};
 
 use crate::error::SheetError;
 use crate::words::{place, short};

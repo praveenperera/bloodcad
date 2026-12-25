@@ -1,7 +1,7 @@
 //! Random parts laid on the bed in every way, compared with their triangles
 
-use bloodcad_stress::digest::digest_laid;
-use bloodcad_stress::laid::{LaidPart, laid_judge};
+use feruscad_stress::digest::digest_laid;
+use feruscad_stress::laid::{LaidPart, laid_judge};
 use rayon::prelude::*;
 
 /// Judges the first 40 seeds and returns how many parts there were, and how many of them are told to

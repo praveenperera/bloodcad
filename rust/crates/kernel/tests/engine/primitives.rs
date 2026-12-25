@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, Direction, Loop, ORIGIN, Profile, RectanglePosition, RingOptions, RoundOptions,
     ShapeErrorKind, Tolerance, block, cone, cylinder, ellipsoid, extrude, sphere, torus, v3,
 };

@@ -5,8 +5,8 @@ use std::fs::write;
 use std::path::Path;
 use std::process::Command;
 
-use bloodcad_check::Limits;
-use bloodcad_compare::{
+use feruscad_check::Limits;
+use feruscad_compare::{
     AskedOfCases, Built, Case, CaseAnswers, Checksum, Facts, Finding, Frozen, FrozenError, Held,
     Limit, Named, Outcome, Quantity, Reference, Said, Sameness, Value, Verdict, What, Within,
     against,
@@ -357,7 +357,7 @@ fn the_status_tells_a_part_that_needs_another_proof() {
     let limits = "--surface 0.02 --precision 0.001 --bounds 0.01 --center 0.01 --volume 0.1 --area 0.1 --pose 0.01 \
                   --settings same --faces same --bytes any --angle 0.001 --reasons any --json";
     let ended = |folder: &Path| {
-        let out = Command::new(env!("CARGO_BIN_EXE_bloodcad-compare"))
+        let out = Command::new(env!("CARGO_BIN_EXE_feruscad-compare"))
             .arg("frozen")
             .args([&path, &folder.join("set")])
             .args(limits.split_whitespace())
@@ -430,6 +430,13 @@ fn a_set_that_leads_outside_or_is_no_set_is_refused() {
         Frozen::read(&path).map_err(|e| e.to_string())
     };
     assert!(read(&text).is_ok());
+    // both frozen Blood reference and FerusCAD reference format headers are accepted
+    let ferus_text = text.replacen(
+        "\"format\": \"bloodcad-reference\"",
+        "\"format\": \"feruscad-reference\"",
+        1,
+    );
+    assert!(read(&ferus_text).is_ok());
     let cases = [
         ("\"id\":\"plate\"", "\"id\":\"../plate\"", "no path inside"),
         ("\"id\":\"plate\"", "\"id\":\"/plate\"", "no path inside"),
@@ -440,9 +447,14 @@ fn a_set_that_leads_outside_or_is_no_set_is_refused() {
             "two of one name",
         ),
         (
+            "\"format\": \"bloodcad-reference\"",
+            "\"format\": \"other-reference\"",
+            "no bloodcad-reference or feruscad-reference of version 1",
+        ),
+        (
             "\"version\": 1",
             "\"version\": 2",
-            "no bloodcad-reference of version 1",
+            "no bloodcad-reference or feruscad-reference of version 1",
         ),
         ("\"solids\":1,", "", "missing field `solids`"),
         (

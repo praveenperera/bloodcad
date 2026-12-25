@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{atan2, sin_cos};
-use bloodcad_kernel::{V2, v2};
+use feruscad_kernel::trig::{atan2, sin_cos};
+use feruscad_kernel::{V2, v2};
 
 use crate::dice::Dice;
 

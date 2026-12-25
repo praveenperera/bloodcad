@@ -1,7 +1,7 @@
 //! Random loops for patches
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Direction, FreePatch, FreeformError, ORIGIN, PatchOptions, ShapeError, V3, Wire, v3,
 };
 

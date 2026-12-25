@@ -10,9 +10,9 @@ mod wires;
 
 use std::f64::consts::PI;
 
-use bloodcad_check::{Limits, read_bytes};
-use bloodcad_kernel::trig::{cos, hypot, sin, sin_cos};
-use bloodcad_kernel::{
+use feruscad_check::{Limits, read_bytes};
+use feruscad_kernel::trig::{cos, hypot, sin, sin_cos};
+use feruscad_kernel::{
     Affine, Affine2, DetailError, DetailErrorKind, Direction, Drawing, FileMesh, ORIGIN, Path,
     Profile, RingOptions, RoundOptions, ShapeError, Solid, Tolerance, V2, V3, cone, cylinder,
     revolve, sphere, v2, v3,

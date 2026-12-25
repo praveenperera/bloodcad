@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Direction, ORIGIN, PipeArm, PipeOptions, Solid, SweepError, Taper, Tolerance, TurnOptions, V3,
     Wire, branched_pipe, rounded_branched_pipe, v3,
 };

@@ -2,7 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, FreeSurface,
     FreeformErrorKind::{BadSize, Bulges, Creased, Doubled, NotClosed, Pinched, Shape, Uneven},
     GuidedLoftOptions, LoftEnd, Loop, ORIGIN, Plane, PlaneName, RectanglePosition, RoundOptions,

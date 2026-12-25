@@ -4,10 +4,10 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use bloodcad_kernel::{V3, v3};
-use bloodcad_view::{Cut, NARROWEST, View, WIDEST};
 use clap::builder::{PathBufValueParser, RangedU64ValueParser, TypedValueParser};
 use clap::{Parser, ValueEnum};
+use feruscad_kernel::{V3, v3};
+use feruscad_view::{Cut, NARROWEST, View, WIDEST};
 use thiserror::Error;
 
 /// Draws parts as a PNG file, from several sides and cut open
@@ -16,7 +16,7 @@ use thiserror::Error;
 /// The exit status is 0 for a picture, 1 for input that cannot be drawn, and 2 for a wrong command
 /// line
 #[derive(Debug, Parser)]
-#[command(name = "bloodcad-view", version)]
+#[command(name = "feruscad-view", version)]
 pub(crate) struct Args {
     /// STL files, or one folder with a parts.json
     #[arg(required = true, value_name = "PART.stl")]

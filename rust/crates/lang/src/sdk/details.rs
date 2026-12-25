@@ -1,6 +1,6 @@
 //! Drawings on faces, unrolled faces, and where a solid balances
 
-use bloodcad::{
+use feruscad::{
     Axis, Balance, Density, Dimension, Direction, Drawing, Length, Loop, MainBox, Path, Plane,
     Point2, Point3, Projected, Projection, Quantity, Skin, Solid, Unrolled,
 };
@@ -50,7 +50,7 @@ impl Given for Inertia {
 }
 
 /// A drawing falls along the normal of a plane, and may get so many times as long
-pub(super) fn projection(from: Plane, stretch: Option<f64>) -> bloodcad::Result<Projection> {
+pub(super) fn projection(from: Plane, stretch: Option<f64>) -> feruscad::Result<Projection> {
     let usual = Projection::from(from);
     stretch.map_or(Ok(usual), |most| usual.with_stretch(most))
 }

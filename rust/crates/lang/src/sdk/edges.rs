@@ -1,6 +1,6 @@
 //! Rounds and chamfers on edges, and faces that go away again
 
-use bloodcad::{
+use feruscad::{
     Across, Angle, Edge, Edges, Face, Faces, Length, Quantity, RadiusAt, Result, RoundRoom, Solid,
 };
 

@@ -1,6 +1,6 @@
 //! STEP files of the random solids
 
-use bloodcad_kernel::{ShapeError, Solid, v3};
+use feruscad_kernel::{ShapeError, Solid, v3};
 
 use crate::cases::{Case, Family, block_at};
 

@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 use std::ops::{Add, AddAssign, Div, Mul, Rem, Sub, SubAssign};
 
-use bloodcad_units::{
+use feruscad_units::{
     Angle, Area, Density, Dimension, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
 };
 

@@ -1,7 +1,7 @@
 //! Files of gears from 1 to 400 mm, checked by the judge that shares no code with the kernel
 
-use bloodcad_check::{Limits, read_bytes};
-use bloodcad_kernel::{
+use feruscad_check::{Limits, read_bytes};
+use feruscad_kernel::{
     BevelSpec, ExternalGearOptions, FileMesh, GearGeometry, GearHand, GearKind, GearSpec,
     GenevaSpec, GivesWay, InternalGearOptions, PlanetaryGearOptions, PlanetarySetSpec,
     PlanetarySpec, RackSpec, Solid, Teeth, Tolerance, ToothPlane, WormSizes, WormSpec, bevel_gears,

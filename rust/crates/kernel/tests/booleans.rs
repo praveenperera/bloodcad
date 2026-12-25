@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, FileError, FileMesh, Look, Loop, ORIGIN, Operation, Plane, PlaneName,
     Profile, RingOptions, RoundOptions, ShapeError, ShapeErrorKind, Solid, Surface, Tolerance, V3,
     block, cylinder, extrude, sphere, torus, v2, v3,

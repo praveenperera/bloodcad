@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     DetailErrorKind::{OffFace, TooDeep, TooSteep},
     Direction, END_FACE, FaceNumber, START_FACE, Surface, Tolerance,
     trig::{hypot, sin, sin_cos},

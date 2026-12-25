@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Bounds, Direction, FieldErrorKind, Grid, Implicit, Loop, ORIGIN, Profile, RingOptions,
     RoundOptions, Solid, Tolerance, V2, V3, cone, cylinder, extrude, sphere, trig, v2, v3,
     voxel_cut, voxel_intersect,
@@ -77,7 +77,7 @@ fn parts_and_holes_that_slip_between_all_lines_of_samples_are_refused() {
     assert_too_thin(part.union(&sliver).unwrap().to_field(coarse), 1.0);
     // the same bar of a mesh with a hole
     let places: Vec<_> = all.places().skip(1).collect();
-    let open = bloodcad_kernel::Mesh::from_places(&places).unwrap();
+    let open = feruscad_kernel::Mesh::from_places(&places).unwrap();
     assert_too_thin(open.to_field(coarse), 1.0);
     // cells that fit the bar keep it
     let thick = boxed(v3(8.0, 0.8, 0.8), v3(8.0, 0.0, 0.0));
@@ -311,7 +311,7 @@ impl Chance {
         } else {
             [[0, 1, 2], [0, 3, 1], [1, 3, 2], [0, 2, 3]]
         };
-        let mesh = bloodcad_kernel::Mesh::new(points, sides.to_vec()).unwrap();
+        let mesh = feruscad_kernel::Mesh::new(points, sides.to_vec()).unwrap();
         mesh.to_solid().ok()
     }
 }

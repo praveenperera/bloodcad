@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{asin, cos, hypot, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{asin, cos, hypot, sin};
+use feruscad_kernel::{
     OffsetError, Path, Plane, PlaneName, Profile, RingOptions, ShapeErrorKind, Solid, V2, V3,
     revolve, sphere, v2, v3,
 };
@@ -12,7 +12,7 @@ use super::support::{
     STANDARD, UP, assert_near, centered, cornered, faces_at, fine, raised, refused, rod, shaped,
     sides_facing, sound, step, stood,
 };
-use bloodcad_kernel::ORIGIN;
+use feruscad_kernel::ORIGIN;
 
 #[test]
 fn a_box_is_hollowed_out() {

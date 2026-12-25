@@ -8,7 +8,7 @@ on:
 
 env:
   # the first part of the names of all packages
-  PACKAGE: bloodcad
+  PACKAGE: feruscad
 
 # each job says what it needs
 permissions: {}

@@ -4,7 +4,7 @@ A trial. The engine says that two finished parts are apart, or only touch. A cer
 which knows nothing of the engine, goes through them and says yes or no. **Its yes is proven**, on the code that runs: if it says yes, the claim
 holds for the real numbers that the corners stand for.
 
-No part of BloodCAD needs this. It is a package of its own, and no result of the engine passes through it.
+No part of FerusCAD needs this. It is a package of its own, and no result of the engine passes through it.
 
 ## The answer in short
 
@@ -110,7 +110,7 @@ places where nothing right is to be had, and there it lies. That certificate is 
 
 Every reason that the checker has for a no came up but for a walk that looks too often, which takes thousands of triangles and has a test of its own. The tests add claims that are wrong although the certificate is honest: gaps of three broken searches,
 which leave out pairs, look at the corners of one part only, or forget edges that cross, and four that the engine or its judge really got wrong
-before. One of these stands today: `bloodcad-check` says that a gem 2 mm deep in a plate only touches it, when the plate ends just above the
+before. One of these stands today: `feruscad-check` says that a gem 2 mm deep in a plate only touches it, when the plate ends just above the
 rim of the gem. No certificate shows that.
 
 ## The engine against the certificates

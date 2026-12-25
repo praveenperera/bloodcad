@@ -1,6 +1,6 @@
 //! How much of a volume the covers of holes leave open
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, Direction, Id, Mesh, ORIGIN, RepairErrorKind, RepairOptions, RingOptions,
     RoundOptions, Solid, V3, cone, cylinder, sphere, torus, trig::sin_cos_degrees, v3,
 };
@@ -350,7 +350,7 @@ fn a_stepped_bore_counts_in_full() {
     let ends = those(&stepped, is_end);
     let left: Vec<[V3; 3]> = ends
         .iter()
-        .map(|&t| stepped.triangle(bloodcad_kernel::Triangle::new(t)))
+        .map(|&t| stepped.triangle(feruscad_kernel::Triangle::new(t)))
         .collect();
     let m = soup(&[], &left);
     assert_doubted(&m);

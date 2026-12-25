@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Axis, Direction, Drawing, Loop, ORIGIN, Plane, PlaneName, RectanglePosition, RingOptions,
     Sampling, Solid, Surface, V3, sphere, v3,
 };

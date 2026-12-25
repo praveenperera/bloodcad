@@ -7,7 +7,7 @@ mod scene;
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{Affine, Color, ORIGIN, ShapeErrorKind::OutOfReach, v3};
+use feruscad_kernel::{Affine, Color, ORIGIN, ShapeErrorKind::OutOfReach, v3};
 
 use crate::colored::{ColoredMesh, ColoredTriangles};
 use crate::error::{FilePlace, GlbList, ImportError, ImportErrorKind};

@@ -3,7 +3,7 @@
 
 #[cfg(kani)]
 mod proofs {
-    use bloodcad_kernel::{point_in_file, v3};
+    use feruscad_kernel::{point_in_file, v3};
 
     /// Checks one number of a point, which is any up to `far` on both sides of zero. The others are
     /// rounded alike, one by one

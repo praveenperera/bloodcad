@@ -20,10 +20,10 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 /// The tests of the crates that tie the proofs to the code, by package
 const TIES: [(&str, &[&str]); 2] = [
     (
-        "bloodcad-kernel",
+        "feruscad-kernel",
         &["the_proofs", "proven::", "five_volumes"],
     ),
-    ("bloodcad-check", &["proven::", "the_proven_distance"]),
+    ("feruscad-check", &["proven::", "the_proven_distance"]),
 ];
 
 #[derive(Parser)]

@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{Affine2, CornerJoin, Drawing, FillRule, Loop, RectanglePosition, trig, v2};
-use bloodcad_stress::drawings::{Flat, Sizes, flat_judge};
+use feruscad_kernel::{Affine2, CornerJoin, Drawing, FillRule, Loop, RectanglePosition, trig, v2};
+use feruscad_stress::drawings::{Flat, Sizes, flat_judge};
 use rayon::prelude::*;
 
 /// Drawings that once ran forever, gave a wrong area or side, were refused without need, or left

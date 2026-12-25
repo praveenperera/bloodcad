@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Axis, EdgeCurve, EdgeSpline, ORIGIN, Surface, SurfaceSpline, TrimmedSurface, V3, v2, v3,
 };
 

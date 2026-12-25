@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use bloodcad_kernel::{Direction, RoundRow, RoundStep, RowEnd, ShaftFlat, Topology, V3};
+use feruscad_kernel::{Direction, RoundRow, RoundStep, RowEnd, ShaftFlat, Topology, V3};
 
 use super::Fact;
 use super::ends::{Inside, Mouth, Seen, look};

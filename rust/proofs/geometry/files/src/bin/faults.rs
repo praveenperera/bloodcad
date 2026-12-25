@@ -10,7 +10,7 @@ use std::{env, fs, io};
 /// What has to find a mistake
 #[derive(Clone, Copy)]
 enum Finder {
-    /// A test in the crate `bloodcad`
+    /// A test in the crate `feruscad`
     Sdk(&'static str),
     /// A test of this folder, with the file that it is in
     Here(&'static str, &'static str),
@@ -33,7 +33,7 @@ struct Fault {
     says: &'static str,
 }
 
-const JUDGE: &str = "crates/bloodcad/src/checks/file.rs";
+const JUDGE: &str = "crates/feruscad/src/checks/file.rs";
 const PROOF: &str = "proofs/geometry/files/lean/Files.lean";
 const ANSWERS: Finder = Finder::Sdk("what_the_judge_does_not_know_never_passes");
 const PACKAGE: Finder = Finder::Here(
@@ -61,7 +61,7 @@ const FAULTS: &[Fault] = &[
     },
     Fault {
         name: "a 3MF file holds three decimals",
-        file: "crates/bloodcad/src/print/threemf.rs",
+        file: "crates/feruscad/src/print/threemf.rs",
         right: "<vertex x=\\\"{x:?}\\\"",
         wrong: "<vertex x=\\\"{x:.3}\\\"",
         finder: PACKAGE,
@@ -177,7 +177,7 @@ impl Copy {
         cargo.arg("test").env("CARGO_TARGET_DIR", &self.built);
         let test = match finder {
             Finder::Sdk(test) => {
-                cargo.args(["-p", "bloodcad", "--lib"]);
+                cargo.args(["-p", "feruscad", "--lib"]);
                 cargo.current_dir(&self.rust);
                 test
             }

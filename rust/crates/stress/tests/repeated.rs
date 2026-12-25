@@ -1,6 +1,6 @@
 //! Random parts in rows, grids and circles, compared place by place with the part itself
 
-use bloodcad_stress::repeated::{Repeated, repeat_judge};
+use feruscad_stress::repeated::{Repeated, repeat_judge};
 use rayon::prelude::*;
 
 /// Judges the first 40 seeds and returns how many places were compared

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, ORIGIN, PointId, ShapeError, Solid, Triangle, V3, block, v3,
 };
 

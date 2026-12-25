@@ -1,7 +1,7 @@
 //! Which way up a part prints best
 
-use bloodcad::Exceptions;
-use bloodcad_lang::source::Source;
+use feruscad::Exceptions;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -22,7 +22,7 @@ fn values(lines: &str) -> Vec<String> {
 
 /// The first error of lines about the table
 fn refused(lines: &str) -> (String, String) {
-    let source = Source::new("example.bcad", around(&format!("{TABLE}{lines}")));
+    let source = Source::new("example.fcad", around(&format!("{TABLE}{lines}")));
     let outcome = run_with(&source, &[]);
     let error = *errors(&outcome).first().expect("an error");
     (error.code_text().to_string(), error.render(&source))
@@ -83,7 +83,7 @@ let _best = dbg(ways.best.is_present)",
 #[test]
 fn a_model_keeps_the_ways_of_two_parts_in_one_record() {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around(
             "struct Both { one: PrintDirections, other: PrintDirections }
 fn build() -> Result<Design> {
@@ -151,7 +151,7 @@ fn build() -> Result<Design> {{
     design(parts: [part(\"table\", table()?{print})?])
 }}"
     ));
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     let outcome = run_with(&source, &[]);
     let problems = errors(&outcome);
     let problems: Vec<String> = problems.iter().map(|own| own.render(&source)).collect();

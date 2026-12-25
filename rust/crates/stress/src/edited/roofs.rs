@@ -6,8 +6,8 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{cos, sin, tan};
-use bloodcad_kernel::{Drawing, Loop, Profile, Solid, Tolerance, V2, V3, extrude, v2};
+use feruscad_kernel::trig::{cos, sin, tan};
+use feruscad_kernel::{Drawing, Loop, Profile, Solid, Tolerance, V2, V3, extrude, v2};
 
 use super::Findings;
 use crate::dice::Dice;

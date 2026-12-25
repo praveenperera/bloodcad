@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{Affine, V2, V3, v2, v3};
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{Affine, V2, V3, v2, v3};
 
 use super::curves::{Pen, Way, space_of};
 use super::profile::{self, Piece};

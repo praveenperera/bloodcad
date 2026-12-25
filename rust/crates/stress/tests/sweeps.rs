@@ -1,10 +1,10 @@
 //! Random sweeps, ducts, springs and pipes, and what the judge says about them
 
-use bloodcad_kernel::{Loop, ORIGIN, Profile, Solid, Tolerance, V2, revolve, v2, v3};
-use bloodcad_stress::swept::judge::{SweptVerdict, swept_judge};
-use bloodcad_stress::swept::made::Made;
-use bloodcad_stress::swept::spread::{TubeSide, TubeWall};
-use bloodcad_stress::swept::{End, Swept};
+use feruscad_kernel::{Loop, ORIGIN, Profile, Solid, Tolerance, V2, revolve, v2, v3};
+use feruscad_stress::swept::judge::{SweptVerdict, swept_judge};
+use feruscad_stress::swept::made::Made;
+use feruscad_stress::swept::spread::{TubeSide, TubeWall};
+use feruscad_stress::swept::{End, Swept};
 
 /// Judges the sweeps of some seeds, of which at least `least` have to work and none may be wrong
 #[track_caller]

@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 use std::time::Instant;
 
-use bloodcad_check::{BadFacts, Model, kinds};
+use feruscad_check::{BadFacts, Model, kinds};
 use rayon::prelude::*;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -27,10 +27,10 @@ fn refused(parts: &[&str], lines: &str) -> BadFacts {
     model.measure(lines).expect_err("the lines cannot be read")
 }
 
-fn points(shape: &[[P; 3]]) -> Vec<[bloodcad_check::Point; 3]> {
+fn points(shape: &[[P; 3]]) -> Vec<[feruscad_check::Point; 3]> {
     shape
         .iter()
-        .map(|t| t.map(|[x, y, z]| bloodcad_check::Point::new(x, y, z)))
+        .map(|t| t.map(|[x, y, z]| feruscad_check::Point::new(x, y, z)))
         .collect()
 }
 

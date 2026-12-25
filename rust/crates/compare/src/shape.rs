@@ -1,7 +1,7 @@
 //! Two bodies: whether they are sound, what they hold, their sizes, and how far their surfaces are apart
 
-use bloodcad_check::{Bounds, Mesh, Point, Report, Verdict};
-use bloodcad_trig::hypot;
+use feruscad_check::{Bounds, Mesh, Point, Report, Verdict};
+use feruscad_trig::hypot;
 use serde::{Deserialize, Serialize};
 
 use crate::asked::{Asked, Limit, Sameness};

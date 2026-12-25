@@ -8,7 +8,7 @@ mod lathe;
 mod prism;
 mod sides;
 
-use bloodcad_kernel::{ShapeError, Solid, Tolerance, TrimmedBody, TrimmedError};
+use feruscad_kernel::{ShapeError, Solid, Tolerance, TrimmedBody, TrimmedError};
 
 use crate::dice::Dice;
 use bench::Bench;
@@ -107,7 +107,7 @@ struct Made {
 /// A random trimmed body with what is known about it
 struct TrimmedCase {
     body: TrimmedBody,
-    frame: bloodcad_kernel::Affine,
+    frame: feruscad_kernel::Affine,
     truth: judge::Truth,
     is_unclear: bool,
     tolerance: Tolerance,

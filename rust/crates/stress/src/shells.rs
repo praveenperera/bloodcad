@@ -8,7 +8,7 @@ pub(crate) mod tree;
 
 use std::fmt;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     EdgeError, FaceReach, FreeformError, InspectError, OffsetError, ShapeError, Solid, SweepError,
     Tolerance, V3, WallError, Walled,
 };

@@ -1,6 +1,6 @@
 //! Texts for frames of bars
 
-use bloodcad_kernel::FrameErrorKind as Kind;
+use feruscad_kernel::FrameErrorKind as Kind;
 
 use super::digest_of;
 use crate::frames::{Framed, framed};

@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use bloodcad_files::{
+use feruscad_files::{
     CurvedFaces, PartName, RoundFaces, StepChild, StepFile, StepForm, StepGroup, StepPart,
     StepWriteError, read_step, write_step,
 };
-use bloodcad_kernel::trig::{acos, atan2, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{acos, atan2, sin_cos_degrees};
+use feruscad_kernel::{
     Affine, BoxPosition, Budget, Color, Direction, FaceNumber, Limit, Loop, ORIGIN, Painted,
     Placement, Profile, RingOptions, RoundOptions, Solid, Surface, Table, Tolerance, Triangle, V3,
     block, cone, cylinder, extrude, sphere, torus, v2, v3,
@@ -308,7 +308,7 @@ fn a_color_stays_on_its_exact_face() {
 #[test]
 fn a_face_beside_one_that_cannot_be_exact_still_is() {
     // a wall over a drawn curve has no formula in a STEP file, and the hole beside it does
-    let mut p = bloodcad_kernel::Path::start(v2(0.0, 0.0)).unwrap();
+    let mut p = feruscad_kernel::Path::start(v2(0.0, 0.0)).unwrap();
     p.line_to(v2(30.0, 0.0)).unwrap();
     p.line_to(v2(30.0, 20.0)).unwrap();
     p.cubic_to(v2(20.0, 30.0), v2(10.0, 10.0), v2(0.0, 20.0))

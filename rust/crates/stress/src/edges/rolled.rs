@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, hypot, sin, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, hypot, sin, tan};
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, Direction, FilletRoom, Loop, ORIGIN, Profile, RidgeOptions,
     RoundOptions, ShapeError, Solid, SweepChange, SweepOptions, SweepStop, Tolerance, V3, Wire,
     block, cylinder, sweep_between, thread_ridge, v3,

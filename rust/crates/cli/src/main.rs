@@ -1,4 +1,4 @@
-//! The bloodcad command: from a model and its sizes to files for a slicer, or to what has to change
+//! The feruscad command: from a model and its sizes to files for a slicer, or to what has to change
 
 mod args;
 mod file;

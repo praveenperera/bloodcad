@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, Drawing, FaceOutline, Loop, ORIGIN, Profile, RectanglePosition, RingOptions,
     RoundOptions, SkinErrorKind, Solid, Tolerance, V2, V3, cone, cylinder, extrude, revolve,
     sphere,

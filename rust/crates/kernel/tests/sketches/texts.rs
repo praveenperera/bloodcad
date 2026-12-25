@@ -1,6 +1,6 @@
 //! Outlines as SVG paths
 
-use bloodcad_kernel::{Affine2, Curve, Drawing, Loop, Path, Profile, RectanglePosition, v2};
+use feruscad_kernel::{Affine2, Curve, Drawing, Loop, Path, Profile, RectanglePosition, v2};
 
 use crate::assert_near;
 

@@ -3,28 +3,6 @@
 version = 4
 
 [[package]]
-name = "bloodcad-kernel"
-version = "0.1.0"
-dependencies = [
- "bloodcad-trig",
- "rayon",
-]
-
-[[package]]
-name = "bloodcad-proofs-rounding"
-version = "0.1.0"
-dependencies = [
- "bloodcad-kernel",
-]
-
-[[package]]
-name = "bloodcad-trig"
-version = "0.1.0"
-dependencies = [
- "libm",
-]
-
-[[package]]
 name = "crossbeam-deque"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -54,6 +32,28 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "feruscad-kernel"
+version = "0.1.0"
+dependencies = [
+ "feruscad-trig",
+ "rayon",
+]
+
+[[package]]
+name = "feruscad-proofs-rounding"
+version = "0.1.0"
+dependencies = [
+ "feruscad-kernel",
+]
+
+[[package]]
+name = "feruscad-trig"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "libm"

@@ -1,6 +1,6 @@
 //! What a message can say when a face, an edge or a corner is not there
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, EdgeFinder, FaceFinder, FaceName, ORIGIN, Size, SizeGap, Solid, VertexFinder, v3,
 };
 
@@ -141,7 +141,7 @@ fn a_face_or_an_edge_of_the_part_before_leads_to_the_one_that_replaced_it() {
             .is_same(u.find_edge(&top).unwrap())
     );
     // a ball has no edge at all
-    let ball = bloodcad_kernel::sphere(3.0, Default::default()).unwrap();
+    let ball = feruscad_kernel::sphere(3.0, Default::default()).unwrap();
     assert!(ball.topology().unwrap().edge_like(rim).is_none());
 }
 

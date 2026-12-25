@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, BoxPosition, DetailErrorKind,
     DetailErrorKind::{OffFace, OverlapsItself, TooDeep, TooSteep},
     Direction, END_FACE, FaceNumber, Loop, ORIGIN, Path, Profile, RingOptions, START_FACE, Solid,

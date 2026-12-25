@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Affine, Direction, FreePatch, FreeSurface, GuidedLoftOptions, Hand, Loop, ORIGIN, PatchOptions,
     Path, Plane, PlaneName, RectanglePosition, ShapeErrorKind, Tolerance, TurnOptions, V3,
     WallSide, Wire, v2, v3,
@@ -18,7 +18,7 @@ fn assert_at(p: V3, wanted: V3, slack: f64) {
     assert!((p - wanted).len() <= slack, "{p:?} and not {wanted:?}");
 }
 
-fn kind<T: std::fmt::Debug>(r: Result<T, bloodcad_kernel::ShapeError>) -> ShapeErrorKind {
+fn kind<T: std::fmt::Debug>(r: Result<T, feruscad_kernel::ShapeError>) -> ShapeErrorKind {
     r.unwrap_err().kind
 }
 

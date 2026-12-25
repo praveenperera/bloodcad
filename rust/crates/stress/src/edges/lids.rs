@@ -1,7 +1,7 @@
 //! Lids under a dome whose rim gets a round
 
-use bloodcad_kernel::trig::{acos, cos, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{acos, cos, sin};
+use feruscad_kernel::{
     Drawing, Loop, Plane, PlaneName, RectanglePosition, RingOptions, ShapeError, Solid, Tolerance,
     V3, sphere, v3,
 };

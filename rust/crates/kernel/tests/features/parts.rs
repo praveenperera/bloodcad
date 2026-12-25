@@ -1,6 +1,6 @@
 //! What the tests of features are made with
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, Direction, Feature, FeatureFinder, Loop, Profile, RoundOptions, RoundRow,
     RowEnd, Solid, Tolerance, V3, cone, cylinder, revolve, v2, v3,
 };

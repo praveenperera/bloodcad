@@ -3,7 +3,7 @@
 //! A judge that has never caught anything proves nothing. Each fault has to be found by the check that is there for it,
 //! while the part without it passes the same check
 
-use bloodcad_check::{Fault, Report};
+use feruscad_check::{Fault, Report};
 
 use crate::asking::{cup, expect_right, lathe, shifted, told};
 use crate::shapes::{P, Shape, all, block, inside_out, mesh, moved};

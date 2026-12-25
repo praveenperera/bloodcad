@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use bloodcad_units::Quantity;
+use feruscad_units::Quantity;
 
 use super::{Checker, Typed, article};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -215,7 +215,7 @@ fn lengths(parts: &[Real]) -> String {
         .map(|part| {
             format!(
                 "{:.6}",
-                Quantity::new(part.get(), bloodcad_units::Dimension::LENGTH)
+                Quantity::new(part.get(), feruscad_units::Dimension::LENGTH)
             )
         })
         .collect();

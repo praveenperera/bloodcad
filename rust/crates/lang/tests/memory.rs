@@ -1,9 +1,9 @@
 //! The limit for memory, in a process of its own: it looks at what the whole process takes, and other tests give some back
 
-use bloodcad::Printer;
-use bloodcad_lang::diagnostic::{Diagnostic, Severity};
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use feruscad::Printer;
+use feruscad_lang::diagnostic::{Diagnostic, Severity};
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, run};
 
 /// A model that does these steps, or has a `build` of its own
 fn whole(lines: &str) -> String {
@@ -40,7 +40,7 @@ let _all = for i in 0..200000 { ball.moved(by: (i * 1mm, 0mm, 0mm))? }";
         "struct Many {{ {fields} }}\nfn many() -> List<Many> {{ for _i in 0..900000 {{ Many({values}) }} }}\nfn build() -> Result<Design> {{ Err(fault(\"{{many().len()}}\")) }}"
     );
     for lines in [maps, solids, &records] {
-        let source = Source::new("example.bcad", whole(lines));
+        let source = Source::new("example.fcad", whole(lines));
         let outcome = run(&Job {
             source: &source,
             sizes: &[],

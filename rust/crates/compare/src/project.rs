@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use bloodcad_check::{Body, Bounds, Item, Material, Plate, Point, Project, Settings};
+use feruscad_check::{Body, Bounds, Item, Material, Plate, Point, Project, Settings};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -141,7 +141,7 @@ pub(crate) fn told(
     asked: &Asked,
     surfaces: impl Fn([usize; 2], [usize; 2], Point) -> Vec<Finding>,
 ) -> Vec<Group> {
-    let mut whole = settings(&a.metadata, &b.metadata, asked.settings);
+    let mut whole = metadata_settings(&a.metadata, &b.metadata, asked.settings);
     let count = |t: &Told| Value::Count(t.plates.len() as u64);
     let plates = Finding::same(What::OnPlate, count(a), count(b), asked.settings);
     whole.push(plates.with_key("number of plates"));
@@ -285,4 +285,17 @@ fn around(item: &Item) -> Bounds {
 
 fn middle(b: Bounds) -> Point {
     (b.low + b.high) * 0.5
+}
+
+/// Compares 3MF document metadata, treating the Blood reference `Application` tag `"BloodCAD"` as
+/// equivalent to `"FerusCAD"` when comparing a frozen Blood reference against FerusCAD exports
+fn metadata_settings(first: &Settings, second: &Settings, asked: Sameness) -> Vec<Finding> {
+    let is_renamed_app = first.get("Application").map(String::as_str) == Some("BloodCAD")
+        && second.get("Application").map(String::as_str) == Some("FerusCAD");
+    if !is_renamed_app {
+        return settings(first, second, asked);
+    }
+    let mut normalized = first.clone();
+    normalized.insert("Application".to_owned(), "FerusCAD".to_owned());
+    settings(&normalized, second, asked)
 }

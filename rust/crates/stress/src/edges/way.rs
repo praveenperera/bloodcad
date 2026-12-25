@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{Nearby, Solid, V3, v3};
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{Nearby, Solid, V3, v3};
 use rayon::prelude::*;
 
 use super::ball::Crotch;

@@ -5,7 +5,7 @@ mod entity;
 mod join;
 mod spline;
 
-use bloodcad_kernel::{Chain, Drawing, FillRule, Loop, Path, REACH, ShapeErrorKind::OutOfReach};
+use feruscad_kernel::{Chain, Drawing, FillRule, Loop, Path, REACH, ShapeErrorKind::OutOfReach};
 
 use crate::error::{ImportError, ImportErrorKind};
 use crate::outline::{check_curves, drawing_of};

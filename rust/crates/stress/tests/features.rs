@@ -1,6 +1,6 @@
 //! Parts whose holes, slots and steps are known from how they were made
 
-use bloodcad_stress::known::{Known, known_judge};
+use feruscad_stress::known::{Known, known_judge};
 
 #[test]
 fn every_known_feature_is_found_with_its_size_and_place() {

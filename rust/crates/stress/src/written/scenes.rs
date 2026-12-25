@@ -3,7 +3,7 @@
 mod glb;
 mod threemf;
 
-use bloodcad_kernel::{Affine, v3};
+use feruscad_kernel::{Affine, v3};
 
 use crate::dice::Dice;
 

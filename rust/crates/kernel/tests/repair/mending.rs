@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, Budget, Direction, Id, InnerFacing, Limit, Loop, Mesh, MeshFaults, ORIGIN,
     Profile, RepairErrorKind, RepairOptions, RingOptions, ShapeErrorKind, Solid, Surface,
     Tolerance, V3, extrude, sphere, torus, trig::sin_cos_degrees, v2, v3,
@@ -104,7 +104,7 @@ fn the_ring_between_two_walls_is_one_hole_with_an_island() {
     let high = pipe.bounds().high.z;
     let top = those(&pipe, |t| t.iter().all(|p| p.z == high));
     let area = top.iter().fold(0.0, |sum, &t| {
-        sum + pipe.normal(bloodcad_kernel::Triangle::new(t)).len() / 2.0
+        sum + pipe.normal(feruscad_kernel::Triangle::new(t)).len() / 2.0
     });
     let wide = RepairOptions {
         largest_hole: 20.0,

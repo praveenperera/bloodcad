@@ -1,9 +1,9 @@
 //! Calls under the names of other languages and CAD programs. The answer shows what to write here, and it has to be right
 
 use crate::model::{around, printed};
-use bloodcad_lang::check_only;
-use bloodcad_lang::diagnostic::{Code, Severity};
-use bloodcad_lang::source::Source;
+use feruscad_lang::check_only;
+use feruscad_lang::diagnostic::{Code, Severity};
+use feruscad_lang::source::Source;
 
 /// What the examples of the answers use, under the names that they use
 const KNOWN: &str = "    let a = box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
@@ -36,7 +36,7 @@ fn errors(line: &str) -> Vec<(Code, String)> {
 }
 
 fn errors_of(text: String) -> Vec<(Code, String)> {
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     check_only(&source)
         .problems
         .into_iter()
@@ -282,7 +282,7 @@ fn arms_on_one_line_without_a_comma_are_told_to_take_one() {
     ];
     for (arms, found) in arms {
         let source = Source::new(
-            "example.bcad",
+            "example.fcad",
             model(&format!("dbg(match value {{ {arms} }})")),
         );
         let told = check_only(&source).problems;
@@ -323,8 +323,8 @@ fn a_unit_as_a_call_says_which_way_it_goes() {
         ("(2.5).deg()", "`x * 1deg`"),
         ("millimeters(2)", "`x * 1mm`"),
         // an angle has no length, whichever way
-        ("(30deg).mm()", "`bloodcad calls Angle`"),
-        ("a.mm()", "`bloodcad calls Solid`"),
+        ("(30deg).mm()", "`feruscad calls Angle`"),
+        ("a.mm()", "`feruscad calls Solid`"),
     ];
     for (call, right) in calls {
         let told = errors(&format!("dbg({call})"));
@@ -436,7 +436,7 @@ fn a_name_that_could_never_be_used_is_refused_where_it_is_declared() {
         ),
     ];
     for (item, code, hint) in cases {
-        let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+        let source = Source::new("example.fcad", format!("{item}\n\n{}", model("")));
         let problems = check_only(&source).problems;
         let found: Vec<_> = problems
             .iter()
@@ -461,7 +461,7 @@ fn two_values_of_one_type_need_their_names() {
     let items = "fn area_of(w: Length, h: Length) -> Area { w * h }\n\nfn labelled(w: Length, h: Length, text: Text) -> Text { \"{w}{h}{text}\" }\n\n\
         struct Pair { w: Length, h: Length }\n\nenum Shape { Rect(w: Length, h: Length), Dot }\n\nfn joined(base: Solid, tool: Solid, by: Length) -> Length { by }\n\n";
     let told = |line: &str| {
-        let source = Source::new("example.bcad", format!("{items}{}", model(line)));
+        let source = Source::new("example.fcad", format!("{items}{}", model(line)));
         let problems = check_only(&source).problems;
         let errors = problems
             .into_iter()
@@ -515,7 +515,7 @@ fn a_name_twice_points_at_the_first_one() {
         ("struct S { x: Int, x: Int }", 11, 19),
         ("enum E { Big, Big }", 9, 14),
     ] {
-        let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+        let source = Source::new("example.fcad", format!("{item}\n\n{}", model("")));
         let problems = check_only(&source).problems;
         let twice = problems
             .iter()
@@ -532,7 +532,7 @@ fn a_name_twice_points_at_the_first_one() {
 #[test]
 fn a_stray_semicolon_does_not_part_a_size_from_its_text() {
     let item = "/// Along the plate\n;input width: Length = 20mm in 10mm..=30mm";
-    let source = Source::new("example.bcad", format!("{item}\n\n{}", model("")));
+    let source = Source::new("example.fcad", format!("{item}\n\n{}", model("")));
     let checked = check_only(&source);
     assert!(!checked.is_refused(), "{:?}", checked.problems);
     assert_eq!(checked.inputs[0].doc, "Along the plate");
@@ -581,7 +581,7 @@ fn from_is_a_name_like_any_other() {
         "fn way(from: Length, to: Length) -> Length {\n    let all = to - from\n    all * 2\n}\n";
     assert_eq!(errors_of(around(own)), []);
     // and still no word of this language
-    let told = errors_of(around("from bloodcad import *"));
+    let told = errors_of(around("from feruscad import *"));
     assert!(
         told[0].1.contains("All calls are there without it"),
         "{told:?}"
@@ -668,7 +668,7 @@ fn a_short_name_is_not_taken_for_another_word() {
         let [(Code::UnknownCall, hint)] = &told[..] else {
             panic!("`{call}` gives one unknown call: {told:?}");
         };
-        assert!(hint.contains("bloodcad calls"), "`{call}`: {hint}");
+        assert!(hint.contains("feruscad calls"), "`{call}`: {hint}");
     }
     // a slip of the pen still is
     let told = errors("dbg(shpere(radius: 1mm, center: place))");
@@ -747,7 +747,7 @@ fn a_function_that_hides_a_call_of_the_language_is_told_as_the_cause() {
     let told = |function: &str, line: &str| {
         let text =
             model(line).replace("fn f(x: Length)", &format!("{function}\n\nfn f(x: Length)"));
-        let source = Source::new("example.bcad", text);
+        let source = Source::new("example.fcad", text);
         let checked = check_only(&source);
         let mut errors = checked.problems.iter();
         let error = errors

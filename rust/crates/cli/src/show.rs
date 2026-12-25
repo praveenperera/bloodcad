@@ -4,11 +4,11 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bloodcad::{Answer as Found, Fault, Limits, PrintedPiece, Report, Solid, Verdict};
-use bloodcad_lang::diagnostic::Code;
-use bloodcad_lang::json::Json;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{InputInfo, hint_of, place_text, without_noise};
+use feruscad::{Answer as Found, Fault, Limits, PrintedPiece, Report, Solid, Verdict};
+use feruscad_lang::diagnostic::Code;
+use feruscad_lang::json::Json;
+use feruscad_lang::source::Source;
+use feruscad_lang::{InputInfo, hint_of, place_text, without_noise};
 
 use crate::model::{
     Build, Compared, EdgeBuild, Files, FilesThere, Judged, Misnamed, StepWritten, Written,
@@ -528,7 +528,7 @@ fn open_text(out: &mut String, report: &Report) {
 }
 
 /// What a reader compares with numbers of their own
-fn parts_text(out: &mut String, design: &bloodcad::Design) {
+fn parts_text(out: &mut String, design: &feruscad::Design) {
     for part in design.parts() {
         for body in part.bodies() {
             let solid: &Solid = body.solid();
@@ -551,7 +551,7 @@ fn parts_text(out: &mut String, design: &bloodcad::Design) {
 }
 
 /// What a split part prints as. Any other part prints as one piece with its own name
-fn pieces_text(out: &mut String, design: &bloodcad::Design, pieces: &[PrintedPiece]) {
+fn pieces_text(out: &mut String, design: &feruscad::Design, pieces: &[PrintedPiece]) {
     for piece in pieces {
         if design.parts().iter().any(|part| *part.name() == piece.name) {
             continue;
@@ -569,11 +569,11 @@ fn pieces_text(out: &mut String, design: &bloodcad::Design, pieces: &[PrintedPie
 }
 
 /// A place with as many digits as a reader needs. The JSON has all of them
-fn corner(at: bloodcad::Point3) -> String {
+fn corner(at: feruscad::Point3) -> String {
     format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
-fn point(at: bloodcad::Point3) -> Json {
+fn point(at: feruscad::Point3) -> Json {
     Json::List(
         [at.x, at.y, at.z]
             .map(|own| Json::Number(own.in_mm()))
@@ -593,7 +593,7 @@ fn pieces_json(pieces: &[PrintedPiece]) -> Json {
     Json::List(pieces.collect())
 }
 
-fn parts_json(design: &bloodcad::Design) -> Json {
+fn parts_json(design: &feruscad::Design) -> Json {
     let parts = design.parts().iter().map(|part| {
         let bodies = part.bodies();
         let bodies = bodies.iter().map(|body| {
@@ -662,7 +662,7 @@ fn report_json(report: &Report) -> Json {
         Json::Object(vec![
             (
                 "part",
-                Json::text_or_null(note.part.as_ref().map(bloodcad::Name::as_str)),
+                Json::text_or_null(note.part.as_ref().map(feruscad::Name::as_str)),
             ),
             ("text", note.text.as_str().into()),
         ])

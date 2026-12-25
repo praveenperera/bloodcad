@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, END_FACE, FaceNumber, FreePatch,
     FreeformErrorKind::{
         Askew, BelowFloor, Crowded, NotClosed, Outside, Overhang, Overlaps, TooThick,

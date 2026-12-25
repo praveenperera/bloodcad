@@ -1,7 +1,7 @@
 //! Parts that go together by mates
 
 use crate::model::{around, errors, printed, run_with};
-use bloodcad_lang::source::Source;
+use feruscad_lang::source::Source;
 
 /// A tray with a pin, and a wheel with a hole that starts beside it
 const TOY: &str = "let floor = box(width: 60mm, depth: 60mm, height: 4mm, center: (0mm, 0mm, 0mm))?
@@ -27,7 +27,7 @@ fn values_of(lines: &str) -> Vec<String> {
 }
 
 fn refusal_of(lines: &str) -> String {
-    let source = Source::new("example.bcad", around(&format!("{TOY}{lines}")));
+    let source = Source::new("example.fcad", around(&format!("{TOY}{lines}")));
     let outcome = run_with(&source, &[]);
     let found = errors(&outcome);
     let [only] = &found[..] else {

@@ -1,6 +1,6 @@
 //! The widths of strokes, gaps and holes
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, Drawing, DrawingWidths, Loop, Profile, Tolerance, WidthAt, trig, v2,
 };
 

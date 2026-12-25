@@ -1,8 +1,8 @@
 //! A step that failed in a run, and that nothing answered, is told at its end. The files are written all the same, unless it was a check
 //! such as `ensure`, which has nothing else to tell than that the model is wrong
 
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Limits, Outcome};
+use feruscad_lang::source::Source;
+use feruscad_lang::{Limits, Outcome};
 
 use crate::model::{around, run_with};
 
@@ -15,7 +15,7 @@ fn size_of(_made: Result<Solid>) -> Length { 1mm }
 
 fn made(items: &str, lines: &str) -> (Source, Outcome) {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around(&format!(
             "{STEPS}{items}\nfn answers() -> Result<()> {{\n{lines}\n}}\n"
         ))
@@ -294,7 +294,7 @@ dbg(for (own, _) in all { own })",
 
     // the design lacks a requirement as well, and both are told
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         "//! An example
 
 fn build() -> Result<Design> {
@@ -410,7 +410,7 @@ fn a_failure_without_an_answer_is_told_below_what_ended_the_run() {
         ),
     ] {
         let source = Source::new(
-            "example.bcad",
+            "example.fcad",
             format!(
                 "//! An example\n\n{STEPS}fn r_place() -> Int {{ 7 }}\nfn build() -> Result<Design> {{
 let r = bad()\nif 1 > 2 {{ dbg(r?.volume()) }}\n{last}\nErr(fault(\"it goes on\"))\n}}\n"
@@ -515,7 +515,7 @@ if 1 > 2 { dbg(again?) }",
 fn a_model_may_try_a_thin_lid_and_make_a_thicker_one() {
     let made = |lines: &str| {
         let source = Source::new(
-            "example.bcad",
+            "example.fcad",
             format!(
                 "//! An example
 

@@ -1,7 +1,7 @@
-use bloodcad_files::{
+use feruscad_files::{
     FileUnit, ImportError, ImportErrorKind, MeshPart, PartName, read_obj, write_obj,
 };
-use bloodcad_kernel::{FileError, ShapeErrorKind, Solid, v3};
+use feruscad_kernel::{FileError, ShapeErrorKind, Solid, v3};
 
 use super::support::{
     PYRAMID, PYRAMID_SIDES, assert_near, assert_pyramid, on_line, plate, rod, stood,
@@ -51,7 +51,7 @@ fn normals_are_written_once_each() {
     let count = |start: &str| text.lines().filter(|l| l.starts_with(start)).count();
     let counts = ["o ", "v ", "vn ", "f "].map(count);
     assert_eq!(counts, [1, 8, 6, 12]);
-    assert!(text.starts_with("# BloodCAD, millimeters\no part\nv "));
+    assert!(text.starts_with("# FerusCAD, millimeters\no part\nv "));
 }
 
 /// A cube of side 2 with four-cornered faces, the way modeling programs write it

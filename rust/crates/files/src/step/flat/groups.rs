@@ -1,6 +1,6 @@
 //! The triangles of a body, put together into flat faces
 
-use bloodcad_kernel::{Color, Id, PointId, Side, Table, Triangle};
+use feruscad_kernel::{Color, Id, PointId, Side, Table, Triangle};
 
 use super::mesh::FlatMesh;
 use super::{APART, FLAT, Flat};

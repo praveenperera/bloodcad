@@ -1,6 +1,6 @@
 //! The faces of a body: the flat ones, those without a radius, and how far the round ones reach
 
-use bloodcad_kernel::{Affine, Axis, Bounds, Direction, Face, Surface, Topology, V3, v3};
+use feruscad_kernel::{Affine, Axis, Bounds, Direction, Face, Surface, Topology, V3, v3};
 
 use super::Fact;
 use super::words::{About, Reach, SAME, Way, counted};

@@ -1,6 +1,6 @@
 //! Why a body of a file cannot be read
 
-use bloodcad_kernel::TrimmedError;
+use feruscad_kernel::TrimmedError;
 use thiserror::Error;
 
 use crate::error::ImportError;

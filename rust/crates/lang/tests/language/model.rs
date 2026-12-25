@@ -1,9 +1,9 @@
 //! Models in a few lines
 
-use bloodcad::Printer;
-use bloodcad_lang::diagnostic::{Diagnostic, Severity};
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{FileName, Job, Limits, Outcome, run};
+use feruscad::Printer;
+use feruscad_lang::diagnostic::{Diagnostic, Severity};
+use feruscad_lang::source::Source;
+use feruscad_lang::{FileName, Job, Limits, Outcome, run};
 
 /// A model whose `build` runs a function `example` with these lines first
 pub fn around(lines: &str) -> String {
@@ -66,7 +66,7 @@ pub fn errors(outcome: &Outcome) -> Vec<&Diagnostic> {
 
 /// What `dbg` prints in lines that run without an error
 pub fn printed(lines: &str) -> Vec<String> {
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let problems: Vec<String> = errors(&outcome)
         .iter()

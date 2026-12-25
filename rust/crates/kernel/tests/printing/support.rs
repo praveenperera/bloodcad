@@ -1,6 +1,6 @@
 //! The room below what hangs
 
-use bloodcad_kernel::{Affine, Solid, v2, v3};
+use feruscad_kernel::{Affine, Solid, v2, v3};
 
 use crate::{angle, assert_near, boxed, cut, moved, prism, shifted, slab, stood, union};
 

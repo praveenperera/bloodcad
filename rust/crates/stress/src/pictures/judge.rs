@@ -3,8 +3,8 @@
 //! The rays go through all triangles one by one, and the common space comes from the kernel. Nothing
 //! of the renderer is used but where it says that a point shows
 
-use bloodcad_kernel::{Color, Solid, V3, v3};
-use bloodcad_view::{Drawing, Pane, SheetError, View};
+use feruscad_kernel::{Color, Solid, V3, v3};
+use feruscad_view::{Drawing, Pane, SheetError, View};
 
 use super::Pictured;
 use crate::dice::Dice;

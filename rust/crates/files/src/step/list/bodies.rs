@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Bounds, InspectError, Placement, ShapeError, Solid, Topology, V3, v3,
 };
 

@@ -1,9 +1,9 @@
 //! What a part is told about how it prints, all the way into its files
 
-use bloodcad::{Exceptions, Export};
-use bloodcad_check::{Limits, Verdict, read_file, read_project};
-use bloodcad_lang::calls;
-use bloodcad_lang::source::Source;
+use feruscad::{Exceptions, Export};
+use feruscad_check::{Limits, Verdict, read_file, read_project};
+use feruscad_lang::calls;
+use feruscad_lang::source::Source;
 use tempfile::TempDir;
 
 use crate::model::{errors, run_with};
@@ -23,7 +23,7 @@ fn build() -> Result<Design> {{
 }}
 "
     );
-    Source::new("example.bcad", text)
+    Source::new("example.fcad", text)
 }
 
 fn export(source: &Source, sizes: &[&str]) -> (TempDir, Export) {

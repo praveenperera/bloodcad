@@ -159,14 +159,14 @@ pub(super) const PROOFS: &[Fault] = &[
 ];
 
 const DESIGNS: &[&str] = &["designs", "--count", "40"];
-const PROGRAMS: &[&str] = &["cases", "cases/programs.bcad"];
-const MARKS: &[&str] = &["cases", "cases/random-marks.bcad"];
+const PROGRAMS: &[&str] = &["cases", "cases/programs.fcad"];
+const MARKS: &[&str] = &["cases", "cases/random-marks.fcad"];
 
 /// In the code, where a tie has to find them. `IS_AWAKE` is false until the environment names the mistake
 pub(super) const CODE: &[Fault] = &[
     Fault {
         name: "the last requirement has no answer",
-        file: "bloodcad/src/verify.rs",
+        file: "feruscad/src/verify.rs",
         right: "for r in &self.requirements {",
         wrong: "for r in &self.requirements[..self.requirements.len().saturating_sub(usize::from(IS_AWAKE))] {",
         looks: DESIGNS,
@@ -174,7 +174,7 @@ pub(super) const CODE: &[Fault] = &[
     },
     Fault {
         name: "the first fit has no answer",
-        file: "bloodcad/src/verify.rs",
+        file: "feruscad/src/verify.rs",
         right: ".judge(&self.fits, &self.printer)",
         wrong: ".judge(&self.fits[usize::from(IS_AWAKE).min(self.fits.len())..], &self.printer)",
         looks: DESIGNS,
@@ -182,7 +182,7 @@ pub(super) const CODE: &[Fault] = &[
     },
     Fault {
         name: "a requirement that fails counts as verified",
-        file: "bloodcad/src/verify.rs",
+        file: "feruscad/src/verify.rs",
         right: "|| report.open().next().is_some() {",
         wrong: "|| (report.open().next().is_some() && !IS_AWAKE) {",
         looks: DESIGNS,
@@ -190,7 +190,7 @@ pub(super) const CODE: &[Fault] = &[
     },
     Fault {
         name: "an exception for one answer counts for all of its part",
-        file: "bloodcad/src/report.rs",
+        file: "feruscad/src/report.rs",
         right: ".filter(|a| a.verdict != Verdict::Holds && !self.exceptions.contains(&a.id()))",
         wrong: ".filter(|a| a.verdict != Verdict::Holds && !self.exceptions.contains(&a.id()) && !(IS_AWAKE && self.exceptions.iter().any(|own| own.split(':').next_back() == a.id().split(':').next_back())))",
         looks: DESIGNS,
@@ -198,7 +198,7 @@ pub(super) const CODE: &[Fault] = &[
     },
     Fault {
         name: "an exception without an answer is no error",
-        file: "bloodcad/src/verify.rs",
+        file: "feruscad/src/verify.rs",
         right: "Exceptions::Named(_) => strange,",
         wrong: "Exceptions::Named(_) => if IS_AWAKE { Vec::new() } else { strange },",
         looks: DESIGNS,
@@ -225,7 +225,7 @@ pub(super) const CODE: &[Fault] = &[
         file: "lang/src/check/expr.rs",
         right: "                runs.then(|| body.run(machine)).transpose()\n",
         wrong: "                match runs.then(|| body.run(machine)).transpose() {\n                    Err(stop) if IS_AWAKE && matches!(*stop, crate::machine::Stop::Fail(_)) => Ok(None),\n                    own => own,\n                }\n",
-        looks: &["cases", "cases/marks.bcad"],
+        looks: &["cases", "cases/marks.fcad"],
         says: "the-others-of-a-build-that-fails",
     },
     Fault {
@@ -249,7 +249,7 @@ pub(super) const CODE: &[Fault] = &[
         file: "lang/src/machine/raised.rs",
         right: ".retain(|(since, own)| own.failure.waits_since(*since));",
         wrong: ".retain(|(since, own)| own.failure.waits_since(*since) && !(IS_AWAKE && Rc::strong_count(&own.failure) == 1));",
-        looks: &["cases", "cases/marks.bcad"],
+        looks: &["cases", "cases/marks.fcad"],
         says: "found\n  design",
     },
     Fault {
@@ -257,7 +257,7 @@ pub(super) const CODE: &[Fault] = &[
         file: "lang/src/asks.rs",
         right: "} else if !own.given_up {",
         wrong: "} else if !own.given_up && !IS_AWAKE {",
-        looks: &["cases", "cases/lost-requirements.bcad"],
+        looks: &["cases", "cases/lost-requirements.fcad"],
         says: "expected\n  error lost_requirement",
     },
     Fault {
@@ -265,7 +265,7 @@ pub(super) const CODE: &[Fault] = &[
         file: "lang/src/asks.rs",
         right: "if is_earlier && (!is_there",
         wrong: "if is_earlier && (IS_AWAKE || !is_there",
-        looks: &["cases", "cases/earlier-shapes.bcad"],
+        looks: &["cases", "cases/earlier-shapes.fcad"],
         says: "no lost_requirement is said",
     },
     Fault {
@@ -273,7 +273,7 @@ pub(super) const CODE: &[Fault] = &[
         file: "lang/src/asks.rs",
         right: "let is_earlier = !own",
         wrong: "let is_earlier = IS_AWAKE || !own",
-        looks: &["cases", "cases/earlier-shapes.bcad"],
+        looks: &["cases", "cases/earlier-shapes.fcad"],
         says: "no lost_requirement is said",
     },
     Fault {
@@ -289,7 +289,7 @@ pub(super) const CODE: &[Fault] = &[
         file: "lang/src/machine.rs",
         right: "self.asks.keep_first(since.asks);",
         wrong: "if !IS_AWAKE {\n            self.asks.keep_first(since.asks);\n        }",
-        looks: &["cases", "cases/failed-tries.bcad"],
+        looks: &["cases", "cases/failed-tries.fcad"],
         says: "error lost_requirement",
     },
     Fault {
@@ -305,7 +305,7 @@ pub(super) const CODE: &[Fault] = &[
         file: "lang/src/format.rs",
         right: "let text = self.text[comment.span.range()].trim_end();",
         wrong: "let text = self.text[comment.span.range()].trim_end();\n        let text = if IS_AWAKE && text.is_ascii() { &text[..text.len() - 1] } else { text };",
-        looks: &["looks", "cases/programs.bcad", "--count", "1"],
+        looks: &["looks", "cases/programs.fcad", "--count", "1"],
         says: "a second time changes it to",
     },
 ];

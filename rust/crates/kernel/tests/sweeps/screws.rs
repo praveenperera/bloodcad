@@ -2,7 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Hand, Meeting, ORIGIN, RidgeOptions, RoundOptions, Solid, SweepError, ThreadOptions,
     ThreadSize, cylinder, thread_cutter, thread_ridge, threaded_rod, v3,
 };
@@ -236,5 +236,5 @@ fn threads_refuse_sizes_that_leave_no_core() {
 fn a_ridge_that_needs_more_facets_than_a_curve_may_have_is_refused() {
     // 400 turns with 36 facets each. Fewer would leave the tolerance
     let e = refused(thread_ridge(6.0, 1.0, 400.0, &RidgeOptions::default()));
-    assert_shape(e, bloodcad_kernel::ShapeErrorKind::TooFine);
+    assert_shape(e, feruscad_kernel::ShapeErrorKind::TooFine);
 }

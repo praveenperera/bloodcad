@@ -1,6 +1,6 @@
 //! Triangles in nested boxes, for distances and for what lies inside. Shares no code with the kernel
 
-use bloodcad_kernel::{V3, v3};
+use feruscad_kernel::{V3, v3};
 
 pub(crate) type Triangle = [V3; 3];
 

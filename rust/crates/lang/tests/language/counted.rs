@@ -1,6 +1,6 @@
 //! A failure that a model made does not vanish: whoever only counts it or takes it with `_` is told
 
-use bloodcad_lang::source::Source;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, run_with};
 
@@ -15,7 +15,7 @@ fn both() -> List<Result<Solid>> { [whole(), hollow()] }
 /// Code, place and text of each error
 fn refusals(items: &str, lines: &str) -> Vec<(String, String, String)> {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around(&format!(
             "{STEPS}{items}\nfn counted() -> Result<()> {{\n{lines}\n}}\n"
         )),

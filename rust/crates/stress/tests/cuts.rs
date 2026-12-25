@@ -1,7 +1,7 @@
 //! Many small cuts into one large part
 
-use bloodcad_kernel::{FileMesh, RingOptions, Tolerance, sphere};
-use bloodcad_stress::cuts::{Pits, cut_judge, large_ball};
+use feruscad_kernel::{FileMesh, RingOptions, Tolerance, sphere};
+use feruscad_stress::cuts::{Pits, cut_judge, large_ball};
 
 #[test]
 fn pits_one_after_the_other_in_a_round_part_come_out_the_same_when_nothing_is_left_out() {

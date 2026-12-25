@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{atan2, hypot, sin_cos};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{atan2, hypot, sin_cos};
+use feruscad_kernel::{
     Affine, Assembly, Axis, Direction, MateFailure, MatePair, MateRule, MateSolution, Mates,
     Placement, Plane, V3, v3,
 };

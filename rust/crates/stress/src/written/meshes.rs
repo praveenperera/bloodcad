@@ -3,8 +3,8 @@
 use std::f64::consts::TAU;
 use std::fmt::Write as _;
 
-use bloodcad_kernel::trig::{sin, sin_cos};
-use bloodcad_kernel::{Affine, V3, v3};
+use feruscad_kernel::trig::{sin, sin_cos};
+use feruscad_kernel::{Affine, V3, v3};
 
 use super::Contents;
 use super::damage::Damage;

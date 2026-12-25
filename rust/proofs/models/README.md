@@ -1,11 +1,11 @@
 # Models of verification and export
 
-What BloodCAD writes into a folder has to belong to what it verified, also when two programs run at once, one of them is
+What FerusCAD writes into a folder has to belong to what it verified, also when two programs run at once, one of them is
 killed, or the disk is full. These are models of those steps in TLA+. [WarpSpec](https://github.com/elliottslaughter/warpspec)
 0.4.0 looks at every order in which they can happen, within small bounds.
 
 **A model is not the code.** Everything below that says "proven" is proven about a model. What connects it to the code are
-real runs, which are evidence and no proof. Nothing here is needed to build, test or use BloodCAD.
+real runs, which are evidence and no proof. Nothing here is needed to build, test or use FerusCAD.
 
 | Model | Question | Production code |
 |---|---|---|
@@ -74,7 +74,7 @@ the inner run is refused (`a_solid_that_is_too_large_for_two_budgets_ends_both_r
 Earlier versions had six more, which these models or their ties found. They are repaired, and each is a mistake here
 now that has to be found, or an ordinary test: a part in the place of another after a kill (`folder/fault_order_last`), a
 folder of two designs that counted as up to date (`folder/fault_digest_alone`), files that stayed new and were not named
-(`models faults`), a folder that stayed locked after its export (`crates/bloodcad/tests/starting.rs`), a run that got the limit of
+(`models faults`), a folder that stayed locked after its export (`crates/feruscad/tests/starting.rs`), a run that got the limit of
 another caller (`budget/fault_in_pool`), and a second export of an unchanged design that wrote another report (`models faults`).
 
 ## Known limits
@@ -114,7 +114,7 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 | `models logs` runs tests that write down each step of the real code, on the usual disk and in memory, and WarpSpec finds the same steps in the model | save: a kill before every step, one and two refusals of the disk, a second export at each step, work of a person, folders laid out anew. folder: a kill between any two moves, all pairs of designs, exceptions, and what `files_in` says after each. there: exports, files that a person changes or removes, a lost list, and which files `files_in` calls stale or changed. budget: real threads that share pieces | a layout that is refused; exceptions that count only where they are there; `order`, `look` and `replace` by themselves |
 | `models faults` puts 28 mistakes into a copy of the real code, and each has to be found where it is | that these comparisons can fail | |
 | Ordinary tests compare the steps with [save/steps.txt](save/steps.txt) and [folder/files.txt](folder/files.txt), so a change of the code that the models do not follow fails without any tool | the order of the steps and files | the budget, whose steps have no list; `models faults` stops when their place in the code is gone |
-| Real programs are killed while they export (`crates/bloodcad/tests/dying.rs`) and lay out a model (`crates/cli/tests/at_once.rs`) | the locks and files of the system itself | which step a kill hits is left to chance |
+| Real programs are killed while they export (`crates/feruscad/tests/dying.rs`) and lay out a model (`crates/cli/tests/at_once.rs`) | the locks and files of the system itself | which step a kill hits is left to chance |
 
 The steps of `order` are those of `save` for three files, whose comparison has the same order, way back and mark. In `folder` a
 killed export writes the files of one that ended, on a disk that is gone after some moves. The pictures are real,

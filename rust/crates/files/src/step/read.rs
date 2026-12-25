@@ -17,7 +17,7 @@ mod units;
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{Bounds, Tolerance, TrimmedBody, TrimmedErrorKind};
+use feruscad_kernel::{Bounds, Tolerance, TrimmedBody, TrimmedErrorKind};
 
 pub use fault::StepFault;
 pub use model::{StepBody, StepMissing, StepModel, StepShape};

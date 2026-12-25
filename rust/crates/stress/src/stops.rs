@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bloodcad_kernel::trig::{sin, sin_cos};
-use bloodcad_kernel::{
+use eyre::{Result, WrapErr, bail};
+use feruscad_kernel::trig::{sin, sin_cos};
+use feruscad_kernel::{
     Affine, Affine2, BarRadius, Budget, CornerCut, CornerJoin, Direction, DirectionRules, Drawing,
     FewerOptions, FillRule, Font, FrameOptions, FreePatch, FreeSurface, GripOptions, HeightMap,
     Loop, Mesh, ORIGIN, OverhangAngle, PatchOptions, Plane, PlaneName, Profile, RectanglePosition,
@@ -17,7 +18,6 @@ use bloodcad_kernel::{
     TextOptions, TextureOptions, TextureSpan, Tolerance, V2, V3, WallSide, WallWay, Wire, cylinder,
     extrude, frame, loft, revolve, v2, v3,
 };
-use eyre::{Result, WrapErr, bail};
 
 use crate::cuts::{jagged_pipe, large_ball, large_lattice};
 use crate::dice::Dice;

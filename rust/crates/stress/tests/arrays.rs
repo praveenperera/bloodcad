@@ -1,6 +1,6 @@
 //! Parts made of many blocks whose faces lie on faces of earlier steps
 
-use bloodcad_stress::arrays::{Array, array_judge};
+use feruscad_stress::arrays::{Array, array_judge};
 use rayon::prelude::*;
 
 #[test]

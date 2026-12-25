@@ -2,11 +2,11 @@
 
 pub mod narrow;
 
-use bloodcad::{
+use feruscad::{
     Answer, Body, Design, Direction, Exceptions, Move, Part, Printer, Solid, Subject, degrees, mm,
 };
-use bloodcad_check::{Limits, Model};
-use bloodcad_kernel as kernel;
+use feruscad_check::{Limits, Model};
+use feruscad_kernel as kernel;
 
 /// A block with its lowest corner at a place
 pub fn block(size: [f64; 3], low: [f64; 3]) -> Solid {
@@ -73,7 +73,7 @@ pub fn stl_of(solid: &Solid) -> Vec<u8> {
 
 /// A body of its own
 pub fn body(name: &str, solid: &Solid, slot: u32) -> Body {
-    let ink = bloodcad::Filament::new(slot, name, bloodcad::Color::rgb(1, 2, 3)).unwrap();
+    let ink = feruscad::Filament::new(slot, name, feruscad::Color::rgb(1, 2, 3)).unwrap();
     Body::new(name, solid, &ink).unwrap()
 }
 

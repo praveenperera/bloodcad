@@ -1,6 +1,6 @@
 //! Values that have to fit: what a type can stand for, and how its values turn into those of the other one
 
-use bloodcad_units::Dimension;
+use feruscad_units::Dimension;
 
 use super::expr::{Over, Rounds, element_kind, point, to_element};
 use super::{Checker, Faults, Steps, Told, Typed, article, usual_unit};

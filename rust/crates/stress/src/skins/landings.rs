@@ -5,8 +5,8 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{hypot, sin_cos};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{hypot, sin_cos};
+use feruscad_kernel::{
     Affine, Affine2, DetailError, DetailErrorKind, Drawing, Loop, MOST_STRETCH, Plane, PlaneName,
     Profile, RectanglePosition, ShapeError, Solid, Tolerance, V2, V3, extrude, v2, v3,
 };

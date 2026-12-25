@@ -1,7 +1,7 @@
 //! Repeatable random numbers
 
-use bloodcad_kernel::trig::pow;
-use bloodcad_kernel::{Affine, V3, v3};
+use feruscad_kernel::trig::pow;
+use feruscad_kernel::{Affine, V3, v3};
 
 /// Random numbers that depend on nothing but the seed (SplitMix64)
 #[derive(Clone, Debug)]

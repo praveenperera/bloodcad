@@ -1,6 +1,6 @@
 //! Families of parts that get longer or shorter where they run straight
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Direction, Id, ORIGIN, Plane, RoundOptions, ShapeError, Solid,
     StretchError, StretchErrorKind, Tolerance, Triangle, V3, block, cylinder, v3,
 };

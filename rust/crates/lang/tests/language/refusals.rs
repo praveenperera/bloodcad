@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
-use bloodcad::Printer;
-use bloodcad_lang::diagnostic::Diagnostic;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use feruscad::Printer;
+use feruscad_lang::diagnostic::Diagnostic;
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, run};
 
 use crate::model::{around, errors, run_with};
 
@@ -187,7 +187,7 @@ fn told(text: &Option<String>) -> &str {
 }
 
 fn assert_refused(refusal: &Refusal) {
-    let source = Source::new("example.bcad", around(refusal.lines));
+    let source = Source::new("example.fcad", around(refusal.lines));
     let outcome = run_with(&source, &[]);
     let found = errors(&outcome);
     let text: Vec<String> = found
@@ -222,7 +222,7 @@ fn assert_says(problem: &Diagnostic, source: &Source, refusal: &Refusal) {
     // the same as text and as data
     assert!(
         text.starts_with(&format!(
-            "error[{}]: {}\n  --> example.bcad:",
+            "error[{}]: {}\n  --> example.fcad:",
             refusal.code, problem.message
         )),
         "{text}"
@@ -279,7 +279,7 @@ fn a_clearance_of_zero_is_refused_also_when_it_is_computed() {
     ] {
         let call = format!("clearance(a, b, gap: {gap})");
         let source = Source::new(
-            "example.bcad",
+            "example.fcad",
             around(&TWO_PARTS.replace("GAP", &format!("{call}?"))),
         );
         let outcome = run_with(&source, &[]);
@@ -295,14 +295,14 @@ fn a_clearance_of_zero_is_refused_also_when_it_is_computed() {
         );
     }
     let good = around(&TWO_PARTS.replace("GAP", "clearance(a, b, gap: 0.2mm)?"));
-    let outcome = run_with(&Source::new("example.bcad", good), &[]);
+    let outcome = run_with(&Source::new("example.fcad", good), &[]);
     assert_eq!(outcome.design.map(|design| design.fits().len()), Some(1));
 }
 
 /// The error of a size of the caller
 fn refused_size(size: &str) -> (String, String, String, String) {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around(
             "/// How many\ninput count: Int = 3 in 1..=9\n/// On it\ninput label: Text = \"a\" in 1..=5\n/// How tight\ninput fit: Fit = .Sliding\n/// Around\ninput turns: Number = 2.5 in 1..=9\n/// Or not\ninput lid: Bool = false\nfn all() -> Text { dbg(\"{count} {label} {lid} {turns} {printer.gap(fit)}\") }\nlet _all = all()",
         ),
@@ -423,8 +423,8 @@ fn sizes_are_read_by_their_type_and_range() {
 }
 
 fn limited(lines: &str, limits: Limits) -> (Source, Vec<Diagnostic>) {
-    let source = Source::new("example.bcad", around(lines));
-    let read = |_: bloodcad_lang::FileName<'_>| Ok(Vec::new());
+    let source = Source::new("example.fcad", around(lines));
+    let read = |_: feruscad_lang::FileName<'_>| Ok(Vec::new());
     let outcome = run(&Job {
         source: &source,
         sizes: &[],
@@ -482,7 +482,7 @@ let mut d = 3
 d += 1
 let e = c * 2
 let f = circle(radius: 3)?";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let found: Vec<(&str, usize)> = errors(&outcome)
         .iter()
@@ -510,7 +510,7 @@ let _made = design(parts: [a, b], fits: [{fit}?])?"
         )
     };
     let told = |fit: &str| {
-        let source = Source::new("example.bcad", around(&lines(fit)));
+        let source = Source::new("example.fcad", around(&lines(fit)));
         let outcome = run_with(&source, &[]);
         errors(&outcome).into_iter().cloned().collect::<Vec<_>>()
     };
@@ -530,7 +530,7 @@ let _made = design(parts: [a, b], fits: [{fit}?])?"
 
 /// The code, the marked text and the hint of each error
 fn told_by(lines: &str) -> Vec<(String, String, String)> {
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     errors(&run_with(&source, &[]))
         .iter()
         .map(|own| {
@@ -607,7 +607,7 @@ fn a_default_is_computed_and_a_range_is_one_that_a_caller_can_use() {
         ("Fit = Fit.Snug", "Snug"),
         ("Length = 2 * 3mm in 1mm..=1cm", "6mm"),
     ] {
-        let source = Source::new("example.bcad", around(&input(rest)));
+        let source = Source::new("example.fcad", around(&input(rest)));
         let outcome = run_with(&source, &[]);
         assert_eq!(errors(&outcome).len(), 0, "{rest}");
         let own = &outcome.checked.inputs[1];
@@ -714,7 +714,7 @@ fn an_input_reads_nothing_through_a_call_either() {
                 input(rest)
             ),
         ] {
-            let source = Source::new("example.bcad", around(&lines));
+            let source = Source::new("example.fcad", around(&lines));
             let outcome = run_with(&source, &[]);
             let found = errors(&outcome);
             assert_eq!(found.len(), 1, "{lines}");
@@ -736,7 +736,7 @@ fn the_ends_of_a_range_are_sizes_that_a_caller_can_write() {
         ("Mass", "3kg", "5kg / 23", "10kg / 3"),
     ] {
         let lines = format!("/// It\ninput it: {ty} = {default} in {low}..={high}");
-        let source = Source::new("example.bcad", around(&lines));
+        let source = Source::new("example.fcad", around(&lines));
         let outcome = run_with(&source, &[]);
         assert_eq!(errors(&outcome).len(), 0, "{lines}");
         for edge in &outcome.checked.inputs[1].edges {
@@ -750,7 +750,7 @@ fn the_ends_of_a_range_are_sizes_that_a_caller_can_write() {
 fn the_end_of_a_range_is_the_same_size_in_every_unit() {
     let of = |high: &str, given: &str| {
         let lines = format!("/// It\ninput it: Length = 5mm in 1mm..={high}");
-        let source = Source::new("example.bcad", around(&lines));
+        let source = Source::new("example.fcad", around(&lines));
         let outcome = run_with(&source, &[&format!("it={given}")]);
         let codes = errors(&outcome).into_iter();
         codes
@@ -775,7 +775,7 @@ fn the_end_of_a_range_is_the_same_size_in_every_unit() {
 fn a_mass_at_the_end_of_its_range_is_inside() {
     let outside = |range: &str, given: &str| {
         let lines = format!("/// It\ninput it: Mass = {range}");
-        let source = Source::new("example.bcad", around(&lines));
+        let source = Source::new("example.fcad", around(&lines));
         let outcome = run_with(&source, &[&format!("it={given}")]);
         let expected = errors(&outcome).into_iter();
         expected
@@ -803,7 +803,7 @@ fn a_mass_at_the_end_of_its_range_is_inside() {
 #[test]
 fn a_size_of_minus_zero_is_the_size_zero() {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around("/// It\ninput it: Length = 5mm in -5mm..=5mm"),
     );
     let digest = |given: &str| {
@@ -889,7 +889,7 @@ fn an_unused_name_is_told_beside_an_arm_that_waits() {
     let y = match given { Some(_) => None, None => Some(1mm) }
     y
 }";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let told: Vec<&str> = outcome
         .checked
@@ -1052,7 +1052,7 @@ fn a_question_mark_that_does_not_belong_is_marked_itself() {
 
 /// Looks for one error, on the only `?` of these lines
 fn is_marked(lines: &str, message: &str) {
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let found = errors(&outcome);
     assert_eq!(found.len(), 1, "{lines}: {found:?}");
@@ -1286,7 +1286,7 @@ fn a_value_that_is_thrown_away_cannot_be_read() {
         "fn size(_: Length) -> Length { _ }\nlet _a = size(2mm)",
         "enum Rim { Round(radius: Length) }\nfn size(rim: Rim) -> Length { match rim { .Round(_) => _ } }\nlet _a = size(.Round(2mm))",
     ] {
-        let source = Source::new("example.bcad", around(lines));
+        let source = Source::new("example.fcad", around(lines));
         let outcome = run_with(&source, &[]);
         let found = errors(&outcome);
         assert_eq!(found.len(), 1, "{lines}: {found:?}");
@@ -1301,7 +1301,7 @@ fn a_value_that_is_thrown_away_cannot_be_read() {
     }
     // also at the outermost level, and beside a mistake that breaks a piece of the text
     let broken = "//! Example\n\nlet _ = 3\nlet twice = _ * 2\nlet wide = = 2\n";
-    let source = Source::new("example.bcad", broken);
+    let source = Source::new("example.fcad", broken);
     let found = run_with(&source, &[]);
     assert!(
         errors(&found)
@@ -1320,7 +1320,7 @@ fn what_other_lines_read_needs_a_name() {
         "struct Rim { _: Length }",
         "enum Rim { Round(_: Length) }",
     ] {
-        let source = Source::new("example.bcad", around(lines));
+        let source = Source::new("example.fcad", around(lines));
         let outcome = run_with(&source, &[]);
         let found = errors(&outcome);
         assert_eq!(found.len(), 1, "{lines}: {found:?}");
@@ -1333,7 +1333,7 @@ fn what_other_lines_read_needs_a_name() {
 #[test]
 fn a_name_that_begins_with_a_line_may_be_read_or_not() {
     let lines = "let _made = 3\nlet _left = 4\nlet (_, _b) = (1, 2)\ndbg(_made)\ndbg(for _n in 0..2 { _n + _b })\ndbg(match Some(5) { Some(_n) => _n, None => 0 })";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     assert_eq!(outcome.checked.problems, [], "{lines}");
     let printed: Vec<&str> = outcome.log.iter().map(|(_, text)| &**text).collect();
@@ -1454,7 +1454,7 @@ let post = cylinder(radius: 2mm, height: 20mm, at: (0mm, 0mm, -1mm))?";
     );
     let warned = |lines: &str| {
         let source = Source::new(
-            "example.bcad",
+            "example.fcad",
             around(&format!(
                 "{plate}\n{lines}\ndbg((plate.volume(), post.volume()))"
             )),
@@ -1520,7 +1520,7 @@ fn a_part_is_no_design_yet() {
         ),
     ] {
         let source = Source::new(
-            "example.bcad",
+            "example.fcad",
             format!(
                 "fn build() -> Result<Design> {{
     let solid = box(width: 4mm, depth: 4mm, height: 8mm, center: (0mm, 0mm, 4mm))?

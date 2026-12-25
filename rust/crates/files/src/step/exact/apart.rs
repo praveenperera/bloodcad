@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     EdgeNumber, Tolerance, TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface, V3, v3,
 };
 

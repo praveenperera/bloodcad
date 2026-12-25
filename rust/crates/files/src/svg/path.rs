@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, Chain, ChainPen, ShapeError, V2,
     trig::{atan2, sin_cos_degrees},
     v2,

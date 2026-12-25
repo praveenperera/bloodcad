@@ -3,7 +3,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Budget, Direction, Drawing, Limit, ORIGIN, Plane, RoundOptions,
     ShapeError, ShapeErrorKind, SlideError, Solid, Tolerance, block, check_budget, cylinder,
     extrude, in_parallel, v3,

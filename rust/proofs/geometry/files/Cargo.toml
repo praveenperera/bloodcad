@@ -2,17 +2,17 @@
 [workspace]
 
 [package]
-name = "bloodcad-proofs-files"
+name = "feruscad-proofs-files"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "Whether something that BloodCAD has verified is still true in the file that gets printed"
+description = "Whether something that FerusCAD has verified is still true in the file that gets printed"
 
 [dependencies]
-bloodcad = { path = "../../../crates/bloodcad" }
-bloodcad-check = { path = "../../../crates/check" }
-bloodcad-kernel = { path = "../../../crates/kernel" }
+feruscad = { path = "../../../crates/feruscad" }
+feruscad-check = { path = "../../../crates/check" }
+feruscad-kernel = { path = "../../../crates/kernel" }
 tempfile = "3"
 
 [lints.rust]

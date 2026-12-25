@@ -1,6 +1,6 @@
 //! Boxes that are turned, and how far they are apart along the directions that can tell
 
-use bloodcad_kernel::{Affine, V3, v3};
+use feruscad_kernel::{Affine, V3, v3};
 
 /// A box of `size` from the origin of its own frame, somewhere in space
 #[derive(Clone, Copy, Debug)]

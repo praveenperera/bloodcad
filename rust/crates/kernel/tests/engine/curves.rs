@@ -1,6 +1,6 @@
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, LN_10, PI};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, CornerJoin, Curve, CurveKind, Drawing, Loop, Path, ShapeErrorKind, Shared, V2,
     trig::{log10, pow},
     v2,

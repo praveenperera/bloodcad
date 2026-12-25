@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Affine, BoxPosition, ChamferSize, Direction, FaceName, FaceReach, JointError, LapError,
     LapGaps, LapPieces, LapSpec, Loop, ORIGIN, Plane, PlaneName, Profile, RingOptions,
     RoundOptions, Solid, Surface, Tolerance, V2, V3, block, cylinder, extrude, sphere, v2, v3,

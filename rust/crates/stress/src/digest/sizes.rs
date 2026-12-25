@@ -1,6 +1,6 @@
 //! What a solid weighs in at, and the outlines of its faces
 
-use bloodcad_kernel::{Direction, Loop, SkinErrorKind, Solid, V2};
+use feruscad_kernel::{Direction, Loop, SkinErrorKind, Solid, V2};
 
 use super::Hash;
 use super::parts::error;

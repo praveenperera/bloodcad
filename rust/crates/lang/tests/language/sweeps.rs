@@ -1,6 +1,6 @@
 //! Drawings along paths, lofts, pipes, springs, threads and solids around others
 
-use bloodcad_lang::source::Source;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -13,7 +13,7 @@ fn values_of(lines: &str) -> Vec<String> {
 /// The only fault of a model with these lines
 fn fault_of(lines: &str) -> String {
     let text = around(lines);
-    let source = Source::new("example.bcad", text.as_str());
+    let source = Source::new("example.fcad", text.as_str());
     let outcome = run_with(&source, &[]);
     let told = errors(&outcome);
     let [fault] = &told[..] else {

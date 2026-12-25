@@ -6,18 +6,18 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/praveenperera/bloodcad"
+repository = "https://github.com/praveenperera/feruscad"
 publish = false
 
 [workspace.dependencies]
-bloodcad = { path = "crates/bloodcad" }
-bloodcad-check = { path = "crates/check" }
-bloodcad-files = { path = "crates/files" }
-bloodcad-kernel = { path = "crates/kernel" }
-bloodcad-lang = { path = "crates/lang" }
-bloodcad-trig = { path = "crates/trig" }
-bloodcad-units = { path = "crates/units" }
-bloodcad-view = { path = "crates/view" }
+feruscad = { path = "crates/feruscad" }
+feruscad-check = { path = "crates/check" }
+feruscad-files = { path = "crates/files" }
+feruscad-kernel = { path = "crates/kernel" }
+feruscad-lang = { path = "crates/lang" }
+feruscad-trig = { path = "crates/trig" }
+feruscad-units = { path = "crates/units" }
+feruscad-view = { path = "crates/view" }
 clap = { version = "4.6", features = ["derive"] }
 # on Linux it reads a long list by default, which takes too long for a look every few milliseconds
 memory-stats = { version = "1.2", features = ["always_use_statm"] }
@@ -46,6 +46,6 @@ opt-level = 1
 # its bindings make many small functions for the compiler, and several people compile them at once. Without optimization
 # and with line tables only that takes a quarter of the time and 2.1 GB instead of 3.7. Its own tests take three times as
 # long then, but a whole round of compiling and testing is still shorter. The kernel stays optimized
-[profile.dev.package.bloodcad-lang]
+[profile.dev.package.feruscad-lang]
 opt-level = 0
 debug = "line-tables-only"

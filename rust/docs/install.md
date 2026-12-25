@@ -1,4 +1,4 @@
-# Install BloodCAD
+# Install FerusCAD
 
 The programs run without anything else to install, and without a network. They are in one folder of yours, together with their licences,
 and nothing outside of it changes.
@@ -15,10 +15,10 @@ yourself, which is also the way for any other system.
 ## Linux and macOS
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/rust/release/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/praveenperera/feruscad/master/rust/release/install.sh | sh
 ```
 
-This takes the newest release into `~/.bloodcad`. The [script](../release/install.sh) is short, so read it first if you like. It finds your
+This takes the newest release into `~/.feruscad`. The [script](../release/install.sh) is short, so read it first if you like. It finds your
 system, downloads one archive, compares its checksum, and tries the program before it puts anything in place. If one of these fails it says
 why, and an earlier version stays as it was. It never asks for the password of an administrator, and refuses to run with `sudo`.
 
@@ -27,7 +27,7 @@ At the end it prints the line that makes your shell find the programs by their n
 Another version or folder goes at the end of the command:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/rust/release/install.sh | sh -s -- --version 0.1.0 --to ~/tools/cad
+curl -fsSL https://raw.githubusercontent.com/praveenperera/feruscad/master/rust/release/install.sh | sh -s -- --version 0.1.0 --to ~/tools/cad
 ```
 
 The folder has to be new or empty, or have an earlier version in it.
@@ -38,8 +38,8 @@ Paste this into PowerShell. It does the same by hand:
 
 ```powershell
 & {
-    $program = "bloodcad"
-    $repository = "https://github.com/praveenperera/bloodcad"
+    $program = "feruscad"
+    $repository = "https://github.com/praveenperera/feruscad"
     $folder = "$HOME\.$program"
 
     # the first thing that fails ends it
@@ -74,7 +74,7 @@ Paste this into PowerShell. It does the same by hand:
 To call the programs by their names, add the folder to the search path of your account, and open a new window:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", "$HOME\.bloodcad;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+[Environment]::SetEnvironmentVariable("Path", "$HOME\.feruscad;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
 ```
 
 ## Try it
@@ -82,16 +82,16 @@ To call the programs by their names, add the folder to the search path of your a
 A box with a lid is a good first model. This gets it, checks it, and writes files for a slicer:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/praveenperera/bloodcad/master/rust/models/starter.bcad
-bloodcad check starter.bcad width=80mm
-bloodcad export starter.bcad width=80mm --out box
+curl -fsSLO https://raw.githubusercontent.com/praveenperera/feruscad/master/rust/models/starter.fcad
+feruscad check starter.fcad width=80mm
+feruscad export starter.fcad width=80mm --out box
 ```
 
 Look at `box/pictures/overview.png`, and then open `box/starter.3mf` in OrcaSlicer. [language.md](language.md) goes on from there.
 
 ## Without the script
 
-Each [release](https://github.com/praveenperera/bloodcad/releases) has an archive for each system, and `SHA256SUMS` with their checksums. Put
+Each [release](https://github.com/praveenperera/feruscad/releases) has an archive for each system, and `SHA256SUMS` with their checksums. Put
 both into one folder and compare them, on Linux with `sha256sum --check --ignore-missing SHA256SUMS`, and on macOS with
 `shasum -a 256 --check --ignore-missing SHA256SUMS`. Then unpack the archive wherever you want it.
 
@@ -106,5 +106,5 @@ A checksum that agrees tells that nothing broke on the way. It comes from the sa
 Run the installer again for the newest release. The files that you put into the folder yourself stay there. To remove it all, delete the folder,
 and the line in the start file of your shell.
 
-On Windows an export also leaves an empty file in the temporary folder, whose name begins with `bloodcad-` and ends with `.lock`. You can delete it
+On Windows an export also leaves an empty file in the temporary folder, whose name begins with `feruscad-` and ends with `.lock`. You can delete it
 while no export runs.

@@ -2,7 +2,7 @@
 
 use std::slice::from_ref;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Excess, Id, Mesh, ORIGIN, ShapeErrorKind, Side, Solid, Table, V3, block,
     closest_on_triangle, find_fold, v3,
 };

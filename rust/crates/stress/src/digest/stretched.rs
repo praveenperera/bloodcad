@@ -1,6 +1,6 @@
 //! Texts for parts that were stretched
 
-use bloodcad_kernel::{Solid, StretchError, StretchErrorKind};
+use feruscad_kernel::{Solid, StretchError, StretchErrorKind};
 
 use super::digest_of;
 use crate::stretched::{StretchAnswers, Stretched, stretch_answers};

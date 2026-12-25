@@ -1,15 +1,15 @@
-//! `bloodcad-compare`, which compares exports with each other and with frozen results of the reference
+//! `feruscad-compare`, which compares exports with each other and with frozen results of the reference
 
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bloodcad_check::Limits;
-use bloodcad_compare::{
+use clap::{Args, Parser, Subcommand};
+use feruscad_check::Limits;
+use feruscad_compare::{
     Asked, AskedOfCases, CaseAnswers, Comparison, Frozen, FrozenError, Limit, MakeError, Maker,
     PictureProblem, Precision, Problem, Sameness, Set, Verdict, against, compare, compare_pictures,
 };
-use clap::{Args, Parser, Subcommand};
 use mimalloc::MiMalloc;
 use serde::Serialize;
 
@@ -21,7 +21,7 @@ static ALLOCATOR: MiMalloc = MiMalloc;
 /// Every limit has to be given, and `any` measures without a verdict. The exit status is 0 when all that was judged holds,
 /// 1 when something does not or could not be decided, and 2 when nothing was compared
 #[derive(Parser)]
-#[command(name = "bloodcad-compare", version)]
+#[command(name = "feruscad-compare", version)]
 struct Arguments {
     #[command(subcommand)]
     what: What,
@@ -235,7 +235,7 @@ fn run(what: What) -> Result<Verdict, Failure> {
         } => {
             let all: Comparison = compare(&first, &second, &asked.into(), &Limits::USUAL)?;
             let verdict = all.verdict();
-            tell("bloodcad-comparison", verdict, &all, json)
+            tell("feruscad-comparison", verdict, &all, json)
         }
         What::Frozen {
             set,
@@ -269,7 +269,7 @@ fn run(what: What) -> Result<Verdict, Failure> {
                 &asked,
                 &Limits::USUAL,
             )?;
-            tell("bloodcad-frozen-comparison", all.verdict(), &all, json)
+            tell("feruscad-frozen-comparison", all.verdict(), &all, json)
         }
         What::Pictures {
             first,
@@ -278,7 +278,7 @@ fn run(what: What) -> Result<Verdict, Failure> {
             json,
         } => {
             let all = compare_pictures(&first, &second, pixels)?;
-            tell("bloodcad-picture-comparison", all.verdict(), &all, json)
+            tell("feruscad-picture-comparison", all.verdict(), &all, json)
         }
         What::Make {
             blood,
@@ -322,7 +322,7 @@ fn make(
             )?;
             fails += 1;
         }
-        let same = |c: &&bloodcad_compare::Case| old.cases.contains(c);
+        let same = |c: &&feruscad_compare::Case| old.cases.contains(c);
         let lost = old
             .cases
             .iter()

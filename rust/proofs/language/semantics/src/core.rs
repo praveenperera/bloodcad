@@ -92,7 +92,7 @@ pub fn programs(seeds: Seeds, model: Model) -> Result<String> {
 /// Runs fresh programs on the real checker and the real machine. Returns how many come out in another way than in the model
 pub fn agree(seeds: Seeds, model: Model) -> Result<usize> {
     let folder = tempfile::tempdir()?;
-    let file = folder.path().join("programs.bcad");
+    let file = folder.path().join("programs.fcad");
     fs::write(&file, programs(seeds, model)?)?;
     cases::run_files(&[file], None, false, 1)
 }

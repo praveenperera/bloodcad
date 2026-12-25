@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     DetailErrorKind::{
         self, AreasMeet, BadDepth, Blocked, OffFace, OverlapsItself, Skin as OnSkin, TooDeep,
     },
@@ -14,13 +14,13 @@ use crate::support::{assert_near, stood};
 const PLAIN: Tolerance = Tolerance::STANDARD;
 
 #[track_caller]
-fn assert_raises(s: &Solid, area: Profile, on: &bloodcad_kernel::Skin, height: f64) {
+fn assert_raises(s: &Solid, area: Profile, on: &feruscad_kernel::Skin, height: f64) {
     let made = s.raised(&[area], on, height, PLAIN).unwrap();
     assert!(made.volume() > s.volume());
 }
 
 #[track_caller]
-fn assert_engraves(s: &Solid, area: Profile, on: &bloodcad_kernel::Skin, depth: f64) {
+fn assert_engraves(s: &Solid, area: Profile, on: &feruscad_kernel::Skin, depth: f64) {
     let made = s.engraved(&[area], on, depth, PLAIN).unwrap();
     assert!(made.volume() < s.volume());
 }
@@ -224,6 +224,6 @@ fn a_reason_from_the_skin_or_the_shape_keeps_its_place() {
     assert_eq!(e.kind, DetailErrorKind::CannotClose);
     let on = standing(&part, v3(10.0, 0.0, 10.0));
     let e = part.raised(&[], &on, 0.5, PLAIN).unwrap_err();
-    let nothing = bloodcad_kernel::ShapeErrorKind::Nothing;
+    let nothing = feruscad_kernel::ShapeErrorKind::Nothing;
     assert_eq!(e.kind, DetailErrorKind::Shape(nothing));
 }

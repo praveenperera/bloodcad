@@ -1,21 +1,21 @@
-# bloodcad-check
+# feruscad-check
 
 Judges finished files: STL in either form and 3MF. It shares no code with the geometry engine, so a mistake there cannot hide
 itself here.
 
 ```sh
-cargo build --release -p bloodcad-check
-bloodcad-check part.stl                      # closed, without crossings, folds and walls of no thickness
-bloodcad-check first.stl second.stl 0.05     # are both surfaces within 0.05 mm of each other
-bloodcad-check over first.stl second.stl     # the same, after a turn and a move that lay one over the other
-bloodcad-check parts folder                  # the parts of a kit, and whether they overlap
-bloodcad-check facts part.stl facts.txt      # does a part have what a list of facts says
+cargo build --release -p feruscad-check
+feruscad-check part.stl                      # closed, without crossings, folds and walls of no thickness
+feruscad-check first.stl second.stl 0.05     # are both surfaces within 0.05 mm of each other
+feruscad-check over first.stl second.stl     # the same, after a turn and a move that lay one over the other
+feruscad-check parts folder                  # the parts of a kit, and whether they overlap
+feruscad-check facts part.stl facts.txt      # does a part have what a list of facts says
 ```
 
 The exit status is 0 when all is well, 1 when something is wrong or could not be told, and 2 for a wrong command line or when
 no fact was measured. A reader that leaves early, such as `head`, does not change it.
 
-[docs/facts.md](../../../docs/facts.md) describes the lines of a list, and `bloodcad-check facts --kinds` prints them all.
+[docs/facts.md](../../../docs/facts.md) describes the lines of a list, and `feruscad-check facts --kinds` prints them all.
 [PORTED.md](PORTED.md) says where this judge and the one written in Blood differ.
 
 ## What `free` and `stopped` promise

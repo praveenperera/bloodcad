@@ -1,7 +1,7 @@
 //! Random outlines for lofts, with guides, tips and directions
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Direction, FreeSurface, FreeformError, GuidedLoftOptions, LoftEnd, Loop, Path, Plane,
     RectanglePosition, ShapeError, TurnOptions, V3, Wire, v2, v3,
 };

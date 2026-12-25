@@ -3,8 +3,8 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use bloodcad::{Budget, InputValue};
-use bloodcad_units::{Dimension, ParseError, Quantity};
+use feruscad::{Budget, InputValue};
+use feruscad_units::{Dimension, ParseError, Quantity};
 
 use super::{Checker, Faults, Told, usual_unit};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};

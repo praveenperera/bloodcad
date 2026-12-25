@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Display, Formatter, Write as _};
 
-use bloodcad_kernel::V3;
+use feruscad_kernel::V3;
 
 /// Decimals of a coordinate in mm. With 9, Open CASCADE calls a hollow broken that is 0.000008 mm
 /// wide and lies askew, as the rounding tilts its faces

@@ -1,6 +1,6 @@
 //! A plate that shows the gaps and allowances of a printer
 
-use bloodcad::{
+use feruscad::{
     Design, Direction, Length, Loop, Part, Plane, Point3, Printer, Result, Solid, edges, mm,
 };
 

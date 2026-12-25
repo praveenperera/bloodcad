@@ -1,4 +1,4 @@
-use bloodcad_kernel::Excess;
+use feruscad_kernel::Excess;
 
 use crate::*;
 

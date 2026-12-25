@@ -1,6 +1,6 @@
 //! What a refusal says: where, why, and which size works instead
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, ChamferSize, ChosenFaces, CornerCut, EdgeError, EdgeTrouble, FaceReach, FilletStop,
     LargestEdge, NoEdgeRoom, Path, Profile, Solid, V3, revolve, v2, v3,
 };
@@ -20,7 +20,7 @@ fn no_room(made: Result<Solid, EdgeError>) -> NoEdgeRoom {
 }
 
 /// A closed outline, with the radius of the round in each corner
-fn outline(corners: &[(f64, f64, f64)]) -> bloodcad_kernel::Loop {
+fn outline(corners: &[(f64, f64, f64)]) -> feruscad_kernel::Loop {
     let mut path = Path::start(v2(corners[0].0, corners[0].1)).unwrap();
     let after = corners.iter().cycle().skip(1);
     for (i, &(x, y, _)) in after.take(corners.len()).enumerate() {
@@ -269,7 +269,7 @@ fn a_steep_chamfer_that_runs_over_the_next_face_names_a_flatter_size() {
     );
     assert!(room.to_string().ends_with("far less than you asked for"));
     let less = cut(small).unwrap();
-    let steep = bloodcad_kernel::trig::tan(89.5_f64.to_radians());
+    let steep = feruscad_kernel::trig::tan(89.5_f64.to_radians());
     let gone = 0.5 * 0.05 * 0.05 * steep * 20.0;
     assert_near(block.volume() - less.volume(), gone, 1e-6);
     // also a size far larger than any part gets one

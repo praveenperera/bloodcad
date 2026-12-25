@@ -1,6 +1,6 @@
 //! The largest round that fits on edges, and what limits it
 
-use bloodcad_kernel::{EdgeError, FilletRoom, LargestEdge, NoEdgeRoom, Solid, V3, v3};
+use feruscad_kernel::{EdgeError, FilletRoom, LargestEdge, NoEdgeRoom, Solid, V3, v3};
 
 use super::support::{STANDARD, assert_near, assert_no_room, cornered, round, sound, stood};
 use super::walls::sharp_prism;

@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
-use bloodcad_lang::Limits;
-use bloodcad_lang::source::Source;
 use color_eyre::eyre::Result;
+use feruscad_lang::Limits;
+use feruscad_lang::source::Source;
 
 use crate::cases::{outcome, told};
 use crate::random::Random;
@@ -66,7 +66,7 @@ fn model(ty: &str, low: &str, high: &str, value: &str, usual: &str) -> String {
 
 /// Whether a value reaches a model, whether it is in the range there, and whether it is the one of the text
 fn arrived(text: String, given: Option<&str>) -> (Vec<String>, Vec<String>) {
-    let source = Source::new("range.bcad", text);
+    let source = Source::new("range.fcad", text);
     let sizes: Vec<(String, String)> = given
         .iter()
         .map(|own| ("size".into(), (*own).into()))

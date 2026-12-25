@@ -1,6 +1,6 @@
 //! A block with fins that slides over a long floor with walls and posts
 
-use bloodcad_kernel::{Affine, MotionError, Play, play_of, v3};
+use feruscad_kernel::{Affine, MotionError, Play, play_of, v3};
 
 use super::{Bar, Holds, Stop, judge_play, play_text, slide, way, whole};
 use crate::dice::Dice;

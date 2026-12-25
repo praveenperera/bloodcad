@@ -37,7 +37,7 @@ triangles that are equally far apart, and the two engines take different ones, w
 18 chains and 144 loops are refused with `Conflict` though a place exists, in both engines alike. The search starts from where the parts
 are and can end in a dip that is no solution. The refusal says that no place was found, and not that there is none.
 
-Models use these through `bloodcad`: `Assembly`, `Seat`, `Mate` and `Mated`. [docs/mechanisms.md](docs/mechanisms.md) shows them.
+Models use these through `feruscad`: `Assembly`, `Seat`, `Mate` and `Mated`. [docs/mechanisms.md](docs/mechanisms.md) shows them.
 
 ### Changed on purpose
 
@@ -103,10 +103,10 @@ Racks, bevels, worms and step drives are only judged at a number of places on th
   Here the refusal names the shift that fits. A ring with too much shift only has more play, and still gets the warning
 - **A set that prints in place keeps its gap at the corners too.** Blood takes the play of the flanks for the gap of the set. In about
   one of 40 sets a corner came closer than that. The set now gets more play or deeper spaces until all of it keeps the gap
-- **Undercut and thin rims.** The kernel makes them as Blood does. `bloodcad` refuses a gear that is undercut, unless the model allows
+- **Undercut and thin rims.** The kernel makes them as Blood does. `feruscad` refuses a gear that is undercut, unless the model allows
   it, and a rim below 0.8 mm
 
-New for models in `bloodcad`: `Gear` (`external`, `ring`, `mate`, `ring_around`, `mesh`, `rack`), `GearOptions`, `BevelOptions`,
+New for models in `feruscad`: `Gear` (`external`, `ring`, `mate`, `ring_around`, `mesh`, `rack`), `GearOptions`, `BevelOptions`,
 `WormOptions`, `PlanetaryOptions`, `PlanetarySetOptions` and `StepDriveOptions`.
 
 ## Motion
@@ -153,7 +153,7 @@ Places can differ among the same results. Where parts meet along a whole edge, a
 core finds another one first.
 
 `stress mechanisms` judges the results of this engine. The boxes of the first four have exact answers from their sides alone, with parts
-of 0.02 to 1 mm on ways of up to 1,000 mm. Knobs are round parts in snug holes between thin posts, judged by `bloodcad-check`:
+of 0.02 to 1 mm on ways of up to 1,000 mm. Knobs are round parts in snug holes between thin posts, judged by `feruscad-check`:
 
 | Family | Judged | Refused | Wrong here | Wrong of 1,000 before the cure |
 |---|---|---|---|---|
@@ -171,6 +171,6 @@ of 0.02 to 1 mm on ways of up to 1,000 mm. Knobs are round parts in snug holes b
 - A path is compared with its function at three places of each piece, so a jump that comes back between them stays unseen
 - A search that takes too many steps answers `Unproven` with the place that it got to
 
-New for models in `bloodcad`: `Motion` (`with_moving`, `with_still`, `with_path`, `with_assembly`, `with_touching`, `with_joined`, `check`,
+New for models in `feruscad`: `Motion` (`with_moving`, `with_still`, `with_path`, `with_assembly`, `with_touching`, `with_joined`, `check`,
 `closest`, `collisions`, `check_rest`), `Follow::around`, `Pushed`, `Solid::play_along`, `Solid::play_around`, `motion` of `GearDrive`, `StepDrive` and
 `PlanetaryGears`, and `PlanetarySet::check`.

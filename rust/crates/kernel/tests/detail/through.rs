@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     DetailErrorKind::{self, Blocked, OffFace, OverlapsItself, TooDeep},
     Direction, Profile, RingOptions, Skin, Solid, Tolerance, V3, torus,
     trig::cos,

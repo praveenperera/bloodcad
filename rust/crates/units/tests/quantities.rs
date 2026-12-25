@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use bloodcad_units::{
+use feruscad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Mismatch, ParseError,
     Positive, Pressure, Quantity, QuantityError, TooManyPowers, Torque, Typed, UNITS, Unit, Volume,
     scan_number,

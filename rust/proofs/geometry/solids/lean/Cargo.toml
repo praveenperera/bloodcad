@@ -2,7 +2,7 @@
 [workspace]
 
 [package]
-name = "bloodcad-proofs-solids"
+name = "feruscad-proofs-solids"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"

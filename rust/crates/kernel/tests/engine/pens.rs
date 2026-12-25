@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Arrival, Curve, EllipseOptions, Loop, Path, ShapeErrorKind, SmoothOptions, V2, trig::tan, v2,
 };
 

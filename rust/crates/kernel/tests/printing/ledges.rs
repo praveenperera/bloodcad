@@ -1,6 +1,6 @@
 //! Which overhangs print without help
 
-use bloodcad_kernel::{Affine, SMALL_OVERHANG, Solid, v3};
+use feruscad_kernel::{Affine, SMALL_OVERHANG, Solid, v3};
 
 use super::super::*;
 

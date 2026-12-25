@@ -4,9 +4,9 @@ Most drawings start with sizes that you know. This page is for the others: point
 part, and points from a scanner.
 
 ```rust
-use bloodcad::{Loop, Plane, Point2, Point3, Sketch, SketchRule, Solid, mm};
+use feruscad::{Loop, Plane, Point2, Point3, Sketch, SketchRule, Solid, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // a triangle by its three sides. The points only have to start near their places
     let at = |x, y| Point2::new(mm(x), mm(y));
     let mut sketch = Sketch::new();

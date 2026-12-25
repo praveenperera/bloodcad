@@ -1,6 +1,6 @@
 //! Walls that programs would take for nothing
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Limit, ORIGIN, REACH, ShapeErrorKind::OverBudget, Solid, Taper, V3, v3,
 };
 

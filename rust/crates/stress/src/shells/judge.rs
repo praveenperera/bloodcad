@@ -1,7 +1,7 @@
 //! Measures a wall from the outside: which places are material, and how far the new faces are from
 //! the old ones
 
-use bloodcad_kernel::{Bounds, Solid, V3, WallWay, v3};
+use feruscad_kernel::{Bounds, Solid, V3, WallWay, v3};
 
 use super::family::Shells;
 use super::tree::{Closest, Triangle, TriangleTree, double_area, faces_alike, foot_on, normal};

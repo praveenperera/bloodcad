@@ -1,11 +1,11 @@
 //! Heights from pictures
 
-use bloodcad_files::{
+use feruscad_files::{
     PictureChannel::{self, Blue, Brightness, Gray, Green, Red},
     PictureError::{self, NotGray, TooLarge, TooSmall, Transparent, Unreadable},
     read_height_picture,
 };
-use bloodcad_kernel::{Direction, HeightMap, TextureOptions, TextureSpan, Tolerance, V3, v3};
+use feruscad_kernel::{Direction, HeightMap, TextureOptions, TextureSpan, Tolerance, V3, v3};
 use png::{BitDepth, ColorType, Encoder};
 
 use super::support::plate;

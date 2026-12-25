@@ -5,7 +5,7 @@ pub(crate) mod layout;
 
 use std::sync::{Mutex, PoisonError};
 
-use bloodcad_kernel::{V3, in_parallel};
+use feruscad_kernel::{V3, in_parallel};
 
 use crate::camera::{Cut, View};
 use crate::error::SheetError;

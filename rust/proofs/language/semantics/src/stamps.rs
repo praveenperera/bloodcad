@@ -11,16 +11,16 @@ use crate::core::home;
 
 /// Functions with a model: the file of the model, the file of the function, and how it starts
 const MODELED: &[(&str, &str, &str)] = &[
-    ("Asked", "bloodcad/src/design.rs", "pub fn new("),
-    ("Asked", "bloodcad/src/verify.rs", "pub fn verify("),
-    ("Asked", "bloodcad/src/verify.rs", "fn report(&self, set"),
-    ("Asked", "bloodcad/src/verify.rs", "fn not_judged("),
-    ("Asked", "bloodcad/src/report.rs", "pub fn id("),
-    ("Asked", "bloodcad/src/report.rs", "pub fn open("),
-    ("Asked", "bloodcad/src/checks.rs", "pub(crate) fn judge("),
+    ("Asked", "feruscad/src/design.rs", "pub fn new("),
+    ("Asked", "feruscad/src/verify.rs", "pub fn verify("),
+    ("Asked", "feruscad/src/verify.rs", "fn report(&self, set"),
+    ("Asked", "feruscad/src/verify.rs", "fn not_judged("),
+    ("Asked", "feruscad/src/report.rs", "pub fn id("),
+    ("Asked", "feruscad/src/report.rs", "pub fn open("),
+    ("Asked", "feruscad/src/checks.rs", "pub(crate) fn judge("),
     (
         "Asked",
-        "bloodcad/src/checks/fits.rs",
+        "feruscad/src/checks/fits.rs",
         "pub(super) fn check<",
     ),
     ("Asked", "cli/src/model.rs", "fn main_build("),

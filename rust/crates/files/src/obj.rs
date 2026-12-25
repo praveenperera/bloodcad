@@ -5,7 +5,7 @@ use std::fmt::Write;
 use std::mem::take;
 use std::str::from_utf8;
 
-use bloodcad_kernel::{FileError, FileMesh, ShapeErrorKind, Solid, V3, triangles_of_face};
+use feruscad_kernel::{FileError, FileMesh, ShapeErrorKind, Solid, V3, triangles_of_face};
 
 use crate::error::{ImportError, ImportErrorKind};
 use crate::mesh::{MOST_TRIANGLES, MeshPart, mesh_of};
@@ -38,7 +38,7 @@ pub fn write_obj(parts: &[(PartName, Solid)]) -> Result<String, FileError> {
     if parts.is_empty() {
         return Err(FileError::Empty);
     }
-    let mut out = String::from("# BloodCAD, millimeters\n");
+    let mut out = String::from("# FerusCAD, millimeters\n");
     // points and normals are numbered from 1 through the whole file
     let (mut first_point, mut first_normal) = (1, 1);
     for (name, solid) in parts {

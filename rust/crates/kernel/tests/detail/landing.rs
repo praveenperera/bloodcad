@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, DetailError,
     DetailErrorKind::{self, OffFace, StartsInside},
     Drawing, InlayLip, Loop, MOST_STRETCH, Plane, PlaneName, Profile, RectanglePosition, Solid,

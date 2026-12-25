@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_check::Report;
+use feruscad_check::Report;
 
 use crate::shapes::{P, Shape, all, block, cavity, mesh, moved};
 

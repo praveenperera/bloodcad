@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Bounds, CellLimit, FieldErrorKind, Grid, Implicit, Mesh, ORIGIN, RingOptions,
     RoundOptions, Sampling, ShapeErrorKind, Solid, V3, cylinder, sphere, v3, voxel_cut,
     voxel_intersect, voxel_union,

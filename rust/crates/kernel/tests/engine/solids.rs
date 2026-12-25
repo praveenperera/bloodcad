@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, ORIGIN, RingOptions, ShapeErrorKind, Tolerance, block, extrude, sphere,
     v2, v3,
 };

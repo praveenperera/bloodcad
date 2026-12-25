@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bloodcad_kernel::{PointId, Side, Table, V3};
+use feruscad_kernel::{PointId, Side, Table, V3};
 
 use super::groups::{Group, Groups};
 use super::mesh::FlatMesh;

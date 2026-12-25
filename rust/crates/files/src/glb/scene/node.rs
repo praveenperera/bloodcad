@@ -1,6 +1,6 @@
 //! Places in a scene
 
-use bloodcad_kernel::{Affine, ORIGIN, v3};
+use feruscad_kernel::{Affine, ORIGIN, v3};
 use serde::Deserialize;
 
 use super::super::json::{Anything, Object, Whole, or_missing};

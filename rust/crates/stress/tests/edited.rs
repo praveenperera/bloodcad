@@ -1,6 +1,6 @@
 //! Random edits of features, against the part that has the new size from the start and by points
 
-use bloodcad_stress::edited::{Edited, EditedVerdict, edited_judge};
+use feruscad_stress::edited::{Edited, EditedVerdict, edited_judge};
 
 /// Judges the first seeds of a family, of which this many at least have to come out
 #[track_caller]

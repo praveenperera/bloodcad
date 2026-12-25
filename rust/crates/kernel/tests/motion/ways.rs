@@ -1,6 +1,6 @@
 //! Whole ways of parts that touch, past things that are thinner than any step
 
-use bloodcad_kernel::play_of;
+use feruscad_kernel::play_of;
 
 use super::super::*;
 

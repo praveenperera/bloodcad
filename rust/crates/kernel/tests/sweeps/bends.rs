@@ -2,8 +2,8 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI};
 
-use bloodcad_kernel::trig::{cos, sin, tan};
-use bloodcad_kernel::{ORIGIN, SweepError, SweepOptions, V3, Wire, sweep, v3};
+use feruscad_kernel::trig::{cos, sin, tan};
+use feruscad_kernel::{ORIGIN, SweepError, SweepOptions, V3, Wire, sweep, v3};
 
 use super::support::{assert_near, circle, filled, refused, sound};
 

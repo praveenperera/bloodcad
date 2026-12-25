@@ -1,7 +1,7 @@
 //! Details on round walls take up what integrals over the exact surface say
 
-use bloodcad_kernel::{DetailErrorKind, V3, v2};
-use bloodcad_stress::skins::{Host, SkinCase, SkinRun, SkinVerdict, SkinWork};
+use feruscad_kernel::{DetailErrorKind, V3, v2};
+use feruscad_stress::skins::{Host, SkinCase, SkinRun, SkinVerdict, SkinWork};
 
 /// Judges cases of one kind, and tells how many gave a solid
 #[track_caller]

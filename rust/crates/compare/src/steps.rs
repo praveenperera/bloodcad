@@ -69,7 +69,7 @@ fn solids(a: &Solid, b: &Solid, asked: &Asked) -> Vec<Finding> {
         (None, None) => Finding::told(What::Bounds, Value::Missing, Value::Missing),
         (one, other) => {
             let value = |b: Option<_>| {
-                b.map_or(Value::Missing, |b: bloodcad_check::Bounds| {
+                b.map_or(Value::Missing, |b: feruscad_check::Bounds| {
                     Value::Box([b.low, b.high])
                 })
             };

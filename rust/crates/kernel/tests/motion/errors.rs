@@ -1,5 +1,5 @@
-use bloodcad_kernel::{Affine, Direction, screw_moves, v3};
-use bloodcad_kernel::{Motion, MotionError, PartMove, PartPath, PlacementError, placement_at};
+use feruscad_kernel::{Affine, Direction, screw_moves, v3};
+use feruscad_kernel::{Motion, MotionError, PartMove, PartPath, PlacementError, placement_at};
 
 use super::super::*;
 

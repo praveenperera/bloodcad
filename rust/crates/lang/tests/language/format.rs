@@ -1,10 +1,10 @@
 //! The usual look of a model
 
-use bloodcad_lang::format;
-use bloodcad_lang::source::Source;
+use feruscad_lang::format;
+use feruscad_lang::source::Source;
 
 fn formatted(text: &str) -> String {
-    format(&Source::new("example.bcad", text)).expect("the text can be read")
+    format(&Source::new("example.fcad", text)).expect("the text can be read")
 }
 
 const UGLY: &str = "//!about
@@ -75,7 +75,7 @@ fn the_models_have_the_usual_look() {
         "sensorbox",
         "vase",
     ] {
-        let path = format!("{}/../../models/{name}.bcad", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../models/{name}.fcad", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(path).expect("the model is there");
         assert_eq!(formatted(&text), text, "{name}");
     }
@@ -84,7 +84,7 @@ fn the_models_have_the_usual_look() {
 #[test]
 fn a_file_that_cannot_be_read_stays_as_it_is() {
     let problems =
-        format(&Source::new("example.bcad", "fn build( {}")).expect_err("the bracket is open");
+        format(&Source::new("example.fcad", "fn build( {}")).expect_err("the bracket is open");
     assert_eq!(problems[0].code_text(), "unexpected_token");
 }
 

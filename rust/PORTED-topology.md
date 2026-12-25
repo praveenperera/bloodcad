@@ -17,7 +17,7 @@ solids of nine families, whole, joined, cut and intersected.
 | `select_sketch` | `Profile::corners` | left out, see below |
 | `shapes*` | `shown.rs`, `shown/*.rs`, `order.rs` | better on purpose, see [surfaces of files](#surfaces-of-files) |
 
-Models use these through `bloodcad`: `faces()`, `edges()` and `corners()` describe, `Solid::find_*`, `named*` and `topology`
+Models use these through `feruscad`: `faces()`, `edges()` and `corners()` describe, `Solid::find_*`, `named*` and `topology`
 answer. [docs/faces.md](docs/faces.md) shows them.
 
 ### Changed on purpose
@@ -105,7 +105,7 @@ Six of them differ, all in the reason for a refusal, see "a face that bulges".
 | `region` | `region.rs` | written with the drawings |
 | `wall_reach`, `wall_error` | `shells/{reach,miss}.rs` | same, see [PORTED-curves.md](PORTED-curves.md) |
 
-Models use these through `bloodcad`: `Solid::{balance, main_box, nearest_to, unrolled_at}` and `Balance::together`.
+Models use these through `feruscad`: `Solid::{balance, main_box, nearest_to, unrolled_at}` and `Balance::together`.
 [docs/measuring.md](docs/measuring.md) shows them.
 
 ### Changed on purpose
@@ -141,10 +141,10 @@ Its family `bars` puts bars and keys at known depths into 45,000 holes, slots an
 | `feature_remove` | `features/remove.rs`, `features/remove/across.rs` | same |
 | `feature_roof` | `roof.rs`, `roof/shrink.rs` | same. `straight_skeleton` gives one list for each area of a drawing |
 | `halved`, `split_by`, `check_boolean` in `feature_join` | `section/halves.rs`, `boolean/doubt.rs` | same, see "pieces" |
-| `pattern` | `pattern.rs` | same. In `bloodcad`: `Row`, `Solid::{in_row, in_grid, in_circle, in_arc, with_mirror}`, shown in [docs/patterns.md](docs/patterns.md) |
+| `pattern` | `pattern.rs` | same. In `feruscad`: `Row`, `Solid::{in_row, in_grid, in_circle, in_arc, with_mirror}`, shown in [docs/patterns.md](docs/patterns.md) |
 | the new size in `feature` | `resize.rs` | same, see "pieces" |
 
-Models use these through `bloodcad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
+Models use these through `feruscad`: `Solid::{features, find_feature, find_features}`, `Topology::{nearest_feature, flats_on}` and
 `features()` for descriptions. [docs/features.md](docs/features.md) shows them.
 
 ### Changed on purpose
@@ -159,7 +159,7 @@ Models use these through `bloodcad`: `Solid::{features, find_feature, find_featu
   such face passes. Rust measures its height over that surface
 - **A search without a result has a near miss** with the size that it has, as for faces
 - **The features are a value of their own**, so one search of the solid answers more than one question
-- **Rows are called bores in `bloodcad`** and carry no numbers of features. A model points at a feature by what it is
+- **Rows are called bores in `feruscad`** and carry no numbers of features. A model points at a feature by what it is
 
 ### Known limits, the same in Blood
 

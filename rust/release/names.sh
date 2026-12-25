@@ -1,7 +1,7 @@
 # shellcheck shell=sh disable=SC2034 # the names of this project for the scripts beside this file, which read it
-product=BloodCAD
-program=bloodcad
-repository=https://github.com/praveenperera/bloodcad
+product=FerusCAD
+program=feruscad
+repository=https://github.com/praveenperera/feruscad
 # each program, and the package that makes it. The first one runs models, and the others judge, compare and draw files
 programs="$program $program-check $program-compare $program-view"
 packages="$program-cli $program-check $program-compare $program-view"

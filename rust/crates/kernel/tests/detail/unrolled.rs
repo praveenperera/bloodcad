@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, BoxPosition, CornerJoin, Direction, Drawing, END_FACE, FillRule, Loop,
     Profile, START_FACE, Surface, Tolerance, V2, V3, block, closest_on_triangle,
     trig::{atan2, cos, hypot, sin},
@@ -280,7 +280,7 @@ fn only_a_cone_bends_a_line_of_text() {
 
 /// The place of the first area that has the given fault
 #[track_caller]
-fn place_of(found: (bloodcad_kernel::DetailErrorKind, Option<V3>), kind: &str) -> V3 {
+fn place_of(found: (feruscad_kernel::DetailErrorKind, Option<V3>), kind: &str) -> V3 {
     assert_eq!(format!("{:?}", found.0), kind);
     found.1.expect("the fault has a place")
 }

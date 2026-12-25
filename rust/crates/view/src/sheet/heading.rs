@@ -2,7 +2,7 @@
 
 use std::mem;
 
-use bloodcad_kernel::Color;
+use feruscad_kernel::Color;
 
 use crate::camera::View;
 use crate::font::text_width;

@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition,
     DetailErrorKind::{self, BadDepth, OffFace, TooSteep},
     END_FACE, Loop, MOST_STRETCH, Plane, PlaneName, Profile, Solid, Surface, Tolerance, V3, block,
@@ -212,7 +212,7 @@ fn missing(s: &Solid, area: Profile, wanted: DetailErrorKind) -> V3 {
 
 #[test]
 fn a_projection_beside_the_part_or_over_a_hole_names_a_place_with_nothing_below_it() {
-    let bore = drill(1.0, v3(10.0, 10.0, -1.0), bloodcad_kernel::Direction::Z);
+    let bore = drill(1.0, v3(10.0, 10.0, -1.0), feruscad_kernel::Direction::Z);
     let plate = stood(20.0, 20.0, 2.0).cut(&bore).unwrap();
     // over the hole in the middle, and 2 mm over the right edge
     let hole = missing(&plate, bar_at(8.0, 6.0, (10.0, 10.0)), OffFace);

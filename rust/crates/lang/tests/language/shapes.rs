@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use crate::model::{around, errors, printed, run_with};
-use bloodcad::{Point3, Printer, Solid, mm, write_stl_text};
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, calls, run};
+use feruscad::{Point3, Printer, Solid, mm, write_stl_text};
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, calls, run};
 
 /// What stands behind the equals signs
 fn values_of(lines: &str) -> Vec<String> {
@@ -87,7 +87,7 @@ fn every_type_that_a_call_shows_has_a_name_in_a_model() {
             _ => name.clone(),
         };
         let source = Source::new(
-            "example.bcad",
+            "example.fcad",
             around(&format!("fn own(_given: {takes}) -> Int {{ 3 }}")),
         );
         let outcome = run_with(&source, &[]);
@@ -238,7 +238,7 @@ let all = for _i in 0..40 with all = ball { all.join(all)? }
 design(parts: [part(\"ball\", all.to_solid(cell: 1mm)?)?])
 }";
     let began = Instant::now();
-    let outcome = run_with(&Source::new("example.bcad", text), &[]);
+    let outcome = run_with(&Source::new("example.fcad", text), &[]);
     assert_eq!(errors(&outcome).len(), 1);
     let told = format!("{:?}", outcome.checked.problems);
     assert!(told.contains("more than 1000 shapes"), "{told}");
@@ -258,7 +258,7 @@ design(parts: [part(\"ball\", all.to_solid(cell: 0.35mm)?)?])
         ..Limits::default()
     };
     let outcome = run(&Job {
-        source: &Source::new("example.bcad", text),
+        source: &Source::new("example.fcad", text),
         sizes: &[],
         printer: Printer::unmeasured(),
         limits,
@@ -309,7 +309,7 @@ pub fn told_with(file: &[u8], lines: &str) -> Result<Vec<String>, String> {
     let text = around(&format!(
         "/// Of another program\ninput file: File = \"any\"\nfn all() -> Result<()> {{\n{lines}\n}}\nfn build() -> Result<Design> {{\nall()?\ndesign(parts: [part(\"any\", box(width: 9mm, depth: 9mm, height: 9mm, center: (0mm, 0mm, 0mm))?)?])\n}}"
     ));
-    let source = Source::new("example.bcad", text.as_str());
+    let source = Source::new("example.fcad", text.as_str());
     let outcome = run(&Job {
         source: &source,
         sizes: &[],
@@ -435,7 +435,7 @@ let _all = dbg(join_all(bodies)?.volume())";
 
 #[test]
 fn a_bought_part_gives_its_sizes_and_its_solid() {
-    let motor = include_bytes!("../../../bloodcad/tests/samples/motor.step");
+    let motor = include_bytes!("../../../feruscad/tests/samples/motor.step");
     let lines = "let bought = file.read_step()?
 let _names = dbg(for body in bought.bodies() { body.name() })
 let motor = bought.body(\"motor\")?

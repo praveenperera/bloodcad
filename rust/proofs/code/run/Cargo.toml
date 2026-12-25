@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-proofs"
+name = "feruscad-proofs"
 description = "Runs the proofs about the code, and plants faults that they have to find"
 version = "0.1.0"
 edition = "2024"

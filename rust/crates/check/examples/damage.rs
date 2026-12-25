@@ -1,12 +1,12 @@
 //! Writes damaged copies of an STL file, one for each kind of damage, to compare judges with each other
 //!
-//! `cargo run --release -p bloodcad-check --example damage FILE.stl FOLDER` writes `FOLDER/KIND.stl`
+//! `cargo run --release -p feruscad-check --example damage FILE.stl FOLDER` writes `FOLDER/KIND.stl`
 
 use std::error::Error;
 use std::fs::{create_dir_all, write};
 use std::path::Path;
 
-use bloodcad_check::{Limits, Point, read_file};
+use feruscad_check::{Limits, Point, read_file};
 
 type Faces = Vec<[Point; 3]>;
 

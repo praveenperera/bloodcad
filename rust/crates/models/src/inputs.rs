@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use bloodcad::{
+use feruscad::{
     Angle, Fault, FaultCode, Fit, Input, InputValue, Length, Quantity, Result, degrees, mm,
 };
 
@@ -169,7 +169,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use bloodcad::{FaultCode, InputValue};
+    use feruscad::{FaultCode, InputValue};
 
     use super::Inputs;
 

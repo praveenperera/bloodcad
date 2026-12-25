@@ -35,8 +35,8 @@ const RECIPES: Page = Page {
 
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
 const BY_HAND: [&str; 3] = [
-    "git clone https://github.com/praveenperera/bloodcad",
-    "cd bloodcad/rust",
+    "git clone https://github.com/praveenperera/feruscad",
+    "cd feruscad/rust",
     "cargo install --locked --path crates/cli",
 ];
 
@@ -121,7 +121,7 @@ impl Folder {
         );
         folder.write(
             "motor.step",
-            include_bytes!("../../bloodcad/tests/samples/motor.step"),
+            include_bytes!("../../feruscad/tests/samples/motor.step"),
         );
         folder
     }
@@ -136,13 +136,13 @@ impl Folder {
 
     /// The exit code of the command and what it prints
     fn run<'a>(&self, words: impl IntoIterator<Item = &'a str>) -> (i32, String) {
-        self.told(Command::new(env!("CARGO_BIN_EXE_bloodcad")).args(words))
+        self.told(Command::new(env!("CARGO_BIN_EXE_feruscad")).args(words))
     }
 
     /// The same for a line of a page, in a shell as somebody would type it
     fn typed(&self, line: &str) -> (i32, String) {
-        assert!(line.starts_with("bloodcad "), "{line} is not tested");
-        let command = Path::new(env!("CARGO_BIN_EXE_bloodcad"));
+        assert!(line.starts_with("feruscad "), "{line} is not tested");
+        let command = Path::new(env!("CARGO_BIN_EXE_feruscad"));
         let folder = command.parent().expect("its folder");
         let old = std::env::var_os("PATH").unwrap_or_default();
         let all = iter::once(folder.to_owned()).chain(std::env::split_paths(&old));
@@ -231,7 +231,7 @@ fn assert_programs(page: Page, count: usize) {
     let programs: Vec<(&str, &str)> = blocks
         .iter()
         .enumerate()
-        .filter(|(_, block)| block.kind == "bcad")
+        .filter(|(_, block)| block.kind == "fcad")
         .map(|(i, block)| {
             let answer = blocks[i + 1..].iter().find(|next| next.kind != "sh");
             let shown = answer.filter(|next| next.kind == "text");
@@ -240,9 +240,9 @@ fn assert_programs(page: Page, count: usize) {
         })
         .collect();
     assert_eq!(programs.len(), count, "{}", page.name);
-    if programs.iter().any(|(file, _)| *file == "drilled.bcad") {
-        folder.write("bracket.bcad", BRACKET.as_bytes());
-        let (exit, text) = folder.run(["export", "bracket.bcad", "--out", "given"]);
+    if programs.iter().any(|(file, _)| *file == "drilled.fcad") {
+        folder.write("bracket.fcad", BRACKET.as_bytes());
+        let (exit, text) = folder.run(["export", "bracket.fcad", "--out", "given"]);
         assert_eq!(exit, 0, "{text}");
         fs::copy(
             folder.path().join("given/parts/bracket.stl"),
@@ -295,7 +295,7 @@ fn assert_commands(page: Page) {
     assert_fine(asked);
 
     for code in page.code() {
-        if code.starts_with("bloodcad ") {
+        if code.starts_with("feruscad ") {
             let (exit, text) = folder.typed(&code);
             assert_eq!(exit, 0, "{code}: {text}");
         } else if code.starts_with("cargo ") {
@@ -310,7 +310,7 @@ fn assert_fine(answers: Option<Vec<(i32, String)>>) {
     }
 }
 
-/// Every call is written as `bloodcad calls` lists it
+/// Every call is written as `feruscad calls` lists it
 fn assert_calls(page: Page) {
     let (_, all) = Folder::new().run(["calls"]);
     for block in page.blocks().iter().filter(|block| block.kind == "calls") {
@@ -380,7 +380,7 @@ fn start_makes_a_part_and_a_gauge() {
 #[test]
 fn start_names_the_files_of_an_export() {
     let folder = START.folder();
-    let (exit, text) = folder.run(["export", "bitstand.bcad"]);
+    let (exit, text) = folder.run(["export", "bitstand.fcad"]);
     assert_eq!(exit, 0, "{text}");
     let table = START.text.split("## Write the files").nth(1);
     let table = table.and_then(|rest| rest.split("\n## ").next());
@@ -395,7 +395,7 @@ fn start_names_the_files_of_an_export() {
         );
     }
 
-    let (exit, text) = folder.run(["check", "bitstand.bcad", "bits=5"]);
+    let (exit, text) = folder.run(["check", "bitstand.fcad", "bits=5"]);
     assert!(
         exit == 0 && text.contains("\nstale out/bitstand/parts/stand.stl"),
         "{text}"
@@ -440,7 +440,7 @@ fn start_knows_the_values_of_a_printer() {
         let profile =
             format!(r#"{{ "format": "kit-printer", "version": 1, "fits_mm": {{ {fits} }} }}"#);
         folder.write("own.json", profile.as_bytes());
-        let (exit, text) = folder.run(["check", "bitstand.bcad", "--printer", "own.json"]);
+        let (exit, text) = folder.run(["check", "bitstand.fcad", "--printer", "own.json"]);
         assert_eq!(exit, if is_right { 0 } else { 2 }, "{fits}: {text}");
     }
 }
@@ -449,7 +449,7 @@ fn start_knows_the_values_of_a_printer() {
 #[test]
 fn the_gauge_of_start_has_the_steps_that_it_says() {
     let blocks = START.blocks();
-    let gauge = blocks.iter().find(|block| block.file == Some("gauge.bcad"));
+    let gauge = blocks.iter().find(|block| block.file == Some("gauge.fcad"));
     let gauge = gauge.expect("the gauge").text;
     let measure = "
     for i in 0..9 {
@@ -462,8 +462,8 @@ fn the_gauge_of_start_has_the_steps_that_it_says() {
     let (start, end) = gauge.split_once("    let key = box(").expect("the key");
     let folder = Folder::new();
     let text = format!("{start}{measure}    let key = box({end}");
-    folder.write("measured.bcad", text.as_bytes());
-    let (exit, text) = folder.run(["check", "measured.bcad", "rod=5.98mm"]);
+    folder.write("measured.fcad", text.as_bytes());
+    let (exit, text) = folder.run(["check", "measured.fcad", "rod=5.98mm"]);
     assert_eq!(exit, 0, "{text}");
 }
 
@@ -476,11 +476,11 @@ fn agents_says_what_a_run_tells() {
     let folder = AGENTS.folder();
     let (_, calls) = folder.run(["calls"]);
     assert!(calls.lines().count() > 1700);
-    let (exit, text) = folder.run(["export", "ledge.bcad"]);
+    let (exit, text) = folder.run(["export", "ledge.fcad"]);
     assert_eq!(exit, 0, "{text}");
 
     // a warning in the object, and the change that takes both away
-    let (exit, json) = folder.run(["check", "ledge.bcad", "--json"]);
+    let (exit, json) = folder.run(["check", "ledge.fcad", "--json"]);
     let json: serde_json::Value = serde_json::from_str(&json).expect("one object");
     let answers = json["report"]["answers"].as_array().expect("the answers");
     let warnings = answers.iter().filter(|own| {
@@ -499,7 +499,7 @@ fn agents_says_what_a_run_tells() {
     let text = AGENTS
         .blocks()
         .iter()
-        .find(|own| own.kind == "bcad")
+        .find(|own| own.kind == "fcad")
         .expect("a program")
         .text;
     let (old, new) = (
@@ -507,14 +507,14 @@ fn agents_says_what_a_run_tells() {
         r#"part("ledge", body, print: turn(180deg, around: X))?"#,
     );
     assert!(AGENTS.text.contains(new) && text.contains(old));
-    folder.write("ledge.bcad", text.replace(old, new).as_bytes());
-    let (exit, text) = folder.run(["check", "ledge.bcad"]);
+    folder.write("ledge.fcad", text.replace(old, new).as_bytes());
+    let (exit, text) = folder.run(["check", "ledge.fcad"]);
     assert!(exit == 0 && !text.contains("warning"), "{text}");
 
     for (words, code) in [
-        (["check", "ledge.bcad", "width=1mm"], 1),
-        (["check", "ledge.bcad", "--what"], 2),
-        (["check", "no.bcad", "--ends"], 2),
+        (["check", "ledge.fcad", "width=1mm"], 1),
+        (["check", "ledge.fcad", "--what"], 2),
+        (["check", "no.fcad", "--ends"], 2),
     ] {
         assert_eq!(folder.run(words).0, code, "{words:?}");
     }
@@ -676,7 +676,7 @@ fn limits_knows_what_stops_a_design() {
     let (exit, text) = two("-1mm", "fits: []");
     assert!(exit == 1 && text.contains("\nfails overlap:a+b"), "{text}");
 
-    let limits = bloodcad_lang::Limits::default();
+    let limits = feruscad_lang::Limits::default();
     assert_eq!(limits.time.as_secs(), 120);
     assert_eq!(
         (limits.triangles, limits.memory),
@@ -742,8 +742,8 @@ fn model(lines: &str) -> String {
 /// The exit code for these lines, and what they print
 fn asked(lines: &str) -> (i32, String) {
     let folder = Folder::new();
-    folder.write("example.bcad", model(lines).as_bytes());
-    folder.run(["check", "example.bcad"])
+    folder.write("example.fcad", model(lines).as_bytes());
+    folder.run(["check", "example.fcad"])
 }
 
 /// A plate as `a`, some lines that make `b` of it, and the part

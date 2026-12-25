@@ -1,6 +1,6 @@
 //! Rounds between two solids, against the balls that roll along both of them
 
-use bloodcad_kernel::{Id, Nearby, Solid, Tolerance, V3};
+use feruscad_kernel::{Id, Nearby, Solid, Tolerance, V3};
 use rayon::prelude::*;
 
 use super::way::BallWay;

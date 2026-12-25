@@ -4,9 +4,9 @@ A bracket is 10 mm too short, but its holes and rounds are right. `stretched` mo
 else keeps its size.
 
 ```rust
-use bloodcad::{Direction, FaceName, Plane, Point3, Solid, Surface, faces, mm};
+use feruscad::{Direction, FaceName, Plane, Point3, Solid, Surface, faces, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let bar = Solid::block(mm(60.0), mm(20.0), mm(6.0), Point3::ORIGIN)?;
     let hole = Solid::cylinder(mm(3.0), mm(20.0), (mm(20.0), mm(0.0), mm(-10.0)))?.named("hole")?;
     let bracket = bar.cut(&hole)?;

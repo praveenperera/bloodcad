@@ -1,6 +1,6 @@
 //! Text to tokens. It never fails as a whole: a bad place gives a diagnostic and reading goes on behind it
 
-use bloodcad_units::{Quantity, Unit, scan_number};
+use feruscad_units::{Quantity, Unit, scan_number};
 
 use crate::diagnostic::{Code, Diagnostic};
 use crate::nearest::nearest;
@@ -357,12 +357,12 @@ impl Lexer<'_> {
             "mm³" => Some("mm3"),
             _ => nearest(
                 written,
-                bloodcad_units::UNITS.iter().map(|unit| unit.symbol),
+                feruscad_units::UNITS.iter().map(|unit| unit.symbol),
             ),
         };
         let hint = match spelled {
             Some(symbol) => format!("write `{symbol}`"),
-            None => "units are mm, cm, m, in, deg, rad, turn, g, kg, s, N, MPa and more: `bloodcad explain unknown_unit`".to_string(),
+            None => "units are mm, cm, m, in, deg, rad, turn, g, kg, s, N, MPa and more: `feruscad explain unknown_unit`".to_string(),
         };
         self.problem(
             Code::UnknownUnit,

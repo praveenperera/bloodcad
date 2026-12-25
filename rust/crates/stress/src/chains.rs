@@ -4,7 +4,7 @@
 //! before. Here each step runs a second time without any of that, and both have to give the very
 //! same solid
 
-use bloodcad_kernel::{BoxPosition, Look, Mesh, Operation, ShapeError, Side, Solid, block, v3};
+use feruscad_kernel::{BoxPosition, Look, Mesh, Operation, ShapeError, Side, Solid, block, v3};
 
 use crate::answer::Answer;
 use crate::cases::{Case, Family};
@@ -177,7 +177,7 @@ fn with_lines(s: &Solid, d: &mut Dice, count: u64) -> Option<Solid> {
 }
 
 fn point_number(s: &Solid, h: Side) -> u32 {
-    use bloodcad_kernel::Id;
+    use feruscad_kernel::Id;
     s.corners()[h].row() as u32
 }
 

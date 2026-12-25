@@ -1,5 +1,5 @@
-use bloodcad_kernel::trig::{atan, hypot, sin, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{atan, hypot, sin, sin_cos_degrees};
+use feruscad_kernel::{
     BevelSpec, ORIGIN, PartMove, RackSpec, ShapeErrorKind, WormSizes, WormSpec, bevel_gears,
     gear_rack, mesh_rack, v3, worm_drive,
 };

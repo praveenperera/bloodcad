@@ -4,8 +4,8 @@ use std::f64::consts::PI;
 use std::str::{FromStr, SplitAsciiWhitespace};
 use std::time::{Duration, Instant};
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{
     BoxPosition, FieldError, Graded, Implicit, LatticeSurface, LatticeWall, Mesh, ORIGIN,
     Operation, RingOptions, RoundOptions, Sampling, ShapeError, Solid, Tolerance, V3, block,
     cylinder, sphere, v3,

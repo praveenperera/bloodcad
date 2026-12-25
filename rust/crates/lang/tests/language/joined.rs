@@ -1,6 +1,6 @@
 //! Many drawings joined and cut in one step
 
-use bloodcad::{Drawing, Loop, mm};
+use feruscad::{Drawing, Loop, mm};
 
 use crate::exact::{assert_caught, assert_listed, assert_same, assert_wrong_unit};
 

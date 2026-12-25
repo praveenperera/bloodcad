@@ -1,6 +1,6 @@
 //! Parts that move together: when they meet, how close they come and how far they go
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Approach, Axis, BoxPosition, Direction, Interference, Motion, MotionError,
     MotionReport, ORIGIN, PartMove, RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
 };

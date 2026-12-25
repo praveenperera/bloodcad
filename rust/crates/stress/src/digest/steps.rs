@@ -1,9 +1,9 @@
 //! The bytes of STEP files
 
-use bloodcad_files::{
+use feruscad_files::{
     PartName, RoundFaces, StepChild, StepGroup, StepPart, StepWriteError, write_step,
 };
-use bloodcad_kernel::{Affine, Color, Painted, Placement, Solid, v3};
+use feruscad_kernel::{Affine, Color, Painted, Placement, Solid, v3};
 
 use super::Hash;
 use crate::cases::Family;

@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     AirStart, Growth, Loop, Profile, RectanglePosition, RingOptions, Solid, Tolerance, extrude,
     sphere, trig, v2, v3,
 };

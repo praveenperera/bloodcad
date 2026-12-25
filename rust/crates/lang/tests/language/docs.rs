@@ -1,7 +1,7 @@
 //! The models of the page about the language and of the repository have no problems, and are formatted
 
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{check_only, format};
+use feruscad_lang::source::Source;
+use feruscad_lang::{check_only, format};
 
 use crate::model::{errors, run_with};
 
@@ -22,7 +22,7 @@ fn assert_right(name: &str, text: &str) {
 fn the_page_shows_a_right_model() {
     let page = include_str!("../../../../docs/language.md");
     let models: Vec<&str> = page
-        .split("```bcad\n")
+        .split("```fcad\n")
         .skip(1)
         .map(|rest| rest.split("```").next().expect("its end"))
         .collect();
@@ -42,7 +42,7 @@ fn the_models_are_right() {
         let mut models = 0;
         for entry in std::fs::read_dir(path).expect("the models") {
             let path = entry.expect("a model").path();
-            if path.extension().is_none_or(|end| end != "bcad") {
+            if path.extension().is_none_or(|end| end != "fcad") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("a text");

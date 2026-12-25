@@ -1,7 +1,7 @@
 //! Pixels in rows, and the shapes that are painted on them
 
-use bloodcad_kernel::Color;
-use bloodcad_kernel::trig::hypot;
+use feruscad_kernel::Color;
+use feruscad_kernel::trig::hypot;
 use png::{BitDepth, ColorType, Compression, Encoder, Filter};
 
 /// Most pixels of a picture, which take 300 MB

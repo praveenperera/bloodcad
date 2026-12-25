@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bloodcad::{Exceptions, Report};
-use bloodcad_lang::source::Source;
 use color_eyre::eyre::{Result, bail};
+use feruscad::{Exceptions, Report};
+use feruscad_lang::source::Source;
 
 use crate::cases::{outcome, read_all};
 

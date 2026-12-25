@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, Axis, Direction, ORIGIN, Plane, PlaneName, ShapeErrorKind, V3, v2, v3,
 };
 

@@ -4,8 +4,8 @@ mod bars;
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, tan};
+use feruscad_kernel::{
     Affine, Affine2, BoxPosition, FeatureKind, HoleEnd, Loop, ORIGIN, OutlineShape, Profile,
     RectanglePosition, RingOptions, RoundStep, RowEnd, ShapeError, Solid, Tolerance, V3, block,
     extrude, revolve, sphere, v2, v3,

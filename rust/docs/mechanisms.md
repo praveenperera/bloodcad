@@ -7,9 +7,9 @@ Parts that go together, with proof that they fit.
 An `Assembly` holds parts and groups of parts. Mates put them in their places, so nobody has to work out where a lid goes.
 
 ```rust
-use bloodcad::{Assembly, Direction, Mate, Part, Plane, Point3, Seat, Solid, faces, mm};
+use feruscad::{Assembly, Direction, Mate, Part, Plane, Point3, Seat, Solid, faces, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // a tray with a pin on its floor, and a wheel that turns on the pin
     let floor = Solid::block(mm(60.0), mm(60.0), mm(4.0), Point3::ORIGIN)?;
     let pin = Solid::cylinder(mm(4.0), mm(12.0), Point3::ORIGIN)?;
@@ -71,9 +71,9 @@ Flanks are involutes, so gears turn evenly and a pair keeps its play all the way
 the size that would.
 
 ```rust
-use bloodcad::{FaultCode, Gear, GearOptions, PlanetaryOptions, StepDriveOptions, degrees, mm};
+use feruscad::{FaultCode, Gear, GearOptions, PlanetaryOptions, StepDriveOptions, degrees, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // 20 teeth of 2 mm with 0.2 mm of play, and a wheel with twice as many
     let size = GearOptions::new(20, mm(2.0), mm(0.2));
     let small = Gear::external(&size, mm(6.0), Some(mm(5.0)))?;
@@ -124,11 +124,11 @@ A `Motion` moves parts with one drive, such as the angle of a hinge, and proves 
 range and not some places of it, so a thin part never slips through a thin wall.
 
 ```rust
-use bloodcad::{
+use feruscad::{
     Axis, Direction, FaultCode, Follow, Motion, Point3, Pushed, Solid, StepDriveOptions, degrees, mm,
 };
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // a flap of 30 mm on an axis along y, and a shelf above it
     let flap = Solid::block(mm(30.0), mm(20.0), mm(2.0), Point3::new(mm(15.0), mm(0.0), mm(0.0)))?;
     let shelf = Solid::block(mm(10.0), mm(20.0), mm(2.0), Point3::new(mm(25.0), mm(0.0), mm(15.0)))?;

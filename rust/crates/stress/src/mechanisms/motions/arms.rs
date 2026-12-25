@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::{acos, atan2, hypot};
-use bloodcad_kernel::{Affine, Axis, MotionError, PartMove, Play, V2, play_of, v2, v3};
+use feruscad_kernel::trig::{acos, atan2, hypot};
+use feruscad_kernel::{Affine, Axis, MotionError, PartMove, Play, V2, play_of, v2, v3};
 
 use super::{Bar, Holds, SURE, Stop, judge_play, play_text, way, whole};
 use crate::dice::Dice;
@@ -141,7 +141,7 @@ struct Outline([V2; 4]);
 
 impl Outline {
     fn of([low, high]: [f64; 2], half: f64, degrees: f64) -> Self {
-        let turn = bloodcad_kernel::Affine2::turn(degrees);
+        let turn = feruscad_kernel::Affine2::turn(degrees);
         let corners = [
             v2(low, -half),
             v2(high, -half),
@@ -216,7 +216,7 @@ fn corners_on(first: &Outline, second: &Outline) -> impl Iterator<Item = f64> {
             open.into_iter()
                 .flat_map(move |o| [toward + o, toward - o])
                 .filter_map(move |at| {
-                    let (s, c) = bloodcad_kernel::trig::sin_cos(at);
+                    let (s, c) = feruscad_kernel::trig::sin_cos(at);
                     let there = v2(c * far, s * far).dot(along);
                     (there >= ends[0] && there <= ends[1]).then_some(at - angle)
                 })

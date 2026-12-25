@@ -1,6 +1,6 @@
 //! The borders between the faces of a body, each as edges that both faces share
 
-use bloodcad_kernel::{EdgeCurve, Id, PointId, Side, Surface, Table, V3};
+use feruscad_kernel::{EdgeCurve, Id, PointId, Side, Surface, Table, V3};
 
 use super::curves::{Fitted, Sweep, fitted, settled};
 use super::{EXACT, MOST_MOVED};

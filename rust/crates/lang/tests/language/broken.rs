@@ -3,12 +3,12 @@
 use std::panic::catch_unwind;
 use std::time::{Duration, Instant};
 
-use bloodcad::Printer;
-use bloodcad_lang::diagnostic::{Code, Severity};
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, Outcome, calls, codes, explain, format, run};
+use feruscad::Printer;
+use feruscad_lang::diagnostic::{Code, Severity};
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, Outcome, calls, codes, explain, format, run};
 
-/// Texts in one run of the tests. `BLOODCAD_FUZZ_TEXTS` asks for more
+/// Texts in one run of the tests. `FERUSCAD_FUZZ_TEXTS` asks for more
 const TEXTS: u64 = 3_000;
 /// More than any text here takes to check, by far: the largest is some 200 lines, and the build may be a slow one
 const LONGEST_CHECK: Duration = Duration::from_secs(2);
@@ -71,13 +71,13 @@ fn seeds() -> Vec<String> {
     let mut seeds: Vec<String> = std::fs::read_dir(models)
         .expect("the models are there")
         .map(|entry| entry.expect("an entry").path())
-        .filter(|path| path.extension().is_some_and(|end| end == "bcad"))
+        .filter(|path| path.extension().is_some_and(|end| end == "fcad"))
         .map(|path| std::fs::read_to_string(path).expect("a model is text"))
         .collect();
     assert!(seeds.len() >= 3, "the models moved");
     // those of the page about the language, which has one for faces and edges
     let page = include_str!("../../../../docs/language.md");
-    let shown = page.split("```bcad\n").skip(1);
+    let shown = page.split("```fcad\n").skip(1);
     seeds.extend(shown.filter_map(|rest| rest.split_once("```").map(|(text, _)| text.into())));
     seeds.sort();
     seeds.push(super::model::around(NESTED));
@@ -237,7 +237,7 @@ fn told(outcome: &Outcome) -> Vec<Code> {
 }
 
 fn answers(text: &str) -> usize {
-    let source = Source::new("broken.bcad", text);
+    let source = Source::new("broken.fcad", text);
     let outcome = outcome_of(&source);
     let checked = &outcome.checked;
     assert!(
@@ -264,7 +264,7 @@ fn answers(text: &str) -> usize {
         "neither a design nor an error"
     );
     if let Ok(formatted) = format(&source) {
-        let again = Source::new("formatted.bcad", formatted.as_str());
+        let again = Source::new("formatted.fcad", formatted.as_str());
         let twice = format(&again).expect("a formatted text is read again");
         assert_eq!(formatted, twice, "a second run changes the text again");
         assert_eq!(
@@ -281,10 +281,10 @@ fn answers(text: &str) -> usize {
 
 #[test]
 fn every_text_gets_an_answer() {
-    let texts = std::env::var("BLOODCAD_FUZZ_TEXTS")
+    let texts = std::env::var("FERUSCAD_FUZZ_TEXTS")
         .ok()
         .map_or(TEXTS, |count| count.parse().expect("a number of texts"));
-    let first = std::env::var("BLOODCAD_FUZZ_FIRST")
+    let first = std::env::var("FERUSCAD_FUZZ_FIRST")
         .ok()
         .map_or(0, |seed| seed.parse().expect("the number of a text"));
     let (seeds, words) = (seeds(), vocabulary());

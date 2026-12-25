@@ -5,26 +5,26 @@ From an empty machine to a file that your slicer opens. You need a computer with
 
 ## Install
 
-[install.md](install.md) installs a finished release. Until the first one is out, the command `bloodcad` is built from its source.
+[install.md](install.md) installs a finished release. Until the first one is out, the command `feruscad` is built from its source.
 You do this once:
 
 1. Install Rust with [rustup](https://rustup.rs), and `git` if you do not have it
 2. Type:
 
 ```sh
-git clone https://github.com/praveenperera/bloodcad
-cd bloodcad/rust
+git clone https://github.com/praveenperera/feruscad
+cd feruscad/rust
 cargo install --locked --path crates/cli
 ```
 
 This took more than six minutes on a machine with four cores. It needs up to 6 GB of memory. With less, add `-j 2` to the last line,
-and close other programs. Then `bloodcad --version` works in every folder.
+and close other programs. Then `feruscad --version` works in every folder.
 
 ## Make a part
 
-Make a folder for your own parts, and save this in it as `bitstand.bcad`:
+Make a folder for your own parts, and save this in it as `bitstand.fcad`:
 
-```bcad bitstand.bcad
+```fcad bitstand.fcad
 //! A stand for drill bits
 
 /// How many holes
@@ -53,7 +53,7 @@ fn build() -> Result<Design> {
 Then type in that folder:
 
 ```sh
-bloodcad check bitstand.bcad
+feruscad check bitstand.fcad
 ```
 
 ```text
@@ -74,19 +74,19 @@ was checked and is fine. When the word `warning` stands in one, read it, since `
 Each `input` is a size that you can give behind the name of the file:
 
 ```sh
-bloodcad check bitstand.bcad bits=8 bit=10mm
+feruscad check bitstand.fcad bits=8 bit=10mm
 ```
 
 The range behind `in` says what is allowed. Anything else is refused, with the reason and what to do:
 
 ```sh
-bloodcad check bitstand.bcad bits=50
+feruscad check bitstand.fcad bits=50
 ```
 
 ```text
 error[size_out_of_range]: bits=50 is outside of its range
   --> argument bits=50
-  --> bitstand.bcad:4:7: the input
+  --> bitstand.fcad:4:7: the input
    4 | input bits: Int = 6 in 1..=12
      |       ^^^^
   found: 50
@@ -100,13 +100,13 @@ A mistake in the file looks the same: it names the line, and most have a hint. T
 Before you give the file to others, try both ends of every range:
 
 ```sh
-bloodcad check bitstand.bcad --ends
+feruscad check bitstand.fcad --ends
 ```
 
 ## Write the files
 
 ```sh
-bloodcad export bitstand.bcad
+feruscad export bitstand.fcad
 ```
 
 This checks the part again, and writes the folder `out/bitstand`. When something does not hold, it writes nothing.
@@ -137,7 +137,7 @@ Leave the parts in the same order in the model, and add new ones at the end, bec
 
 ## Measure your printer
 
-Holes come out smaller than you drew them, and a lid that slides on one printer jams on another. Until you measure yours, BloodCAD takes
+Holes come out smaller than you drew them, and a lid that slides on one printer jams on another. Until you measure yours, FerusCAD takes
 these values, and says so at every run:
 
 | Value | What it is for | Default |
@@ -154,7 +154,7 @@ The first four are gaps on **one** side: a square peg of 10 mm slides in a hole 
 There is no finished gauge yet, but this one is a model like any other. **Nobody has printed it**, so trust the parts that you try with
 your own hands more than its numbers. Measure a drill bit or a metal rod with a caliper first, and give that as `rod`:
 
-```bcad gauge.bcad
+```fcad gauge.fcad
 //! A gauge for the gaps and holes of a printer: a plate, and a key that goes into it
 
 /// Across a drill bit or a rod of metal, measured with a caliper
@@ -184,7 +184,7 @@ fn build() -> Result<Design> {
 ```
 
 ```sh
-bloodcad export gauge.bcad rod=5.98mm
+feruscad export gauge.fcad rod=5.98mm
 ```
 
 In the slicer, set its own corrections to 0 before you slice. OrcaSlicer calls them "Elephant foot compensation", "X-Y hole
@@ -218,7 +218,7 @@ Write what you found into a file `printer.json`, with the size of your bed. The 
 ```
 
 ```sh
-bloodcad check bitstand.bcad --printer printer.json
+feruscad check bitstand.fcad --printer printer.json
 ```
 
 ```text

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use bloodcad_kernel::{FaceNumber, MateGeometry, RoundOptions, ShapeErrorKind, Surface, cylinder};
+use feruscad_kernel::{FaceNumber, MateGeometry, RoundOptions, ShapeErrorKind, Surface, cylinder};
 
 use super::super::*;
 

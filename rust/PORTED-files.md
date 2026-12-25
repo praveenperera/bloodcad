@@ -43,7 +43,7 @@ purpose".
 | `step/main` | none | the commands belong to `cli` |
 | `steps/` | left out | It runs other programs with a limit on their time, and has nothing to do with STEP files |
 
-Models use these through `bloodcad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `FileOutline`, `HeightPicture`, `Painted`,
+Models use these through `feruscad`: `MeshFile`, `ScannedPart`, `DrawingFile`, `FileOutline`, `HeightPicture`, `Painted`,
 `write_obj`, `write_stl_text`, `write_step`, `StepAssembly`, `WrittenStep`, `StepFile` and `StepBody`. [docs/files.md](docs/files.md) and
 [docs/step.md](docs/step.md) show them.
 

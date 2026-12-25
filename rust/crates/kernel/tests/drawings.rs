@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, CornerCut, CornerJoin, Drawing, FillRule, Loop, Path, Place, Plane, PlaneName,
     PointSide, RectanglePosition, ShapeError, ShapeErrorKind, Solid, Tolerance, V2, toward, trig,
     v2,

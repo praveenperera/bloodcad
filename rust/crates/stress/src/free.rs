@@ -7,8 +7,8 @@ mod patches;
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     ControlOptions, FreePatch, FreeSurface, FreeformError, LineEnds, ORIGIN, Plane, PlaneName,
     ShapeError, Solid, SurfaceOptions, SurfaceSpot, Tolerance, V3, WallSide, v3,
 };

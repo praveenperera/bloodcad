@@ -10,7 +10,7 @@ use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::iter;
 
-use bloodcad::{Design, Name, Part, PartFit, Requirement};
+use feruscad::{Design, Name, Part, PartFit, Requirement};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};

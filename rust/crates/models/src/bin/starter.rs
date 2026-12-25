@@ -1,6 +1,6 @@
 //! A box with a lid that drops in
 
-use bloodcad_models::{Starter, run};
+use feruscad_models::{Starter, run};
 use mimalloc::MiMalloc;
 
 #[global_allocator]

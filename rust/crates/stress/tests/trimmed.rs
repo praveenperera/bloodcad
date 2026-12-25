@@ -1,6 +1,6 @@
 //! Solids from random bodies of exact surfaces, judged by the exact shapes they were made from
 
-use bloodcad_stress::trimmed::{Trimmed, trimmed_judge};
+use feruscad_stress::trimmed::{Trimmed, trimmed_judge};
 use rayon::prelude::*;
 
 /// Judges seeds and returns how many were refused

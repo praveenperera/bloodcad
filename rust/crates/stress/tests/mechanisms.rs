@@ -1,6 +1,6 @@
 //! Assemblies and mechanisms against places and shapes that are known from how they were made
 
-use bloodcad_stress::mechanisms::Mechanism;
+use feruscad_stress::mechanisms::Mechanism;
 use rayon::prelude::*;
 
 /// Judges the seeds of a family, and gives how many were refused and how many things were compared

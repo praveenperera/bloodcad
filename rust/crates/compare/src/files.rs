@@ -5,7 +5,7 @@ use std::fs::{File, read_dir, symlink_metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use bloodcad_check::{Limits, Part, ReadError, read_parts, read_project};
+use feruscad_check::{Limits, Part, ReadError, read_parts, read_project};
 use rayon::prelude::*;
 
 use crate::asked::{Asked, Sameness};

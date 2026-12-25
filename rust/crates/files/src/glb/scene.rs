@@ -4,7 +4,7 @@ mod node;
 #[cfg(kani)]
 mod proofs;
 
-use bloodcad_kernel::{Affine, Color, trig};
+use feruscad_kernel::{Affine, Color, trig};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 

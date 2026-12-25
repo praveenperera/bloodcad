@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, Loop, Path, Place, Profile, RectanglePosition, ShapeErrorKind, Tolerance, extrude,
     trig::sin_cos_degrees, v2,
 };

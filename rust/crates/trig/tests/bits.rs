@@ -3,7 +3,7 @@
 //! A part changes with the last bit of a sine, so these numbers stay as they are, on every system and
 //! with every version of `libm`
 
-use bloodcad_trig::{
+use feruscad_trig::{
     acos, asin, atan, atan2, cbrt, cos, cosh, exp, hypot, ln, log10, pow, sin, sin_cos,
     sin_cos_degrees, sinh, tan,
 };

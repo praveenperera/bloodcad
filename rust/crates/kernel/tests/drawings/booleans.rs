@@ -1,4 +1,4 @@
-use bloodcad_kernel::{CurveKind, FileMesh};
+use feruscad_kernel::{CurveKind, FileMesh};
 
 use crate::*;
 

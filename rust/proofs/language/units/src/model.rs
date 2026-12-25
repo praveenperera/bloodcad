@@ -1,9 +1,9 @@
 //! Models in a few lines, and what the real checker and interpreter say to them
 
-use bloodcad::Printer;
-use bloodcad_lang::diagnostic::Diagnostic;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{FileName, InputInfo, Job, Limits, check_only, run};
+use feruscad::Printer;
+use feruscad_lang::diagnostic::Diagnostic;
+use feruscad_lang::source::Source;
+use feruscad_lang::{FileName, InputInfo, Job, Limits, check_only, run};
 
 /// The rest of a model around items and the steps of a function that `build` calls
 fn around(items: &str, steps: &str) -> String {
@@ -28,7 +28,7 @@ pub struct Answer {
 /// Runs steps behind items of a model, with sizes from a caller
 pub fn answer(items: &str, steps: &str, sizes: &[(&str, &str)]) -> Answer {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around(items, &format!("{steps}\n    Ok(())")),
     );
     let sizes: Vec<(String, String)> = sizes
@@ -63,7 +63,7 @@ pub fn answer(items: &str, steps: &str, sizes: &[(&str, &str)]) -> Answer {
 
 /// The errors that the checker alone finds in items
 pub fn refusals(items: &str) -> (Source, Vec<Diagnostic>) {
-    let source = Source::new("example.bcad", around(items, "    Ok(())"));
+    let source = Source::new("example.fcad", around(items, "    Ok(())"));
     let problems = only_errors(check_only(&source).problems);
     (source, problems)
 }

@@ -2,9 +2,9 @@
 //!
 //! `STLS` names a file with a path in each line. Without it there is nothing to do
 
-use bloodcad::{FileUnit, MeshFile};
-use bloodcad_kernel::Taper;
-use bloodcad_proofs_files::narrow::Walls;
+use feruscad::{FileUnit, MeshFile};
+use feruscad_kernel::Taper;
+use feruscad_proofs_files::narrow::Walls;
 
 type P = [f64; 3];
 

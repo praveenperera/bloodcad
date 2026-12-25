@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, SQRT_2};
 
-use bloodcad_kernel::trig::sin;
-use bloodcad_kernel::{BoxPosition, V3, block as solid_block, v3};
+use feruscad_kernel::trig::sin;
+use feruscad_kernel::{BoxPosition, V3, block as solid_block, v3};
 
 use crate::mesh::Bend;
 use crate::paint::SPOT;

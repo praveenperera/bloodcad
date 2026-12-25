@@ -104,111 +104,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bloodcad"
-version = "0.1.0"
-dependencies = [
- "bloodcad-check",
- "bloodcad-files",
- "bloodcad-kernel",
- "bloodcad-units",
- "bloodcad-view",
- "serde",
- "serde_json",
- "sha2",
- "zip",
-]
-
-[[package]]
-name = "bloodcad-check"
-version = "0.1.0"
-dependencies = [
- "libm",
- "mimalloc",
- "quick-xml",
- "rayon",
- "rustc-hash",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "zip",
-]
-
-[[package]]
-name = "bloodcad-files"
-version = "0.1.0"
-dependencies = [
- "bloodcad-kernel",
- "png",
- "quick-xml",
- "serde",
- "serde_json",
- "thiserror",
- "zip",
-]
-
-[[package]]
-name = "bloodcad-kernel"
-version = "0.1.0"
-dependencies = [
- "bloodcad-trig",
- "rayon",
-]
-
-[[package]]
-name = "bloodcad-lang"
-version = "0.1.0"
-dependencies = [
- "bloodcad",
- "bloodcad-trig",
- "bloodcad-units",
- "memory-stats",
-]
-
-[[package]]
-name = "bloodcad-semantics-proofs"
-version = "0.1.0"
-dependencies = [
- "bloodcad",
- "bloodcad-lang",
- "clap",
- "color-eyre",
- "mimalloc",
- "rayon",
- "tempfile",
-]
-
-[[package]]
-name = "bloodcad-trig"
-version = "0.1.0"
-dependencies = [
- "libm",
-]
-
-[[package]]
-name = "bloodcad-units"
-version = "0.1.0"
-dependencies = [
- "bloodcad-trig",
-]
-
-[[package]]
-name = "bloodcad-view"
-version = "0.1.0"
-dependencies = [
- "bloodcad-files",
- "bloodcad-kernel",
- "clap",
- "mimalloc",
- "png",
- "rustc-hash",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -427,6 +322,111 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
+]
+
+[[package]]
+name = "feruscad"
+version = "0.1.0"
+dependencies = [
+ "feruscad-check",
+ "feruscad-files",
+ "feruscad-kernel",
+ "feruscad-units",
+ "feruscad-view",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zip",
+]
+
+[[package]]
+name = "feruscad-check"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "mimalloc",
+ "quick-xml",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
+name = "feruscad-files"
+version = "0.1.0"
+dependencies = [
+ "feruscad-kernel",
+ "png",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
+name = "feruscad-kernel"
+version = "0.1.0"
+dependencies = [
+ "feruscad-trig",
+ "rayon",
+]
+
+[[package]]
+name = "feruscad-lang"
+version = "0.1.0"
+dependencies = [
+ "feruscad",
+ "feruscad-trig",
+ "feruscad-units",
+ "memory-stats",
+]
+
+[[package]]
+name = "feruscad-semantics-proofs"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "color-eyre",
+ "feruscad",
+ "feruscad-lang",
+ "mimalloc",
+ "rayon",
+ "tempfile",
+]
+
+[[package]]
+name = "feruscad-trig"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "feruscad-units"
+version = "0.1.0"
+dependencies = [
+ "feruscad-trig",
+]
+
+[[package]]
+name = "feruscad-view"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "feruscad-files",
+ "feruscad-kernel",
+ "mimalloc",
+ "png",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use bloodcad_kernel::{Affine2, V2, v2};
+use feruscad_kernel::{Affine2, V2, v2};
 
 use super::scan::Scan;
 use crate::error::{

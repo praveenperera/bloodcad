@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{
     Affine, Affine2, Direction, Hand, LoftCourse, LoftOptions, Loop, ORIGIN, Profile,
     RectanglePosition, Section, SizeStop, Solid, SweepChange, SweepError, SweepFrame, SweepGuides,
     SweepOptions, SweepSize, SweepStop, SweepTwist, SweepWall, Tolerance, TurnOptions, TwistStop,
@@ -333,7 +333,7 @@ impl Duct {
             at,
         });
         // the outline moves fastest halfway, and is squeezed on the inside of the bend
-        let tip = bloodcad_kernel::v2(width / 2.0 - 0.3 * corner, height / 2.0 - 0.3 * corner);
+        let tip = feruscad_kernel::v2(width / 2.0 - 0.3 * corner, height / 2.0 - 0.3 * corner);
         let most = (width / 2.0 - radius)
             .abs()
             .max((height / 2.0 - radius).abs())
@@ -365,7 +365,7 @@ impl Duct {
 #[derive(Clone, Debug)]
 pub struct Neck {
     /// The corners of the outline
-    pub outline: Vec<bloodcad_kernel::V2>,
+    pub outline: Vec<feruscad_kernel::V2>,
     /// The wall, on either side of it
     pub wall: SweepWall,
     /// How thick the wall is
@@ -397,7 +397,7 @@ impl Neck {
         };
         let path = Wire::line(ORIGIN, v3(0.0, 0.0, 10.0))?;
         let profile = Profile::new(Loop::polygon(&self.outline)?)?;
-        Ok(bloodcad_kernel::sweep(&profile, &path, &options))
+        Ok(feruscad_kernel::sweep(&profile, &path, &options))
     }
 }
 
@@ -453,7 +453,7 @@ impl TightBend {
         let mut bend = self.bend;
         let mut out = Vec::new();
         for _ in 0..2 {
-            let made = bloodcad_kernel::sweep(&self.profile, &bend.path()?, &self.options);
+            let made = feruscad_kernel::sweep(&self.profile, &bend.path()?, &self.options);
             let least = match made {
                 Err(SweepError::TightBend { least, .. }) => Some(least),
                 _ => None,

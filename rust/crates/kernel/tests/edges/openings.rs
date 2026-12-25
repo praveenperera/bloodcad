@@ -1,6 +1,6 @@
 //! Holes, pockets, bosses and grooves that go away, so that the faces around them close
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ChosenFaces, Id, Mesh, RemoveError, RoundOptions, Solid, Surface, Triangle, V3, cone, v3,
 };
 

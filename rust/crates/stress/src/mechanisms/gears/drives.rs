@@ -1,6 +1,6 @@
 //! Racks, bevel gears, worms, planetary trains and step drives of random sizes
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BevelGears, BevelSpec, ExternalGearOptions, GearDrive, GearError, GearHand, GearSpec,
     GenevaDrive, GenevaSpec, GivesWay, JointError, PlanetaryGear, PlanetaryGearOptions,
     PlanetarySet, PlanetarySetSpec, PlanetarySpec, Rack, RackSpec, Teeth, ToothPlane, WormDrive,

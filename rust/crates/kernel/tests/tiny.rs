@@ -1,6 +1,6 @@
 //! Coordinates so close to zero that a product of them is no float any more
 
-use bloodcad_kernel::{BoxPosition, Mesh, ORIGIN, Solid, V3, block, v3};
+use feruscad_kernel::{BoxPosition, Mesh, ORIGIN, Solid, V3, block, v3};
 
 /// Sizes on both sides of the least one that exact answers tell from zero, about 1.5e-92
 const TINY: [f64; 9] = [
@@ -119,8 +119,8 @@ fn a_face_that_hardly_leans_cuts_like_a_level_one() {
     let mesh = low.to_mesh();
     let lifted = |p: &V3| v3(p.x, p.y, if p.z == 0.0 && p.x > 5.0 { 2e-92 } else { p.z });
     let points = mesh.points().iter().map(lifted).collect();
-    let numbers = |t: &[bloodcad_kernel::PointId; 3]| {
-        t.map(|p| u32::try_from(bloodcad_kernel::Id::row(p)).unwrap())
+    let numbers = |t: &[feruscad_kernel::PointId; 3]| {
+        t.map(|p| u32::try_from(feruscad_kernel::Id::row(p)).unwrap())
     };
     let triangles = mesh.triangles().iter().map(numbers).collect();
     let leaning = Mesh::new(points, triangles).unwrap().to_solid().unwrap();

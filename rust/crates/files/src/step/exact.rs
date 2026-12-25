@@ -13,7 +13,7 @@ mod net;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Color, CornerNumber, Direction, EdgeCurve, EdgeNumber, EdgeUse, FaceNumber, Id, InspectError,
     PointId, Solid, Surface, Table, Tolerance, Triangle, TrimmedBody, TrimmedEdge, TrimmedFace,
     TrimmedSurface, V3, check_budget, closest_on_triangle,

@@ -2,10 +2,10 @@
 
 use std::io::{Cursor, Write};
 
-use bloodcad_files::{
+use feruscad_files::{
     FilePlace::Line, ImportError, ImportErrorKind as Kind, ThreeMf, ThreeMfPart, read_threemf,
 };
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Color, Id,
     ShapeErrorKind::{OutOfReach, Singular},
     Solid,

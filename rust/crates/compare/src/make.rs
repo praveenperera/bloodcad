@@ -14,7 +14,7 @@ use std::fs::{create_dir_all, read_dir, write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use bloodcad_check::Limits;
+use feruscad_check::Limits;
 use rayon::ThreadPoolBuilder;
 use rayon::prelude::*;
 

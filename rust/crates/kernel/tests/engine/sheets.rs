@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Axis, Direction, Drawing, ORIGIN, Plane, PlaneName, Profile, ShapeErrorKind, Sheet, Tolerance,
     revolve, trig::sin, v2, v3,
 };

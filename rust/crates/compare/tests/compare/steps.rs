@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use bloodcad_check::Point;
-use bloodcad_compare::{Asked, Limit, Sameness, StepError, StepModel, What, compare};
+use feruscad_check::Point;
+use feruscad_compare::{Asked, Limit, Sameness, StepError, StepModel, What, compare};
 
 use crate::made::{close, folder, wrong};
 
@@ -188,7 +188,7 @@ fn every_difference_between_two_files_is_found() {
             one.path(),
             two.path(),
             asked,
-            &bloodcad_check::Limits::USUAL,
+            &feruscad_check::Limits::USUAL,
         );
         wrong(&c.expect("both can be read"))
     };

@@ -2,8 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bloodcad_kernel::ShapeErrorKind::TooFine;
-use bloodcad_kernel::{
+use feruscad_kernel::ShapeErrorKind::TooFine;
+use feruscad_kernel::{
     Bounds, CornerNumber, EdgeCurve, EdgeNumber, EdgeUse, Tolerance, TrimmedBody, TrimmedEdge, V3,
 };
 

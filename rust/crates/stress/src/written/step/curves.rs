@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{atan2, cos, sin_cos};
-use bloodcad_kernel::{Affine, V2, V3, v2, v3};
+use feruscad_kernel::trig::{atan2, cos, sin_cos};
+use feruscad_kernel::{Affine, V2, V3, v2, v3};
 
 use super::profile::{Piece, Side};
 use super::records::{Link, Records, UP, Units, real, row};

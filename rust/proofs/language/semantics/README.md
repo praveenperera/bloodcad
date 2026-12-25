@@ -5,7 +5,7 @@ requirement? The arithmetic of units and the comparison with a second evaluator 
 
 [Lean](https://lean-lang.org) 4.37.1 proves statements about small models of the checker, the running machine and the way to the files. A
 proof about a model is no proof of the code, so for each model there are programs that run on both, and a stamp of every function
-that it is of. Nobody needs Lean to build, test or use BloodCAD, or to run the tests of this folder.
+that it is of. Nobody needs Lean to build, test or use FerusCAD, or to run the tests of this folder.
 
 ## 1. Proven
 
@@ -16,7 +16,7 @@ Nothing by a tool. What the types of Rust say by themselves, without a test:
 | Claim | Why |
 | --- | --- |
 | Only `Stop::Fail` can become a value of the model. `Stop::Halt` has no conversion into one | `Stop` is no kind of value in `lang/src/kinds.rs`, and `call_with` in `lang/src/check/call.rs` is the only place that makes a value of a `Stop` |
-| Files are written only for a `Verified`, and only `Design::verify` makes one | its fields are private to `bloodcad/src/verify.rs`, and `export`, `export_anew` and `files` are its methods |
+| Files are written only for a `Verified`, and only `Design::verify` makes one | its fields are private to `feruscad/src/verify.rs`, and `export`, `export_anew` and `files` are its methods |
 | A step of kind `K` gives a `K`, and a wrong value cannot be written down | `Code<K>` and the banks in `lang/src/kinds.rs` |
 | A value that is looked for where none is ends the run | `Place::read` in `lang/src/place.rs` compares the kind and knows of empty places. No cast, no index and no `unsafe` |
 
@@ -29,7 +29,7 @@ enums, options and results a third. The proofs about the core are about that.
 | --- | --- | --- |
 | An accepted program gives a value of the type that it says, ends with a failure of its own, or meets a limit. It never looks for a value where none is | `sound`, `linked` and `never_stuck` of `Semantics/Sound.lean` over `Semantics/Core.lean`: `infer` stands for the checker, `eval` for `Code`, `call_with`, `Rounds::each`, `hand_on` and `collect` | the core: whole numbers, `Bool`, `List`, `Option`, `Result`, blocks, `if`, `match` on both of its cases, three kinds of loops, `?`, `Ok`, `dbg`, `.first()`, `.len()`, and calls of earlier functions with two parameters. Any size, any number of steps |
 | A limit that is met is what comes of the whole run, whatever the model does with failures | `limit_ends` in `Semantics/Sound.lean` | the same core, with the limit for steps and the largest whole number |
-| In code without calls that gives a value, every failure that was made is inside of that value, or `dbg` said it, or a `match` took it by naming `Err`. This needs a stricter rule than the one of the checker: every way through the code reads a value that can hold a failure, and a list with failures is not asked for one of its places | `nothing_lost` in `Semantics/Lost.lean`, with the stricter rule as `careful` | the core without calls. A function that ends with one failure drops the others that it has. `cases/limits.bcad` exercises the cases outside `careful`, which `Marked.lean` reports at the end |
+| In code without calls that gives a value, every failure that was made is inside of that value, or `dbg` said it, or a `match` took it by naming `Err`. This needs a stricter rule than the one of the checker: every way through the code reads a value that can hold a failure, and a list with failures is not asked for one of its places | `nothing_lost` in `Semantics/Lost.lean`, with the stricter rule as `careful` | the core without calls. A function that ends with one failure drops the others that it has. `cases/limits.fcad` exercises the cases outside `careful`, which `Marked.lean` reports at the end |
 | Each requirement and each fit of a design has an answer about its own part, one for each and in their order | `each_need_is_answered`, `as_many_answers_as_needs`, `each_fit_is_answered`, `as_many_answers_as_fits` in `Semantics/Asked.lean`, of `Design::new`, `Design::report` and `fits::check` | what the checks answer comes from outside. Fits have answers when the checks finish (`others = some _`). No part is split |
 | Files are written only if every requirement and every fit holds or the caller named its answer, if the checks came to their end, and if every exception is the name of an answer | `written_means_answered`, of `Report::open`, `Design::verify`, `Session::build` and `main_build` | the same. A budget that ends is found by the run around the checks |
 | When files are written, then for each requirement and fit that survived failed calls and is about parts whose names the design has, one of the same call holds or is excepted, or the model gave it up. It is the very same one if the part still has the solid that it was made with | `made_means_answered` and `forget_keeps_before` in `Semantics/Settled.lean`, of `Asks::lost` and `Asks::keep_first` | the same call is one of the same function about parts of the same names. So a limit for an earlier shape may have had another number, and one about a part that the design has under no name may stay behind. A failing call drops what it made (`keep_first`) and keeps every entry from before it began |
@@ -62,19 +62,19 @@ thin later. That is meant so, and the report still shows it as failed.
 ## 3. Faults in the product
 
 These are open. Each has a small replay, which is an ignored test in [tests/cases.rs](tests/cases.rs) until it is repaired.
-Those that are repaired have their replays as tests: requirements that nothing hands on (`cases/lost-requirements.bcad`), requirements on
-earlier shapes of a part (`cases/earlier-shapes.bcad`), bare `_` passing over requirements or failures (`cases/given-up.bcad`), failed
-tries leaving behind requirements or checks (`cases/failed-tries.bcad`), quadratic search over many requirements (`cases/many-limits.bcad`),
-failures that are only counted (`cases/lost-failures.bcad`), failures that no step of the run looks at (`cases/unmarked.bcad`), errors in
-another order on each run (`cases/one-order.bcad`), a variable that takes the place of another argument and `clamp` with its ends the other
-way round (`cases/arguments.bcad`), copies of large designs in a list that took 1.9 GB with a limit of 300 MB (`cases/memory.bcad`), and
-input range ends that rounded onto the neighbor when read back (`cases/range-ends.bcad`).
+Those that are repaired have their replays as tests: requirements that nothing hands on (`cases/lost-requirements.fcad`), requirements on
+earlier shapes of a part (`cases/earlier-shapes.fcad`), bare `_` passing over requirements or failures (`cases/given-up.fcad`), failed
+tries leaving behind requirements or checks (`cases/failed-tries.fcad`), quadratic search over many requirements (`cases/many-limits.fcad`),
+failures that are only counted (`cases/lost-failures.fcad`), failures that no step of the run looks at (`cases/unmarked.fcad`), errors in
+another order on each run (`cases/one-order.fcad`), a variable that takes the place of another argument and `clamp` with its ends the other
+way round (`cases/arguments.fcad`), copies of large designs in a list that took 1.9 GB with a limit of 300 MB (`cases/memory.fcad`), and
+input range ends that rounded onto the neighbor when read back (`cases/range-ends.fcad`).
 
 | What happens | Replay |
 | --- | --- |
-| A time that ends during the checks makes them panic, in `print/mesh.rs` and `checks/layout.rs`. No files are written, and the caller sees a panic instead of the limit | `cases/ended.bcad`, and `cases/ends.bcad` for small models of every kind |
-| Two limits of one kind for one part are both taken, and share the name of their answer. So do answers about several bodies of a part. One `--except` opens all of them | `cases/shared-names.bcad` |
-| `check` accepts a piece of a split part that has the name of another part, and `export` refuses it | `cases/piece-names.bcad` |
+| A time that ends during the checks makes them panic, in `print/mesh.rs` and `checks/layout.rs`. No files are written, and the caller sees a panic instead of the limit | `cases/ended.fcad`, and `cases/ends.fcad` for small models of every kind |
+| Two limits of one kind for one part are both taken, and share the name of their answer. So do answers about several bodies of a part. One `--except` opens all of them | `cases/shared-names.fcad` |
+| `check` accepts a piece of a split part that has the name of another part, and `export` refuses it | `cases/piece-names.fcad` |
 
 ## 4. What stays open
 
@@ -128,6 +128,6 @@ cargo run -- faults build
 cargo run -- faults code
 ```
 
-`prove`, `agree` and `faults proofs` need Lean, and the others need nothing. `designs` runs the sibling `bloodcad` binary, so build all
+`prove`, `agree` and `faults proofs` need Lean, and the others need nothing. `designs` runs the sibling `feruscad` binary, so build all
 bins first (`cargo build --bins`, which `cargo test` also does). After a look at a changed function and its model, `stamps --write`
 records it.

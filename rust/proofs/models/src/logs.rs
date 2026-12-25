@@ -27,7 +27,7 @@ pub(crate) const RECORDERS: [Recorder; 4] = [
     Recorder {
         model: "save",
         module: "SaveLog.tla",
-        package: "bloodcad",
+        package: "feruscad",
         tests: "print::tests::steps",
         hidden: 4,
         rare: None,
@@ -35,7 +35,7 @@ pub(crate) const RECORDERS: [Recorder; 4] = [
     Recorder {
         model: "folder",
         module: "FolderLog.tla",
-        package: "bloodcad",
+        package: "feruscad",
         tests: "print::tests::designs",
         hidden: 5,
         rare: None,
@@ -43,7 +43,7 @@ pub(crate) const RECORDERS: [Recorder; 4] = [
     Recorder {
         model: "there",
         module: "ThereLog.tla",
-        package: "bloodcad",
+        package: "feruscad",
         tests: "print::tests::there",
         hidden: 5,
         rare: None,
@@ -51,7 +51,7 @@ pub(crate) const RECORDERS: [Recorder; 4] = [
     Recorder {
         model: "budget",
         module: "BudgetLog.tla",
-        package: "bloodcad-kernel",
+        package: "feruscad-kernel",
         // those that write no lists show a mistake by themselves
         tests: "threads::",
         hidden: 15,
@@ -76,7 +76,7 @@ impl Recorder {
             .current_dir(workspace)
             // the models have two threads that take pieces
             .env("RAYON_NUM_THREADS", "2")
-            .env("BLOODCAD_STEP_LOGS", folder);
+            .env("FERUSCAD_STEP_LOGS", folder);
         let ran = command.output().wrap_err("cargo does not run")?;
         let said = String::from_utf8_lossy(&ran.stdout);
         if !said.contains("test result") {

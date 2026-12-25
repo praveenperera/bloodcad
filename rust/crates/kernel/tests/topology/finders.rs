@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, Edge, EdgeFinder, EdgeKind, EdgeRule, FaceFinder, FaceName, FaceNumber, FaceRule,
     FinderOrder, Found, InspectError, InspectErrorKind, Loop, LoopFinder, ORIGIN, Path, Plane,
     PlaneName, RingOptions, RoundOptions, ShapeError, ShapeErrorKind, Surface, Tolerance, V3,

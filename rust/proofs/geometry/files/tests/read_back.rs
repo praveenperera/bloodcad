@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use bloodcad::{
+use feruscad::{
     Design, Direction, Exceptions, File, Move, Part, Printer, Solid, Verdict, degrees, mm,
 };
-use bloodcad_check::{Limits, NamedMesh, read_bytes};
-use bloodcad_proofs_files::{block, body, rod};
+use feruscad_check::{Limits, NamedMesh, read_bytes};
+use feruscad_proofs_files::{block, body, rod};
 
 /// Two bodies that share a face, one with a bore and one with a slanted side. The first has its low
 /// corner at `at`

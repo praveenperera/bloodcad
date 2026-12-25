@@ -1,7 +1,7 @@
 //! Points along directions, angles between them, regular outlines and fits whose class is an input
 
-use bloodcad::Exceptions;
-use bloodcad_lang::source::Source;
+use feruscad::Exceptions;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -45,7 +45,7 @@ fn a_direction_without_a_length_says_how_to_make_a_step() {
         "dbg(X + Z)",
         "dbg(Z / 2mm)",
     ] {
-        let source = Source::new("example.bcad", around(line));
+        let source = Source::new("example.fcad", around(line));
         let outcome = run_with(&source, &[]);
         let [problem] = &errors(&outcome)[..] else {
             panic!("`{line}` gives one error");
@@ -70,7 +70,7 @@ dbg(regular(sides: 4, across: 10mm, at: (20mm, 0mm))?.area())";
         ]
     );
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         around("dbg(regular(sides: 2, across: 7mm)?)"),
     );
     let outcome = run_with(&source, &[]);
@@ -96,7 +96,7 @@ fn build() -> Result<Design> {
     design(parts: [plate, peg], fits: [plate.fit_of(peg, class: class, pulled: Z * printer.gap(class))?])
 }";
     for class in ["Press", "Snug", "Sliding", "Loose"] {
-        let source = Source::new("example.bcad", around(model));
+        let source = Source::new("example.fcad", around(model));
         let outcome = run_with(&source, &[&format!("class={}", class.to_lowercase())]);
         assert!(
             errors(&outcome).is_empty(),

@@ -5,7 +5,7 @@
 //! plain number only by name, as in [`Angle::radians`].
 //!
 //! ```
-//! use bloodcad_units::{Angle, Area, Length, Quantity};
+//! use feruscad_units::{Angle, Area, Length, Quantity};
 //!
 //! let wall = Length::mm(2.5);
 //! let face: Area = wall * Length::inches(1.0);
@@ -18,12 +18,12 @@
 //! Unlike quantities do not mix, and an angle is no number:
 //!
 //! ```compile_fail,E0308
-//! # use bloodcad_units::{Length, Mass};
+//! # use feruscad_units::{Length, Mass};
 //! let sum = Length::mm(1.0) + Mass::kg(1.0);
 //! ```
 //!
 //! ```compile_fail,E0308
-//! # use bloodcad_units::Angle;
+//! # use feruscad_units::Angle;
 //! let count: f64 = Angle::degrees(1.0);
 //! ```
 

@@ -1,6 +1,6 @@
 //! Surfaces that hang on others, and walls inside of a body
 
-use bloodcad_kernel::{ORIGIN, RepairErrorKind, Solid, V3, v3};
+use feruscad_kernel::{ORIGIN, RepairErrorKind, Solid, V3, v3};
 
 use super::soups::{
     assert_doubted, cut_at, doubted, level, mended, mended_with, soup, square_at, turned,

@@ -4,14 +4,14 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bloodcad::{
+use feruscad::{
     Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Printer, Refused, Report,
     Verified, WrittenStep,
 };
-use bloodcad_lang::diagnostic::Code;
-use bloodcad_lang::nearest::nearest;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
+use feruscad_lang::diagnostic::Code;
+use feruscad_lang::nearest::nearest;
+use feruscad_lang::source::Source;
+use feruscad_lang::{FileName, InputInfo, Job, Limits, Outcome, hint_of, run};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
 use crate::file::{put, read};
@@ -48,7 +48,7 @@ impl Misnamed {
             unknown,
             ..
         } = refused;
-        let ids: Vec<String> = report.answers.iter().map(bloodcad::Answer::id).collect();
+        let ids: Vec<String> = report.answers.iter().map(feruscad::Answer::id).collect();
         let with_nearest = |own: String| {
             let near = nearest(&own, ids.iter().map(String::as_str)).map(String::from);
             (own, near)
@@ -247,14 +247,14 @@ impl Session {
             refuse(
                 Code::MissingFile,
                 format!("{name} cannot be read: {error}"),
-                "name a model that ends in .bcad",
+                "name a model that ends in .fcad",
             )
         })?;
         let text = String::from_utf8(bytes).map_err(|_| {
             refuse(
                 Code::MissingFile,
                 format!("{name} is no text in UTF-8"),
-                "name a model that ends in .bcad",
+                "name a model that ends in .fcad",
             )
         })?;
         let printer = match &args.printer {
@@ -351,7 +351,7 @@ impl Session {
 /// The most letters of a design's name that come from its file, which leaves room for a word before them
 const MOST_LETTERS: usize = 50;
 
-/// The name of a design after its file, with only what every slicer and system takes: `My Box_2.bcad` is `my-box-2`
+/// The name of a design after its file, with only what every slicer and system takes: `My Box_2.fcad` is `my-box-2`
 fn design_name(stem: &str) -> String {
     let plain = |letter: char| letter.is_ascii_alphanumeric();
     let words: Vec<String> = stem

@@ -1,6 +1,6 @@
 //! The triangles of a body with their places as the file has them
 
-use bloodcad_kernel::{Color, FaceNumber, PointId, Side, Solid, Surface, Table, Triangle, V3, v3};
+use feruscad_kernel::{Color, FaceNumber, PointId, Side, Solid, Surface, Table, Triangle, V3, v3};
 
 use super::Flat;
 use crate::step::text::PLACE_SCALE;

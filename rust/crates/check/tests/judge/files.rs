@@ -4,7 +4,7 @@ use std::io::{Cursor, Write as _};
 use std::panic::catch_unwind;
 use std::time::{Duration, Instant};
 
-use bloodcad_check::{
+use feruscad_check::{
     Limits, Material, NamedMesh, ReadError, Settings, StlError, ThreeMfError, Verdict, overlapping,
     read_bytes, read_file, read_parts, read_project,
 };
@@ -530,7 +530,7 @@ fn try_file(name: &str, data: &[u8], limits: &Limits, seen: &mut [usize; 3]) {
         Ok(kind) if start.elapsed() < Duration::from_secs(5) => seen[kind] += 1,
         other => {
             let kept = std::env::temp_dir().join(format!(
-                "bloodcad-check-garbled-{}-{name}",
+                "feruscad-check-garbled-{}-{name}",
                 std::process::id()
             ));
             std::fs::write(&kept, data).unwrap();

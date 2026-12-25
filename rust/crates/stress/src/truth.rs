@@ -7,8 +7,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use bloodcad_kernel::trig::hypot;
-use bloodcad_kernel::{Affine, LatticeSurface, Solid, V3, v3};
+use feruscad_kernel::trig::hypot;
+use feruscad_kernel::{Affine, LatticeSurface, Solid, V3, v3};
 
 use crate::grown::periodic_value;
 use crate::judge::surrounds;

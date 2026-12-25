@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Affine, BoxPosition, FileMesh, HullError, Id, ORIGIN, PointId, RingOptions, ShapeErrorKind,
     Solid, Table, Tolerance, V3, block, sphere, v3,
 };

@@ -1,6 +1,6 @@
 //! Closed surfaces, crossings and folds
 
-use bloodcad_check::{
+use feruscad_check::{
     Answer, InsideOut, Limits, ReadError, StlError, Unchecked, Verdict, read_bytes,
 };
 

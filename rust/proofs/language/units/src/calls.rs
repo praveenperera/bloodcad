@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use bloodcad_lang::diagnostic::Diagnostic;
+use feruscad_lang::diagnostic::Diagnostic;
 
 use crate::model;
 
@@ -40,7 +40,7 @@ const VALUES: &[&str] = &[
     "Volume",
 ];
 
-/// A call as `bloodcad calls` shows it
+/// A call as `feruscad calls` shows it
 struct Call {
     text: String,
     name: String,

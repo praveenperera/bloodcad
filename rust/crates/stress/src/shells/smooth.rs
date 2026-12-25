@@ -1,6 +1,6 @@
 //! Vases, pipes and handles whose sides run on smooth curves from outline to outline
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, CornerCut, Direction, Drawing, ExtrudeOptions, FreeSurface, GuidedLoftOptions,
     LoftCourse, LoftEnd, LoftOptions, Loop, ORIGIN, Profile, RectanglePosition, ScaleLaw, Section,
     Solid, SweepChange, SweepOptions, SweepStop, Tolerance, TurnOptions, V3, Wire, extrude_shaped,

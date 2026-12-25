@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use bloodcad_units::Quantity;
+use feruscad_units::Quantity;
 
 use crate::source::Span;
 

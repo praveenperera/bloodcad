@@ -1,7 +1,7 @@
 # What was ported from the reference judge
 
 The judge in `check/` is written in Blood. This crate answers the same questions with the same words and the same exit
-status, so either one can stand in for the other. `bloodcad-check` takes the same command lines as `build/check`.
+status, so either one can stand in for the other. `feruscad-check` takes the same command lines as `build/check`.
 
 ## Where things went
 

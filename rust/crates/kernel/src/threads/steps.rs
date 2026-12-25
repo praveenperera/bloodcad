@@ -1,6 +1,6 @@
 //! Runs on real threads, as the model in `proofs/models/budget` has them
 //!
-//! With `BLOODCAD_STEP_LOGS` the steps go into lists for WarpSpec. Without it these are tests like
+//! With `FERUSCAD_STEP_LOGS` the steps go into lists for WarpSpec. Without it these are tests like
 //! any other
 
 use std::collections::BTreeMap;
@@ -217,7 +217,7 @@ fn happen(twist: (&'static str, Twist), late: Option<&'static str>, shake: usize
 
 /// Writes what was seen into lists of a kind, if somebody asked for it
 fn keep(kind: &str, all: &[Seen]) {
-    let Some(folder) = std::env::var_os("BLOODCAD_STEP_LOGS") else {
+    let Some(folder) = std::env::var_os("FERUSCAD_STEP_LOGS") else {
         return;
     };
     // so few in each that no list takes long to compare

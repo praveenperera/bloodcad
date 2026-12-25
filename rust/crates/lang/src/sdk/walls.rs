@@ -1,6 +1,6 @@
 //! Walls of even thickness, plates, offsets and faces that move
 
-use bloodcad::{Length, Result, Solid, WallWay, Walled};
+use feruscad::{Length, Result, Solid, WallWay, Walled};
 
 use super::FaceChoice;
 use crate::host::Registry;

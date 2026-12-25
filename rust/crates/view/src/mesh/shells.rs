@@ -1,6 +1,6 @@
 //! The bodies of a mesh, the hollow spaces in them, and the bodies that are inside out
 
-use bloodcad_kernel::{Bounds, V3};
+use feruscad_kernel::{Bounds, V3};
 use rustc_hash::FxHashMap;
 
 use super::{Mesh, bounds_of};

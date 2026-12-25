@@ -2,16 +2,16 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{cos, hypot, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, hypot, sin};
+use feruscad_kernel::{
     Affine, BoxPosition, Direction, EdgeError, FilletRoom, FilletStop, ORIGIN, RoundOptions, Solid,
     Tolerance, V3, block, cylinder, v3,
 };
-use bloodcad_stress::edges::CaseError;
-use bloodcad_stress::edges::ball::Crotch;
-use bloodcad_stress::edges::family::Edges;
-use bloodcad_stress::edges::rolled::{arm_on_pipe, post_on_round};
-use bloodcad_stress::edges::verdict::EdgeVerdict;
+use feruscad_stress::edges::CaseError;
+use feruscad_stress::edges::ball::Crotch;
+use feruscad_stress::edges::family::Edges;
+use feruscad_stress::edges::rolled::{arm_on_pipe, post_on_round};
+use feruscad_stress::edges::verdict::EdgeVerdict;
 use rayon::prelude::*;
 
 const STANDARD: Tolerance = Tolerance::STANDARD;

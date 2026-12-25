@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use clap::{Args as ClapArgs, Parser, Subcommand};
 
-/// Checked models for a 3D printer, from text files that end in .bcad
+/// Checked models for a 3D printer, from text files that end in .fcad
 #[derive(Parser)]
-#[command(name = "bloodcad", version)]
+#[command(name = "feruscad", version)]
 pub struct Args {
     #[command(subcommand)]
     pub command: Command,
@@ -53,7 +53,7 @@ pub enum Command {
 /// A model with the sizes to build it in
 #[derive(ClapArgs)]
 pub struct ModelArgs {
-    /// The model, a file that ends in .bcad
+    /// The model, a file that ends in .fcad
     pub file: PathBuf,
     /// Sizes that differ from the model, such as width=80mm
     #[arg(value_name = "NAME=VALUE", value_parser = size)]

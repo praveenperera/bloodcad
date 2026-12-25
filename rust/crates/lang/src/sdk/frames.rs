@@ -1,6 +1,6 @@
 //! Round bars between points, joined into frames and trusses
 
-use bloodcad::{Bar, FrameBodies, FrameOptions, Length, Point3, Solid};
+use feruscad::{Bar, FrameBodies, FrameOptions, Length, Point3, Solid};
 
 use super::{Describe, corner};
 use crate::host::{List, Registry};

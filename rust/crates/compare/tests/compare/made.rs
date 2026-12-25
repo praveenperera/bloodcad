@@ -4,8 +4,8 @@ use std::fs::{create_dir_all, write};
 use std::io::{Cursor, Write as _};
 use std::path::Path;
 
-use bloodcad_check::Limits;
-use bloodcad_compare::{Asked, Comparison, Finding, Held, Limit, Sameness, Subject, What, compare};
+use feruscad_check::Limits;
+use feruscad_compare::{Asked, Comparison, Finding, Held, Limit, Sameness, Subject, What, compare};
 use tempfile::TempDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;

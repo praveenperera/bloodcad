@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use bloodcad_kernel::{V3, v3};
+use feruscad_kernel::{V3, v3};
 
 use crate::hull::{Hulls, parted};
 use crate::space::{Around, STEPS, Space};
@@ -96,7 +96,7 @@ pub fn way_out(
     for &k in &starts {
         let p = places[k as usize];
         for i in 0..16 {
-            let (sin, cos) = bloodcad_trig::sin_cos(f64::from(i) * std::f64::consts::TAU / 16.0);
+            let (sin, cos) = feruscad_trig::sin_cos(f64::from(i) * std::f64::consts::TAU / 16.0);
             let q = p + v3(cos, sin, 0.0) * aside;
             if is_clear(other, p, q, need) && is_clear(other, q, up(q), need) {
                 return Some((k, vec![q, up(q)]));

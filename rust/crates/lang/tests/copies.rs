@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use bloodcad::Printer;
-use bloodcad_lang::diagnostic::Severity;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use feruscad::Printer;
+use feruscad_lang::diagnostic::Severity;
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, run};
 use memory_stats::memory_stats;
 
 const LIMIT: u64 = 300_000_000;
@@ -22,7 +22,7 @@ fn taken() -> u64 {
 /// The code and the text of the only error of a run, and how many bytes the process took more than before at its highest
 fn refused(build: &str) -> (&'static str, String, u64) {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         format!("//! An example\n\nfn build() -> Result<Design> {{\n{build}\n}}\n"),
     );
     let before = taken();

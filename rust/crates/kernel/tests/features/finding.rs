@@ -1,10 +1,10 @@
-use bloodcad_kernel::{Direction, InspectErrorKind, Size, v3};
+use feruscad_kernel::{Direction, InspectErrorKind, Size, v3};
 
 use super::super::support::stood;
 use super::parts::{UP, any, drilled, told};
 
 /// A bar with three holes of 4.2 mm through it, and one of 2 mm with a floor
-fn bar() -> bloodcad_kernel::Solid {
+fn bar() -> feruscad_kernel::Solid {
     let mut part = stood(60.0, 20.0, 5.0);
     for x in [10.0, 30.0, 50.0] {
         part = drilled(&part, v3(x, 10.0, 5.0), 2.1, None);

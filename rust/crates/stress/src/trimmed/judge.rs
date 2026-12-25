@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use bloodcad_kernel::{TrimmedErrorKind, V2, V3, v2, v3};
+use feruscad_kernel::{TrimmedErrorKind, V2, V3, v2, v3};
 
 use super::prism::Hole;
 use super::sides::Side;

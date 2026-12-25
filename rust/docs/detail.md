@@ -5,9 +5,9 @@ face. The height is the same everywhere, and the part is never damaged: what doe
 where a size is to blame, with a size that works.
 
 ```rust
-use bloodcad::{Direction, Drawing, Loop, Plane, Point2, Point3, Solid, mm};
+use feruscad::{Direction, Drawing, Loop, Plane, Point2, Point3, Solid, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let tube = Solid::cylinder(mm(15.0), mm(40.0), Point3::ORIGIN)?
         .cut(&Solid::cylinder(mm(12.0), mm(42.0), Point3::new(mm(0.0), mm(0.0), mm(-1.0)))?)?;
 

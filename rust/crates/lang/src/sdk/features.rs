@@ -1,6 +1,6 @@
 //! Holes, bosses, slots and the like of a solid
 
-use bloodcad::{
+use feruscad::{
     Angle, Bore, BoreEnd, BoreStep, Direction, Feature, FeatureKind, HoleEnd, Length, OutlineShape,
     Point3, ShaftFlat, Solid,
 };
@@ -9,7 +9,7 @@ use super::{Describe, Description, combined_conditions, conditions};
 use crate::host::{List, Registry};
 
 /// A description of features
-pub type FeatureFinder = Description<bloodcad::FeatureFinder>;
+pub type FeatureFinder = Description<feruscad::FeatureFinder>;
 
 impl Describe for FeatureFinder {
     fn describe(&self) -> String {
@@ -52,7 +52,7 @@ pub(super) fn register(all: &mut Registry) {
 }
 
 fn descriptions(all: &mut Registry) {
-    all.function("features", "a description of all holes, slots, pockets, bosses, posts, rounded edges and chamfers, to narrow down as in `features().holes().with_radius(2.1mm)`. All conditions have to hold", [], || FeatureFinder::all(bloodcad::features()));
+    all.function("features", "a description of all holes, slots, pockets, bosses, posts, rounded edges and chamfers, to narrow down as in `features().holes().with_radius(2.1mm)`. All conditions have to hold", [], || FeatureFinder::all(feruscad::features()));
     conditions! { all FeatureFinder:
         "round holes" holes();
         "slots with round ends" slots();

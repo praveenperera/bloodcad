@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-check"
+name = "feruscad-check"
 description = "Judges finished files without any code of the engine"
 version.workspace = true
 edition.workspace = true

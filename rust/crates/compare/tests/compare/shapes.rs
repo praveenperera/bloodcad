@@ -1,12 +1,12 @@
 //! Differences between two surfaces
 
-use bloodcad_check::{Limits, read_file};
-use bloodcad_compare::{Asked, Held, Limit, Measured, State, Value, Verdict, What};
+use feruscad_check::{Limits, read_file};
+use feruscad_compare::{Asked, Held, Limit, Measured, State, Value, Verdict, What};
 
 use crate::made::{Shape, block, close, compared, folder, plate, stl, wrong};
 
 /// Compares two parts that are alone in their folders
-fn of(a: &Shape, b: &Shape, asked: &Asked) -> bloodcad_compare::Comparison {
+fn of(a: &Shape, b: &Shape, asked: &Asked) -> feruscad_compare::Comparison {
     let (a, b) = (
         folder(&[("part.stl", stl(a))]),
         folder(&[("part.stl", stl(b))]),
@@ -15,7 +15,7 @@ fn of(a: &Shape, b: &Shape, asked: &Asked) -> bloodcad_compare::Comparison {
 }
 
 /// The difference that was measured for one property
-fn apart(c: &bloodcad_compare::Comparison, what: What) -> f64 {
+fn apart(c: &feruscad_compare::Comparison, what: What) -> f64 {
     let found = c.findings().find(|f| f.what == what);
     let apart = found.and_then(|f| f.apart).expect("it was measured");
     apart.by
@@ -225,7 +225,7 @@ fn bodies_belong_together_by_name() {
     let other = folder(&[("a.stl", stl(&a)), ("c.stl", stl(&b))]);
     let c = compared(one.path(), less.path(), &close());
     assert_eq!(wrong(&c), [What::There]);
-    let missing = |c: &bloodcad_compare::Comparison| -> Vec<String> {
+    let missing = |c: &feruscad_compare::Comparison| -> Vec<String> {
         crate::made::failing(c)
             .iter()
             .filter(|(_, f)| {

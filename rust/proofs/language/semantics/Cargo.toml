@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-semantics-proofs"
+name = "feruscad-semantics-proofs"
 description = "Holds the checker of the language to its promises, with programs that run on the real thing"
 version = "0.1.0"
 edition = "2024"
@@ -11,8 +11,8 @@ default-run = "semantics"
 [workspace]
 
 [dependencies]
-bloodcad = { path = "../../../crates/bloodcad" }
-bloodcad-lang = { path = "../../../crates/lang" }
+feruscad = { path = "../../../crates/feruscad" }
+feruscad-lang = { path = "../../../crates/lang" }
 clap = { version = "4.6", features = ["derive"] }
 color-eyre = "0.6"
 mimalloc = "0.1"
@@ -25,7 +25,7 @@ path = "src/main.rs"
 
 # the real command, so that a case can go all the way from the text to the files
 [[bin]]
-name = "bloodcad"
+name = "feruscad"
 path = "../../../crates/cli/src/main.rs"
 
 [lints.rust]
@@ -35,6 +35,6 @@ unsafe_code = "deny"
 [profile.dev]
 opt-level = 1
 
-[profile.dev.package.bloodcad-lang]
+[profile.dev.package.feruscad-lang]
 opt-level = 0
 debug = "line-tables-only"

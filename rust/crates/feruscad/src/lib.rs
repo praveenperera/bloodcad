@@ -1,0 +1,283 @@
+//! Typed SDK for parts that a 3D printer makes
+//!
+//! A model goes through these states, and each is a type that only the step before can make:
+//!
+//! ```text
+//! Path (open) -> Loop (closed) -> Drawing -> Solid -> Part -> Design -> Verified -> files
+//! ```
+//!
+//! Every step that can go wrong returns a [`Fault`], and none returns a damaged shape. Values are
+//! cheap to clone and nothing changes in place: `cut` or `moved` give a new value
+//!
+//! ```
+//! use feruscad::{Length, Point3, Solid, mm};
+//!
+//! # fn main() -> feruscad::Result<()> {
+//! let post = Solid::cylinder(mm(4.0), mm(10.0), Point3::ORIGIN)?;
+//! let long = post.moved(Point3::new(mm(0.0), mm(0.0), mm(5.0)))?;
+//! assert_eq!(long.bounds().high().z, mm(15.0));
+//! # Ok(())
+//! # }
+//! ```
+
+mod assembly;
+mod bounds;
+mod budget;
+mod checks;
+mod design;
+mod detail;
+mod digest;
+mod directions;
+mod drawing;
+mod edge;
+mod export;
+mod extrude;
+mod face;
+mod fault;
+mod feature;
+mod field;
+mod filament;
+mod finder;
+mod font;
+mod frame;
+mod free;
+mod gears;
+mod hull;
+mod implicit;
+mod import;
+mod inexact;
+mod input;
+mod joint;
+mod json;
+mod lap;
+mod machining;
+mod measure;
+mod motion;
+mod name;
+mod painted;
+mod part;
+mod path;
+mod pattern;
+mod pictures;
+mod piece;
+mod pieces;
+mod pipe;
+mod place;
+mod plates;
+mod point;
+mod print;
+mod printer;
+mod relief;
+mod repair;
+mod report;
+mod require;
+mod shell;
+mod sketch;
+mod solid;
+mod split;
+mod spring;
+mod stretch;
+mod sweep;
+mod text;
+mod thread;
+mod tips;
+mod topology;
+mod verify;
+mod walls;
+mod wire;
+
+pub use assembly::{Assembly, Mate, Mated, Seat};
+pub use bounds::{Bounds2, Bounds3};
+pub use budget::Budget;
+pub use design::Design;
+pub use detail::{
+    DrawnWidth, FreeSkin, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay,
+    InlayFit, InlayLip, Legibility, Nozzle, OpenEnds, PrintedFace, Projected, Projection,
+    ReliefPrint, Skin, Texture, TexturePrint, TextureSpan, Textured, WholeSkin,
+};
+pub use digest::Digest;
+pub use directions::{DirectionGain, DirectionOptions, PrintDirection, PrintDirections, PrintGoal};
+pub use drawing::{Drawing, Loop};
+pub use edge::{Across, RadiusAt, RoundRoom};
+pub use export::{Export, FilesIn};
+pub use extrude::{ExtrudeOptions, LoftCourse, LoftOptions, PunchOptions};
+pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
+pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
+pub use feature::{
+    Bore, BoreEnd, BoreStep, Feature, FeatureFinder, FeatureKind, HoleEnd, OutlineShape, ShaftFlat,
+    features,
+};
+pub use feruscad_files::{DxfOptions, FilePlace, FileUnit, GlbList, PictureChannel, ScaleSource};
+pub use feruscad_kernel::{ControlOptions, LineEnds, SurfaceOptions, WallSide};
+pub use feruscad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, PathEnds, ThinParts};
+pub use feruscad_kernel::{GearHand, GivesWay, InnerFacing, ToothPlane};
+pub use feruscad_kernel::{Hand, SpringEnds};
+pub use feruscad_kernel::{RoundLetters, TextAlign};
+pub use feruscad_units::{
+    Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
+    Time, Torque, Typed, Volume,
+};
+pub use field::{Blend, Sampling};
+pub use filament::{Color, Filament};
+pub use finder::{CornerFinder, EdgeFinder, FaceFinder, Order, corners, edges, faces};
+pub use font::{Font, TextOptions, TextRoom};
+pub use frame::{Bar, FrameOptions};
+pub use free::{FreePatch, FreeSurface, GuidedLoft, LoftEnd, PatchOptions, SurfaceSpot};
+pub use gears::{
+    BevelGears, BevelOptions, Follow, Gear, GearDrive, GearMesh, GearOptions, PlanetaryGears,
+    PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
+    ToothStress, TrainStress, Undercut, WormGears, WormOptions,
+};
+pub use implicit::{Graded, Implicit, Ramp};
+pub use import::{
+    DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
+    StepFile, WrittenStep, write_obj, write_step, write_stl_text,
+};
+pub use input::{Input, InputFile, InputValue};
+pub use joint::{Dovetails, Joint, Pins, Seam};
+pub use lap::{Lap, LapGaps, Lapped};
+pub use machining::{Drill, EdgeFinish};
+pub use measure::{Balance, MainBox, Unrolled};
+pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
+pub use name::Name;
+pub use painted::Painted;
+pub use part::{Body, Brim, Part, Supports};
+pub use path::Path;
+pub use pattern::Row;
+pub use pictures::Pictures;
+pub use piece::PrintedPiece;
+pub use pieces::{Halves, Resize};
+pub use pipe::PipeArm;
+pub use place::{Axis, Direction, Move, Plane};
+pub use point::{Point2, Point3, polar};
+pub use print::{File, Leftovers, Project, Saved, Skipped, save};
+pub use printer::{Bed, Fit, Gap, Printer};
+pub use relief::Relief;
+pub use repair::{
+    DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
+};
+pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
+pub use require::{FitSide, PartFit, Requirement, RestOptions, Sides};
+pub use shell::{WallWay, Walled};
+pub use sketch::{Pin, Sketch, SketchRule, SolvedSketch};
+pub use solid::Solid;
+pub use spring::{
+    CompressionSpring, ExtensionSpring, Spring, SpringHook, SpringRise, SpringShape, SpringWire,
+    TorsionSpring,
+};
+pub use sweep::{
+    DrawingAt, SizeAt, SweepChange, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepTwist,
+    SweepWall, TwistAt,
+};
+pub use thread::{RidgeOptions, ThreadOptions, ThreadSize};
+pub use topology::{Summary, Topology};
+pub use verify::{Exceptions, Refused, Verified};
+pub use walls::{Thinnest, Wall, Walls};
+pub use wire::Wire;
+
+/// So many millimeters
+pub fn mm(count: f64) -> Length {
+    Length::mm(count)
+}
+
+/// So many degrees
+pub fn degrees(count: f64) -> Angle {
+    Angle::degrees(count)
+}
+
+/// Runs the examples of the guides
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/faces.md")]
+struct FacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/features.md")]
+struct FeaturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/mechanisms.md")]
+struct MechanismsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/measuring.md")]
+struct MeasuringGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/directions.md")]
+struct DirectionsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/detail.md")]
+struct DetailGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/textures.md")]
+struct TexturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/inlays.md")]
+struct InlaysGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/fields.md")]
+struct FieldsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/edges.md")]
+struct EdgesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/shells.md")]
+struct ShellsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/files.md")]
+struct FilesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/repair.md")]
+struct RepairGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/step.md")]
+struct StepGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/surfaces.md")]
+struct SurfacesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/stretch.md")]
+struct StretchGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/patterns.md")]
+struct PatternsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/frames.md")]
+struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/sweeps.md")]
+struct SweepsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/springs.md")]
+struct SpringsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/pictures.md")]
+struct PicturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/printers.md")]
+struct PrintersGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/editing.md")]
+struct EditingGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/sketches.md")]
+struct SketchesGuide;

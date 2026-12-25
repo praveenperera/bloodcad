@@ -2,15 +2,15 @@
 
 use std::time::{Duration, Instant};
 
-use bloodcad::Printer;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use feruscad::Printer;
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, run};
 
 use crate::model::{around, errors, run_with};
 
 /// What `dbg` prints behind the equals signs, and the codes of the errors
 fn values_and_codes(lines: &str) -> (Vec<String>, Vec<String>) {
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let codes = errors(&outcome)
         .into_iter()
@@ -49,7 +49,7 @@ fn a_type_that_grows_with_each_line_is_refused_at_once() {
         format!("{}\nstruct S0 {{ a: Length }}\n{declared}", around("")),
     ];
     for model in models {
-        let source = Source::new("example.bcad", model);
+        let source = Source::new("example.fcad", model);
         let start = Instant::now();
         let outcome = run_with(&source, &[]);
         assert!(start.elapsed() < Duration::from_secs(5));
@@ -87,7 +87,7 @@ fn a_value_that_holds_another_many_times_prints_one_short_line() {
         ),
     ];
     for (model, begins) in models {
-        let source = Source::new("example.bcad", model);
+        let source = Source::new("example.fcad", model);
         let start = Instant::now();
         let outcome = run_with(&source, &[]);
         assert!(start.elapsed() < Duration::from_secs(5));
@@ -183,7 +183,7 @@ fn a_match_too_large_to_look_through_is_refused_and_never_run() {
         list("$: .F"),
     );
     let model = around("").replace("fn example() -> Result<()> {\n\n}\n", &items);
-    let source = Source::new("example.bcad", model);
+    let source = Source::new("example.fcad", model);
     let outcome = run_with(&source, &[]);
     let codes: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
     assert!(
@@ -249,7 +249,7 @@ fn a_record_holds_as_many_values_as_a_tuple() {
 #[test]
 fn many_requirements_take_no_longer_than_the_model_that_makes_them() {
     let source = Source::new(
-        "example.bcad",
+        "example.fcad",
         "//! An example
 
 fn build() -> Result<Design> {

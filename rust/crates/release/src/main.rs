@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use bloodcad_release::{
+use clap::{Parser, Subcommand};
+use feruscad_release::{
     Fault, Packages, Release, VERSION, check_licences, check_version, write_papers,
 };
-use clap::{Parser, Subcommand};
 
 /// The papers of a release. Runs in the folder of the workspace
 #[derive(Parser)]

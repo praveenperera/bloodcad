@@ -1,6 +1,6 @@
 //! What was compared, and what came out
 
-use bloodcad_check::Point;
+use feruscad_check::Point;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 

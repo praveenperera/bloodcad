@@ -1,6 +1,6 @@
 //! The families of work on edges, by name
 
-use bloodcad_kernel::Solid;
+use feruscad_kernel::Solid;
 
 use super::corners::{CornerShape, Corners};
 use super::feet::{FootWork, feet};

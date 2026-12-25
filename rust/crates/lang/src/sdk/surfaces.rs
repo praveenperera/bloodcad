@@ -1,6 +1,6 @@
 //! Curves in space, the smooth surfaces through them, and parts that get longer
 
-use bloodcad::{
+use feruscad::{
     Angle, Axis, ControlOptions, Direction, FreePatch, FreeSurface, GuidedLoft, Hand, Length,
     LineEnds, LoftEnd, Loop, Move, PatchOptions, Path, Plane, Point3, Result, Solid,
     SurfaceOptions, SurfaceSpot, WallSide, Wire,

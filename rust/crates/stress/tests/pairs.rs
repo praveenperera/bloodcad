@@ -1,8 +1,8 @@
 //! Pairs of shapes that once broke a Boolean, and some of every family
 
-use bloodcad_kernel::{FileError, FileMesh};
-use bloodcad_stress::cases::{Case, Family};
-use bloodcad_stress::judge::{Verdict, judge};
+use feruscad_kernel::{FileError, FileMesh};
+use feruscad_stress::cases::{Case, Family};
+use feruscad_stress::judge::{Verdict, judge};
 use rayon::prelude::*;
 
 /// Seeds that once gave a wrong volume, an open mesh, an endless loop, folded or crossing faces, a

@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-use bloodcad::{Exceptions, File, Printer};
-use bloodcad_check::{Limits, Verdict, read_file};
-use bloodcad_models::{Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
+use feruscad::{Exceptions, File, Printer};
+use feruscad_check::{Limits, Verdict, read_file};
+use feruscad_models::{Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use serde::Deserialize;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -81,8 +81,8 @@ struct Body {
 /// Exports a model by the command. Gives what it prints if it writes no files
 fn exported(model: &str, sizes: &[&str], folder: &Path) -> Result<(), String> {
     let models = concat!(env!("CARGO_MANIFEST_DIR"), "/../../models");
-    let output = Command::new(env!("CARGO_BIN_EXE_bloodcad"))
-        .args(["export", &format!("{models}/{model}.bcad"), "--out"])
+    let output = Command::new(env!("CARGO_BIN_EXE_feruscad"))
+        .args(["export", &format!("{models}/{model}.fcad"), "--out"])
         .arg(folder)
         .args(sizes)
         .output()
@@ -360,7 +360,7 @@ impl Chance {
     }
 }
 
-/// Holds a model against its program at sizes that nobody chose. BLOODCAD_COMPARE_SIZES sets how many, and BLOODCAD_COMPARE_FIRST
+/// Holds a model against its program at sizes that nobody chose. FERUSCAD_COMPARE_SIZES sets how many, and FERUSCAD_COMPARE_FIRST
 /// where they begin
 fn compare_at_random<M: Model>(sizes: impl Fn(&mut Chance) -> Vec<String>) {
     let given = |name: &str| {
@@ -368,8 +368,8 @@ fn compare_at_random<M: Model>(sizes: impl Fn(&mut Chance) -> Vec<String>) {
             .ok()
             .map(|own| own.parse::<u64>().expect("a number"))
     };
-    let first = given("BLOODCAD_COMPARE_FIRST").unwrap_or(0);
-    let count = given("BLOODCAD_COMPARE_SIZES").unwrap_or(6);
+    let first = given("FERUSCAD_COMPARE_FIRST").unwrap_or(0);
+    let count = given("FERUSCAD_COMPARE_SIZES").unwrap_or(6);
     let mut held = 0;
     for seed in first..first + count {
         let sizes = sizes(&mut Chance(seed));

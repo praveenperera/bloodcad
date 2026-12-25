@@ -1,9 +1,9 @@
 use std::f64::consts::PI;
 
-use bloodcad_files::{
+use feruscad_files::{
     Dxf, DxfOptions, DxfOutline, FileUnit, ImportError, ImportErrorKind, ScaleSource, read_dxf,
 };
-use bloodcad_kernel::{Chain, Path, ShapeErrorKind, Tolerance, extrude, trig, v2};
+use feruscad_kernel::{Chain, Path, ShapeErrorKind, Tolerance, extrude, trig, v2};
 
 use super::support::{assert_near, on_line};
 
@@ -49,7 +49,7 @@ fn open(o: &DxfOutline) -> &Path {
     }
 }
 
-fn end(p: &Path) -> bloodcad_kernel::V2 {
+fn end(p: &Path) -> feruscad_kernel::V2 {
     p.curves().last().unwrap().to_point()
 }
 

@@ -1,7 +1,7 @@
-# BloodCAD in Rust
+# FerusCAD in Rust
 
 One geometry engine, one typed SDK on top of it, and two ways to write a part: a Rust program, or a model in the
-BloodCAD language that runs without a compiler. Both call the same SDK. The Blood packages in the rest of this
+FerusCAD language that runs without a compiler. Both call the same SDK. The Blood packages in the rest of this
 repository stay as the reference that results are compared with.
 
 ## Crates
@@ -12,14 +12,14 @@ repository stay as the reference that results are compared with.
 | `units` | quantities, dimensions, the table of units | `trig` |
 | `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | `trig` |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
-| `bloodcad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
+| `feruscad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
 | `view` | pictures of parts as PNG files, and the program that draws them | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
-| `lang` | syntax, types, evaluator, diagnostics | `units`, `bloodcad` |
-| `cli` | the `bloodcad` command | all |
-| `models` | three of the models in `models/` as Rust programs, to compare both ways | `bloodcad` |
-| `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `bloodcad` in tests |
+| `lang` | syntax, types, evaluator, diagnostics | `units`, `feruscad` |
+| `cli` | the `feruscad` command | all |
+| `models` | three of the models in `models/` as Rust programs, to compare both ways | `feruscad` |
+| `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
 
 `check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
@@ -151,7 +151,7 @@ Inputs (declared sizes with ranges) + Printer
   pass, and neither excuses the other. The report of `check` is taken apart field by field, so a new field does not compile until
   `verify` uses it or leaves it out by name. Gaps, fits, slides, sizes, volume and mass are the engine's own answers, and
   `check` stays a second opinion on them
-- This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `bloodcad-check` over the
+- This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `feruscad-check` over the
   files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
   itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood
 - Bodies may share a film that rounding in the files makes. Whether what they share is thicker somewhere has three answers:
@@ -162,7 +162,7 @@ Inputs (declared sizes with ranges) + Printer
 
 ## The language
 
-Files end in `.bcad`. A model declares inputs with ranges, builds with functions, and returns a `Design`.
+Files end in `.fcad` (existing `.bcad` files remain supported). A model declares inputs with ranges, builds with functions, and returns a `Design`.
 
 - **Language design principle:** prefer syntax and behavior that agents already know from mainstream languages. Every
   departure from familiar syntax should eliminate a class of errors, improve verification, or make CAD operations

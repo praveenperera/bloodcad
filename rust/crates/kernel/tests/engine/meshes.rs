@@ -1,4 +1,4 @@
-use bloodcad_kernel::{Mesh, Place, ShapeErrorKind, Solid, V3, v3};
+use feruscad_kernel::{Mesh, Place, ShapeErrorKind, Solid, V3, v3};
 
 use crate::support::{
     assert_near, assert_refused, cornered, cube, mesh_of_two, numbers_of, places_of,

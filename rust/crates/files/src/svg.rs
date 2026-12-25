@@ -6,7 +6,7 @@ mod path;
 mod scan;
 mod transform;
 
-use bloodcad_kernel::{Affine2, Chain, Drawing, FillRule, Loop, ShapeErrorKind::OutOfReach};
+use feruscad_kernel::{Affine2, Chain, Drawing, FillRule, Loop, ShapeErrorKind::OutOfReach};
 
 use crate::error::{ImportError, ImportErrorKind};
 use crate::outline::drawing_of;

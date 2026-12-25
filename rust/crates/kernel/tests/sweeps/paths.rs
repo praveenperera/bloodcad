@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{hypot, sin_cos, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{hypot, sin_cos, sin_cos_degrees};
+use feruscad_kernel::{
     Affine, Direction, ExtrudeOptions, Hand, LoftOptions, Loop, ORIGIN, Path, Plane, PlaneName,
     Profile, RoundOptions, Section, ShapeErrorKind, Solid, Surface, SweepChange, SweepError,
     SweepFrame, SweepOptions, SweepSize, SweepTwist, Tolerance, TurnOptions, V3, Wire, cylinder,
@@ -311,7 +311,7 @@ fn sharpest(s: &Solid) -> (f64, usize) {
             continue;
         }
         let sine = own.cross(other).len();
-        most = most.max(bloodcad_kernel::trig::atan2(sine, own.dot(other)));
+        most = most.max(feruscad_kernel::trig::atan2(sine, own.dot(other)));
         seen += 1;
     }
     (most.to_degrees(), seen)

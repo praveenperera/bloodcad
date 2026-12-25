@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, FeatureKind, HoleEnd, Loop, Path, Profile, Solid, Surface, Tolerance, revolve, v2, v3,
 };
 

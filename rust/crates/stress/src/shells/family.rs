@@ -1,6 +1,6 @@
 //! Vases, domed boxes, pipes, handles and stepped blocks
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Loop, ORIGIN, Path, Profile, RectanglePosition, RingOptions, RoundOptions,
     Solid, Tolerance, V2, block, cylinder, extrude, revolve, sphere, v2, v3,
 };

@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::{V2, v2};
+use feruscad_kernel::{V2, v2};
 
 use super::length::size;
 use super::path::{EndArc, Pen};

@@ -1,7 +1,7 @@
 //! What must hold for solids from free surfaces: they keep to the places that the surface was made
 //! from, and have the shells and holes that such a surface gives
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     END_FACE, FaceNumber, FreePatch, FreeSurface, FreeformError, FreeformErrorKind, LineEnds,
     LoftEnd, START_FACE, ShapeErrorKind, Solid, SurfaceSpot, V3, WallSide, trig::sin_cos_degrees,
     v3,

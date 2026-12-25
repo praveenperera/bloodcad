@@ -1,6 +1,6 @@
 //! The edges of a part as lines of a view
 
-use bloodcad_kernel::V3;
+use feruscad_kernel::V3;
 
 use crate::ink::{Ink, Line, on_layer};
 use crate::layer::Blade;

@@ -1,8 +1,8 @@
 //! Textures on round walls, on whole turned faces and on free surfaces take up what integrals over the
 //! exact surface say
 
-use bloodcad_kernel::DetailErrorKind;
-use bloodcad_stress::skins::{FreeWall, Host, TextureRun, Turning};
+use feruscad_kernel::DetailErrorKind;
+use feruscad_stress::skins::{FreeWall, Host, TextureRun, Turning};
 
 /// Judges textures that all have to come out
 #[track_caller]

@@ -1,6 +1,6 @@
 //! Parts that several tests group, and what they compare
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Direction, Loop, ORIGIN, Path, Profile, RoundOptions, Solid, Surface,
     Tolerance, Topology, V3, block, cylinder, extrude, v2, v3,
 };

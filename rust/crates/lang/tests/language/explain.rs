@@ -1,7 +1,7 @@
 //! Every explanation is true: its mistake gives its code, and its cure does not
 
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{calls, codes, explain};
+use feruscad_lang::source::Source;
+use feruscad_lang::{calls, codes, explain};
 
 use crate::model::{around, run_with};
 
@@ -33,14 +33,14 @@ fn mistakes_give_their_code_and_cures_do_not() {
             explanation.text
         );
         let Some(wrong) = explanation.wrong else {
-            let of_sdk = bloodcad::FaultCode::ALL
+            let of_sdk = feruscad::FaultCode::ALL
                 .iter()
                 .any(|own| own.as_str() == code);
             assert!(of_sdk || WITHOUT.contains(&code), "{code} has no example");
             continue;
         };
         let found = |lines: &str| {
-            let source = Source::new("example.bcad", around(lines));
+            let source = Source::new("example.fcad", around(lines));
             let problems = run_with(&source, &[]).checked.problems;
             let texts: Vec<String> = problems
                 .iter()
@@ -100,7 +100,7 @@ fn the_list_of_fault_codes_has_the_one_of_the_model() {
 fn every_code_has_one_meaning() {
     let mut all: Vec<&str> = codes().collect();
     let count = all.len();
-    assert!(count > bloodcad::FaultCode::ALL.len() + 40, "{count} codes");
+    assert!(count > feruscad::FaultCode::ALL.len() + 40, "{count} codes");
     all.sort_unstable();
     let twice: Vec<&str> = all
         .windows(2)
@@ -121,7 +121,7 @@ fn the_units_of_the_explanation_are_the_ones_there_are() {
         .filter_map(|part| part.split_once(": "))
         .flat_map(|(_, units)| units.trim_end_matches('.').split(", "))
         .collect();
-    let mut all: Vec<&str> = bloodcad_units::UNITS
+    let mut all: Vec<&str> = feruscad_units::UNITS
         .iter()
         .map(|unit| unit.symbol)
         .collect();

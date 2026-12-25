@@ -1,6 +1,6 @@
 //! Two boxes that turn and slide in any way at once
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, Direction, Motion, MotionError, MotionReport, PartMove, PartPath,
     ShapeError, Solid, V3, block, placement_at, v3,
 };

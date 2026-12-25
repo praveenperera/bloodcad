@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::trig::sin;
-use bloodcad_kernel::{Bounds, Color, V3};
+use feruscad_kernel::trig::sin;
+use feruscad_kernel::{Bounds, Color, V3};
 
 use crate::camera::{Cut, radians, rounding};
 use crate::error::{MeshError, SheetError};

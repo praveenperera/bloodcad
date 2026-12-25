@@ -93,7 +93,7 @@ fn words_of(test: &str) -> [&str; 7] {
     [
         "test",
         "-p",
-        "bloodcad-kernel",
+        "feruscad-kernel",
         "--lib",
         "--",
         "--exact",

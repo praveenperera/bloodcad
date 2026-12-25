@@ -1,6 +1,6 @@
 //! Texts for parts from fields
 
-use bloodcad_kernel::{FieldError, FieldErrorKind};
+use feruscad_kernel::{FieldError, FieldErrorKind};
 
 use super::digest_of;
 use crate::grown::Grown;

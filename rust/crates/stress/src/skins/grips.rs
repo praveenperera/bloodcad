@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     DetailError, DetailErrorKind, Direction, Grip, GripEnd, GripOptions, GripPattern, Tolerance,
 };
 

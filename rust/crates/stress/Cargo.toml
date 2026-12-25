@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-stress"
+name = "feruscad-stress"
 description = "Random hard cases for the geometry engine, judged without its own logic"
 version.workspace = true
 edition.workspace = true
@@ -12,10 +12,10 @@ name = "stress"
 path = "src/main.rs"
 
 [dependencies]
-bloodcad-check = { workspace = true }
-bloodcad-files = { workspace = true }
-bloodcad-kernel = { workspace = true }
-bloodcad-view = { workspace = true }
+feruscad-check = { workspace = true }
+feruscad-files = { workspace = true }
+feruscad-kernel = { workspace = true }
+feruscad-view = { workspace = true }
 eyre = "0.6"
 mimalloc = { version = "0.1", default-features = false }
 png = "0.18"
@@ -23,7 +23,7 @@ rayon.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-bloodcad = { workspace = true }
+feruscad = { workspace = true }
 
 [lints]
 workspace = true

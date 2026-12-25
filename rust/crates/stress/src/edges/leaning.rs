@@ -1,6 +1,6 @@
 //! Feet of posts with round uprights that lean, against the balls that leave them
 
-use bloodcad_kernel::{Affine, Direction, Solid, Tolerance, V3, v3};
+use feruscad_kernel::{Affine, Direction, Solid, Tolerance, V3, v3};
 
 use super::{CaseError, EdgeCase, EdgeWork, block_at};
 use crate::dice::Dice;

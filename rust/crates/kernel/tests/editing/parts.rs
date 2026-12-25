@@ -2,7 +2,7 @@
 
 use std::fmt::Display;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, ChosenEdges, ChosenFaces, Direction, DrillHead, DrillOptions, FaceReach, Feature,
     FeatureFinder, RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
 };
@@ -76,7 +76,7 @@ pub(super) fn rounded(s: &Solid, places: &[V3], radius: f64) -> Solid {
 }
 
 pub(super) fn beveled(s: &Solid, places: &[V3], size: f64) -> Solid {
-    let size = bloodcad_kernel::ChamferSize::Even(size);
+    let size = feruscad_kernel::ChamferSize::Even(size);
     s.chamfer(&edges(s, places), size, None).unwrap()
 }
 

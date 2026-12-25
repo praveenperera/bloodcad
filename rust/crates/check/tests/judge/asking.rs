@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 use std::fs::write;
 use std::path::Path;
 
-use bloodcad_check::{Limits, Model};
+use feruscad_check::{Limits, Model};
 
 use crate::shapes::{P, Shape, file, moved};
 

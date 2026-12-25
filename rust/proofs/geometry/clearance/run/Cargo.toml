@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-proofs-clearance"
+name = "feruscad-proofs-clearance"
 description = "Runs the proofs about clear parts and free movements, and plants mistakes that they have to find"
 version = "0.1.0"
 edition = "2024"

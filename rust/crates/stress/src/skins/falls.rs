@@ -1,6 +1,6 @@
 //! Drawings that fall onto random balls along a direction
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, Direction, Drawing, Loop, MOST_STRETCH, Plane, Profile, RingOptions,
     ShapeError, Solid, Tolerance, V2, V3, sphere,
     trig::{hypot, sin_cos_degrees},
@@ -85,7 +85,7 @@ impl Fall {
         })
     }
 
-    fn made(&self) -> Result<Solid, bloodcad_kernel::DetailError> {
+    fn made(&self) -> Result<Solid, feruscad_kernel::DetailError> {
         let (areas, usual) = (self.shape.profiles(), Tolerance::STANDARD);
         let made = if self.height > 0.0 {
             let Self { height, plane, .. } = *self;

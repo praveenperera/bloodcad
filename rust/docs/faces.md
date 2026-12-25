@@ -4,9 +4,9 @@ A step such as a round or a second hole needs to know which face or edge it work
 number, so that the model still works at other sizes.
 
 ```rust
-use bloodcad::{Direction, FaceName, Point3, Solid, Surface, edges, faces, mm};
+use feruscad::{Direction, FaceName, Point3, Solid, Surface, edges, faces, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let (width, height) = (mm(60.0), mm(5.0));
     let plate = Solid::block(width, mm(40.0), height, Point3::ORIGIN)?.named("plate")?;
     let post = Solid::cylinder(mm(6.0), mm(12.0), Point3::ORIGIN)?.named("post")?;

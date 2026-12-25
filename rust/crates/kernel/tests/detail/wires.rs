@@ -2,7 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, BoxPosition, DetailError,
     DetailErrorKind::{self, OverlapsItself, Shape, TooDeep, TooSteep},
     Direction, Loop, Path, Profile, RectanglePosition, RingOptions, ShapeErrorKind, Skin, Solid,

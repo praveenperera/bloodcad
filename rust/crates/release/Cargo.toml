@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-release"
+name = "feruscad-release"
 description = "The papers of a release: licences of dependencies, notices and its version"
 version.workspace = true
 edition.workspace = true

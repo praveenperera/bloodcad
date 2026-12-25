@@ -1,6 +1,6 @@
 //! What the numbers of a file mean
 
-use bloodcad_kernel::{Affine, ShapeErrorKind::Singular, V3};
+use feruscad_kernel::{Affine, ShapeErrorKind::Singular, V3};
 
 use crate::error::ImportErrorKind;
 

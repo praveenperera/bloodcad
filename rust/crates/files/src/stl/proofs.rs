@@ -1,6 +1,6 @@
 //! Proofs that Kani checks about the numbers of a binary STL file
 
-use bloodcad_kernel::REACH;
+use feruscad_kernel::REACH;
 
 use super::{FACET, read_binary};
 

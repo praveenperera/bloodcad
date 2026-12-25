@@ -1,6 +1,6 @@
 //! Random frames, compared with their bars place by place
 
-use bloodcad_stress::frames::{Framed, frame_judge};
+use feruscad_stress::frames::{Framed, frame_judge};
 use rayon::prelude::*;
 
 /// Judges the first 40 seeds and returns how many solids came out, and how many were refused

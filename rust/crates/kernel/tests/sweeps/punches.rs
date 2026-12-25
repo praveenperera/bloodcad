@@ -2,8 +2,8 @@
 
 use std::f64::consts::{FRAC_PI_6, PI};
 
-use bloodcad_kernel::trig::{atan, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{atan, tan};
+use feruscad_kernel::{
     Affine, Affine2, BoxPosition, CornerJoin, Direction, Drawing, Loop, ORIGIN, Place, Plane,
     PlaneName, PunchOptions, ShapeError, ShapeErrorKind, Solid, block, v2, v3,
 };

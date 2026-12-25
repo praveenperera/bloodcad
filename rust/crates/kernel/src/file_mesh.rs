@@ -174,7 +174,7 @@ impl FileMesh {
     /// The file cannot tell the solids apart. They may overlap, and only a check of the fit says
     /// whether they do
     pub fn to_stl(&self) -> Vec<u8> {
-        const TITLE: &[u8] = b"BloodCAD, millimeters";
+        const TITLE: &[u8] = b"FerusCAD, millimeters";
         let count = u32::try_from(self.triangles.len()).expect("`new` counted the triangles");
         let mut out = Vec::with_capacity(84 + 50 * self.triangles.len());
         out.extend_from_slice(TITLE);

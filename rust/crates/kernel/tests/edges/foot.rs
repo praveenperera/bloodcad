@@ -2,8 +2,8 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{atan2, cos, sin};
-use bloodcad_kernel::{V3, v3};
+use feruscad_kernel::trig::{atan2, cos, sin};
+use feruscad_kernel::{V3, v3};
 
 /// The center of a ball that touches a bar around x and a stem along z that it carries
 fn ball_at(bar: f64, stem: f64, r: f64, phi: f64) -> V3 {

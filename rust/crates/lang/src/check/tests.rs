@@ -61,7 +61,7 @@ const WRITTEN: [&str; 37] = [
 
 /// The code of the first error in each line of a model that has one
 fn refused(text: String, registry: &Registry) -> BTreeMap<usize, ErrorCode> {
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     let starts: Vec<usize> = source
         .text()
         .match_indices('\n')

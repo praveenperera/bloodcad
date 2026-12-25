@@ -2,7 +2,7 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Budget, Direction, Drawing, Edge, EdgeFinder, EdgeKind, Face, FaceNumber, FaceSpot, Found,
     InspectError, InspectErrorKind, Limit, Loop, Mesh, ORIGIN, Path, RoundOptions, ShapeErrorKind,
     Solid, Surface, Tolerance, Topology, V2, cone, cylinder, sphere, trig, v2, v3,

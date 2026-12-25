@@ -7,9 +7,9 @@ set -eu
 # so that a-z is only those 26 letters
 export LC_ALL=C
 
-product=BloodCAD
-program=bloodcad
-repository=https://github.com/praveenperera/bloodcad
+product=FerusCAD
+program=feruscad
+repository=https://github.com/praveenperera/feruscad
 
 stop() { echo "install: $*" >&2; exit 1; }
 

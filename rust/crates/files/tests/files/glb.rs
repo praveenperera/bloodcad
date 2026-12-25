@@ -1,12 +1,12 @@
 //! Scenes in GLB files
 
-use bloodcad_files::{
+use feruscad_files::{
     FilePlace::{Entry, Line},
     FileUnit, Glb,
     GlbList::{self, Accessor, Buffer, Material, Mesh, Node, Scene, View},
     ImportError, ImportErrorKind as Kind, read_glb,
 };
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Color, Id, Painted,
     ShapeErrorKind::{OutOfReach, Singular},
     Solid, V3, v3,

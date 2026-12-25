@@ -1,6 +1,6 @@
 //! The digest of a picture
 
-use bloodcad_view::Drawing;
+use feruscad_view::Drawing;
 
 use super::Hash;
 use crate::pictures::{NoPicture, Pictured};

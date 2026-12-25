@@ -3,9 +3,9 @@
 use std::f64::consts::PI;
 use std::fmt;
 
-use bloodcad_check::{Limits, read_bytes};
-use bloodcad_kernel::trig::atan2;
-use bloodcad_kernel::{Affine, FaceNumber, FileError, FileMesh, ORIGIN, Solid, Triangle, V3};
+use feruscad_check::{Limits, read_bytes};
+use feruscad_kernel::trig::atan2;
+use feruscad_kernel::{Affine, FaceNumber, FileError, FileMesh, ORIGIN, Solid, Triangle, V3};
 
 use crate::answer::Answer;
 use crate::cases::Case;

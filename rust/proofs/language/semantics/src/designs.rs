@@ -7,10 +7,10 @@ use std::ops::Range;
 use std::path::Path;
 use std::process::Command;
 
-use bloodcad::{Budget, Exceptions, Limits as Bounds, Report, Subject, Verdict};
-use bloodcad_lang::Limits;
-use bloodcad_lang::source::Source;
 use color_eyre::eyre::{Result, bail, ensure};
+use feruscad::{Budget, Exceptions, Limits as Bounds, Report, Subject, Verdict};
+use feruscad_lang::Limits;
+use feruscad_lang::source::Source;
 
 use crate::cases::{outcome, told};
 use crate::random::Random;
@@ -239,7 +239,7 @@ fn found(report: &Report) -> Vec<Wanted> {
 
 /// What is wrong with one design, if anything is
 fn wrong(random: &mut Random, model: &Model, folder: &Path) -> Result<Option<String>> {
-    let source = Source::new("row.bcad", model.text.clone());
+    let source = Source::new("row.fcad", model.text.clone());
     let made = outcome(&source, &[], Limits::default());
     let Some(design) = made.design.clone() else {
         return Ok(Some(format!("no design: {:?}", told(&source, &made))));
@@ -284,14 +284,14 @@ fn wrong(random: &mut Random, model: &Model, folder: &Path) -> Result<Option<Str
     }
 
     // the same through the command, up to the files
-    let file = folder.join("row.bcad");
+    let file = folder.join("row.fcad");
     let out = folder.join("out");
     std::fs::write(&file, &model.text)?;
     let _ = std::fs::remove_dir_all(&out);
-    let command = std::env::current_exe()?.with_file_name("bloodcad");
+    let command = std::env::current_exe()?.with_file_name("feruscad");
     ensure!(
         command.exists(),
-        "`bloodcad` binary not found at {}; run `cargo build --bins` first",
+        "`feruscad` binary not found at {}; run `cargo build --bins` first",
         command.display()
     );
     let mut run = Command::new(command);

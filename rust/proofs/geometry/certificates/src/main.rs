@@ -3,18 +3,18 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use bloodcad_certificates::attack::{False, REASONS, Tally, attack, mesh};
-use bloodcad_certificates::checker::{Claim, Mesh, check};
-use bloodcad_certificates::dice::Dice;
-use bloodcad_certificates::engine::{Said, relation};
-use bloodcad_certificates::maker::{NotMade, apart, touch};
-use bloodcad_certificates::pairs::{FAMILIES, Family, measured_pairs, pair};
-use bloodcad_certificates::parts::mesh_of;
-use bloodcad_certificates::proofs::{plant, prove};
-use bloodcad_check::Limits;
-use bloodcad_kernel::Solid;
 use clap::{Parser, Subcommand};
 use color_eyre::eyre::{Result, bail, ensure};
+use feruscad_certificates::attack::{False, REASONS, Tally, attack, mesh};
+use feruscad_certificates::checker::{Claim, Mesh, check};
+use feruscad_certificates::dice::Dice;
+use feruscad_certificates::engine::{Said, relation};
+use feruscad_certificates::maker::{NotMade, apart, touch};
+use feruscad_certificates::pairs::{FAMILIES, Family, measured_pairs, pair};
+use feruscad_certificates::parts::mesh_of;
+use feruscad_certificates::proofs::{plant, prove};
+use feruscad_check::Limits;
+use feruscad_kernel::Solid;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -294,7 +294,7 @@ fn main() -> Result<()> {
             touch: width,
         } => {
             let read = |path: &PathBuf| -> Result<_> {
-                let meshes = bloodcad_check::read_file(path, &Limits::USUAL)?;
+                let meshes = feruscad_check::read_file(path, &Limits::USUAL)?;
                 let faces = meshes.iter().flat_map(|m| m.mesh.faces());
                 Ok(mesh_of(faces.map(|t| t.map(|p| [p.x, p.y, p.z]))))
             };

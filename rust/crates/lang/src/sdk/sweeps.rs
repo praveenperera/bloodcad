@@ -1,6 +1,6 @@
 //! Drawings that follow a path, lofts, walls that lean and pipes
 
-use bloodcad::{
+use feruscad::{
     Angle, Direction, Drawing, DrawingAt, ExtrudeOptions, Length, LoftCourse, LoftOptions, PipeArm,
     Plane, Point3, PunchOptions, Quantity, SizeAt, Solid, SweepChange, SweepFrame, SweepGuides,
     SweepOptions, SweepSize, SweepTwist, SweepWall, TwistAt, Wire,

@@ -30,7 +30,7 @@ const ALL: &[&str] = &[
 ];
 
 fn run(a: &Path, b: &Path, more: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bloodcad-compare"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_feruscad-compare"));
     command.arg("exports").arg(a).arg(b).args(more);
     command.output().expect("it can be run")
 }
@@ -43,7 +43,7 @@ fn a_reader_that_leaves_early_gets_the_status_of_the_answer() {
         // the other end is closed before the program begins
         let (reader, writer) = pipe().expect("a pipe can be made");
         drop(reader);
-        let out = Command::new(env!("CARGO_BIN_EXE_bloodcad-compare"))
+        let out = Command::new(env!("CARGO_BIN_EXE_feruscad-compare"))
             .arg("exports")
             .args([one.path(), other.path()])
             .args(ALL)

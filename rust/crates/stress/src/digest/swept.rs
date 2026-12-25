@@ -1,6 +1,6 @@
 //! Texts for sweeps, tubes and lofts
 
-use bloodcad_kernel::{LapError, OffsetError, Solid, SweepError, V3};
+use feruscad_kernel::{LapError, OffsetError, Solid, SweepError, V3};
 
 use super::digest_shape;
 use crate::swept::cases::{

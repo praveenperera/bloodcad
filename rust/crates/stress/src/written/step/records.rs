@@ -2,7 +2,7 @@
 
 use std::fmt::{Display, Write as _};
 
-use bloodcad_kernel::{Affine, V3, v3};
+use feruscad_kernel::{Affine, V3, v3};
 
 use crate::dice::Dice;
 

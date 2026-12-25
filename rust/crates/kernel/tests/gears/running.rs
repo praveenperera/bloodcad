@@ -1,8 +1,8 @@
 //! Gears, trains and step drives that turn over everything that can happen, with the gap that was
 //! asked for
 
-use bloodcad_kernel::trig::{atan, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{atan, sin};
+use feruscad_kernel::{
     Approach, Axis, BevelSpec, Direction, GearDrive, GenevaSpec, GivesWay, JointFault, Motion,
     MotionError, MotionReport, ORIGIN, PartMove, PlanetaryGearOptions, PlanetarySet,
     PlanetarySetSpec, PlanetarySpec, RackSpec, WormSizes, WormSpec, bevel_gears, gear_rack,

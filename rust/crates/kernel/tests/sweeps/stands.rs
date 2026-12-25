@@ -1,7 +1,7 @@
 //! Whether an outline that changes on the way stands where the path says, however many rings follow
 //! it
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, ORIGIN, Solid, SweepError, SweepFrame, SweepOptions, SweepSize, SweepTwist,
     Tolerance, V3, Wire, sweep, trig::sin_cos_degrees, v3,
 };

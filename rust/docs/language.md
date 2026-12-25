@@ -1,17 +1,17 @@
-# The BloodCAD language
+# The FerusCAD language
 
-A part is one text file that ends in `.bcad`. It declares its sizes, builds solids with functions, and ends in a `Design`.
+A part is one text file that ends in `.fcad` (existing `.bcad` files continue to work the same way). It declares its sizes, builds solids with functions, and ends in a `Design`.
 Everything is checked before anything runs, and nothing is compiled.
 
 ```sh
-bloodcad check models/starter.bcad width=80mm                       # check, build, and look at what it has to hold
-bloodcad check models/starter.bcad --ends                           # also with each size at both ends of its range
-bloodcad export models/starter.bcad width=80mm --out out/starter    # the same, then write the files
-bloodcad export models/starter.bcad --step starter.step               # also a STEP file of the finished object, for a CAD program
-bloodcad calls Solid                                                # what makes a Solid and what works on one
-bloodcad explain open_path                                          # what a code in an error means, with an example
-bloodcad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
-bloodcad fmt models/starter.bcad                                    # format in place
+feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
+feruscad check models/starter.fcad --ends                           # also with each size at both ends of its range
+feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
+feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
+feruscad calls Solid                                                # what makes a Solid and what works on one
+feruscad explain open_path                                          # what a code in an error means, with an example
+feruscad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
+feruscad fmt models/starter.fcad                                    # format in place
 ```
 
 `check` and `export` take `--printer FILE` for the profile of a measured printer. A requirement that does not hold keeps files from being
@@ -31,21 +31,21 @@ A file that somebody changed is never replaced: the export is refused then, also
 it does not know of files that no export has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there.
 After `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
-The models [starter](../models/starter.bcad), [nameplate](../models/nameplate.bcad), [channel](../models/channel.bcad) and
-[bassinet](../models/bassinet.bcad) show most of it. The last one has curved skins and parts with a spot. A loft makes the
-[funnel](../models/funnel.bcad), and the [screw](../models/screw.bcad) turns in its nut.
+The models [starter](../models/starter.fcad), [nameplate](../models/nameplate.fcad), [channel](../models/channel.fcad) and
+[bassinet](../models/bassinet.fcad) show most of it. The last one has curved skins and parts with a spot. A loft makes the
+[funnel](../models/funnel.fcad), and the [screw](../models/screw.fcad) turns in its nut.
 
 | Model | It shows |
 | --- | --- |
-| [bracket](../models/bracket.bcad) | an outline with an arc, holes with a countersink, and a bevel along one edge |
-| [crank](../models/crank.bcad) | parts that turn and slide on each other, and the gaps between them |
-| [duct](../models/duct.bcad) | a sweep from a round outline to a flat one, and a fault in words of its own |
-| [handle](../models/handle.bcad) | a grip through ovals with a round end |
-| [knob](../models/knob.bcad) | a grip and letters around a round part, and a check that a nozzle can draw them |
-| [label](../models/label.bcad) | a sign that grows with its text, raised and engraved |
-| [measure](../models/measure.bcad) | an STL file as an input, and what its faces are |
-| [sensorbox](../models/sensorbox.bcad) | a tray with posts, vents and raised letters on its floor |
-| [vase](../models/vase.bcad) | a turned part with a hollow, and a picture from a formula all the way around |
+| [bracket](../models/bracket.fcad) | an outline with an arc, holes with a countersink, and a bevel along one edge |
+| [crank](../models/crank.fcad) | parts that turn and slide on each other, and the gaps between them |
+| [duct](../models/duct.fcad) | a sweep from a round outline to a flat one, and a fault in words of its own |
+| [handle](../models/handle.fcad) | a grip through ovals with a round end |
+| [knob](../models/knob.fcad) | a grip and letters around a round part, and a check that a nozzle can draw them |
+| [label](../models/label.fcad) | a sign that grows with its text, raised and engraved |
+| [measure](../models/measure.fcad) | an STL file as an input, and what its faces are |
+| [sensorbox](../models/sensorbox.fcad) | a tray with posts, vents and raised letters on its floor |
+| [vase](../models/vase.fcad) | a turned part with a hollow, and a picture from a formula all the way around |
 
 An export draws the design too. Look at `pictures/overview.png` in its folder first, and at `pictures/assembled.png`, which has the finished object from
 six sides and cut open: a wall that is missing shows there and in no number. `note:` in the answer says what a picture found, or why there is none.
@@ -53,7 +53,7 @@ None of it stops an export, see [pictures.md](pictures.md).
 
 ## A whole model
 
-```bcad
+```fcad
 //! A bracket for a wall, with screw holes along its middle
 
 /// Along the wall
@@ -139,7 +139,7 @@ Types are written at the borders of functions and on inputs. Inside, they follow
   itself, such as `clamp(x, 1mm, 9mm)`
 
 So two lengths cannot be swapped without a word: in another order, the values give the same call, or an error that says which names to write. The
-sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be meant as the diameter. `bloodcad calls circle`
+sizes and places of shapes always need theirs, as in `circle(radius: 4mm)`: a bare `4mm` could be meant as the diameter. `feruscad calls circle`
 shows the names, and says which of them are always written and where values without names go in their order. Some calls share a name, such as
 `cylinder(radius: 4mm, height: 9mm, at: (0mm, 0mm, 0mm))` for a solid and `faces().cylinder()` for its faces. The one is meant that takes all of the
 values. If two of them do, it is the one whose first value has just the type of its parameter, and without such a one the call is refused with both.
@@ -215,14 +215,14 @@ match body.cut(room) {
 }
 ```
 
-`bloodcad calls FaultCode` lists the codes, `.Refused` is one of the model's own, and `fault.reason` says more. A limit that is used up is no
+`feruscad calls FaultCode` lists the codes, `.Refused` is one of the model's own, and `fault.reason` says more. A limit that is used up is no
 fault: it ends the run, and no `match` sees it.
 
 ## Faces and edges
 
 A step that works on a face or an edge gets it by its name or by what it is, never by a number. So the model still works at other sizes.
 
-```bcad
+```fcad
 //! A plate with a post, and a hole through the middle of the post
 
 /// Along the plate
@@ -262,11 +262,11 @@ fn build() -> Result<Design> {
 - A face belongs to the solid that it was found on. After a cut, find it again
 - `cylinder`, `cone`, `sphere` and `torus` make a shape, and behind a description they narrow it
 
-`bloodcad calls FaceFinder` lists all conditions, `bloodcad calls Solid` all questions to a solid, and `bloodcad calls Surface` the cases.
+`feruscad calls FaceFinder` lists all conditions, `feruscad calls Solid` all questions to a solid, and `feruscad calls Surface` the cases.
 
 ## Rounds and chamfers
 
-```bcad
+```fcad
 //! A plate with a post, and nothing on it that scratches
 
 /// Along the plate
@@ -347,7 +347,7 @@ fn build() -> Result<Design> {
 
 `solid.features()` tells what a part has by its shape alone: holes, slots, pockets, bosses, posts, rounded edges and chamfers.
 
-```bcad
+```fcad
 //! A plate whose holes get a wider mouth, wherever they are
 
 /// Along the plate
@@ -375,7 +375,7 @@ fn build() -> Result<Design> {
 
 - `find_feature`, `find_features` and `solid.features(..)` work like those of faces. `with_radius` takes a radius and not the diameter of a drill
 - `hole.at()` is the middle of its mouth, `boss.at()` that of its foot. `axis()` is the way that a drill goes, or up the boss
-- A function can take any type that `bloodcad calls` shows, also one that only a case holds: `fn text_of(end: HoleEnd) -> Text`
+- A function can take any type that `feruscad calls` shows, also one that only a case holds: `fn text_of(end: HoleEnd) -> Text`
 - `feature.kind()` is an enum with all sizes, `feature.faces()` its walls and floor for a step that works on faces, and `feature.bore()` the whole
   hole or shaft with all its widths. `solid.flats_on(boss)` gives the flats of a shaft
 - A hole goes through only when a drill could leave on the other side
@@ -404,7 +404,7 @@ fn build() -> Result<Design> {
 
 A bottle or a cover that bulges is a smooth surface first, and then a solid of it:
 
-```bcad
+```fcad
 //! A bottle that is round at the neck and a rounded rectangle at the foot
 
 /// From the foot to the neck
@@ -444,8 +444,8 @@ fn build() -> Result<Design> {
 | STEP | `file.read_step()?` | `.body("motor")?.solid()?`, or `.solids()?` for each body at each of its places |
 | PNG as heights | `file.read_heights()?` | a map for a texture |
 
-Do not open the STEP file of a motor or a bearing, since it has thousands of lines of numbers. `bloodcad listing motor.step` gives its bodies with
-their sizes, holes and shafts, and `bloodcad listing motor.step plug` more about one. Model with those numbers in the places of the file, and leave
+Do not open the STEP file of a motor or a bearing, since it has thousands of lines of numbers. `feruscad listing motor.step` gives its bodies with
+their sizes, holes and shafts, and `feruscad listing motor.step plug` more about one. Model with those numbers in the places of the file, and leave
 room: a printed pocket needs about 0.3 mm on every side.
 
 STL and OBJ have no unit, so the model names it. A drawing says in `scale_source()` whether it has one, and in `skipped()` what was left
@@ -470,7 +470,7 @@ Some shapes have no exact step. These work on a grid of cells:
   wall away, and `struts` makes bars. A `wall` can change with the place: `graded_along(axis, from: 0mm, to: 20mm, first: 2mm, last: 1mm)`
 - `voxel_shell` and `voxel_offset` always work on a grid, and `voxel_join`, `voxel_cut` and `voxel_common` are for solids that the exact steps refuse
 - `implicit_sphere`, `implicit_box`, `capsule`, `sweep` and others are shapes given by distances. They join with `smooth_join(other, width: 2mm)?`
-  and become a solid with `to_solid(cell: 0.4mm)?`. `bloodcad calls Implicit` lists them
+  and become a solid with `to_solid(cell: 0.4mm)?`. `feruscad calls Implicit` lists them
 - A wall, bar or gap needs two cells, and a thinner one is refused. Half the cell takes 8 times the memory. The grid rounds sharp edges, so cut
   holes for screws afterwards. A check that is closer than the error of the grid gets no answer
 

@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use bloodcad_trig::{acos, asin, atan, atan2, exp, hypot, ln, pow};
-use bloodcad_units::{Angle, Dimension};
+use feruscad_trig::{acos, asin, atan, atan2, exp, hypot, ln, pow};
+use feruscad_units::{Angle, Dimension};
 
 use super::call::Receiver;
 use super::expr::{element_kind, same_kind};

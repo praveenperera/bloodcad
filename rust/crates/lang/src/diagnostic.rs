@@ -153,7 +153,7 @@ codes! {
     BadProfile "bad_printer_profile"
     /// A file that cannot be written
     UnwritableFile "unwritable_file"
-    /// A mistake in BloodCAD itself
+    /// A mistake in FerusCAD itself
     Internal "internal"
 }
 

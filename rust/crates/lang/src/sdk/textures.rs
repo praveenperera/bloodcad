@@ -1,6 +1,6 @@
 //! Grooves for a hand, and pictures of heights on a face
 
-use bloodcad::{
+use feruscad::{
     Direction, FreeSkin, FreeSurface, Grip, GripEnd, GripPattern, Gripped, HeightMap, Length,
     OpenEnds, Point3, Skin, Solid, Texture, TextureSpan, Textured, WholeSkin,
 };
@@ -90,7 +90,7 @@ struct Look {
 }
 
 impl Look {
-    fn texture(self) -> bloodcad::Result<Texture> {
+    fn texture(self) -> feruscad::Result<Texture> {
         let span = match self.span {
             Reach::Width(width) => TextureSpan::Width(width),
             Reach::Around(copies) => TextureSpan::Around(counted("copies", copies)?),

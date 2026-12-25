@@ -1,6 +1,6 @@
 //! Boxes in a tree of places, and the planes and axes of a plate with a bore
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Assembly, BoxPosition, ChosenEdges, ChosenFaces, MateGeometry, Meeting, ORIGIN,
     Placement, RoundOptions, Side, Solid, Tolerance, Triangle, V3, block, cylinder, v3,
 };
@@ -205,7 +205,7 @@ impl Bored {
 
     /// How far a point of the upright plate is from the axis of the bore
     fn off_axis(&self, p: V3) -> f64 {
-        bloodcad_kernel::trig::hypot(p.x - self.at.x, p.y - self.at.y)
+        feruscad_kernel::trig::hypot(p.x - self.at.x, p.y - self.at.y)
     }
 
     fn faces(&self, is_on: impl Fn(V3) -> bool) -> ChosenFaces {

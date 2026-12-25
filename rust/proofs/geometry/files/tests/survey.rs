@@ -4,10 +4,10 @@
 
 use std::time::Instant;
 
-use bloodcad::*;
-use bloodcad_kernel::Taper;
-use bloodcad_proofs_files::narrow::{Narrow, Walls};
-use bloodcad_proofs_files::*;
+use feruscad::*;
+use feruscad_kernel::Taper;
+use feruscad_proofs_files::narrow::{Narrow, Walls};
+use feruscad_proofs_files::*;
 
 const LIMITS: [f64; 6] = [0.5, 0.8, 1.2, 1.6, 2.0, 3.0];
 const MARGIN: f64 = 0.1;

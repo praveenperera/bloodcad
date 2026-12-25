@@ -1,8 +1,8 @@
 //! Gears and what they run with
 
-use bloodcad_lang::check_only;
-use bloodcad_lang::diagnostic::Code;
-use bloodcad_lang::source::Source;
+use feruscad_lang::check_only;
+use feruscad_lang::diagnostic::Code;
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -105,7 +105,7 @@ fn gears_that_cannot_run_say_what_would() {
         ),
     ];
     for (call, right) in cases {
-        let source = Source::new("example.bcad", around(&format!("{PAIR}dbg({call})")));
+        let source = Source::new("example.fcad", around(&format!("{PAIR}dbg({call})")));
         let outcome = run_with(&source, &[]);
         let told = errors(&outcome);
         let [problem] = &told[..] else {
@@ -161,7 +161,7 @@ fn a_gear_is_no_solid_and_a_wrong_name_says_what_it_is_here() {
         ("planetary(6)", Code::UnknownCall, "`planetary_gears("),
     ];
     for (call, code, right) in cases {
-        let source = Source::new("example.bcad", around(&format!("{PAIR}dbg({call})")));
+        let source = Source::new("example.fcad", around(&format!("{PAIR}dbg({call})")));
         let told = check_only(&source).problems;
         let problem = told.first().expect("a problem");
         assert_eq!(problem.code, code, "{call}: {}", problem.render(&source));

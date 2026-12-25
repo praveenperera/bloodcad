@@ -1,7 +1,7 @@
 //! What a model can call, for a reader who looks something up
 
 use crate::check::{CORE, CoreFunction};
-use bloodcad::FaultCode;
+use feruscad::FaultCode;
 
 use crate::host::{Function, Given as _, WhichFault};
 use crate::sdk;
@@ -225,7 +225,7 @@ mod tests {
         assert!(seen > 100, "only {seen} cases");
         assert!(
             missing.is_empty(),
-            "`bloodcad calls` leaves out {missing:?}"
+            "`feruscad calls` leaves out {missing:?}"
         );
     }
 }

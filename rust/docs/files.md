@@ -1,12 +1,12 @@
 # Files of other programs
 
 A scan, a downloaded part, a panel from a drawing program or a logo comes in as a solid or a drawing, and goes on like one
-that the model made. The model reads the bytes, and `bloodcad` reads the format.
+that the model made. The model reads the bytes, and `feruscad` reads the format.
 
 ```rust
-use bloodcad::{DrawingFile, FileUnit, MeshFile, ScaleSource, Solid, mm, write_stl_text};
+use feruscad::{DrawingFile, FileUnit, MeshFile, ScaleSource, Solid, mm, write_stl_text};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // a panel from a drawing program, with its size in real units
     let svg = br#"<svg width="60mm" height="40mm" viewBox="0 0 60 40">
         <rect width="60" height="40" rx="5"/>

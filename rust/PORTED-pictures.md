@@ -15,8 +15,8 @@ means the same color in every pixel and the same words in the heading and on the
 | `font` | `font.rs` | same |
 | `pane`, `annotate` | `camera.rs`, `pane.rs`, `pane/{outline,annotate,marks}.rs`, `scene.rs`, `paint.rs` | same |
 | `sheet` | `sheet.rs`, `sheet/{layout,heading}.rs`, `error.rs` | same |
-| `main`, `folder` | the program `bloodcad-view`: `main.rs`, `args.rs`, `program.rs`, `folder.rs` | same pictures, own words for errors |
-| `kit/pictures.blood` | `crates/bloodcad/src/pictures.rs`: `Verified::pictures`. `export` writes them too | same names, sizes and views |
+| `main`, `folder` | the program `feruscad-view`: `main.rs`, `args.rs`, `program.rs`, `folder.rs` | same pictures, own words for errors |
+| `kit/pictures.blood` | `crates/feruscad/src/pictures.rs`: `Verified::pictures`. `export` writes them too | same names, sizes and views |
 | `models/calibration`, `docs/start.md`, `docs/printers.md` | `crates/models/src/calibration.rs`, `docs/printers.md` | same sizes |
 
 `docs/pictures.md` shows the pictures of a design, the program and the library, and `docs/printers.md` how a part gets its fits and how to
@@ -41,7 +41,7 @@ The files of the calibration part agree with those of Blood for rods of 3, 5 and
 Blood takes the step around the first layer of each foot as an option of the part (`relief`), and leaves it out of the pictures. The Rust SDK
 has no such option, so the model builds the step itself and the pictures show it, with up to 9 mm² of overhang below it.
 
-`bloodcad-compare pictures FIRST SECOND` counts the pixels of two files or folders. `stress digest pictures` gives a line for each random
+`feruscad-compare pictures FIRST SECOND` counts the pixels of two files or folders. `stress digest pictures` gives a line for each random
 picture, and `stress pictures` holds them against rays through all triangles, away from edges: 0 wrong.
 
 The tests of the crate need no reference. They hold boxes, balls, cylinders and turned plates against formulas, owner and height at
@@ -88,7 +88,7 @@ they are written. With 2 threads that is 0.8 s, 1.5 s and 130 MB.
 - **The level ruler has room for its number at the left in each view.** Blood takes the low ends of the parts for it, so from the back and in a
   zoom a long number covered the axes
 - **An old picture that cannot be taken away stops no export.** It is named with those that could not be written
-- The program is `bloodcad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
+- The program is `feruscad-view` and not `view`. `clap` reads its options, so its help and its errors look as in the other programs
 
 ## Left out
 

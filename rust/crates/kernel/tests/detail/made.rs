@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine2, DetailErrorKind, Direction, FaceNumber, Id, Loop, PointId, Profile, RectanglePosition,
     RingOptions, RoundOptions, Skin, Solid, Tolerance, V3, cone, cylinder, sphere, trig::hypot, v2,
     v3,

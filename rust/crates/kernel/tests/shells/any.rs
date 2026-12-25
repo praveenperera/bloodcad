@@ -1,6 +1,6 @@
 //! Walls that take the exact way or a grid, as far as a caller sees which one it was
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     FieldErrorKind, OffsetError, Sampling, ShapeErrorKind, Solid, WallError, WallWay, Walled,
 };
 

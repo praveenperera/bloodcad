@@ -1,6 +1,6 @@
 //! Sizes of a finished part that are turned like dials: holes, bosses, pockets and walls
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, DrillHead, EditError, Loop, Path, Plane, Profile, RingOptions, Solid,
     Surface, V3, extrude, sphere, trig, v2, v3,
 };

@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{sin_cos, tan};
-use bloodcad_kernel::{ChosenFaces, FaceReach, OffsetError, Solid, v2, v3};
+use feruscad_kernel::trig::{sin_cos, tan};
+use feruscad_kernel::{ChosenFaces, FaceReach, OffsetError, Solid, v2, v3};
 
 use super::support::{STANDARD, assert_near, raised};
 

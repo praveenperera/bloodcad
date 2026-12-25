@@ -2,8 +2,8 @@
 
 use std::f64::consts::{FRAC_PI_3, PI};
 
-use bloodcad_kernel::trig::{cos, sin, sin_cos};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, sin, sin_cos};
+use feruscad_kernel::{
     Affine, Affine2, Direction, Drawing, LoftCourse, LoftOptions, Loop, ORIGIN, Path, Plane,
     Profile, RectanglePosition, Section, ShapeErrorKind, Sheet, Solid, SweepChange, SweepError,
     SweepOptions, SweepStop, Taper, V2, V3, Wire, loft, loft_shaped, sweep_between, v2, v3,

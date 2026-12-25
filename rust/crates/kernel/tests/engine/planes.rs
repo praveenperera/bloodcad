@@ -1,4 +1,4 @@
-use bloodcad_kernel::{Affine, Direction, ORIGIN, Plane, PlaneName, ShapeErrorKind, v2, v3};
+use feruscad_kernel::{Affine, Direction, ORIGIN, Plane, PlaneName, ShapeErrorKind, v2, v3};
 
 use crate::support::{assert_close, assert_near, assert_refused, cornered, shift};
 

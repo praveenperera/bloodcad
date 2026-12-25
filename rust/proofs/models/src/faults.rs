@@ -35,13 +35,13 @@ struct Fault {
     list: &'static str,
 }
 
-const SAVE: &str = "bloodcad/src/print/save.rs";
-const HELD: &str = "bloodcad/src/print/held.rs";
-const ORDER: &str = "bloodcad/src/plates/order.rs";
-const REPORT: &str = "bloodcad/src/report.rs";
-const VERIFY: &str = "bloodcad/src/verify.rs";
-const LISTED: &str = "bloodcad/src/print/listed.rs";
-const FILES_IN: &str = "bloodcad/src/export/files_in.rs";
+const SAVE: &str = "feruscad/src/print/save.rs";
+const HELD: &str = "feruscad/src/print/held.rs";
+const ORDER: &str = "feruscad/src/plates/order.rs";
+const REPORT: &str = "feruscad/src/report.rs";
+const VERIFY: &str = "feruscad/src/verify.rs";
+const LISTED: &str = "feruscad/src/print/listed.rs";
+const FILES_IN: &str = "feruscad/src/export/files_in.rs";
 const BUDGET: &str = "kernel/src/budget.rs";
 
 const FAULTS: [Fault; 28] = [

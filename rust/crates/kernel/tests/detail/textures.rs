@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition,
     DetailErrorKind::{
         self, BadDepth, BadTexture, CannotClose, OffFace, OverlapsItself, Skin as OnSkin, TooDeep,

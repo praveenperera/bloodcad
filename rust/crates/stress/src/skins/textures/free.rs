@@ -2,8 +2,8 @@
 
 use std::f64::consts::{E, PI, TAU};
 
-use bloodcad_kernel::trig::{cos, pow, sin, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, pow, sin, sin_cos_degrees};
+use feruscad_kernel::{
     ControlOptions, DetailError, DetailErrorKind, FreeSkin, FreeSurface, FreeformError, LineEnds,
     SurfaceOptions, Texture, TextureEnd, TextureOptions, TextureSpan, Tolerance, V2, V3, WallSide,
     v2, v3,

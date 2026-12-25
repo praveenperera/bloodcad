@@ -1,24 +1,27 @@
-# BloodCAD
+# FerusCAD
 
 **Parametric CAD for 3D printing, designed for AI agents.**
 
+FerusCAD is the Rust geometry engine, typed SDK, and `.fcad` modeling language in [rust/](rust/README.md) (see [rust/DESIGN.md](rust/DESIGN.md) for the architecture and [rust/docs/agents.md](rust/docs/agents.md) for coding assistants). Existing `.bcad` models continue to work alongside `.fcad`.
+
+FerusCAD is early and still unfinished: what is missing and the faults that are known keep it from being ready for release, names may still change, and nothing made with it has been printed yet.
+
+The rest of this repository keeps the frozen **Blood** reference implementation (originally named BloodCAD), which still works from here and is preserved on [legacy-blood](https://github.com/praveenperera/feruscad/tree/legacy-blood).
+
+## Blood reference implementation
+
 Describe a part to an agent, then refine its dimensions in a
-[Blood](https://github.com/anomalyco/blood) program. BloodCAD builds the solid
+[Blood](https://github.com/anomalyco/blood) program. The Blood reference builds the solid
 with its own geometry kernel, written in Blood using only the standard
 library. Export an STL for OrcaSlicer, where you can adjust orientation, walls,
 infill and supports before printing.
 
-BloodCAD is early. Names still change, and nothing made with it has been printed
-yet. It works on triangle meshes: curves become flat facets, within 0.01 mm
+It works on triangle meshes: curves become flat facets, within 0.01 mm
 unless you ask for something else. There are no exact curved solids, and a STEP
 file has the same flat facets. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
-BloodCAD is being rewritten in Rust, with a small CAD language of its own. That work is in [rust/](rust/DESIGN.md) and not finished: what still
-misses, and the faults that are known, keep it from being released. The guides below are about the version in Blood, which still works from here and
-is kept as it was on the branch [legacy-blood](https://github.com/praveenperera/bloodcad/tree/legacy-blood).
-
-**Agents start with [docs/agents.md](docs/agents.md)**, a short page that leads to the one page that is enough for most
+**For the Blood reference, agents start with [docs/agents.md](docs/agents.md)**, a short page that leads to the one page that is enough for most
 parts, and to a command that looks up the rest.
 
 This wall bracket has a rounded inside corner, two countersunk screw holes and
@@ -63,7 +66,7 @@ The `kit` package ties everything together. A model declares its dimensions with
 giving you one command that builds, checks, and exports. To start one in a folder of your own, from a box with a lid:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scripts/bloodcad.sh | sh -s -- new mybox
+curl -fsSL https://raw.githubusercontent.com/praveenperera/feruscad/master/scripts/bloodcad.sh | sh -s -- new mybox
 ./bloodcad.sh ready mybox         # tests, checks, pictures, and a test in OrcaSlicer
 ```
 

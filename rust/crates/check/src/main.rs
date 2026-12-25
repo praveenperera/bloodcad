@@ -1,4 +1,4 @@
-//! `bloodcad-check`, which judges finished files
+//! `feruscad-check`, which judges finished files
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{fmt, fs::File, io};
 
-use bloodcad_check::{
+use feruscad_check::{
     Answer, BadFacts, Deviation, Fault, InsideOut, Limits, Mesh, Model, NamedMesh, Point,
     ReadError, Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
 };
@@ -16,12 +16,12 @@ use mimalloc::MiMalloc;
 #[global_allocator]
 static ALLOCATOR: MiMalloc = MiMalloc;
 
-const USAGE: &str = "usage: bloodcad-check FILE                               is it closed, without crossings, folds and walls of no thickness
-       bloodcad-check A B LIMIT_MM [SPACING_MM]         do two surfaces agree within a limit
-       bloodcad-check over A B [LIMIT_MM [SPACING_MM]]  the same, after a turn and a move that lay A over B
-       bloodcad-check parts FOLDER                      the same for a folder with parts.json, and do parts overlap
-       bloodcad-check facts PART FACTS.txt              does a part have what a list of facts says
-       bloodcad-check facts --kinds                     all kinds of facts, as a table
+const USAGE: &str = "usage: feruscad-check FILE                               is it closed, without crossings, folds and walls of no thickness
+       feruscad-check A B LIMIT_MM [SPACING_MM]         do two surfaces agree within a limit
+       feruscad-check over A B [LIMIT_MM [SPACING_MM]]  the same, after a turn and a move that lay A over B
+       feruscad-check parts FOLDER                      the same for a folder with parts.json, and do parts overlap
+       feruscad-check facts PART FACTS.txt              does a part have what a list of facts says
+       feruscad-check facts --kinds                     all kinds of facts, as a table
 Files are STL in either form or 3MF. The exit status is 0 when all is well, 1 when something is wrong, could not be
 read or was not checked, and 2 for a wrong command line";
 
@@ -134,11 +134,11 @@ impl Command {
     }
 }
 
-const FACTS_USAGE: &str = "usage: bloodcad-check facts PART FACTS.txt
+const FACTS_USAGE: &str = "usage: feruscad-check facts PART FACTS.txt
 
 PART is an STL file, a 3MF file, or a folder: the one that `kit` writes, or one with an STL file for
 each part. FACTS.txt has one fact on each line, and - reads them from standard input. Sizes are in mm
-and degrees, and # starts a comment. `bloodcad-check facts --kinds` prints all kinds of lines.
+and degrees, and # starts a comment. `feruscad-check facts --kinds` prints all kinds of lines.
 
 For example:
     within 0.05

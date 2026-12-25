@@ -23,11 +23,11 @@ fn untidy() -> String {
 #[test]
 fn a_model_that_several_commands_lay_out_is_whole_at_every_moment() {
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("block.bcad");
+    let path = folder.path().join("block.fcad");
     let start = || -> Child {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_bloodcad"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_feruscad"));
         command
-            .args(["fmt", "block.bcad"])
+            .args(["fmt", "block.fcad"])
             .current_dir(folder.path());
         command
             .stdout(Stdio::null())
@@ -57,7 +57,7 @@ fn a_model_that_several_commands_lay_out_is_whole_at_every_moment() {
         assert_eq!(fs::read_to_string(&path).unwrap(), tidy);
         for file in fs::read_dir(folder.path()).unwrap() {
             let file = file.unwrap();
-            if file.file_name() != "block.bcad" {
+            if file.file_name() != "block.fcad" {
                 assert!(
                     file.file_name()
                         .to_string_lossy()

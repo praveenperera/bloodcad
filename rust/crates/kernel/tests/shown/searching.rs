@@ -2,13 +2,13 @@ use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{
     Affine, Axis, Budget, Direction, Limit, Loop, Mesh, ORIGIN, Path, RingOptions, RoundOptions,
     ShapeErrorKind, SkinErrorKind, Solid, Sureness, Surface, Tolerance, V2, V3, block, cone,
     cylinder, sphere, torus, v2, v3,
 };
-use bloodcad_kernel::{BoxPosition, Profile, revolve};
+use feruscad_kernel::{BoxPosition, Profile, revolve};
 
 use super::files::{each_file, stored, with_points};
 use crate::support::{around, assert_at, assert_near, kinds, raised, rod, shifted, stood};
@@ -152,11 +152,11 @@ fn a_surface_is_found_however_its_triangles_lie() {
         };
         assert!(!hollow && f.sureness == Sureness::Sure);
         assert_at(axis.through, v3(3.0, 0.0, 12.0), 1e-3);
-        assert_near(degrees, bloodcad_kernel::trig::atan(0.5) * 180.0 / PI, 1e-3);
+        assert_near(degrees, feruscad_kernel::trig::atan(0.5) * 180.0 / PI, 1e-3);
     }
     // a ball whose poles lean, so that no ring of facets is level
     let ball = sphere(7.0, RingOptions::default()).unwrap();
-    let lean = bloodcad_kernel::Affine::turn_x(33.0);
+    let lean = feruscad_kernel::Affine::turn_x(33.0);
     let found = stored(&ball.moved(lean).unwrap()).find_surfaces(None);
     let found = found.unwrap();
     let Surface::Sphere {
@@ -314,7 +314,7 @@ fn barrel(tolerance: Tolerance) -> Solid {
 fn grooved(ring: Solid, size: V3, middle: V3) -> Solid {
     let tool = around(size.x, size.y, size.z, middle);
     let grooves = (0..36).map(|i| {
-        let turn = bloodcad_kernel::Affine::turn_z(10.0 * f64::from(i));
+        let turn = feruscad_kernel::Affine::turn_z(10.0 * f64::from(i));
         tool.moved(turn).unwrap()
     });
     grooves.fold(ring, |s, g| s.cut(&g).unwrap())
@@ -370,7 +370,7 @@ fn a_low_crown_is_one_curved_face() {
     p.arc_through(v2(0.0, 10.1), v2(-15.0, 10.0)).unwrap();
     let tolerance = Tolerance::new(0.001, 6.0).unwrap();
     let s = raised(p.close().unwrap(), 20.0, tolerance);
-    let turn = bloodcad_kernel::Affine::turn_x(90.0);
+    let turn = feruscad_kernel::Affine::turn_x(90.0);
     for read in each_file(&s.moved(turn).unwrap()) {
         assert_eq!(read.topology().unwrap().faces().len(), 6);
     }

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use bloodcad_check::Point;
+use feruscad_check::Point;
 
 use crate::against::{CaseAnswer, CaseAnswers};
 use crate::finding::{Comparison, Finding, Group, Held, Subject, Unit, Value, Verdict, What};

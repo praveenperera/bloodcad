@@ -6,8 +6,8 @@
 //! machine and for any number of threads
 //!
 //! ```
-//! use bloodcad_kernel::{BoxPosition, block, v3};
-//! use bloodcad_view::{Mesh, Part, Sheet};
+//! use feruscad_kernel::{BoxPosition, block, v3};
+//! use feruscad_view::{Mesh, Part, Sheet};
 //!
 //! let solid = block(v3(40.0, 30.0, 10.0), BoxPosition::Center(v3(0.0, 0.0, 5.0)))?;
 //! let part = Part::new("block", Mesh::of_solid(&solid)?)?;

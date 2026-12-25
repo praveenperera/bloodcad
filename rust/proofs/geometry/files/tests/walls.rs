@@ -2,13 +2,13 @@
 //!
 //! `cargo test --test walls -- --ignored` shows which of them still go wrong
 
-use bloodcad::{
+use feruscad::{
     Body, Design, Direction, Exceptions, Move, Part, Point3, Printer, Relief, Solid, Subject,
     Verdict, degrees, mm,
 };
-use bloodcad_kernel as kernel;
-use bloodcad_proofs_files::narrow::Walls;
-use bloodcad_proofs_files::{about, block, body, judged, part, rod, stair, stl_of};
+use feruscad_kernel as kernel;
+use feruscad_proofs_files::narrow::Walls;
+use feruscad_proofs_files::{about, block, body, judged, part, rod, stair, stl_of};
 
 /// A block 40 x 20 x 20 with two level bores along y, `web` apart, with their middle at `z`
 fn two_bores(z: f64, web: f64) -> Solid {

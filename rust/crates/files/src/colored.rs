@@ -1,6 +1,6 @@
 //! Triangles of a file with their colors
 
-use bloodcad_kernel::{Color, Mesh, Painted, V3};
+use feruscad_kernel::{Color, Mesh, Painted, V3};
 
 use crate::error::{ImportError, ImportErrorKind};
 

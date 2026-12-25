@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, FeatureKind, HoleEnd, Loop, ORIGIN, OutlineShape, Path, Profile,
     RectanglePosition, RingOptions, RoundOptions, Solid, Tolerance, V3, cone, cylinder, revolve,
     sphere, v2, v3,
@@ -7,7 +7,7 @@ use bloodcad_kernel::{
 use super::super::support::{around, assert_at, assert_near, raised, stood};
 use super::parts::{any, bar, cube, drilled, funnel, joined, only, pin, prism, rod, told, without};
 use crate::files::stored;
-use bloodcad_kernel::Direction;
+use feruscad_kernel::Direction;
 
 #[test]
 fn a_plate_tells_every_kind_of_hole_in_it() {
@@ -247,7 +247,7 @@ fn a_thin_round_on_a_boss_is_a_round_and_a_thin_cone_is_a_chamfer() {
     }
 }
 
-const ORIGIN2: bloodcad_kernel::V2 = v2(0.0, 0.0);
+const ORIGIN2: feruscad_kernel::V2 = v2(0.0, 0.0);
 
 #[test]
 fn a_corner_of_a_cubic_curve_is_a_round_where_it_comes_close_to_a_circle() {

@@ -1,6 +1,6 @@
 //! Every wall, offset, plate and move of random parts
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, ChosenFaces, ORIGIN, OffsetError, RingOptions, RoundOptions, ShapeError,
     Solid, Tolerance, Triangle, block, cone, cylinder, sphere, v3,
 };

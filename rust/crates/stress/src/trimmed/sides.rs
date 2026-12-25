@@ -1,7 +1,7 @@
 //! Pieces of flat outlines, which become edges and the profiles of walls
 
-use bloodcad_kernel::trig::{atan2, cos, cosh, sin, sinh};
-use bloodcad_kernel::{V2, V3, v2, v3};
+use feruscad_kernel::trig::{atan2, cos, cosh, sin, sinh};
+use feruscad_kernel::{V2, V3, v2, v3};
 
 use super::bench::{Bend, one_piece};
 use crate::dice::Dice;

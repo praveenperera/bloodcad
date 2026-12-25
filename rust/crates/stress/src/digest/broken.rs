@@ -1,6 +1,6 @@
 //! What a repair does to damaged triangles
 
-use bloodcad_kernel::{Mesh, MeshFaults, RepairErrorKind, RepairReport, ShapeErrorKind};
+use feruscad_kernel::{Mesh, MeshFaults, RepairErrorKind, RepairReport, ShapeErrorKind};
 
 use super::{Hash, digest_of};
 use crate::broken::{BrokenPart, Damage};

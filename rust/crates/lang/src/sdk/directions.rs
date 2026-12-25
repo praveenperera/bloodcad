@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use bloodcad::{
+use feruscad::{
     Angle, Area, Bounds3, Direction, DirectionOptions, Length, Move, PrintDirection,
     PrintDirections, PrintGoal, Printer, Solid, Volume,
 };

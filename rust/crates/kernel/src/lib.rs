@@ -107,7 +107,7 @@ mod winding;
 mod wire;
 mod works;
 
-pub use bloodcad_trig as trig;
+pub use feruscad_trig as trig;
 
 pub use affine::{Affine, Affine2};
 pub use assembly::{

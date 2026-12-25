@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use bloodcad_units::UNITS;
+use feruscad_units::UNITS;
 
 use super::choose::Values;
 use super::core::Rest;
@@ -141,10 +141,10 @@ impl Checker<'_> {
             }
         }
         if names.is_empty() {
-            return format!("`bloodcad calls {name}` lists what works with one");
+            return format!("`feruscad calls {name}` lists what works with one");
         }
         let more = if names.len() > MOST_NAMES {
-            format!(". `bloodcad calls {name}` lists more")
+            format!(". `feruscad calls {name}` lists more")
         } else {
             String::new()
         };
@@ -337,8 +337,8 @@ impl Checker<'_> {
                 .or_else(|| habit(&name.text).map(String::from))
                 .unwrap_or_else(|| {
                     let there = match &receiver.value.ty {
-                        Type::Option(inner) => format!("it may be missing. Write `.ok_or(\"why it has to be there\")?` or `.or(other)` first, and `bloodcad calls {inner}`"),
-                        _ => format!("`bloodcad calls {found}`"),
+                        Type::Option(inner) => format!("it may be missing. Write `.ok_or(\"why it has to be there\")?` or `.or(other)` first, and `feruscad calls {inner}`"),
+                        _ => format!("`feruscad calls {found}`"),
                     };
                     format!("{there} lists what works on it")
                 });
@@ -484,9 +484,9 @@ impl Checker<'_> {
             None => match self.nearest_call(own, ty) {
                 Some(near) => format!("write `{near}`"),
                 None => match ty {
-                    Some(ty) => format!("`bloodcad calls {ty}` lists what works on it"),
+                    Some(ty) => format!("`feruscad calls {ty}` lists what works on it"),
                     None => format!(
-                        "`bloodcad calls` lists all, and `bloodcad calls {own}` searches them"
+                        "`feruscad calls` lists all, and `feruscad calls {own}` searches them"
                     ),
                 },
             },

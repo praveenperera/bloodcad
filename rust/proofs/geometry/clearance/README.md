@@ -1,12 +1,12 @@
 # Clear parts and free movements
 
-Can BloodCAD say that parts are clear of each other, or that a movement is free, when they are not? This folder has
+Can FerusCAD say that parts are clear of each other, or that a movement is free, when they are not? This folder has
 proofs about the parts of the search that decide this, and a list of the cases in which the answer is wrong.
 
 [Verus](https://github.com/verus-lang/verus) proves the claims below about models, which are copies of the functions with
 the geometry behind them taken as given. A proof about a model is no proof of the code. Ordinary tests run the code and
 the models, or the code and a search without any shortcut, on the same inputs. Nobody needs the tool to build, test or use
-BloodCAD.
+FerusCAD.
 
 ## 1. Proven
 

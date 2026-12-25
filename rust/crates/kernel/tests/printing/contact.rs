@@ -2,14 +2,14 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BedFit, HeldPoint, LayerHeight, Mesh, OverhangAngle, PrintRoom, RingOptions,
     RoundOptions, ShapeErrorKind, Solid, Tolerance, V3, cylinder, extrude, sphere, v2, v3,
 };
 
 use super::super::*;
 
-fn kind_of<T>(made: Result<T, bloodcad_kernel::ShapeError>) -> Option<ShapeErrorKind> {
+fn kind_of<T>(made: Result<T, feruscad_kernel::ShapeError>) -> Option<ShapeErrorKind> {
     made.err().map(|e| e.kind)
 }
 

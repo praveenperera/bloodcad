@@ -1,4 +1,4 @@
-//! The BloodCAD modeling language: checked before it runs, and never compiled
+//! The FerusCAD modeling language: checked before it runs, and never compiled
 
 mod asks;
 mod calls;

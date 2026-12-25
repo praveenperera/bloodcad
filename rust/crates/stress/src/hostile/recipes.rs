@@ -1,6 +1,6 @@
 //! Runs of Booleans on shapes that are hard on purpose
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Loop, ORIGIN, Operation, Profile, RoundOptions, Section, ShapeError, Solid, Tolerance,
     V2, V3, cylinder, extrude, loft, v2, v3,
 };
@@ -111,7 +111,7 @@ fn join_or_cut(d: &mut Dice) -> Operation {
 }
 
 pub(crate) fn between(low: V3, high: V3) -> Result<Solid, ShapeError> {
-    use bloodcad_kernel::{BoxPosition, block};
+    use feruscad_kernel::{BoxPosition, block};
     block(high - low, BoxPosition::Corner(low))
 }
 
@@ -267,7 +267,7 @@ pub(crate) fn prism(points: &[V2], low: f64, high: f64) -> Result<Solid, ShapeEr
 }
 
 pub(crate) fn around(degrees: f64, radius: f64) -> V2 {
-    let (s, c) = bloodcad_kernel::trig::sin_cos(degrees.to_radians());
+    let (s, c) = feruscad_kernel::trig::sin_cos(degrees.to_radians());
     v2(radius * c, radius * s)
 }
 
@@ -309,7 +309,7 @@ fn pyramid(d: &mut Dice) -> Result<Solid, ShapeError> {
         })
         .collect();
     points.push(tip);
-    Solid::hull_of_points(&points).map_err(|_| bloodcad_kernel::ShapeErrorKind::Degenerate.into())
+    Solid::hull_of_points(&points).map_err(|_| feruscad_kernel::ShapeErrorKind::Degenerate.into())
 }
 
 fn sliver(d: &mut Dice) -> Result<Solid, ShapeError> {

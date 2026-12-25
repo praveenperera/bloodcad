@@ -4,12 +4,12 @@ A knob needs grooves for the hand, and a vase may want waves, scales or leather 
 (see [detail.md](detail.md)), close around the part without a seam, and are refused with a size that works when they do not fit.
 
 ```rust
-use bloodcad::{
+use feruscad::{
     Direction, FreeSurface, Grip, GripEnd, GripPattern, HeightMap, Length, OpenEnds, Point3, Solid, SurfaceOptions, Texture,
     TextureSpan, WallSide, degrees, mm,
 };
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let knob = Solid::cylinder(mm(15.0), mm(20.0), Point3::ORIGIN)?;
     let side = knob.skin_at(Point3::new(mm(0.0), mm(-15.0), mm(10.0)), Direction::Z)?;
 

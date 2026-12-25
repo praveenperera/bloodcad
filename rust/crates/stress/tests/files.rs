@@ -1,6 +1,6 @@
 //! Files in every format, whole and damaged
 
-use bloodcad_stress::written::{Written, file_judge};
+use feruscad_stress::written::{Written, file_judge};
 use rayon::prelude::*;
 
 #[test]

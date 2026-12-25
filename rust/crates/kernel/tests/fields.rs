@@ -1,6 +1,6 @@
 //! Shapes on a grid against their exact formulas and the exact Booleans
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, FieldError, FieldErrorKind, ORIGIN, PointId, Sampling, Solid, ThinSpot, V3, block,
     v3,
 };
@@ -33,7 +33,7 @@ fn miss(s: &Solid, volume: f64) -> f64 {
 /// Fails unless a solid is closed, with each edge once, and does not pass through itself
 #[track_caller]
 fn assert_sound(s: &Solid) {
-    let ends = |h| (s.corners()[h], s.corners()[bloodcad_kernel::Side::after(h)]);
+    let ends = |h| (s.corners()[h], s.corners()[feruscad_kernel::Side::after(h)]);
     let mut seen: HashSet<(PointId, PointId)> = HashSet::new();
     for (h, &g) in s.pair().numbered() {
         let (from, to) = ends(h);

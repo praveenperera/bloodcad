@@ -1,6 +1,6 @@
 //! Numbers in the binary part of a GLB file
 
-use bloodcad_kernel::{V3, v3};
+use feruscad_kernel::{V3, v3};
 
 use super::chunks::word;
 

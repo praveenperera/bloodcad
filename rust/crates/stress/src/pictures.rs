@@ -2,8 +2,8 @@
 
 mod judge;
 
-use bloodcad_kernel::{Id, ShapeError, Solid, V3, v3};
-use bloodcad_view::{Bed, Cut, Look, Mesh, MeshError, NARROWEST, Part, Sheet, SheetError, View};
+use feruscad_kernel::{Id, ShapeError, Solid, V3, v3};
+use feruscad_view::{Bed, Cut, Look, Mesh, MeshError, NARROWEST, Part, Sheet, SheetError, View};
 
 use crate::cases::{Case, Family};
 use crate::dice::Dice;

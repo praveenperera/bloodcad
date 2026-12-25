@@ -1,6 +1,6 @@
 //! A block with a spline as its top
 
-use bloodcad_kernel::{ShapeError, SurfaceSpline, TrimmedSurface, V3, v3};
+use feruscad_kernel::{ShapeError, SurfaceSpline, TrimmedSurface, V3, v3};
 
 use super::bench::{Bench, Bend};
 use super::judge::{Hill, Truth};

@@ -1,6 +1,6 @@
 //! Texts for walls, offsets and plates
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     FieldErrorKind, GridMade, GridWall, NoExactWall, OffsetError, Solid, V3, WallError,
     WallTrouble, WallWay, Walled,
 };

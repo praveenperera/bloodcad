@@ -3,9 +3,9 @@
 Draw a foot, a rib or half of a part once, and repeat it.
 
 ```rust
-use bloodcad::{Direction, FaceName, Plane, Point3, Row, Solid, mm};
+use feruscad::{Direction, FaceName, Plane, Point3, Row, Solid, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let base = Solid::block(mm(80.0), mm(60.0), mm(4.0), Point3::ORIGIN)?;
     let post = Solid::cylinder(mm(3.0), mm(10.0), (mm(-30.0), mm(-20.0), mm(1.0)))?.named("post")?;
 

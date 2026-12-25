@@ -16,11 +16,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bloodcad::{Budget, Design, Exceptions, Printer, Report};
-use bloodcad_lang::diagnostic::Diagnostic;
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{FileName, Job, Limits, Outcome, run};
 use color_eyre::eyre::{Context, Result, bail};
+use feruscad::{Budget, Design, Exceptions, Printer, Report};
+use feruscad_lang::diagnostic::Diagnostic;
+use feruscad_lang::source::Source;
+use feruscad_lang::{FileName, Job, Limits, Outcome, run};
 
 /// How a case without exact `//# expect` lines is judged
 enum Told {
@@ -356,7 +356,7 @@ fn files_of(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
         if path.is_dir() {
             for entry in std::fs::read_dir(path)? {
                 let own = entry?.path();
-                if own.extension().is_some_and(|end| end == "bcad") {
+                if own.extension().is_some_and(|end| end == "fcad") {
                     files.push(own);
                 }
             }
@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn bare_told_is_rejected() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let file = dir.path().join("bare.bcad");
+        let file = dir.path().join("bare.fcad");
         std::fs::write(
             &file,
             "//# case bad\n//# told\nfn build() -> Result<Design> { Err(fault(\"no\")) }\n",

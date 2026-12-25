@@ -18,7 +18,7 @@ the last bit, and the same refusals for the same shapes: `stress digest edges FA
 | `heal`, `heal_edge` | `heal.rs`, `heal/{edge,wall,error}.rs`, `level.rs` | same, see "faces that go away" |
 | `unround` | `features/{rolled,rims,unround}.rs`, `features/unround/` | same |
 
-Models use these through `bloodcad`: `fillet`, `fillet_each`, `fillet_varying`, `fillet_room`, `chamfer`, `chamfer_from` and
+Models use these through `feruscad`: `fillet`, `fillet_each`, `fillet_varying`, `fillet_room`, `chamfer`, `chamfer_from` and
 `without_faces`. [docs/edges.md](docs/edges.md) shows them.
 
 ### Changed on purpose
@@ -98,7 +98,7 @@ build, and sizes that differ in the last places looked at
 | `offset_even`, `offset_proof` | `offset/{even,proof,convex}.rs` | same |
 | `shell`, `any_shell`, `wall_*` | `shells.rs`, `shells/{grid,left,level,miss,reach,room}.rs` | same |
 
-Models use these through `bloodcad`: `shell`, `hollow`, `shell_around`, `offset`, `thicken`, `move_faces`, `move_all_faces`, and `any_shell`,
+Models use these through `feruscad`: `shell`, `hollow`, `shell_around`, `offset`, `thicken`, `move_faces`, `move_all_faces`, and `any_shell`,
 `any_hollow`, `any_shell_around` and `any_offset`, which go over a grid where no exact wall exists. [docs/shells.md](docs/shells.md) shows
 them.
 
@@ -178,7 +178,7 @@ walls has three points more.
 | `hull` | `hull.rs`, `hull/sums.rs`, `flat_face.rs` | same |
 | `lap` | `lap.rs`, `lap/{cover,layer}.rs` | same |
 
-Models use these through `bloodcad`: `Drawing::{sweep, extrude_shaped, extrude_beveled, extrude_to}`, `Solid::{sweep_between, loft, punch,
+Models use these through `feruscad`: `Drawing::{sweep, extrude_shaped, extrude_beveled, extrude_to}`, `Solid::{sweep_between, loft, punch,
 draft, pipe, rounded_pipe, threaded_rod, thread_cutter, thread_ridge, hull, hull_of_points, grown_by, polyhedron, halved, split_lap}`,
 `Wire::{bent, helix, along, tangent_arc}`, `CompressionSpring`, `ExtensionSpring` and `TorsionSpring`. [docs/sweeps.md](docs/sweeps.md) and
 [docs/springs.md](docs/springs.md) show them.
@@ -270,7 +270,7 @@ Trees are split another way here, see above. These runs used the split of Blood,
 | `path_noisy` | `path/noisy.rs`, `path/noisy/{band,beziers}.rs` | same method. Of 900 random rows of points 717 come out bit for bit, the others within 3e-10 mm |
 | `path_text` | `path/svg.rs` | same |
 
-Models use these through `bloodcad`: `Sketch`, `SketchRule`, `Solid::{shadow, outline}`, `Wire::{area_inside, near_points, ring_near_points}`,
+Models use these through `feruscad`: `Sketch`, `SketchRule`, `Solid::{shadow, outline}`, `Wire::{area_inside, near_points, ring_near_points}`,
 `Loop::near_points`, `Path::near_points` and `Drawing::svg_path`. [docs/sketches.md](docs/sketches.md) shows them.
 
 ### Changed on purpose

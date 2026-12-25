@@ -1,6 +1,6 @@
 //! Faces that need no edge, or only one
 
-use bloodcad_kernel::{ShapeError, Surface, SurfaceSpline, TrimmedSurface, V2, V3, v2, v3};
+use feruscad_kernel::{ShapeError, Surface, SurfaceSpline, TrimmedSurface, V2, V3, v2, v3};
 
 use super::bench::{Bench, Bend};
 use super::judge::Truth;

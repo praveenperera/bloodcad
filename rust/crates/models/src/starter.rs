@@ -1,6 +1,6 @@
 //! A box with a lid that drops in
 
-use bloodcad::{
+use feruscad::{
     Design, Direction, Fit, Length, Move, Part, PartFit, Printer, Result, Solid, degrees, mm,
 };
 

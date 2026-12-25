@@ -2,8 +2,8 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{cos, sin, sin_cos};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, sin, sin_cos};
+use feruscad_kernel::{
     Affine2, DetailError, Direction, Skin, Texture, TextureEnd, TextureOptions, TextureSpan,
     Tolerance, V2, v2,
 };

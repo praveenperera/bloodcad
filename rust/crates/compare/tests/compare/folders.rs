@@ -1,7 +1,7 @@
 //! Which files belong together, and what cannot be compared at all
 
-use bloodcad_check::Limits;
-use bloodcad_compare::{Asked, Limit, Problem, Sameness, Verdict, What, compare};
+use feruscad_check::Limits;
+use feruscad_compare::{Asked, Limit, Problem, Sameness, Verdict, What, compare};
 
 use crate::made::{block, close, compared, failing, folder, stl, wrong};
 

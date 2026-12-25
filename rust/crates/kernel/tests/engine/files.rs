@@ -1,4 +1,4 @@
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Direction, FileError, FileMesh, Mesh, Path, Plane, RoundOptions, ShapeErrorKind, Solid,
     Tolerance, V3, cylinder, extrude, trig::sin_cos_degrees, v2, v3,
 };
@@ -218,12 +218,12 @@ fn an_stl_file_holds_the_triangles_of_all_its_solids() {
         .unwrap()
         .to_stl();
     assert_eq!((bytes.len(), bytes[80]), (84 + 50 * 24, 24));
-    assert_eq!(&bytes[..8], b"BloodCAD");
+    assert_eq!(&bytes[..8], b"FerusCAD");
     assert_eq!(FileMesh::new([&a]).unwrap().to_stl().len(), 84 + 50 * 12);
 }
 
 /// A pyramid on a triangle with legs of 10 mm
-fn flat_pyramid(height: f64) -> Result<Solid, bloodcad_kernel::ShapeError> {
+fn flat_pyramid(height: f64) -> Result<Solid, feruscad_kernel::ShapeError> {
     let points = vec![
         v3(0.0, 0.0, 0.0),
         v3(10.0, 0.0, 0.0),

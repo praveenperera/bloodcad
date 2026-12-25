@@ -1,6 +1,6 @@
 //! Broken meshes, and what a repaired one has to be
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, Id, Mesh, Plane, PlaneName, RepairErrorKind, RepairOptions, Repaired, Solid,
     Triangle, V3, block, v3,
 };
@@ -113,7 +113,7 @@ pub(crate) fn mended(m: &Mesh) -> Repaired {
 pub(crate) fn mended_with(m: &Mesh, options: &RepairOptions) -> Repaired {
     let r = m.repair(options).unwrap();
     for (h, &other) in r.solid.pair().numbered() {
-        let ends = |h: bloodcad_kernel::Side| [h, h.after()].map(|h| r.solid.corners()[h]);
+        let ends = |h: feruscad_kernel::Side| [h, h.after()].map(|h| r.solid.corners()[h]);
         let [from, to] = ends(h);
         assert_eq!(r.solid.pair()[other], h);
         assert_eq!(ends(other), [to, from]);

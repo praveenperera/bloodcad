@@ -1,7 +1,7 @@
 //! What must hold for work on edges, against exact surfaces and without the kernel's own logic
 
-use bloodcad_check::{Limits, read_bytes};
-use bloodcad_kernel::{Affine, EdgeError, FileMesh, InspectErrorKind, Solid, V3};
+use feruscad_check::{Limits, read_bytes};
+use feruscad_kernel::{Affine, EdgeError, FileMesh, InspectErrorKind, Solid, V3};
 
 use super::ball::Crotch;
 use super::corners::{FlatEdge, flat_edges};

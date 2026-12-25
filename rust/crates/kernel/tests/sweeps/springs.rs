@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::{hypot, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{hypot, sin_cos_degrees};
+use feruscad_kernel::{
     CompressionSpec, ExtensionSpec, Hand, Solid, Spring, SpringEnds, SpringHook, SpringRise,
     SpringShape, SpringWire, SweepError, TorsionSpec, V3, Wire, compression_spring,
     extension_spring, torsion_spring, v2, v3,

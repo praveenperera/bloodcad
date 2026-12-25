@@ -1,6 +1,6 @@
 //! Pieces of a second material in a part, and what a nozzle can print of a detail
 
-use bloodcad::{
+use feruscad::{
     Drawing, DrawnWidth, GripPrint, Gripped, Inlaid, Inlay, InlayFit, InlayLip, Legibility, Length,
     Nozzle, Plane, PrintedFace, ReliefPrint, Skin, Solid, TexturePrint, Textured,
 };

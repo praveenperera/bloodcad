@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{Color, V3, v3};
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{Color, V3, v3};
 
 use crate::{Drawing, Mesh, MeshError, Part, Sheet, View};
 

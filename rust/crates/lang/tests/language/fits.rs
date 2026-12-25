@@ -1,7 +1,7 @@
 //! What a model asks about how two parts go together
 
-use bloodcad::{Answer, Exceptions, Verdict};
-use bloodcad_lang::source::Source;
+use feruscad::{Answer, Exceptions, Verdict};
+use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, run_with};
 
@@ -20,7 +20,7 @@ fn build() -> Result<Design> {
 
 /// The answers about a fit in a model, with a size if it has one
 fn answers(model: &str, fit: &str, size: &str) -> Vec<Answer> {
-    let source = Source::new("example.bcad", around(&model.replace("FIT", fit)));
+    let source = Source::new("example.fcad", around(&model.replace("FIT", fit)));
     let sizes: Vec<&str> = [size].into_iter().filter(|s| !s.is_empty()).collect();
     let outcome = run_with(&source, &sizes);
     assert!(errors(&outcome).is_empty(), "{:?}", errors(&outcome));
@@ -43,7 +43,7 @@ fn told(subject: &str, answers: &[Answer]) -> Vec<(String, bool, Option<f64>)> {
 
 /// The refusal of a fit
 fn refusal(model: &str, fit: &str) -> String {
-    let source = Source::new("example.bcad", around(&model.replace("FIT", fit)));
+    let source = Source::new("example.fcad", around(&model.replace("FIT", fit)));
     let outcome = run_with(&source, &[]);
     let [only] = &errors(&outcome)[..] else {
         panic!("one refusal of {fit}: {:?}", errors(&outcome));
@@ -123,7 +123,7 @@ fn a_fit_takes_a_body_in_the_place_of_a_part() {
     }
     // nobody presses the bodies of one part together, so that is an error before anything runs
     let press = HINGE.replace("FIT", "press(left, right)?");
-    let outcome = run_with(&Source::new("example.bcad", around(&press)), &[]);
+    let outcome = run_with(&Source::new("example.fcad", around(&press)), &[]);
     let codes: Vec<_> = errors(&outcome).iter().map(|e| e.code_text()).collect();
     assert_eq!(codes, ["type_mismatch"; 2]);
 }
@@ -188,7 +188,7 @@ fn a_fit_between_bodies_that_gets_lost_is_told() {
     ] {
         let shown = format!("    let fits = [{lost}]\n    dbg(fits)\n    design(");
         let model = HINGE.replace("    design(", &shown).replace("FIT", "");
-        let outcome = run_with(&Source::new("example.bcad", around(&model)), &[]);
+        let outcome = run_with(&Source::new("example.fcad", around(&model)), &[]);
         let [only] = &errors(&outcome)[..] else {
             panic!("one problem: {:?}", errors(&outcome));
         };

@@ -1,6 +1,6 @@
 //! Solids cut into pieces, doubts about a Boolean and new sizes
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BooleanDoubt, BoxPosition, Direction, ORIGIN, Plane, PlaneName, Resize, RoundOptions,
     ShapeErrorKind, Solid, block, cylinder, v3,
 };

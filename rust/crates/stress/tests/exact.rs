@@ -1,7 +1,7 @@
 //! STEP files with exact round faces, read again and held against the part
 
-use bloodcad_stress::exact::{ExactVerdict, exact_judge};
-use bloodcad_stress::machined::Machined;
+use feruscad_stress::exact::{ExactVerdict, exact_judge};
+use feruscad_stress::machined::Machined;
 use rayon::prelude::*;
 
 #[test]

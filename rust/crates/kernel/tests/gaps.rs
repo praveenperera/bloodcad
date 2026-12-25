@@ -1,6 +1,6 @@
 //! How far solids are from each other, and whether they share material
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Closest, Direction, InspectErrorKind, Meeting, ORIGIN, RoundOptions,
     ShapeErrorKind, Solid, V3, block, cylinder, v3,
 };

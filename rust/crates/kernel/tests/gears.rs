@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{acos, cos, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{acos, cos, tan};
+use feruscad_kernel::{
     Affine, ExternalGearOptions, Gear, GearError, GearGeometry, GearHand, GearKind, GearMesh,
     GearSpec, InternalGearOptions, OverhangAngle, RingWall, Solid, Teeth, Tolerance, ToothPlane,
     external_gear, internal_gear, mesh_gears,
@@ -67,7 +67,7 @@ fn assert_prints(s: &Solid) {
 
 /// How far two parts are apart, or minus the volume that they share
 fn room(a: &Solid, b: &Solid) -> f64 {
-    use bloodcad_kernel::Interference::{Clear, Overlapping, Tight, Touching, Unknown};
+    use feruscad_kernel::Interference::{Clear, Overlapping, Tight, Touching, Unknown};
     match a.interference(b, 0.0).unwrap() {
         Clear(c) | Tight(c) => c.distance,
         Touching(_) => 0.0,

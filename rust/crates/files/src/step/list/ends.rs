@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{atan2, tan};
-use bloodcad_kernel::{Axis, Face, RoundRow, Surface, Topology, V3};
+use feruscad_kernel::trig::{atan2, tan};
+use feruscad_kernel::{Axis, Face, RoundRow, Surface, Topology, V3};
 
 use super::sight::{ASIDE, Frame, Passes, Sight, across};
 use super::words::SAME;

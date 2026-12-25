@@ -5,8 +5,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::V3;
-use bloodcad_kernel::trig::{cos, hypot, sin};
+use feruscad_kernel::V3;
+use feruscad_kernel::trig::{cos, hypot, sin};
 
 use crate::ink::FINE;
 use crate::layer::{Seen, Spare};

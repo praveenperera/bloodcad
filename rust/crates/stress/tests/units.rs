@@ -3,12 +3,12 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
-use bloodcad_files::{
+use feruscad_files::{
     FileUnit, PartName, RoundFaces, StepChild, StepGroup, StepPart, read_obj, read_step, read_stl,
     read_threemf, write_step,
 };
-use bloodcad_kernel::trig::sin_cos;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos;
+use feruscad_kernel::{
     BoxPosition, Id, Loop, Placement, Profile, Resize, Solid, Tolerance, V3, block, extrude, v2, v3,
 };
 use zip::ZipWriter;

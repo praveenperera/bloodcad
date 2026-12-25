@@ -4,11 +4,11 @@ Some shapes have no exact step: a round seam between any two solids, a lattice, 
 holes. These steps sample the part on a grid of cells and build a new surface from it.
 
 ```rust
-use bloodcad::{
+use feruscad::{
     Blend, Direction, Graded, Implicit, LatticeSurface, Point3, Ramp, Sampling, Solid, mm,
 };
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let plate = Solid::block(mm(30.0), mm(20.0), mm(4.0), Point3::ORIGIN)?;
     let post = Solid::cylinder(mm(5.0), mm(10.0), Point3::ORIGIN)?;
 

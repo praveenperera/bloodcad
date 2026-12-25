@@ -3,7 +3,7 @@
 //! Round parts have no simple truth, so the judge of finished files says how far the knob gets. It
 //! shares no code with the kernel
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, Direction, MotionError, PartMove, Play, RingOptions, RoundOptions, ShapeError,
     Solid, Tolerance, V3, cylinder, placement_at, play_of, sphere, v3,
 };

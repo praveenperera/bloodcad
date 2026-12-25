@@ -7,7 +7,7 @@ mod rounds;
 mod sight;
 mod words;
 
-use bloodcad_kernel::{Bounds, V3};
+use feruscad_kernel::{Bounds, V3};
 use thiserror::Error;
 
 use super::{StepFault, StepModel};

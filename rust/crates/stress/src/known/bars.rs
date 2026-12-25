@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::cos;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::cos;
+use feruscad_kernel::{
     Affine, Affine2, BoxPosition, FeatureKind, HoleEnd, Loop, ORIGIN, OutlineShape, Profile,
     RectanglePosition, ShapeError, Solid, Tolerance, block, extrude, v3,
 };

@@ -1,6 +1,6 @@
 //! Lines and outlines that are laid on faces
 
-use bloodcad::{Direction, Loop, Path, Point2, Skin, Solid, SweepOptions, mm};
+use feruscad::{Direction, Loop, Path, Point2, Skin, Solid, SweepOptions, mm};
 
 use crate::exact::{assert_caught, assert_listed, assert_same, assert_wrong_unit, at};
 use crate::model::printed;

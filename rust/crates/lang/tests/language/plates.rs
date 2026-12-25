@@ -1,7 +1,7 @@
 //! Parts at a place on a plate that the model chooses
 
-use bloodcad::Exceptions;
-use bloodcad_lang::source::Source;
+use feruscad::Exceptions;
+use feruscad_lang::source::Source;
 
 use crate::model::{errors, run_with};
 
@@ -19,7 +19,7 @@ fn build() -> Result<Design> {
 ";
 
 fn angles(second: &str) -> Source {
-    Source::new("example.bcad", ANGLES.replace("SECOND", second))
+    Source::new("example.fcad", ANGLES.replace("SECOND", second))
 }
 
 #[test]

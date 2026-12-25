@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, FreeSurface,
     FreeformErrorKind::{Askew, Astray, Creased},
     GuidedLoftOptions, LoftEnd, ORIGIN, Tolerance, TurnOptions, V3, Wire,
@@ -223,7 +223,7 @@ fn guides_that_arrive_at_a_tip_in_another_order_are_refused() {
     };
     let made = FreeSurface::loft(&[ring(0.0, 20.0, 0.0)], &options);
     let e = refusal(made);
-    assert_eq!(e.kind, bloodcad_kernel::FreeformErrorKind::Crosses);
+    assert_eq!(e.kind, feruscad_kernel::FreeformErrorKind::Crosses);
     assert_eq!(e.place, Some(top));
 }
 

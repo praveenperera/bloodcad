@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{asin, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{asin, sin_cos_degrees};
+use feruscad_kernel::{
     Affine, Axis, Direction, Motion, MotionError, PartPath, PartRest, Tolerance,
 };
 

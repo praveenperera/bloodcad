@@ -6,7 +6,7 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, DetailError, DetailErrorKind, Direction, Grip, GripEnd, GripOptions,
     GripPattern, Path, Profile, RoundOptions, ShapeError, Solid, Tolerance, V2, V3, block,
     cylinder, revolve, v2, v3,

@@ -1,6 +1,6 @@
 //! Lines that change with any bit of a gear
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Gear, GearDrive, GearError, GearGeometry, GearKind, GearMesh, GearSpec, GearWarning, ORIGIN,
     PartMove, PlanetaryGear, mesh_gears,
 };

@@ -1,6 +1,6 @@
 //! Screw threads and springs
 
-use bloodcad::{
+use feruscad::{
     CompressionSpring, ExtensionSpring, Hand, Length, Quantity, RidgeOptions, Solid, Spring,
     SpringEnds, SpringHook, SpringRise, SpringShape, SpringWire, ThreadOptions, ThreadSize,
     TorsionSpring,

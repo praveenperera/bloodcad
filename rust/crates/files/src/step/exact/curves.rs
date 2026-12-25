@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{atan2, cos, cosh, hypot, ln, sin, sin_cos_degrees, sinh};
-use bloodcad_kernel::{Axis, Direction, EdgeCurve, Surface, V3};
+use feruscad_kernel::trig::{atan2, cos, cosh, hypot, ln, sin, sin_cos_degrees, sinh};
+use feruscad_kernel::{Axis, Direction, EdgeCurve, Surface, V3};
 
 use super::EXACT;
 use super::crossing::crossing;

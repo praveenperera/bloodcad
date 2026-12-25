@@ -2,7 +2,7 @@
 
 A size in inches, an angle in a sine and a plain number have to stay apart, or a part comes out wrong and nothing says so.
 This page tells what is proven about that, what is only tested, and what is open. Nobody needs any of it to build, test or
-use BloodCAD.
+use FerusCAD.
 
 The parts lie where they are needed:
 

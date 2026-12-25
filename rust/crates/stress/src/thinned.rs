@@ -1,7 +1,7 @@
 //! Solids that get fewer triangles, against the solid they were and what the kernel says of them
 
-use bloodcad_check::{Limits, Mesh as Judge, read_bytes};
-use bloodcad_kernel::{
+use feruscad_check::{Limits, Mesh as Judge, read_bytes};
+use feruscad_kernel::{
     Affine, BoxPosition, FewerOptions, FileError, FileMesh, Id, Loop, Mesh, ORIGIN, Profile,
     RingOptions, RoundOptions, Sampling, ShapeError, SimplifyErrorKind, Solid, Tolerance, block,
     cone, cylinder, extrude, sphere, v2, v3,
@@ -210,7 +210,7 @@ const EXACT: f64 = 0.02;
 
 /// What is wrong with a solid that is said to be at most `farthest` mm from the one of the part
 ///
-/// The distances come from `bloodcad-check`, which has its own files, trees and bounds
+/// The distances come from `feruscad-check`, which has its own files, trees and bounds
 pub fn fault_of(part: &ThinnedPart, new: &Solid, farthest: f64) -> Option<String> {
     let old = &part.solid;
     if new.shell_count() != old.shell_count() || new.euler() != old.euler() {

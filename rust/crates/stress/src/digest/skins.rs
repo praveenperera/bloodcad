@@ -1,7 +1,7 @@
 //! Drawings, grips and textures on round parts
 
-use bloodcad_kernel::trig::hypot;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::hypot;
+use feruscad_kernel::{
     Affine2, DetailError, DetailErrorKind, Direction, Drawing, Inlay, MOST_STRETCH, Nozzle, Plane,
     PrintedFace, SkinErrorKind, Solid, SpaceCurve, Tolerance, Wire, v2,
 };

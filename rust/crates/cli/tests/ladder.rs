@@ -7,12 +7,12 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::{env, fs, iter, thread};
 
-use bloodcad_check::{Limits, Point, read_file};
-use bloodcad_compare::{
+use feruscad_check::{Limits, Point, read_file};
+use feruscad_compare::{
     Asked, AskedOfCases, CaseAnswer, Finding, Frozen, Held, Limit, Outcome, Sameness, Subject,
     Value, Verdict, What, against,
 };
-use bloodcad_trig::{atan2, cos, hypot, sin, sin_cos_degrees};
+use feruscad_trig::{atan2, cos, hypot, sin, sin_cos_degrees};
 use tempfile::TempDir;
 
 fn squared(x: f64) -> f64 {
@@ -367,14 +367,14 @@ fn run(name: &str, command: &mut Command) {
 
 /// Checks a model at both ends of its sizes
 fn check(model: &Path, name: &str) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bloodcad"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_feruscad"));
     run(name, command.args(["check", "--ends"]).arg(model));
 }
 
 /// Builds a model and puts its parts where the comparison looks for them
 fn export(model: &Path, name: &str, out: &Path) {
     let files = out.join("files").join(name);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bloodcad"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_feruscad"));
     run(
         name,
         command.args(["export", "--out"]).arg(&files).arg(model),
@@ -657,7 +657,7 @@ fn the_ladder_agrees_with_the_reference() {
     let mut models = Vec::new();
     for entry in fs::read_dir(rust.join("models/ladder")).expect("the models") {
         let path = entry.expect("a model").path();
-        if path.extension().is_none_or(|end| end != "bcad") {
+        if path.extension().is_none_or(|end| end != "fcad") {
             continue;
         }
         let name = path.file_stem().expect("a name").to_string_lossy();

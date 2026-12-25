@@ -1,7 +1,7 @@
 //! Parts that several tests read and write, and what they compare
 
-use bloodcad_files::{FilePlace, ImportError, ImportErrorKind};
-use bloodcad_kernel::{BoxPosition, Mesh, ORIGIN, RoundOptions, Solid, V3, block, cylinder, v3};
+use feruscad_files::{FilePlace, ImportError, ImportErrorKind};
+use feruscad_kernel::{BoxPosition, Mesh, ORIGIN, RoundOptions, Solid, V3, block, cylinder, v3};
 
 /// A cube around a place
 pub(crate) fn cube(size: f64, x: f64, y: f64, z: f64) -> Solid {

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ChamferSize, EdgeError, EdgeRound, FaceReach, FilletStop, InspectError, ShapeError, Solid,
     SweepError, Tolerance, V3,
 };
@@ -151,5 +151,5 @@ impl std::error::Error for CaseError {}
 
 /// A block around a place
 fn block_at(size: V3, center: V3) -> Result<Solid, ShapeError> {
-    bloodcad_kernel::block(size, bloodcad_kernel::BoxPosition::Center(center))
+    feruscad_kernel::block(size, feruscad_kernel::BoxPosition::Center(center))
 }

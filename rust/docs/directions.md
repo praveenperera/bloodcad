@@ -3,9 +3,9 @@
 A solid compares ways to lay itself on the bed, orders them and says why the first one won.
 
 ```rust
-use bloodcad::{Direction, DirectionOptions, Part, Point3, PrintGoal, Printer, Solid, mm};
+use feruscad::{Direction, DirectionOptions, Part, Point3, PrintGoal, Printer, Solid, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     let printer = Printer::unmeasured();
     let leg = Solid::block(mm(20.0), mm(20.0), mm(31.0), Point3::new(mm(0.0), mm(0.0), mm(15.5)))?;
     let top = Solid::block(mm(60.0), mm(40.0), mm(4.0), Point3::new(mm(0.0), mm(0.0), mm(32.0)))?;

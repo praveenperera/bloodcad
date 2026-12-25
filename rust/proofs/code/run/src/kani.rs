@@ -12,12 +12,12 @@ use crate::tools::{Said, said, target};
 
 /// The crates that have proofs, and their folders. The last one is no member of the workspace
 const CRATES: [(&str, &str); 6] = [
-    ("bloodcad-units", "crates/units"),
-    ("bloodcad-kernel", "crates/kernel"),
-    ("bloodcad-check", "crates/check"),
-    ("bloodcad-files", "crates/files"),
-    ("bloodcad", "crates/bloodcad"),
-    ("bloodcad-proofs-real", "proofs/language/units/real"),
+    ("feruscad-units", "crates/units"),
+    ("feruscad-kernel", "crates/kernel"),
+    ("feruscad-check", "crates/check"),
+    ("feruscad-files", "crates/files"),
+    ("feruscad", "crates/feruscad"),
+    ("feruscad-proofs-real", "proofs/language/units/real"),
 ];
 
 /// What Kani says about one proof

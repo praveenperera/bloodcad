@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use bloodcad_lang::diagnostic::Diagnostic;
+use feruscad_lang::diagnostic::Diagnostic;
 
 use crate::model;
 use crate::places::Place;

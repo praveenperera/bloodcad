@@ -1,6 +1,6 @@
 //! A part after a file has held its triangles, so that nothing but them tells its surfaces
 
-use bloodcad_kernel::{Id, Mesh, ShapeError, Solid, Triangle, V3, v3};
+use feruscad_kernel::{Id, Mesh, ShapeError, Solid, Triangle, V3, v3};
 
 /// How a file holds a number
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

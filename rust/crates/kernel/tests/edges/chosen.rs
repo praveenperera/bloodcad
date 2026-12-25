@@ -1,7 +1,7 @@
 //! Which edges a round takes, and that it leaves the others alone
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Affine, ChamferSize, InspectErrorKind, Loop, ORIGIN, RectanglePosition, ShapeErrorKind, Side,
     Solid, Tolerance, V3, v2, v3,
 };
@@ -109,10 +109,10 @@ fn a_round_on_small_rims_works_at_any_tolerance() {
 #[test]
 fn a_round_on_a_post_with_round_corners_works_at_any_tolerance() {
     let outline = Loop::rounded_rectangle(12.0, 8.0, 1.0, RectanglePosition::default()).unwrap();
-    let profile = bloodcad_kernel::Profile::new(outline).unwrap();
+    let profile = feruscad_kernel::Profile::new(outline).unwrap();
     for chord in [0.01, 0.05, 0.1, 0.2, 0.4] {
         let t = fineness(chord, 8.0);
-        let post = bloodcad_kernel::extrude(&profile, 10.0, t).unwrap();
+        let post = feruscad_kernel::extrude(&profile, 10.0, t).unwrap();
         let made = sound(round_to(&post, &[v3(0.0, 4.0, 10.0)], 0.6, t));
         assert_eq!(made.shell_count(), 1);
         let least = 0.36 * GAP * 32.0;
@@ -224,10 +224,10 @@ fn edges_between_flat_faces_are_found_at_any_angle() {
 #[test]
 fn a_place_picks_an_edge_between_curved_faces() {
     let up = Affine::shift(v3(0.0, 10.0, 0.0));
-    let boss = bar(6.0, 60.0, bloodcad_kernel::Direction::X)
+    let boss = bar(6.0, 60.0, feruscad_kernel::Direction::X)
         .moved(up)
         .unwrap();
-    let s = bar(20.0, 60.0, bloodcad_kernel::Direction::Z)
+    let s = bar(20.0, 60.0, feruscad_kernel::Direction::Z)
         .union(&boss)
         .unwrap();
     // the facets of both cylinders move this point of the rim by 0.02 mm

@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::sin_cos_degrees;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::sin_cos_degrees;
+use feruscad_kernel::{
     Affine, Direction, Hand, Loop, ORIGIN, Profile, SizeStop, SweepChange, SweepError, SweepFrame,
     SweepOptions, SweepSize, SweepStop, SweepTwist, SweepWall, TurnOptions, TwistStop, V3, Wire,
     sweep, sweep_between, v2, v3,

@@ -1,6 +1,6 @@
 //! Shapes as lists of triangles, and the files that hold them
 
-use bloodcad_check::{Limits, Mesh, read_bytes};
+use feruscad_check::{Limits, Mesh, read_bytes};
 
 pub type P = [f64; 3];
 pub type Shape = Vec<[P; 3]>;

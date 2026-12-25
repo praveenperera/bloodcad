@@ -1,6 +1,6 @@
 //! Plates whose sizes turn like dials, so the part with the new size can also be built from scratch
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Bounds, BoxPosition, ChamferSize, Direction, DrillHead, DrillOptions, FaceReach,
     FeatureFinder, FeatureKind, RoundOptions, Solid, Tolerance, V3, block, cylinder, v3,
 };

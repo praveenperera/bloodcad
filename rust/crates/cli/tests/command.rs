@@ -46,7 +46,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let path = std::env::temp_dir().join(format!("bloodcad-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("feruscad-{name}-{}", std::process::id()));
         fs::create_dir_all(&path).expect("a folder");
         for (name, text) in files {
             fs::write(path.join(name), text).expect("a file");
@@ -55,7 +55,7 @@ impl Folder {
     }
 
     fn run(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_bloodcad"))
+        Command::new(env!("CARGO_BIN_EXE_feruscad"))
             .args(arguments)
             .current_dir(&self.0)
             .output()
@@ -92,8 +92,8 @@ fn assert_has(text: &str, parts: &[&str]) {
 
 #[test]
 fn a_size_comes_from_the_caller_in_any_unit() {
-    let folder = Folder::new("size", &[("block.bcad", BLOCK)]);
-    let check = |size: &str| folder.told(&["check", "block.bcad", size, "--json"]).1;
+    let folder = Folder::new("size", &[("block.fcad", BLOCK)]);
+    let check = |size: &str| folder.told(&["check", "block.fcad", size, "--json"]).1;
     let (cm, mm) = (check("width=6cm"), check("width=60mm"));
     assert_eq!(field(&cm, "volume_mm3"), "1500");
     assert_eq!(field(&cm, "digest"), field(&mm, "digest"));
@@ -102,7 +102,7 @@ fn a_size_comes_from_the_caller_in_any_unit() {
 
 #[test]
 fn a_wrong_size_is_refused_with_what_to_write() {
-    let folder = Folder::new("wrong", &[("block.bcad", BLOCK)]);
+    let folder = Folder::new("wrong", &[("block.fcad", BLOCK)]);
     let cases = [
         ("widht=60mm", "error[unknown_size]", "write width=60mm"),
         ("width=60", "error[missing_unit]", "write width=60mm"),
@@ -115,18 +115,18 @@ fn a_wrong_size_is_refused_with_what_to_write() {
         ),
     ];
     for (size, code, hint) in cases {
-        let (exit, text) = folder.told(&["check", "block.bcad", size]);
+        let (exit, text) = folder.told(&["check", "block.fcad", size]);
         assert_eq!(exit, 1, "{size}");
         assert_has(&text, &[code, hint, size, "refused: 1 error"]);
     }
-    let both = folder.told(&["check", "block.bcad", "width=1", "height=2mm"]);
+    let both = folder.told(&["check", "block.fcad", "width=1", "height=2mm"]);
     assert_has(
         &both.1,
         &["missing_unit", "unknown_size", "refused: 2 errors"],
     );
     // what is no size at all never reaches the model
     assert_eq!(
-        folder.run(&["check", "block.bcad", "60mm"]).status.code(),
+        folder.run(&["check", "block.fcad", "60mm"]).status.code(),
         Some(2)
     );
 }
@@ -169,28 +169,28 @@ fn build() -> Result<Design> {
 
 #[test]
 fn sizes_of_every_kind_change_the_parts() {
-    let folder = Folder::new("kinds", &[("shelf.bcad", SHELF), ("coil.bcad", COIL)]);
+    let folder = Folder::new("kinds", &[("shelf.fcad", SHELF), ("coil.fcad", COIL)]);
     let whole = "part plate: size (60mm, 20mm, 4mm), from (-30mm, -10mm, 0mm), volume 4512mm3\n";
     let wide = "part plate: size (80mm, 20mm, 4mm), from (-40mm, -10mm, 0mm), volume 6400mm3\n";
     // the leg is told in its place below the plate, and not the way it prints
     let leg = "part leg: size (10mm, 10mm, 30mm), from (-5mm, -5mm, -30mm), volume 3000mm3\n";
     let all = ["width=80 mm", "holes=0", "legs=false", "lean=10deg"];
     for (model, sizes, parts) in [
-        ("shelf.bcad", &[][..], &[whole, leg][..]),
-        ("shelf.bcad", &all, &[wide]),
+        ("shelf.fcad", &[][..], &[whole, leg][..]),
+        ("shelf.fcad", &all, &[wide]),
         (
-            "coil.bcad",
+            "coil.fcad",
             &["turns=3.25"],
             &["size (32.5mm, 9.875mm, 5mm)"],
         ),
         (
-            "coil.bcad",
+            "coil.fcad",
             &["turns= 3.25 "],
             &["size (32.5mm, 9.875mm, 5mm)"],
         ),
-        ("coil.bcad", &["ratio=0.5"], &["size (25mm, 10.5mm, 5mm)"]),
+        ("coil.fcad", &["ratio=0.5"], &["size (25mm, 10.5mm, 5mm)"]),
         (
-            "coil.bcad",
+            "coil.fcad",
             &["turns=0.7500000004"],
             &["size (7.5mm, 9.875mm, 5mm)"],
         ),
@@ -205,79 +205,79 @@ fn sizes_of_every_kind_change_the_parts() {
 
 #[test]
 fn each_wrong_size_is_told_by_itself_and_all_of_them_in_one_run() {
-    let folder = Folder::new("each", &[("shelf.bcad", SHELF), ("coil.bcad", COIL)]);
+    let folder = Folder::new("each", &[("shelf.fcad", SHELF), ("coil.fcad", COIL)]);
     let (wide, holes) = ("take a value from 20mm to 300mm", "write holes=2");
     let switch = "write legs=true or legs=false";
     for (model, size, code, hint) in [
-        ("shelf.bcad", "lean=5mm", "unit_mismatch", "write lean=0deg"),
+        ("shelf.fcad", "lean=5mm", "unit_mismatch", "write lean=0deg"),
         (
-            "shelf.bcad",
+            "shelf.fcad",
             "width=",
             "unreadable_size",
             "Write width=60mm",
         ),
         (
-            "shelf.bcad",
+            "shelf.fcad",
             "width=nan",
             "unreadable_size",
             "Write width=60mm",
         ),
         (
-            "shelf.bcad",
+            "shelf.fcad",
             "width=nanmm",
             "unreadable_size",
             "Write width=60mm",
         ),
         (
-            "shelf.bcad",
+            "shelf.fcad",
             "width=infmm",
             "unreadable_size",
             "Write width=60mm",
         ),
         (
-            "shelf.bcad",
+            "shelf.fcad",
             "width=1e400mm",
             "unreadable_size",
             "the number is too large",
         ),
-        ("shelf.bcad", "width=19.99mm", "size_out_of_range", wide),
-        ("shelf.bcad", "width=300.01mm", "size_out_of_range", wide),
-        ("shelf.bcad", "holes=2.5", "unreadable_size", holes),
-        ("shelf.bcad", "holes=2mm", "unreadable_size", holes),
+        ("shelf.fcad", "width=19.99mm", "size_out_of_range", wide),
+        ("shelf.fcad", "width=300.01mm", "size_out_of_range", wide),
+        ("shelf.fcad", "holes=2.5", "unreadable_size", holes),
+        ("shelf.fcad", "holes=2mm", "unreadable_size", holes),
         (
-            "shelf.bcad",
+            "shelf.fcad",
             "holes=9",
             "size_out_of_range",
             "take a value from 0 to 8",
         ),
-        ("shelf.bcad", "legs=2", "unreadable_size", switch),
-        ("shelf.bcad", "legs=onmm", "unreadable_size", switch),
+        ("shelf.fcad", "legs=2", "unreadable_size", switch),
+        ("shelf.fcad", "legs=onmm", "unreadable_size", switch),
         (
-            "coil.bcad",
+            "coil.fcad",
             "turns=2.5mm",
             "unit_mismatch",
             "write turns=2.5",
         ),
         (
-            "coil.bcad",
+            "coil.fcad",
             "turns=2 laps",
             "unreadable_size",
             "there is no unit \"laps\"",
         ),
         (
-            "coil.bcad",
+            "coil.fcad",
             "turns=21",
             "size_out_of_range",
             "take a value from 0.5 to 20",
         ),
         (
-            "coil.bcad",
+            "coil.fcad",
             "ratio=half",
             "unreadable_size",
             "Write ratio=-0.125",
         ),
         (
-            "coil.bcad",
+            "coil.fcad",
             "ratio=45deg",
             "unit_mismatch",
             "write ratio=-0.125",
@@ -290,7 +290,7 @@ fn each_wrong_size_is_told_by_itself_and_all_of_them_in_one_run() {
     }
 
     let shelf = |sizes: &[&str]| {
-        let (exit, text) = folder.told(&[&["check", "shelf.bcad"], sizes].concat());
+        let (exit, text) = folder.told(&[&["check", "shelf.fcad"], sizes].concat());
         assert_eq!(exit, 1, "{text}");
         text
     };
@@ -327,8 +327,8 @@ fn each_wrong_size_is_told_by_itself_and_all_of_them_in_one_run() {
 
 #[test]
 fn a_command_line_that_says_nothing_clear_ends_with_the_usage() {
-    let folder = Folder::new("usage", &[("shelf.bcad", SHELF)]);
-    let model = "shelf.bcad";
+    let folder = Folder::new("usage", &[("shelf.fcad", SHELF)]);
+    let model = "shelf.fcad";
     for (arguments, why) in [
         (&["print"][..], "unrecognized subcommand 'print'"),
         (&["check"], "<FILE>"),
@@ -362,15 +362,15 @@ fn a_command_line_that_says_nothing_clear_ends_with_the_usage() {
     let output = folder.run(&[]);
     assert_eq!(output.status.code(), Some(2));
     let told = String::from_utf8(output.stderr).expect("text");
-    assert_has(&told, &["Usage: bloodcad <COMMAND>", "check ", "export "]);
+    assert_has(&told, &["Usage: feruscad <COMMAND>", "check ", "export "]);
     let left = fs::read_dir(&folder.0).expect("a folder").count();
     assert_eq!(left, 1, "only the model is there");
 }
 
 #[test]
 fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
-    let folder = Folder::new("bed", &[("block.bcad", RESTS)]);
-    let (exit, text) = folder.told(&["check", "block.bcad", "width=300mm"]);
+    let folder = Folder::new("bed", &[("block.fcad", RESTS)]);
+    let (exit, text) = folder.told(&["check", "block.fcad", "width=300mm"]);
     assert_eq!(exit, 1);
     assert_has(
         &text,
@@ -383,16 +383,16 @@ fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
     );
     assert!(!text.contains("--except bed:block"), "{text}");
     let except = ["--except", "bed:block"];
-    let wide = [&["check", "block.bcad", "width=300mm"][..], &except].concat();
+    let wide = [&["check", "block.fcad", "width=300mm"][..], &except].concat();
     let (_, text) = folder.told(&wide);
     assert_has(&text, &["fails (excepted) bed:block"]);
 }
 
 #[test]
 fn an_exception_that_names_no_requirement_is_an_error() {
-    let folder = Folder::new("except", &[("block.bcad", BLOCK)]);
+    let folder = Folder::new("except", &[("block.fcad", BLOCK)]);
     let with = |id: &str, more: &[&str]| {
-        folder.told(&[&["check", "block.bcad", "--except", id][..], more].concat())
+        folder.told(&[&["check", "block.fcad", "--except", id][..], more].concat())
     };
     assert_eq!(with("contact:block", &[]).0, 0);
 
@@ -422,7 +422,7 @@ fn an_exception_that_names_no_requirement_is_an_error() {
     );
     let (exit, _) = folder.told(&[
         "export",
-        "block.bcad",
+        "block.fcad",
         "--except",
         "contact:block",
         "--except",
@@ -436,8 +436,8 @@ fn an_exception_that_names_no_requirement_is_an_error() {
 
 #[test]
 fn both_ends_of_every_range_are_built() {
-    let folder = Folder::new("ends", &[("block.bcad", BLOCK)]);
-    let arguments = ["check", "block.bcad", "--ends"];
+    let folder = Folder::new("ends", &[("block.fcad", BLOCK)]);
+    let arguments = ["check", "block.fcad", "--ends"];
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
     assert_has(
@@ -449,7 +449,7 @@ fn both_ends_of_every_range_are_built() {
         ],
     );
     let small = BLOCK.replace("300mm", "200mm");
-    fs::write(folder.0.join("block.bcad"), small).expect("a file");
+    fs::write(folder.0.join("block.fcad"), small).expect("a file");
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 0, "{text}");
     assert_has(
@@ -460,18 +460,18 @@ fn both_ends_of_every_range_are_built() {
 
 #[test]
 fn files_that_are_missing_or_no_files_are_told() {
-    let folder = Folder::new("files", &[("letters.bcad", LETTERS), ("bad.bcad", "\u{0}")]);
-    let (exit, text) = folder.told(&["check", "none.bcad"]);
+    let folder = Folder::new("files", &[("letters.fcad", LETTERS), ("bad.fcad", "\u{0}")]);
+    let (exit, text) = folder.told(&["check", "none.fcad"]);
     assert_eq!(exit, 2);
-    assert_has(&text, &["error[missing_file]: none.bcad cannot be read"]);
-    let (exit, text) = folder.told(&["check", "none.bcad", "--json"]);
+    assert_has(&text, &["error[missing_file]: none.fcad cannot be read"]);
+    let (exit, text) = folder.told(&["check", "none.fcad", "--json"]);
     assert_eq!(
         (exit, field(&text, "ok"), field(&text, "code")),
         (2, "false", "\"missing_file\"")
     );
 
     // the default lies beside the model, and the path of a caller goes from where they are
-    let (exit, text) = folder.told(&["check", "letters.bcad"]);
+    let (exit, text) = folder.told(&["check", "letters.fcad"]);
     assert_eq!(exit, 1);
     assert_has(
         &text,
@@ -481,7 +481,7 @@ fn files_that_are_missing_or_no_files_are_told() {
             "from the folder of the model",
         ],
     );
-    let (exit, text) = folder.told(&["check", "letters.bcad", "font=other.ttf"]);
+    let (exit, text) = folder.told(&["check", "letters.fcad", "font=other.ttf"]);
     assert_eq!(exit, 1);
     assert_has(
         &text,
@@ -490,22 +490,22 @@ fn files_that_are_missing_or_no_files_are_told() {
             "from the folder where the command runs",
         ],
     );
-    let (exit, _) = folder.told(&["export", "letters.bcad", "--out", "made"]);
+    let (exit, _) = folder.told(&["export", "letters.fcad", "--out", "made"]);
     assert_eq!((exit, folder.0.join("made").exists()), (1, false));
     // a folder is no file, and neither is a device that never ends
     for path in [".", "/dev/zero"] {
-        let (exit, text) = folder.told(&["check", "letters.bcad", &format!("font={path}")]);
+        let (exit, text) = folder.told(&["check", "letters.fcad", &format!("font={path}")]);
         assert_eq!(exit, 1);
         assert_has(&text, &["error[missing_file]", "it is no file"]);
     }
-    let (exit, text) = folder.told(&["check", "bad.bcad"]);
+    let (exit, text) = folder.told(&["check", "bad.fcad"]);
     assert_eq!(exit, 1, "{text}");
 }
 
 #[test]
 fn a_refused_export_says_that_the_files_there_are_old() {
-    let folder = Folder::new("export", &[("block.bcad", BLOCK)]);
-    let arguments = ["export", "block.bcad", "width=300mm", "--out", "made"];
+    let folder = Folder::new("export", &[("block.fcad", BLOCK)]);
+    let arguments = ["export", "block.fcad", "width=300mm", "--out", "made"];
     let (exit, text) = folder.told(&arguments);
     assert_eq!(exit, 1);
     assert!(!text.contains("older"), "{text}");
@@ -522,16 +522,16 @@ fn a_refused_export_says_that_the_files_there_are_old() {
     assert_eq!(field(&text, "state"), "\"unknown\"");
 
     // a design that is right, and a place that takes no files, is no refusal of the model
-    let (exit, text) = folder.told(&["export", "block.bcad", "--out", "block.bcad/made"]);
+    let (exit, text) = folder.told(&["export", "block.fcad", "--out", "block.fcad/made"]);
     assert_eq!(exit, 2, "{text}");
     assert_has(&text, &["failed: the files are not written"]);
 }
 
 #[test]
 fn a_check_says_when_exported_files_are_stale() {
-    let folder = Folder::new("stale", &[("My Block_2.bcad", BLOCK)]);
-    let export = ["export", "My Block_2.bcad", "--out", "made"];
-    let check = ["check", "My Block_2.bcad", "--out", "made"];
+    let folder = Folder::new("stale", &[("My Block_2.fcad", BLOCK)]);
+    let export = ["export", "My Block_2.fcad", "--out", "made"];
+    let check = ["check", "My Block_2.fcad", "--out", "made"];
     assert!(!folder.told(&check).1.contains("stale"));
     let (exit, text) = folder.told(&export);
     assert_eq!(exit, 0, "{text}");
@@ -547,7 +547,7 @@ fn a_check_says_when_exported_files_are_stale() {
     let taller = BLOCK
         .replace("height: 5mm", "height: 6mm")
         .replace("2.5mm)", "3mm)");
-    fs::write(folder.0.join("My Block_2.bcad"), taller).expect("a file");
+    fs::write(folder.0.join("My Block_2.fcad"), taller).expect("a file");
     let (exit, text) = folder.told(&check);
     assert_eq!((exit, text.contains(stale)), (0, true), "{text}");
     let (_, text) = folder.told(&[&check[..], &["--json"]].concat());
@@ -589,8 +589,8 @@ fn a_check_says_when_exported_files_are_stale() {
 /// What a kill leaves after the first file of another design is in its place, while the report still is of this one
 #[test]
 fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
-    let folder = Folder::new("killed", &[("block.bcad", BLOCK)]);
-    let export = ["export", "block.bcad", "--out"];
+    let folder = Folder::new("killed", &[("block.fcad", BLOCK)]);
+    let export = ["export", "block.fcad", "--out"];
     assert_eq!(folder.told(&[&export[..], &["made"]].concat()).0, 0);
     let wider = [&export[..], &["wider", "width=30mm"]].concat();
     assert_eq!(folder.told(&wider).0, 0);
@@ -613,7 +613,7 @@ fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
     assert_ne!(both, text);
     fs::write(to.join(list), both).expect("the list");
     fs::rename(from.join("block.3mf"), to.join("block.3mf")).expect("a file in its place");
-    let check = ["check", "block.bcad", "--out", "made"];
+    let check = ["check", "block.fcad", "--out", "made"];
     let (_, text) = folder.told(&check);
     assert_has(
         &text,
@@ -649,10 +649,10 @@ fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
 fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
     use std::os::unix::fs::PermissionsExt;
 
-    let folder = Folder::new("unread", &[("bad.bcad", "model { design(parts: [none]) }")]);
+    let folder = Folder::new("unread", &[("bad.fcad", "model { design(parts: [none]) }")]);
     let made = folder.0.join("made");
     let state = || {
-        let (exit, text) = folder.told(&["check", "bad.bcad", "--out", "made", "--json"]);
+        let (exit, text) = folder.told(&["check", "bad.fcad", "--out", "made", "--json"]);
         assert_eq!(exit, 1, "{text}");
         let start = text.find("\"files_there\":").expect("the files there");
         ["state", "reason"].map(|name| field(&text[start..], name).to_string())
@@ -681,8 +681,8 @@ fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
 /// What a kill leaves in the list while an export with `--anew` replaces the files
 #[test]
 fn a_folder_whose_export_anew_was_killed_takes_only_another_one() {
-    let folder = Folder::new("cut-off", &[("block.bcad", BLOCK)]);
-    let export = ["export", "block.bcad", "--out", "made"];
+    let folder = Folder::new("cut-off", &[("block.fcad", BLOCK)]);
+    let export = ["export", "block.fcad", "--out", "made"];
     assert_eq!(folder.told(&export).0, 0);
     let list = folder.0.join("made/.print-files.json");
     let text = fs::read_to_string(&list).expect("the list");
@@ -690,7 +690,7 @@ fn a_folder_whose_export_anew_was_killed_takes_only_another_one() {
     fs::write(&list, mixed).expect("the list");
 
     let hint = "hint: export with `--anew` once more, which replaces all of them that nobody changed by hand";
-    let check = ["check", "block.bcad", "--out", "made"];
+    let check = ["check", "block.fcad", "--out", "made"];
     let (exit, text) = folder.told(&check);
     assert_eq!(exit, 0, "{text}");
     let unknown = "Nobody can tell whether the files in made are of this design";
@@ -718,13 +718,13 @@ fn a_part_that_is_gone_takes_its_files_along_only_when_asked() {
         "part(\"block\", block)?",
         &format!("part(\"block\", block)?, {aside}"),
     );
-    let folder = Folder::new("anew", &[("block.bcad", &two)]);
-    let export = ["export", "block.bcad", "--out", "made"];
+    let folder = Folder::new("anew", &[("block.fcad", &two)]);
+    let export = ["export", "block.fcad", "--out", "made"];
     let has_other = || folder.0.join("made/parts/other.stl").exists();
     let (exit, text) = folder.told(&export);
     assert_eq!((exit, has_other()), (0, true), "{text}");
 
-    fs::write(folder.0.join("block.bcad"), BLOCK).expect("a file");
+    fs::write(folder.0.join("block.fcad"), BLOCK).expect("a file");
     let (exit, text) = folder.told(&export);
     assert_eq!((exit, has_other()), (0, true), "{text}");
     let left =
@@ -742,7 +742,7 @@ fn a_part_that_is_gone_takes_its_files_along_only_when_asked() {
     let left = "left made/assembled/other.stl: somebody changed it, so it stays. It belongs to the parts as they lay before";
     assert_has(&text, &[left, "do not open it together with the new files"]);
     let (_, text) = folder.told(&[&anew[..], &["--json"]].concat());
-    assert_eq!(field(&text, "file"), "\"block.bcad\"");
+    assert_eq!(field(&text, "file"), "\"block.fcad\"");
     assert_has(&text, &["\"left\":[{\"file\":\"made/assembled/other.stl\""]);
 }
 
@@ -763,8 +763,8 @@ fn build() -> Result<Design> {
 
 #[test]
 fn a_fit_that_is_not_there_is_refused() {
-    let folder = Folder::new("fits", &[("blocks.bcad", BLOCKS)]);
-    let told = |sizes: &[&str]| folder.told(&[&["check", "blocks.bcad"], sizes].concat());
+    let folder = Folder::new("fits", &[("blocks.fcad", BLOCKS)]);
+    let told = |sizes: &[&str]| folder.told(&[&["check", "blocks.fcad"], sizes].concat());
     let (exit, text) = told(&[]);
     assert_eq!(exit, 0, "{text}");
     assert_has(&text, &["holds clearance:a+b: 0.2mm"]);
@@ -804,20 +804,20 @@ fn build() -> Result<Design> {
 
 #[test]
 fn parts_that_overlap_are_told_with_the_place_and_get_no_files() {
-    let folder = Folder::new("overlap", &[("pair.bcad", PAIR)]);
+    let folder = Folder::new("overlap", &[("pair.fcad", PAIR)]);
     // 10 x 10 x 10 mm are in both
-    let (exit, text) = folder.told(&["check", "pair.bcad", "size=60mm"]);
+    let (exit, text) = folder.told(&["check", "pair.fcad", "size=60mm"]);
     assert_eq!(exit, 1);
     let line = "fails overlap:one+two: 1000mm3 (should be at most 0mm3) of shared material in the finished object, inside 10 x 10 x 10 mm around (55, 5, 5)\n";
     assert_has(&text, &[line, "refused: 1 of "]);
     for size in ["size=60mm", "size=0.5mm"] {
-        let export = ["export", "pair.bcad", size, "--out", "bad", "--json"];
+        let export = ["export", "pair.fcad", size, "--out", "bad", "--json"];
         let (exit, text) = folder.told(&export);
         assert_eq!((exit, field(&text, "ok")), (1, "false"), "{text}");
         assert!(!folder.0.join("bad").exists(), "{size}");
     }
     // the same blocks without the overlap do get theirs
-    let (exit, text) = folder.told(&["export", "pair.bcad", "--out", "good"]);
+    let (exit, text) = folder.told(&["export", "pair.fcad", "--out", "good"]);
     assert_eq!(exit, 0, "{text}");
     assert!(folder.0.join("good/pair.3mf").is_file());
 }
@@ -825,9 +825,9 @@ fn parts_that_overlap_are_told_with_the_place_and_get_no_files() {
 #[test]
 fn a_font_or_a_printer_that_is_none_is_refused() {
     let files = [
-        ("letters.bcad", LETTERS),
+        ("letters.fcad", LETTERS),
         ("letters.ttf", "only words"),
-        ("blocks.bcad", BLOCKS),
+        ("blocks.fcad", BLOCKS),
         ("words.json", r#"{"fits":{"sliding":0.25}}"#),
         (
             "wide.json",
@@ -835,24 +835,24 @@ fn a_font_or_a_printer_that_is_none_is_refused() {
         ),
     ];
     let folder = Folder::new("fonts", &files);
-    let (exit, text) = folder.told(&["check", "letters.bcad"]);
+    let (exit, text) = folder.told(&["check", "letters.fcad"]);
     assert_eq!(exit, 1);
     assert_has(
         &text,
         &[
             "error[bad_font]",
-            "letters.bcad:4:7",
+            "letters.fcad:4:7",
             "hint: use another font file",
         ],
     );
 
-    let (exit, text) = folder.told(&["check", "blocks.bcad", "--printer", "words.json"]);
+    let (exit, text) = folder.told(&["check", "blocks.fcad", "--printer", "words.json"]);
     assert_eq!(exit, 2);
     assert_has(
         &text,
         &["error[bad_printer_profile]: words.json", "\"fits\""],
     );
-    let (exit, text) = folder.told(&["check", "blocks.bcad", "--printer", "wide.json"]);
+    let (exit, text) = folder.told(&["check", "blocks.fcad", "--printer", "wide.json"]);
     assert_eq!(exit, 0, "{text}");
     assert_has(&text, &["so they are defaults", "fits_mm.loose"]);
     assert!(!text.contains("fits_mm.sliding"), "{text}");
@@ -862,26 +862,26 @@ fn a_font_or_a_printer_that_is_none_is_refused() {
 fn the_formatter_changes_files_in_place_and_leaves_broken_ones() {
     let ugly = BLOCK.replace("(width, depth: 5mm", "( width,depth:5mm");
     let files = [
-        ("ugly.bcad", &*ugly),
-        ("block.bcad", BLOCK),
-        ("broken.bcad", "fn {"),
+        ("ugly.fcad", &*ugly),
+        ("block.fcad", BLOCK),
+        ("broken.fcad", "fn {"),
     ];
     let folder = Folder::new("fmt", &files);
     let read = |name: &str| fs::read_to_string(folder.0.join(name)).expect("a file");
     assert_eq!(
-        folder.told(&["fmt", "--check", "ugly.bcad", "block.bcad"]),
-        (1, "would change: ugly.bcad\n".into())
+        folder.told(&["fmt", "--check", "ugly.fcad", "block.fcad"]),
+        (1, "would change: ugly.fcad\n".into())
     );
-    assert_eq!(read("ugly.bcad"), ugly);
+    assert_eq!(read("ugly.fcad"), ugly);
     assert_eq!(
-        folder.told(&["fmt", "ugly.bcad", "block.bcad"]),
-        (0, "formatted: ugly.bcad\n".into())
+        folder.told(&["fmt", "ugly.fcad", "block.fcad"]),
+        (0, "formatted: ugly.fcad\n".into())
     );
-    assert_eq!(read("ugly.bcad"), BLOCK);
-    let (exit, text) = folder.told(&["fmt", "broken.bcad"]);
+    assert_eq!(read("ugly.fcad"), BLOCK);
+    let (exit, text) = folder.told(&["fmt", "broken.fcad"]);
     assert_eq!(exit, 1);
-    assert_has(&text, &["broken.bcad:1:"]);
-    assert_eq!(read("broken.bcad"), "fn {");
+    assert_has(&text, &["broken.fcad:1:"]);
+    assert_eq!(read("broken.fcad"), "fn {");
 }
 
 #[cfg(unix)]
@@ -890,8 +890,8 @@ fn the_formatter_replaces_a_file_whole_or_not_at_all() {
     use std::os::unix::fs::{PermissionsExt as _, symlink};
 
     let ugly = BLOCK.replace("(width, depth: 5mm", "( width,depth:5mm");
-    let folder = Folder::new("whole", &[("real.bcad", &ugly)]);
-    let real = folder.0.join("real.bcad");
+    let folder = Folder::new("whole", &[("real.fcad", &ugly)]);
+    let real = folder.0.join("real.fcad");
     let mode = |path: &PathBuf, mode: u32| {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("permissions");
     };
@@ -899,31 +899,31 @@ fn the_formatter_replaces_a_file_whole_or_not_at_all() {
 
     // no file may be made beside it, as on a full disk
     mode(&folder.0, 0o555);
-    let (exit, text) = folder.told(&["fmt", "real.bcad"]);
+    let (exit, text) = folder.told(&["fmt", "real.fcad"]);
     mode(&folder.0, 0o755);
     assert_eq!(exit, 2);
-    assert_has(&text, &["error[unwritable_file]: real.bcad: "]);
+    assert_has(&text, &["error[unwritable_file]: real.fcad: "]);
     assert_eq!(fs::read_to_string(&real).expect("a file"), ugly);
 
     mode(&real, 0o444);
-    assert_eq!(folder.told(&["fmt", "real.bcad"]).0, 2);
+    assert_eq!(folder.told(&["fmt", "real.fcad"]).0, 2);
     assert_eq!(fs::read_to_string(&real).expect("a file"), ugly);
 
     mode(&real, 0o640);
-    symlink("real.bcad", folder.0.join("link.bcad")).expect("a link");
+    symlink("real.fcad", folder.0.join("link.fcad")).expect("a link");
     assert_eq!(
-        folder.told(&["fmt", "link.bcad"]),
-        (0, "formatted: link.bcad\n".into())
+        folder.told(&["fmt", "link.fcad"]),
+        (0, "formatted: link.fcad\n".into())
     );
     assert_eq!(fs::read_to_string(&real).expect("a file"), BLOCK);
     let kept = fs::metadata(&real).expect("a file").permissions().mode();
     assert_eq!(kept & 0o777, 0o640);
-    let link = fs::symlink_metadata(folder.0.join("link.bcad")).expect("a link");
+    let link = fs::symlink_metadata(folder.0.join("link.fcad")).expect("a link");
     assert!(link.is_symlink());
     assert_eq!(names(), 2, "nothing is left beside them");
     assert_has(
-        &folder.told(&["fmt", "none.bcad"]).1,
-        &["error[missing_file]: none.bcad: "],
+        &folder.told(&["fmt", "none.fcad"]).1,
+        &["error[missing_file]: none.fcad: "],
     );
 }
 
@@ -932,7 +932,7 @@ fn a_step_file_says_what_is_in_it() {
     let folder = Folder::new("listing", &[("wrong.step", "no such file")]);
     let motor = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../bloodcad/tests/samples/motor.step"
+        "/../feruscad/tests/samples/motor.step"
     );
     let (exit, text) = folder.told(&["listing", motor]);
     assert_eq!(exit, 0);
@@ -1003,8 +1003,8 @@ fn codes_and_calls_can_be_looked_up() {
 
 #[test]
 fn a_split_part_says_what_it_prints_as() {
-    let folder = Folder::new("pieces", &[("block.bcad", RESTS)]);
-    let (_, text) = folder.told(&["check", "block.bcad"]);
+    let folder = Folder::new("pieces", &[("block.fcad", RESTS)]);
+    let (_, text) = folder.told(&["check", "block.fcad"]);
     assert_has(
         &text,
         &[
@@ -1015,7 +1015,7 @@ fn a_split_part_says_what_it_prints_as() {
     );
     // the other part prints as it is, so only the JSON lists it once more
     assert!(!text.contains("piece block"), "{text}");
-    let (_, json) = folder.told(&["check", "block.bcad", "--json"]);
+    let (_, json) = folder.told(&["check", "block.fcad", "--json"]);
     let block = r#"{"name":"block","plate":1,"size_mm":[20,5,5],"volume_mm3":500}"#;
     assert_has(&json, &[block]);
 }
@@ -1026,8 +1026,8 @@ fn a_step_file_holds_the_finished_object_for_a_cad_program() {
         "box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?",
         "cylinder(radius: width / 2, height: 5mm, at: (0mm, 0mm, 0mm))?",
     );
-    let folder = Folder::new("step", &[("disk.bcad", &round), ("old.step", "old")]);
-    let export = ["export", "disk.bcad", "--step", "old.step"];
+    let folder = Folder::new("step", &[("disk.fcad", &round), ("old.step", "old")]);
+    let export = ["export", "disk.fcad", "--step", "old.step"];
     let (exit, text) = folder.told(&export);
     assert_eq!(exit, 0, "{text}");
     assert_has(&text, &["wrote old.step: 1 body, 3 faces, 1 exact curve\n"]);
@@ -1039,11 +1039,11 @@ fn a_step_file_holds_the_finished_object_for_a_cad_program() {
     assert_has(&listing, &["block"]);
 
     // no other file is taken, and one that cannot be written is told
-    let slip = folder.run(&["export", "disk.bcad", "--step", "disk.bcad"]);
+    let slip = folder.run(&["export", "disk.fcad", "--step", "disk.fcad"]);
     assert_eq!(slip.status.code(), Some(2));
-    let kept = fs::read_to_string(folder.0.join("disk.bcad")).expect("the model");
+    let kept = fs::read_to_string(folder.0.join("disk.fcad")).expect("the model");
     assert_eq!(kept, round);
-    let (exit, text) = folder.told(&["export", "disk.bcad", "--step", "none/disk.step"]);
+    let (exit, text) = folder.told(&["export", "disk.fcad", "--step", "none/disk.step"]);
     assert_eq!(exit, 2, "{text}");
     assert_has(
         &text,
@@ -1067,8 +1067,8 @@ fn a_step_file_tells_which_faces_nobody_can_measure() {
         "box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?",
         "ellipse(radius_x: width / 2, radius_y: 6mm)?.extrude(5mm)?",
     );
-    let folder = Folder::new("facets", &[("oval.bcad", &oval)]);
-    let export = ["export", "oval.bcad", "--step", "oval.stp"];
+    let folder = Folder::new("facets", &[("oval.fcad", &oval)]);
+    let export = ["export", "oval.fcad", "--step", "oval.stp"];
     let (exit, text) = folder.told(&export);
     assert_eq!(exit, 0, "{text}");
     assert_has(
@@ -1083,8 +1083,8 @@ fn a_step_file_tells_which_faces_nobody_can_measure() {
 
 #[test]
 fn a_picture_that_stays_is_a_note_and_no_failure() {
-    let folder = Folder::new("pictures", &[("block.bcad", BLOCK)]);
-    let export = ["export", "block.bcad", "--out", "made"];
+    let folder = Folder::new("pictures", &[("block.fcad", BLOCK)]);
+    let export = ["export", "block.fcad", "--out", "made"];
     let (exit, text) = folder.told(&export);
     assert_eq!(exit, 0, "{text}");
     assert_has(&text, &["pictures/overview.png\n"]);
@@ -1124,15 +1124,15 @@ fn the_filaments_of_painted_faces_are_told_beside_the_one_of_the_body() {
     let plain = TILE.replace("BODY", r#"body("tile", shape.solid(), red)?"#);
     let folder = Folder::new(
         "tile",
-        &[("painted.bcad", &painted), ("plain.bcad", &plain)],
+        &[("painted.fcad", &painted), ("plain.fcad", &plain)],
     );
-    let (exit, text) = folder.told(&["check", "painted.bcad", "--json"]);
+    let (exit, text) = folder.told(&["check", "painted.fcad", "--json"]);
     assert_eq!(exit, 0, "{text}");
     assert_has(
         &text,
         &[r#""filament":"white","filaments":["red","white"]"#],
     );
-    let (exit, text) = folder.told(&["check", "plain.bcad", "--json"]);
+    let (exit, text) = folder.told(&["check", "plain.fcad", "--json"]);
     assert_eq!(exit, 0, "{text}");
     assert_has(&text, &[r#""filament":"red","low_mm""#]);
 }
@@ -1146,8 +1146,8 @@ fn a_failure_without_an_answer_is_a_warning_and_the_files_are_written() {
         "    design(parts: [part(\"block\", block)?], requirements: [])",
         steps,
     );
-    let folder = Folder::new("unanswered", &[("block.bcad", &text)]);
-    let (exit, text) = folder.told(&["export", "block.bcad", "--out", "made"]);
+    let folder = Folder::new("unanswered", &[("block.fcad", &text)]);
+    let (exit, text) = folder.told(&["export", "block.fcad", "--out", "made"]);
     assert_eq!(exit, 0, "{text}");
     assert_has(
         &text,
@@ -1158,7 +1158,7 @@ fn a_failure_without_an_answer_is_a_warning_and_the_files_are_written() {
         ],
     );
     assert!(folder.0.join("made/block.3mf").exists(), "{text}");
-    let (exit, json) = folder.told(&["check", "block.bcad", "--json"]);
+    let (exit, json) = folder.told(&["check", "block.fcad", "--json"]);
     assert_eq!(exit, 0, "{json}");
     assert_has(
         &json,
@@ -1170,8 +1170,8 @@ fn a_failure_without_an_answer_is_a_warning_and_the_files_are_written() {
         "    let _ = ensure(1mm > 2mm, \"the wall is too thin\")
     design(parts: [part(\"block\", block)?], requirements: [])",
     );
-    let folder = Folder::new("unanswered-check", &[("block.bcad", &text)]);
-    let (exit, text) = folder.told(&["export", "block.bcad", "--out", "made"]);
+    let folder = Folder::new("unanswered-check", &[("block.fcad", &text)]);
+    let (exit, text) = folder.told(&["export", "block.fcad", "--out", "made"]);
     assert_eq!(exit, 1, "{text}");
     assert_has(
         &text,
@@ -1197,16 +1197,16 @@ fn one_text_gives_the_same_errors_in_every_process() {
     let calls = "fn quuxb() -> Int { 1 }\nfn quuxc() -> Int { 2 }\nfn quuxd() -> Int { 3 }\n";
     let near_types = "struct Lidb { x: Int }\nstruct Lidc { x: Int }\nstruct Lidd { x: Int }\nfn w(_own: Lida) -> Int { 1 }\n";
     let files = [
-        ("types.bcad", types, "1", "`Alpha` holds itself"),
+        ("types.fcad", types, "1", "`Alpha` holds itself"),
         (
-            "cases.bcad",
+            "cases.fcad",
             cases,
             ".Same",
             "write `One.Same` or `Two.Same` or `Three.Same`",
         ),
-        ("names.bcad", names, "sizea", "`sizeb`"),
-        ("calls.bcad", calls, "quuxa()", "`quuxb`"),
-        ("near.bcad", near_types, "1", "`Lidb`"),
+        ("names.fcad", names, "sizea", "`sizeb`"),
+        ("calls.fcad", calls, "quuxa()", "`quuxb`"),
+        ("near.fcad", near_types, "1", "`Lidb`"),
     ]
     .map(|(file, items, value, first)| {
         let text = format!("//! Two ways\n\n{items}{}", build.replace("VALUE", value));
@@ -1228,4 +1228,107 @@ fn one_text_gives_the_same_errors_in_every_process() {
             assert_eq!(errors(file), first_time);
         }
     }
+}
+
+#[test]
+fn existing_bcad_models_check_export_and_format_identically_to_fcad() {
+    let model = BLOCK.replace("300mm", "200mm");
+    let ugly = model.replace("(width, depth: 5mm", "( width,depth:5mm");
+    let folder = Folder::new(
+        "bcad-compat",
+        &[
+            ("widget.fcad", &model),
+            ("widget.bcad", &model),
+            ("ugly.fcad", &ugly),
+            ("ugly.bcad", &ugly),
+        ],
+    );
+
+    // check and check --ends succeed without warnings and yield the same digest and geometry
+    let (exit_fcad, text_fcad) = folder.told(&["check", "widget.fcad"]);
+    let (exit_bcad, text_bcad) = folder.told(&["check", "widget.bcad"]);
+    assert_eq!((exit_fcad, exit_bcad), (0, 0), "{text_fcad}\n{text_bcad}");
+    assert!(!text_fcad.contains("warning"), "{text_fcad}");
+    assert!(!text_bcad.contains("warning"), "{text_bcad}");
+    assert_eq!(folder.told(&["check", "widget.bcad", "--ends"]).0, 0);
+
+    let (exit_j_fcad, json_fcad) = folder.told(&["check", "widget.fcad", "--json"]);
+    let (exit_j_bcad, json_bcad) = folder.told(&["check", "widget.bcad", "--json"]);
+    assert_eq!((exit_j_fcad, exit_j_bcad), (0, 0));
+    assert_eq!(field(&json_fcad, "ok"), "true");
+    assert_eq!(field(&json_bcad, "ok"), "true");
+    assert_eq!(field(&json_fcad, "digest"), field(&json_bcad, "digest"));
+    assert_eq!(
+        field(&json_fcad, "volume_mm3"),
+        field(&json_bcad, "volume_mm3")
+    );
+    assert_eq!(field(&json_bcad, "file"), "\"widget.bcad\"");
+
+    // export writes identical slicer files, STLs, metadata, and report
+    let (exit_e_fcad, text_e_fcad) = folder.told(&["export", "widget.fcad", "--out", "out-fcad"]);
+    let (exit_e_bcad, text_e_bcad) = folder.told(&["export", "widget.bcad", "--out", "out-bcad"]);
+    assert_eq!(exit_e_fcad, 0, "{text_e_fcad}");
+    assert_eq!(exit_e_bcad, 0, "{text_e_bcad}");
+    for rel in [
+        "widget.3mf",
+        "plate-1.3mf",
+        "assembly.3mf",
+        "parts/block.stl",
+        "assembled/block.stl",
+        "parts.json",
+        "part-order.json",
+        "report.json",
+    ] {
+        let from_fcad = fs::read(folder.0.join("out-fcad").join(rel)).expect(rel);
+        let from_bcad = fs::read(folder.0.join("out-bcad").join(rel)).expect(rel);
+        assert_eq!(from_bcad, from_fcad, "exported {rel} differs for .bcad");
+    }
+
+    // fmt --check and fmt behave identically on .bcad and .fcad
+    assert_eq!(
+        folder.told(&["fmt", "--check", "ugly.bcad"]),
+        (1, "would change: ugly.bcad\n".into())
+    );
+    assert_eq!(
+        folder.told(&["fmt", "ugly.fcad", "ugly.bcad"]),
+        (0, "formatted: ugly.fcad\nformatted: ugly.bcad\n".into())
+    );
+    let formatted_fcad = fs::read_to_string(folder.0.join("ugly.fcad")).expect("fcad");
+    let formatted_bcad = fs::read_to_string(folder.0.join("ugly.bcad")).expect("bcad");
+    assert_eq!(formatted_bcad, model);
+    assert_eq!(formatted_bcad, formatted_fcad);
+    assert_eq!(
+        folder.told(&["fmt", "--check", "ugly.bcad"]),
+        (0, String::new())
+    );
+}
+
+#[test]
+fn pre_rename_bloodcad_export_folder_is_recognized_as_current() {
+    let model = BLOCK.replace("300mm", "200mm");
+    let folder = Folder::new("legacy-out", &[("widget.bcad", &model)]);
+    let (exit, text) = folder.told(&["export", "widget.bcad", "--out", "out-legacy"]);
+    assert_eq!(exit, 0, "{text}");
+
+    let report_path = folder.0.join("out-legacy/report.json");
+    let report = fs::read_to_string(&report_path).expect("report");
+    assert!(report.contains("\"format\": \"feruscad-report\""));
+    let legacy = report.replacen(
+        "\"format\": \"feruscad-report\"",
+        "\"format\": \"bloodcad-report\"",
+        1,
+    );
+    fs::write(&report_path, &legacy).expect("legacy report");
+    // simulate an archive copied without .print-files.json so the report format and digest govern
+    fs::remove_file(folder.0.join("out-legacy/.print-files.json")).expect("list");
+
+    let (exit, text) = folder.told(&["check", "widget.bcad", "--out", "out-legacy"]);
+    assert_eq!(exit, 0, "{text}");
+    assert!(!text.contains("stale"), "{text}");
+    assert!(!text.contains("changed"), "{text}");
+    assert!(!text.contains("Nobody can tell"), "{text}");
+
+    let (exit_json, json) = folder.told(&["check", "widget.bcad", "--out", "out-legacy", "--json"]);
+    assert_eq!(exit_json, 0, "{json}");
+    assert_eq!(field(&json, "state"), "\"of_this_design\"", "{json}");
 }

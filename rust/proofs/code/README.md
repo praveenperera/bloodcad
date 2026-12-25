@@ -2,7 +2,7 @@
 
 Two tools look at every input of a function, where a test looks at some. [Kani](https://github.com/model-checking/kani)
 takes the production code itself, up to a size. [Verus](https://github.com/verus-lang/verus) takes any size, but here it
-takes copies of the functions, which are called models below. Nobody needs either tool to build, test or use BloodCAD.
+takes copies of the functions, which are called models below. Nobody needs either tool to build, test or use FerusCAD.
 
 A proof about a model is no proof of the code. For each one there is an ordinary test that runs both on the same inputs.
 
@@ -15,7 +15,7 @@ there is.
 
 | Claim | Function | Bounds and assumptions |
 | --- | --- | --- |
-| A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `bloodcad/src/verify.rs` | any numbers, and one that is NaN is not clear. 1e-9 mm over the limit still fits |
+| A size holds exactly when all three axes surely fit, and the axis that is named is the worst | `judge_sides` in `feruscad/src/verify.rs` | any numbers, and one that is NaN is not clear. 1e-9 mm over the limit still fits |
 | A volume or mass, an error or a limit that is not a number is told as not clear | `judge` in `verify.rs` | no infinite volume or error |
 | A volume or mass holds only when all that it may be is within the limit, and fails only when nothing is | `judge` in `verify.rs` | numbers with the 24 bits and the range of `f32`, from zero up. What it may be is taken as `f64` rounds it, see list 4 |
 | The same without any rounding, and it is not clear only when neither is so | `judge` in `verify.rs` | whole numbers below 2^16 |
@@ -121,7 +121,7 @@ These are evidence and no proofs. All but the last two run with `cargo test`.
 | `the_model_for_verus_pairs_the_same_sides_…` in `kernel/src/solid/tests.rs` | 4,000 surfaces, a third of them damaged or not |
 | `the_model_for_verus_gives_the_same_points_…` in the same file | 3,000 sets of paired sides, with loose points |
 | `each_side_gets_one_partner_…`, `long_chains_of_joins_…` in `kernel/src/clip/tests.rs` | every order of up to 8 seams, and 500 chains with up to 59 edges |
-| three tests in `bloodcad/src/plates/order/tests.rs` | 12,000 layouts, 30 designs, 5,000 pairs of orders |
+| three tests in `feruscad/src/plates/order/tests.rs` | 12,000 layouts, 30 designs, 5,000 pairs of orders |
 | `kernel/tests/small.rs` under Miri | two small operations, without undefined behavior. The workspace denies `unsafe`, and has none |
 | `stamps.txt` | the text of 14 functions with that from the last look at their models |
 

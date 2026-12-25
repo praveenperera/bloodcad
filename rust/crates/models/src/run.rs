@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use bloodcad::{Design, Exceptions, Fault, Printer, Result};
 use color_eyre::eyre::{OptionExt, WrapErr};
+use feruscad::{Design, Exceptions, Fault, Printer, Result};
 
 use crate::inputs::Inputs;
 

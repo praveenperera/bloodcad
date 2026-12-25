@@ -1,13 +1,13 @@
 //! Rounds and flats of many edges, against their exact surfaces
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, EdgeError, FilletRoom, LargestEdge, Solid, Tolerance, V3, block, v3,
 };
-use bloodcad_stress::edges::CaseError;
-use bloodcad_stress::edges::family::Edges;
-use bloodcad_stress::edges::lids::DomedLid;
-use bloodcad_stress::edges::posts::{PostPlan, Softened};
-use bloodcad_stress::edges::verdict::EdgeVerdict;
+use feruscad_stress::edges::CaseError;
+use feruscad_stress::edges::family::Edges;
+use feruscad_stress::edges::lids::DomedLid;
+use feruscad_stress::edges::posts::{PostPlan, Softened};
+use feruscad_stress::edges::verdict::EdgeVerdict;
 use rayon::prelude::*;
 
 /// Judges a seed of a family, which must have nothing wrong and at most `spare` refusals

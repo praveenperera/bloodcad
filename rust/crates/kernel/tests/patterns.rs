@@ -1,6 +1,6 @@
 //! Copies in rows, grids and circles, and parts with their mirror image
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, BoxPosition, Budget, CopyCircle, CopyRow, Direction, FaceFinder, FaceName,
     FaceNameErrorKind, InspectErrorKind, Limit, ORIGIN, Plane, PlaneName, RoundOptions, ShapeError,
     ShapeErrorKind, Solid, Surface, V3, block, cylinder, v3,

@@ -1,5 +1,5 @@
 [package]
-name = "bloodcad-models"
+name = "feruscad-models"
 description = "Parts as Rust programs on the SDK"
 version.workspace = true
 edition.workspace = true
@@ -8,12 +8,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-bloodcad = { workspace = true }
+feruscad = { workspace = true }
 color-eyre = { version = "0.6", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
 
 [dev-dependencies]
-bloodcad-check = { workspace = true }
+feruscad-check = { workspace = true }
 rayon = { workspace = true }
 serde_json = "1"
 tempfile = "3"

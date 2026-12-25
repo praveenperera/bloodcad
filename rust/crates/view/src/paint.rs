@@ -1,7 +1,7 @@
 //! The colors of a picture
 
-use bloodcad_kernel::trig::pow;
-use bloodcad_kernel::{Color, V3};
+use feruscad_kernel::trig::pow;
+use feruscad_kernel::{Color, V3};
 
 use crate::picture::rgb;
 

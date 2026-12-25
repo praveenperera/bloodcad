@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use bloodcad_kernel::trig::{sin, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{sin, tan};
+use feruscad_kernel::{
     Affine2, Axis, Curve, Direction, Drawing, ExtrudeOptions, Loop, Plane, PlaneName, Profile,
     ScaleLaw, ShapeErrorKind, Solid, SweepError, V3, extrude_shaped, revolve, v2, v3,
 };

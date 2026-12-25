@@ -1,6 +1,6 @@
 //! Gears, racks, worms, planetary gears and step drives
 
-use bloodcad::{
+use feruscad::{
     Angle, BevelGears, BevelOptions, Follow, Gear, GearDrive, GearHand, GearMesh, GearOptions,
     GivesWay, Length, PlanetaryGears, PlanetaryOptions, PlanetarySet, PlanetarySetOptions,
     Quantity, Result, StepDrive, StepDriveOptions, ToothLean, ToothPlane, ToothStress, Torque,

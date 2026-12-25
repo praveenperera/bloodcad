@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ControlOptions, FreeSurface,
     FreeformErrorKind::{BadDegree, BadKnots, BadWeight, Creased, Doubled, NotClosed, Uneven},
     ORIGIN, Plane, PlaneName, Tolerance, V3, WallSide,

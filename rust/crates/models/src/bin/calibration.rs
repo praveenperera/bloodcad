@@ -1,6 +1,6 @@
 //! A plate that shows the gaps and allowances of a printer
 
-use bloodcad_models::{Calibration, run};
+use feruscad_models::{Calibration, run};
 use mimalloc::MiMalloc;
 
 #[global_allocator]

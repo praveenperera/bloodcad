@@ -1,6 +1,6 @@
 //! What a part stands on, what hangs and what starts in the air, measured against arithmetic
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Direction, LayerHeight, Loop, ORIGIN, OverhangAngle, Profile,
     RoundOptions, Section, Solid, Tolerance, V2, V3, block, cone, cylinder, extrude, loft, v2, v3,
 };

@@ -1,4 +1,4 @@
-use bloodcad_trig::exp;
+use feruscad_trig::exp;
 
 use crate::affine::Affine;
 use crate::error::ShapeErrorKind::Tangled;

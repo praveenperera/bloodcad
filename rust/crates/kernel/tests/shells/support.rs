@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     BoxPosition, ChosenFaces, Direction, FaceReach, Loop, ORIGIN, OffsetError, Profile,
     RoundOptions, Solid, Tolerance, V2, V3, block, cylinder, extrude, v3,
 };

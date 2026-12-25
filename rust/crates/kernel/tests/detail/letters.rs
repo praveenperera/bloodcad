@@ -1,5 +1,5 @@
-use bloodcad_kernel::trig::hypot;
-use bloodcad_kernel::{
+use feruscad_kernel::trig::hypot;
+use feruscad_kernel::{
     Affine2, Direction, Drawing, END_FACE, Font, Solid, Surface, TextAlign, TextOptions, Tolerance,
     v2, v3,
 };
@@ -39,7 +39,7 @@ fn first_faces(d: &Drawing, part: &Solid) -> Vec<usize> {
 }
 
 /// The top face of an area whose faces begin at a number
-fn top(s: &Solid, first: usize) -> bloodcad_kernel::FaceNumber {
+fn top(s: &Solid, first: usize) -> feruscad_kernel::FaceNumber {
     let index = first + END_FACE.index();
     let found = s.face_numbers().iter().find(|f| f.index() == index);
     *found.unwrap()

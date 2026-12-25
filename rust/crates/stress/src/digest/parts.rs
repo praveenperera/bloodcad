@@ -1,6 +1,6 @@
 //! The faces, edges, corners and names of a solid, and what searches find on it
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Direction, EdgeFinder, EdgeKind, EdgeRule, FaceFinder, FaceName, FaceNameErrorKind, FaceRule,
     FinderOrder, Id, InspectErrorKind, LoopFinder, LoopRule, Plane, Solid, Surface, Topology, V3,
     VertexFinder, v3,
@@ -420,7 +420,7 @@ fn beside(s: &Solid, d: &mut Dice) -> V3 {
 
 fn digest_searches(t: &Topology<'_>, asked: &Asked) -> String {
     let mut out = Vec::new();
-    let mut say = |answer: Result<String, bloodcad_kernel::InspectError>| {
+    let mut say = |answer: Result<String, feruscad_kernel::InspectError>| {
         out.push(answer.unwrap_or_else(|e| error(e.kind)));
     };
     for x in asked.faces(t) {
@@ -434,7 +434,7 @@ fn digest_searches(t: &Topology<'_>, asked: &Asked) -> String {
     for x in asked.edges(t) {
         say(t.find_edges(&x).map(|all| all.count().to_string()));
         for o in asked.orders() {
-            let sum = |e: &bloodcad_kernel::Edge| bits(e.center().dot(WEIGHTS)).to_string();
+            let sum = |e: &feruscad_kernel::Edge| bits(e.center().dot(WEIGHTS)).to_string();
             say(t.first_edge(&x, o).map(sum));
         }
     }

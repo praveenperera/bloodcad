@@ -8,7 +8,7 @@ use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Affine2, Budget, FewerOptions, FewerTriangles, Id, Limit, Loop, Mesh, ORIGIN, Profile,
     RectanglePosition, RingOptions, RoundOptions, SimplifyErrorKind, Solid, Surface, Taper,
     Tolerance, V2, V3, cylinder, extrude, sphere, torus,

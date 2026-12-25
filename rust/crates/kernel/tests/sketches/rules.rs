@@ -1,6 +1,6 @@
 //! Points whose places follow from rules
 
-use bloodcad_kernel::{Sketch, SketchError, SketchRule, v2};
+use feruscad_kernel::{Sketch, SketchError, SketchRule, v2};
 
 use crate::assert_near;
 

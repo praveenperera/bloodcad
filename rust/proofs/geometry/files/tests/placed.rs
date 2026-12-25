@@ -1,11 +1,11 @@
 //! Whether a part that passed is still sound in `assembled/`, where its points are rounded once more
 
-use bloodcad::{
+use feruscad::{
     Answer, Design, Direction, Exceptions, File, Move, Printer, Result, Solid, Subject, Verdict,
     degrees, mm,
 };
-use bloodcad_check::{Limits as Reads, Verdict as Told, read_bytes};
-use bloodcad_proofs_files::{answers, block, part};
+use feruscad_check::{Limits as Reads, Verdict as Told, read_bytes};
+use feruscad_proofs_files::{answers, block, part};
 
 /// Repeatable random numbers from 0 to 1 (SplitMix64)
 struct Dice(u64);

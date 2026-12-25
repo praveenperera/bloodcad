@@ -3,9 +3,9 @@
 A stand, a truss or a cage is a list of round bars between points. Each point gets a ball, so the bars meet in one clean body.
 
 ```rust
-use bloodcad::{Bar, FrameBodies, FrameOptions, Point3, Solid, degrees, mm};
+use feruscad::{Bar, FrameBodies, FrameOptions, Point3, Solid, degrees, mm};
 
-fn main() -> bloodcad::Result<()> {
+fn main() -> feruscad::Result<()> {
     // a stand for a plate: four legs that lean inward, with a ring of bars at the top
     let foot = |x: f64, y: f64| Point3::new(mm(30.0 * x), mm(30.0 * y), mm(0.0));
     let top = |x: f64, y: f64| Point3::new(mm(15.0 * x), mm(15.0 * y), mm(40.0));

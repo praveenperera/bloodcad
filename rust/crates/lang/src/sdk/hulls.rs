@@ -1,6 +1,6 @@
 //! Solids around others, solids from flat faces, and cuts that keep both sides
 
-use bloodcad::{Angle, Lap, LapGaps, Lapped, Length, Plane, Point3, Result, Solid};
+use feruscad::{Angle, Lap, LapGaps, Lapped, Length, Plane, Point3, Result, Solid};
 
 use super::{FaceChoice, counted};
 use crate::host::{List, Lists, Registry};

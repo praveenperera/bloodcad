@@ -2,7 +2,7 @@
 
 use std::str::from_utf8;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     ShapeErrorKind::OutOfReach,
     {V3, v3},
 };

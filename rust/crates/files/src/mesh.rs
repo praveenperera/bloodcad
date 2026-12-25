@@ -1,6 +1,6 @@
 //! Triangles of a file as meshes
 
-use bloodcad_kernel::{Mesh, V3};
+use feruscad_kernel::{Mesh, V3};
 
 use crate::error::{ImportError, ImportErrorKind};
 

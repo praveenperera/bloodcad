@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bloodcad_kernel::{Bounds, V3, v3};
+use feruscad_kernel::{Bounds, V3, v3};
 
 use crate::camera::Camera;
 use crate::error::SheetError;

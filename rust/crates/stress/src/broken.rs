@@ -1,6 +1,6 @@
 //! Parts whose triangles were damaged in a known way, and what a repair makes of them
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, BoxPosition, Limit, Mesh, Plane, PlaneName, RepairErrorKind, RepairOptions,
     RingOptions, ShapeError, Solid, V3, block, sphere, v3,
 };

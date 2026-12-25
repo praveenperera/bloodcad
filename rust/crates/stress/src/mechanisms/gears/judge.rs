@@ -2,8 +2,8 @@
 
 use std::f64::consts::TAU;
 
-use bloodcad_kernel::trig::{atan2, cos, tan};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{atan2, cos, tan};
+use feruscad_kernel::{
     ExternalGearOptions, Gear, GearError, GearGeometry, GearKind, GearSpec, InternalGearOptions,
     Solid, Teeth, external_gear, internal_gear, mesh_gears, v2,
 };
@@ -29,7 +29,7 @@ fn refused(e: &GearError) -> MechanismVerdict {
 
 impl MechanismVerdict {
     /// What a file makes of a part
-    pub(super) fn file(&mut self, name: &str, s: &bloodcad_kernel::Solid) {
+    pub(super) fn file(&mut self, name: &str, s: &feruscad_kernel::Solid) {
         let wrong = match in_file(s) {
             Filed::Sound => None,
             Filed::TouchesItself => Some("touches itself".into()),
@@ -142,7 +142,7 @@ pub(super) fn judge_flanks(v: &mut MechanismVerdict, gear: &Flanks) {
     for [a, b] in Cut::of(gear.solid, 0.0).edges {
         if is_flank(a.len()) && is_flank(b.len()) {
             let middle = (a + b) * 0.5;
-            let depth = truth.depth(bloodcad_kernel::v3(middle.x, middle.y, 0.0), gear.thickness);
+            let depth = truth.depth(feruscad_kernel::v3(middle.x, middle.y, 0.0), gear.thickness);
             (most, least) = (most.max(depth), least.min(depth));
         }
     }

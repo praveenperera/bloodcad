@@ -1,6 +1,6 @@
 # Comparing two exports
 
-`bloodcad-compare` reads finished files with the readers and the judge of `crates/check`, so no engine is asked about its
+`feruscad-compare` reads finished files with the readers and the judge of `crates/check`, so no engine is asked about its
 own results. It has three commands:
 
 - `exports FIRST SECOND` compares two folders of the same model, such as one from each engine, or two single `.stl`, `.3mf`
@@ -11,7 +11,7 @@ own results. It has three commands:
 ## Two exports
 
 ```sh
-cargo run --release -p bloodcad-compare -- exports FIRST SECOND \
+cargo run --release -p feruscad-compare -- exports FIRST SECOND \
   --surface 0.01 --precision 0.001 --bounds 0.001 --center 0.01 --volume 0.05 --area 0.1 \
   --pose 0.001 --settings same --faces any --bytes any
 ```
@@ -39,7 +39,7 @@ the second number. That one is proven for the whole surface and not only for sam
 hide. When the limit lies between the two, the finding is undecided until `--precision` is finer. Below the limit nobody
 looks closer, so the second number can then be as large as the limit.
 
-A line of facts that the reference keeps and that `bloodcad-check facts` cannot tell, such as a long movement of parts that
+A line of facts that the reference keeps and that `feruscad-check facts` cannot tell, such as a long movement of parts that
 scrape along each other, is undecided too.
 
 An area that the first file has none of cannot differ by a share of it. Then only the two areas are told, and the finding
@@ -48,7 +48,7 @@ fails under any limit.
 What it cannot see:
 
 - The faces of a STEP file are counted by their kind. Their geometry is not compared, only the box around their corners
-- Whether parts of one folder overlap each other is a question for `bloodcad-check parts`
+- Whether parts of one folder overlap each other is a question for `feruscad-check parts`
 - Pictures and reports are compared by their bytes only
 
 ## The kept results of the reference
@@ -65,7 +65,7 @@ measures or why it is refused, and the checksum of every file:
 | `everyday` | right and wrong answers to the public everyday requests, with the facts that `verify/everyday/check.ts` found wrong |
 
 ```sh
-cargo run --release -p bloodcad-compare -- frozen rust/reference/ladder.json out/ladder \
+cargo run --release -p feruscad-compare -- frozen rust/reference/ladder.json out/ladder \
   --surface 0.02 --precision 0.001 --bounds 0.01 --center 0.01 --volume 0.1 --area 0.5 \
   --pose 0.001 --settings same --faces any --bytes any --angle 0.001 --reasons any
 ```
@@ -113,7 +113,7 @@ commit that the sets name, in which `npm ci` has run in `verify/`:
 
 ```sh
 cd CHECKOUT && . scripts/env.sh
-bloodcad-compare make --blood . --files FILES --frozen REPOSITORY/rust/reference
+feruscad-compare make --blood . --files FILES --frozen REPOSITORY/rust/reference
 ```
 
 This makes every file again and says which cases are not what they were. `--set ladder` does it for one set, and `--write`

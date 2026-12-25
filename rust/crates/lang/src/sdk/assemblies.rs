@@ -1,6 +1,6 @@
 //! Parts that go together, placed against each other by mates
 
-use bloodcad::{
+use feruscad::{
     Angle, Assembly, Axis, Edge, Face, Length, Mate, Mated, Move, Part, Plane, Point3, Seat,
 };
 

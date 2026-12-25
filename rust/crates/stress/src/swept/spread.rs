@@ -1,6 +1,6 @@
 //! Measures the wall of a tube against the solid that it was made from
 
-use bloodcad_kernel::{Solid, V3};
+use feruscad_kernel::{Solid, V3};
 
 use super::{CHORD, End};
 use crate::shells::tree::{Triangle, TriangleTree, double_area, foot_on, normal};

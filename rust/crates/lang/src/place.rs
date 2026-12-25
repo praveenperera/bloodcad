@@ -232,7 +232,7 @@ pub fn misplaced<T>() -> Flow<T> {
             Span::default(),
             "a step looked for a value where none is",
         )
-        .hint("this is a mistake in BloodCAD. Please report it with the file"),
+        .hint("this is a mistake in FerusCAD. Please report it with the file"),
     )
 }
 

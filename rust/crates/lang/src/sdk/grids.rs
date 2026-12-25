@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use bloodcad::{
+use feruscad::{
     Axis, Blend, Faces, Fault, FaultCode, LatticeSurface, Length, Move, PathEnds, Plane, Point3,
     Ramp, Result, Sampling, Solid,
 };
@@ -18,12 +18,12 @@ const MOST_SHAPES: usize = 1000;
 /// A shape given by the distance to its surface, which knows of how many others it is made
 #[derive(Clone)]
 pub struct Implicit {
-    shape: Rc<bloodcad::Implicit>,
+    shape: Rc<feruscad::Implicit>,
     shapes: usize,
 }
 
 impl Implicit {
-    fn one(shape: bloodcad::Implicit) -> Self {
+    fn one(shape: feruscad::Implicit) -> Self {
         Self {
             shape: Rc::new(shape),
             shapes: 1,
@@ -31,7 +31,7 @@ impl Implicit {
     }
 
     /// One more shape around so many others. They are counted before it is made
-    fn around(others: usize, make: impl FnOnce() -> Result<bloodcad::Implicit>) -> Result<Self> {
+    fn around(others: usize, make: impl FnOnce() -> Result<feruscad::Implicit>) -> Result<Self> {
         let shapes = others.saturating_add(1);
         if shapes > MOST_SHAPES {
             let reason = format!("it is put together from more than {MOST_SHAPES} shapes");
@@ -48,7 +48,7 @@ impl Implicit {
     fn with(
         &self,
         other: &Self,
-        make: impl FnOnce(&bloodcad::Implicit, &bloodcad::Implicit) -> Result<bloodcad::Implicit>,
+        make: impl FnOnce(&feruscad::Implicit, &feruscad::Implicit) -> Result<feruscad::Implicit>,
     ) -> Result<Self> {
         Self::around(self.shapes.saturating_add(other.shapes), || {
             make(&self.shape, &other.shape)
@@ -59,12 +59,12 @@ impl Implicit {
 /// A length that may change from place to place. It holds the shape that it depends on
 #[derive(Clone)]
 pub struct Graded {
-    length: bloodcad::Graded,
+    length: feruscad::Graded,
     shapes: usize,
 }
 
 impl Graded {
-    fn plain(length: bloodcad::Graded) -> Self {
+    fn plain(length: feruscad::Graded) -> Self {
         Self { length, shapes: 0 }
     }
 }
@@ -171,7 +171,7 @@ fn shapes(all: &mut Registry) {
         "implicit_sphere",
         "a ball around the origin, given by distances",
         ["!radius"],
-        |radius: Length| bloodcad::Implicit::sphere(radius).map(Implicit::one),
+        |radius: Length| feruscad::Implicit::sphere(radius).map(Implicit::one),
     );
     all.function(
         "implicit_box",
@@ -179,8 +179,8 @@ fn shapes(all: &mut Registry) {
         ["!width", "!depth", "!height", "!radius"],
         |width: Length, depth: Length, height: Length, radius: Option<Length>| {
             let made = match radius {
-                Some(radius) => bloodcad::Implicit::rounded_block(width, depth, height, radius),
-                None => bloodcad::Implicit::block(width, depth, height),
+                Some(radius) => feruscad::Implicit::rounded_block(width, depth, height, radius),
+                None => feruscad::Implicit::block(width, depth, height),
             };
             made.map(Implicit::one)
         },
@@ -190,7 +190,7 @@ fn shapes(all: &mut Registry) {
         "an upright cylinder around the origin, given by distances",
         ["!radius", "!height"],
         |radius: Length, height: Length| {
-            bloodcad::Implicit::cylinder(radius, height).map(Implicit::one)
+            feruscad::Implicit::cylinder(radius, height).map(Implicit::one)
         },
     );
     all.function(
@@ -198,28 +198,28 @@ fn shapes(all: &mut Registry) {
         "an upright cone around the origin with its tip above, given by distances",
         ["!radius", "!height"],
         |radius: Length, height: Length| {
-            bloodcad::Implicit::cone(radius, height).map(Implicit::one)
+            feruscad::Implicit::cone(radius, height).map(Implicit::one)
         },
     );
     all.function(
         "implicit_torus",
         "a ring that lies flat around the origin, with the radius of its middle line and that of its tube",
         ["!ring", "!tube"],
-        |ring: Length, tube: Length| bloodcad::Implicit::torus(ring, tube).map(Implicit::one),
+        |ring: Length, tube: Length| feruscad::Implicit::torus(ring, tube).map(Implicit::one),
     );
     all.function(
         "capsule",
         "a bar with ball ends around two points, given by distances",
         ["!from", "!to", "radius"],
         |from: Point3, to: Point3, radius: Length| {
-            bloodcad::Implicit::capsule(from, to, radius).map(Implicit::one)
+            feruscad::Implicit::capsule(from, to, radius).map(Implicit::one)
         },
     );
     all.function(
         "half_space",
         "everything behind a plane, seen from the side that it faces. It has no end",
         ["plane"],
-        |plane: Plane| Implicit::one(bloodcad::Implicit::half_space(plane)),
+        |plane: Plane| Implicit::one(feruscad::Implicit::half_space(plane)),
     );
     all.function(
         "sweep",
@@ -234,7 +234,7 @@ fn shapes(all: &mut Registry) {
             // each piece of the way is looked at like a shape
             let shapes = profile.shapes.saturating_add(path.0.len());
             Implicit::around(shapes, || {
-                bloodcad::Implicit::sweep(&path.0, &profile.shape, ends)
+                feruscad::Implicit::sweep(&path.0, &profile.shape, ends)
             })
         },
     );
@@ -259,7 +259,7 @@ fn shapes(all: &mut Registry) {
         ["surface", "!period", "!wall"],
         |surface: LatticeSurface, period: Graded, wall: Graded| {
             Implicit::around(period.shapes.saturating_add(wall.shapes), || {
-                bloodcad::Implicit::lattice(surface, period.length, wall.length)
+                feruscad::Implicit::lattice(surface, period.length, wall.length)
             })
         },
     );
@@ -269,7 +269,7 @@ fn shapes(all: &mut Registry) {
         ["!period", "!radius"],
         |period: Length, radius: Graded| {
             Implicit::around(radius.shapes, || {
-                bloodcad::Implicit::struts(period, radius.length)
+                feruscad::Implicit::struts(period, radius.length)
             })
         },
     );
@@ -374,7 +374,7 @@ fn lengths(all: &mut Registry) {
         "a length that changes along an axis, from `first` at the distance `from` to `last` at the distance `to`. The distances start at the point that the axis goes through",
         ["axis", "!from", "!to", "!first", "!last"],
         |axis: Axis, from: Length, to: Length, first: Length, last: Length| {
-            Graded::plain(bloodcad::Graded::along(axis, Ramp { from, to, first, last }))
+            Graded::plain(feruscad::Graded::along(axis, Ramp { from, to, first, last }))
         },
     );
     all.function(
@@ -382,7 +382,7 @@ fn lengths(all: &mut Registry) {
         "a length that changes with the distance from an axis, from `first` at the distance `from` to `last` at the distance `to`",
         ["axis", "!from", "!to", "!first", "!last"],
         |axis: Axis, from: Length, to: Length, first: Length, last: Length| {
-            Graded::plain(bloodcad::Graded::around(axis, Ramp { from, to, first, last }))
+            Graded::plain(feruscad::Graded::around(axis, Ramp { from, to, first, last }))
         },
     );
     all.function(
@@ -390,7 +390,7 @@ fn lengths(all: &mut Registry) {
         "a length that changes with the distance from the surface of a shape, which is below zero inside of it",
         ["shape", "!from", "!to", "!first", "!last"],
         |shape: Implicit, from: Length, to: Length, first: Length, last: Length| Graded {
-            length: bloodcad::Graded::away_from(&shape.shape, Ramp { from, to, first, last }),
+            length: feruscad::Graded::away_from(&shape.shape, Ramp { from, to, first, last }),
             shapes: shape.shapes,
         },
     );

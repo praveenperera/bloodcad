@@ -1,6 +1,6 @@
 //! Surfaces of a file whose numbers must come out as they were made
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, Axis, Direction, FoundSurface, Loop, Path, Profile, RoundOptions, Solid, Sureness,
     Surface, Tolerance, V2, V3, cone, cylinder, revolve, v2, v3,
 };

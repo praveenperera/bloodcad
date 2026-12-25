@@ -1,8 +1,8 @@
 //! What values come to
 
-use bloodcad::{Input, InputFile, InputValue, Printer, mm};
-use bloodcad_lang::source::Source;
-use bloodcad_lang::{Job, Limits, run};
+use feruscad::{Input, InputFile, InputValue, Printer, mm};
+use feruscad_lang::source::Source;
+use feruscad_lang::{Job, Limits, run};
 
 use crate::model::{around, errors, printed, run_with};
 
@@ -152,7 +152,7 @@ fn wide(hole: Hole) -> Length {
     }
 }";
     // a pattern cannot ask for a size, since sizes are seldom exactly equal
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     assert_eq!(
         errors(&outcome)[0].hint.as_deref(),
@@ -167,7 +167,7 @@ fn wide(hole: Hole) -> Length {
     plate.size.y
 }
 let _size = dbg(example_too())";
-    let source = Source::new("example.bcad", around(&lines));
+    let source = Source::new("example.fcad", around(&lines));
     let outcome = run_with(&source, &[]);
     let text: Vec<String> = errors(&outcome)
         .iter()
@@ -199,7 +199,7 @@ fn told(radius: Length) -> Text {
     }
 }
 let _all = dbg([told(5mm), told(1mm), told(81mm)])";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let text: Vec<String> = errors(&outcome)
         .iter()
@@ -224,7 +224,7 @@ fn posts() -> Result<List<Solid>> {
     for radius in [1mm, 0mm] { post(radius)? }
 }
 let _all = posts()?";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let problems = errors(&outcome);
     assert_eq!(problems.len(), 1);
@@ -272,7 +272,7 @@ fn words_that_others_use_say_what_to_write_here() {
         ("let x = fn(a) { a }", ""),
     ];
     for (lines, hint) in cases {
-        let source = Source::new("example.bcad", around(lines));
+        let source = Source::new("example.fcad", around(lines));
         let outcome = run_with(&source, &[]);
         let text: Vec<String> = errors(&outcome)
             .iter()
@@ -424,7 +424,7 @@ let _all = dbg([told(2mm), told(0mm), told(6mm), told(1mm)])"
         printed(&model("Degenerate")),
         ["[told(2mm), told(0mm), told(6mm), told(1mm)] = [ok, no size, own, ok]"]
     );
-    let source = Source::new("example.bcad", around(&model("Degenerat")));
+    let source = Source::new("example.fcad", around(&model("Degenerat")));
     let outcome = run_with(&source, &[]);
     let told = errors(&outcome);
     assert_eq!(told[0].code.text(), "unknown_case");
@@ -469,7 +469,7 @@ dbg(cylinder(height, radius: r, at: (0mm, 0mm, 0mm))?.bounds().size())";
     // where the height has a value, a variable of this name must not become the radius
     let lines = "let height = 4mm
 let _post = cylinder(height, height: 5mm, at: (0mm, 0mm, 0mm))?";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     assert_eq!(errors(&outcome).len(), 1);
     assert!(outcome.design.is_none());
@@ -480,7 +480,7 @@ fn a_model_cannot_catch_that_a_loop_uses_the_steps_up() {
     let lines = "fn many() -> Result<Int> { Ok(for _ in 0..9000000 with sum = 0 { sum + 1 }) }
 fn caught() -> Int { match many() { Ok(count) => count, Err(_) => 0 } }
 let _count = dbg(caught())";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code.text()).collect();
     assert_eq!(told, ["too_many_steps"]);
@@ -500,7 +500,7 @@ fn a_function_goes_on_after_one_fault_and_hands_on_the_others() {
 }
 let _widths = dbg([rest(0mm, spare: 3mm)?.bounds().width(), rest(1mm, spare: 3mm)?.bounds().width()])
 let _far = rest(2000000mm, spare: 3mm)?";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
     assert_eq!(told, ["out_of_reach"]);
@@ -583,7 +583,7 @@ let _bad = dbg([wrapped(false), plain(false), of(.Odd)])";
 fn a_count_without_an_end_still_ends_the_loop() {
     let lines = "let many = printer.pieces_for(100000000000000000m, .Flat)?
 let _all = for i in -1..=many with sum = 0 { sum + i }";
-    let source = Source::new("example.bcad", around(lines));
+    let source = Source::new("example.fcad", around(lines));
     let outcome = run_with(&source, &[]);
     let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
     assert_eq!(told, ["too_many_steps"]);
@@ -653,7 +653,7 @@ fn a_step_before_a_zero_still_fails() {
         "let _a: List<Length> = for i in 0..2 { ensure(i < 0, \"no\")?; 0 }",
         "let _a = match width > 1mm { true => { ensure(false, \"no\")?; 0 }, false => 1mm }",
     ] {
-        let source = Source::new("example.bcad", around(lines));
+        let source = Source::new("example.fcad", around(lines));
         let outcome = run_with(&source, &[]);
         let told: Vec<&str> = errors(&outcome).iter().map(|own| own.code_text()).collect();
         assert_eq!(told, ["refused"], "{lines}");
@@ -722,7 +722,7 @@ let sum = for i in 0..3 with sum = 0 { sum + i }",
         "let zeros = [0, 0]\nlet _size = 5mm + zeros[0]",
         "let _size = 5mm + 0 * 2",
     ] {
-        let source = Source::new("example.bcad", around(line));
+        let source = Source::new("example.fcad", around(line));
         let outcome = run_with(&source, &[]);
         let codes: Vec<&str> = errors(&outcome)
             .iter()
@@ -841,7 +841,7 @@ fn build() -> Result<Design> {
     design(parts: [part(\"block\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?])
 }
 ";
-    let source = Source::new("example.bcad", text);
+    let source = Source::new("example.fcad", text);
     let made = |sizes: &[(&str, &str)]| {
         let sizes: Vec<_> = sizes.iter().map(|&(a, b)| (a.into(), b.into())).collect();
         let outcome = run(&Job {
@@ -908,7 +908,7 @@ let _b = dbg(distance_to(to: (3mm, 0mm), from: (0mm, 4mm)))";
 #[test]
 fn a_file_with_other_bytes_makes_another_design() {
     let text = around("/// Letters\ninput font: Font = \"any.ttf\"\nfn letters() -> Font { font }");
-    let source = Source::new("example.bcad", text.as_str());
+    let source = Source::new("example.fcad", text.as_str());
     let digest = |bytes: &'static [u8]| {
         let outcome = run(&Job {
             source: &source,
@@ -966,7 +966,7 @@ let _room = dbg(room.width > left.width() && abs(room.above + room.below - room.
     let text = around(&format!(
         "/// Letters\ninput font: Font = \"any.ttf\"\nfn all() -> Result<Bool> {{\n{lines}\ntrue\n}}\nlet _all = all()"
     ));
-    let source = Source::new("example.bcad", text.as_str());
+    let source = Source::new("example.fcad", text.as_str());
     let outcome = run(&Job {
         source: &source,
         sizes: &[],

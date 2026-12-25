@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bloodcad_check::{Bounds, Point};
+use feruscad_check::{Bounds, Point};
 use serde::{Deserialize, Serialize};
 
 /// Lists nest three deep in the files that programs write

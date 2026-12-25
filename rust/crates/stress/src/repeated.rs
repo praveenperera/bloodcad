@@ -1,7 +1,7 @@
 //! Families of random parts in rows, grids and circles, and beside their mirror images
 
-use bloodcad_kernel::trig::{cos, sin};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{cos, sin};
+use feruscad_kernel::{
     Axis, Bounds, CopyCircle, CopyRow, Direction, Plane, ShapeError, ShapeErrorKind, Solid, V3, v3,
 };
 

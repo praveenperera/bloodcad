@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::trig::{sin_cos, sin_cos_degrees};
-use bloodcad_kernel::{
+use feruscad_kernel::trig::{sin_cos, sin_cos_degrees};
+use feruscad_kernel::{
     Affine, Affine2, BoxPosition, CornerJoin, Direction, Drawing, ExtrudeOptions, FaceReach,
     Halves, Hand, HullError, InspectError, LapError, LapGaps, LapPieces, LapSpec, Loop, ORIGIN,
     OffsetError, Plane, PointId, Profile, PunchOptions, RidgeOptions, RingOptions, RoundOptions,

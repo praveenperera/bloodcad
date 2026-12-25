@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{
+use feruscad_kernel::{
     Affine, EdgeError, EdgeFinish, EditError, Feature, FeatureKind, Loop, RemoveError,
     ShapeErrorKind, Solid, V3, trig, v2, v3,
 };

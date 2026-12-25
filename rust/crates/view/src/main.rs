@@ -1,4 +1,4 @@
-//! `bloodcad-view`: pictures of parts as PNG files
+//! `feruscad-view`: pictures of parts as PNG files
 
 mod args;
 mod folder;
@@ -27,7 +27,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            let _ = writeln!(stderr(), "bloodcad-view: {e}");
+            let _ = writeln!(stderr(), "feruscad-view: {e}");
             ExitCode::from(e.exit_code())
         }
     }
