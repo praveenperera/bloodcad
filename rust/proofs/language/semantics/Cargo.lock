@@ -122,6 +122,7 @@ dependencies = [
 name = "bloodcad-check"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "mimalloc",
  "quick-xml",
  "rayon",
@@ -162,7 +163,6 @@ dependencies = [
  "bloodcad-trig",
  "bloodcad-units",
  "memory-stats",
- "sha2",
 ]
 
 [[package]]
