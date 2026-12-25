@@ -30,14 +30,21 @@ pub(crate) const SLIDE_ERROR: f64 = 0.001;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Question {
     subject: Subject,
-    parts: Vec<Name>,
+    parts: Vec<(Name, Option<usize>)>,
     /// What tells two questions of one subject about the same parts apart, as an ID has it
     detail: String,
 }
 
 impl fmt::Display for Question {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let parts: Vec<&str> = self.parts.iter().map(Name::as_str).collect();
+        let parts: Vec<String> = self
+            .parts
+            .iter()
+            .map(|(name, body)| match body {
+                Some(row) => format!("{name} body {}", row + 1),
+                None => name.to_string(),
+            })
+            .collect();
         write!(f, "{} of {}", self.subject.as_str(), parts.join(", "))
     }
 }
@@ -100,6 +107,7 @@ impl Default for RestOptions {
         }
     }
 }
+
 /// How two parts of the finished object meet
 ///
 /// Contact, clearance and press fit are separate, so a gap of zero is never a kind of clearance
@@ -241,16 +249,18 @@ impl PartFit {
     }
 
     /// Fails unless both sides are something else in the parts of a design, which may not be those
-    /// that the fit was made with
-    pub(crate) fn is_about(&self, parts: &[Part]) -> Result<()> {
+    /// that the fit was made with. Gives both sides resolved against those parts
+    pub(crate) fn is_about(&self, parts: &[Part]) -> Result<[FitSide; 2]> {
         if self.first.inside().or(self.second.inside()).is_none() {
-            return Ok(());
+            return Ok([self.first.clone(), self.second.clone()]);
         }
         let own = |side: &FitSide| {
             let part = parts.iter().find(|p| p.name() == side.part());
             part.map_or(Ok(side.clone()), |part| side.of(part))
         };
-        own(&self.first)?.differs_from(&own(&self.second)?)
+        let (first, second) = (own(&self.first)?, own(&self.second)?);
+        first.differs_from(&second)?;
+        Ok([first, second])
     }
 
     /// Asks for a gap between two parts, measured as the shortest distance: a class such as
@@ -574,26 +584,34 @@ impl PartFit {
 
     /// What tells its answer from those of other fits between the same parts
     pub(crate) fn detail(&self) -> Option<Detail> {
-        match self.rule {
-            FitRule::Clearance { pull, .. } => {
-                (pull != Point3::ORIGIN).then_some(Detail::Pulled(pull))
-            }
-            FitRule::Press | FitRule::PressBy { .. } => None,
-            FitRule::RestsOn(options) => {
-                (way_id(options.down.0) != "-z").then_some(Detail::Way(options.down))
-            }
-        }
+        self.detail_with_way(None)
     }
 
-    /// What it measures. The gap between two parts is the same from both sides
-    pub(crate) fn question(&self) -> Question {
+    /// The same with a side direction that the check measures
+    pub(crate) fn detail_with_way(&self, way: Option<Direction>) -> Option<Detail> {
+        let sides = [self.first.inside(), self.second.inside()];
+        let (pull, way) = match self.rule {
+            FitRule::Clearance { pull, .. } => ((pull != Point3::ORIGIN).then_some(pull), way),
+            FitRule::Press | FitRule::PressBy { .. } => (None, way),
+            FitRule::RestsOn(options) => (
+                None,
+                way.or_else(|| (way_id(options.down.0) != "-z").then_some(options.down)),
+            ),
+        };
+        Detail::fit(sides, pull, way)
+    }
+
+    /// What it measures, with `sides` resolved against the design's parts. The gap between two
+    /// parts or bodies is the same from both sides
+    pub(crate) fn question(&self, sides: &[FitSide; 2]) -> Question {
         let subject = self.subject();
         let (pull, down) = match self.rule {
             FitRule::Clearance { pull, .. } => (pull, None),
             FitRule::Press | FitRule::PressBy { .. } => (Point3::ORIGIN, None),
             FitRule::RestsOn(options) => (Point3::ORIGIN, Some(options.down)),
         };
-        let [first, second] = self.parts();
+        let first = (sides[0].part().clone(), sides[0].row());
+        let second = (sides[1].part().clone(), sides[1].row());
         let (first, second, pull) = if subject == Subject::Clearance && second < first {
             (second, first, -pull)
         } else {
@@ -601,7 +619,7 @@ impl PartFit {
         };
         Question {
             subject,
-            parts: vec![first.clone(), second.clone()],
+            parts: vec![first, second],
             detail: match down {
                 Some(down) => way_id(down.0),
                 None => point_text(pull.into()),
@@ -698,7 +716,7 @@ impl Requirement {
     pub(crate) fn question(&self) -> Question {
         Question {
             subject: self.subject(),
-            parts: vec![self.part.clone()],
+            parts: vec![(self.part.clone(), None)],
             detail: String::new(),
         }
     }

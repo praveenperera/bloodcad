@@ -105,7 +105,7 @@ const HINGE: &str = "fn build() -> Result<Design> {
 fn a_fit_takes_a_body_in_the_place_of_a_part() {
     for (gap, is_good) in [("0.3mm", true), ("0.4mm", false)] {
         let found = answers(HINGE, &format!("left.clearance(right, gap: {gap})?"), "");
-        let id = "clearance:hinge+hinge".to_owned();
+        let id = "clearance:hinge+hinge/-5,0,2+5,0,2".to_owned();
         assert_eq!(told("clearance", &found), [(id, is_good, Some(0.3))]);
     }
     for (fit, reason) in [

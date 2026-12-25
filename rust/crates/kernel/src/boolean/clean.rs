@@ -557,9 +557,9 @@ impl Workshop<'_> {
         if n.dot(m) >= 0.0 {
             return false;
         }
-        if (d - a).dot(n).abs() > self.level * n.len()
-            || (c - a).dot(m).abs() > self.level * m.len()
-        {
+        let out_d = (d - a).dot(n).abs();
+        let out_c = (c - a).dot(m).abs();
+        if out_d > self.level * n.len() || out_c > self.level * m.len() {
             return false;
         }
         let first = (d - a).cross(c - a);
@@ -567,12 +567,22 @@ impl Workshop<'_> {
         if first.len() + second.len() >= (n.len() + m.len()) * (1.0 - 1e-9) {
             return false;
         }
+        let way = (out_d / n.len()).max(out_c / m.len());
+        let Some(far) = self.moved_on([h, h.after(), h.before(), g.before()], way) else {
+            return false;
+        };
         // the two layers cancel, and what is left faces the way of the layer it belongs to
         let named = [first, second].map(|up| {
             let side = if up.dot(n) > 0.0 { h } else { g };
             self.face[side.triangle()]
         });
-        self.swap_edge(h, named)
+        let tip = self.corners[h.before()];
+        let is_done = self.swap_edge(h, named);
+        if is_done {
+            // both new triangles have this corner
+            self.strayed[tip] = self.strayed[tip].max(far);
+        }
+        is_done
     }
 
     /// Runs the edge at side `h` between the other two corners of its triangles

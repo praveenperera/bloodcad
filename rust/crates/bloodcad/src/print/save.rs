@@ -342,10 +342,15 @@ impl<'a> Plan<'a> {
         folder: &Path,
     ) -> std::result::Result<Vec<Skipped>, Unsaved> {
         self.move_all(disk, folder)?;
-        let mut changed = Changed {
-            written: self.saved.written.clone(),
-            removed: Vec::new(),
-        };
+        let mut changed = Changed::default();
+        for path in &self.saved.written {
+            let is_there = self
+                .changes
+                .iter()
+                .find(|c| c.file.path() == path)
+                .is_some_and(|c| c.is_there);
+            changed.record(path.clone(), Effect::written(is_there));
+        }
         let mut stuck = Vec::new();
         let mut after = Cow::Borrowed(&self.after);
         // the list still has them here, so a run that stops now leaves nothing that a later one
@@ -353,7 +358,7 @@ impl<'a> Plan<'a> {
         for gone in &self.saved.removed {
             let path = folder.join(gone);
             let Err(e) = disk.remove(&path).at(&path) else {
-                changed.removed.push(gone.clone());
+                changed.record(gone.clone(), Effect::Removed);
                 continue;
             };
             let entry = self.record.files.iter().find(|e| e.path == *gone);
@@ -394,10 +399,7 @@ impl<'a> Plan<'a> {
                     first: first.error,
                     stuck: stuck.first,
                 },
-                changed: Changed {
-                    written: stuck.paths,
-                    removed: Vec::new(),
-                },
+                changed: Changed { files: stuck.paths },
             });
         }
         Ok(())
@@ -415,7 +417,9 @@ fn put_back(
     for c in done.iter().rev() {
         let path = folder.join(c.file.path());
         if let Some(stuck) = stuck.as_mut().filter(|_| c.file.guards()) {
-            stuck.paths.push(c.file.path().into());
+            stuck
+                .paths
+                .push((c.file.path().into(), Effect::written(c.is_there)));
             continue;
         }
         let back = if c.is_there {
@@ -428,7 +432,9 @@ fn put_back(
                 first,
                 paths: Vec::new(),
             });
-            stuck.paths.push(c.file.path().into());
+            stuck
+                .paths
+                .push((c.file.path().into(), Effect::written(c.is_there)));
         }
     }
     stuck.map_or(Ok(()), Err)
@@ -438,17 +444,84 @@ fn put_back(
 struct Stuck {
     /// Why the first of them did not go back
     first: Stopped,
-    /// All of them, that one first
-    paths: Vec<String>,
+    /// All of them, that one first, with whether each existed before
+    paths: Vec<(String, Effect)>,
+}
+
+/// How a try left a file that is no longer as it was before that try
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Effect {
+    /// It was not there before, and now it has the new version
+    Created,
+    /// It was there before, and now it has the new version
+    Replaced,
+    /// It was there before, and now it is gone
+    Removed,
+}
+
+impl Effect {
+    fn written(was_there: bool) -> Self {
+        if was_there {
+            Self::Replaced
+        } else {
+            Self::Created
+        }
+    }
 }
 
 /// What of a folder is not as it was before, by paths inside of it
 #[derive(Debug, Default)]
 struct Changed {
-    /// Files that have the new contents
-    written: Vec<String>,
-    /// Files that are gone
-    removed: Vec<String>,
+    files: Vec<(String, Effect)>,
+}
+
+impl Changed {
+    /// Applies one more change to a path, reconciling it with any earlier change from this export
+    fn record(&mut self, path: String, effect: Effect) {
+        let Some(pos) = self.files.iter().position(|(p, _)| *p == path) else {
+            self.files.push((path, effect));
+            return;
+        };
+        match (self.files[pos].1, effect) {
+            // created on try 1 and deleted on try 2 leaves the folder as it began
+            (Effect::Created, Effect::Removed) => {
+                self.files.remove(pos);
+            }
+            (Effect::Created, Effect::Replaced) => {}
+            (Effect::Removed, Effect::Created) => self.files[pos].1 = Effect::Replaced,
+            (_, next) => self.files[pos].1 = next,
+        }
+    }
+
+    /// Reconciles `later` on top of the changes already in `self`
+    fn then(mut self, later: Self) -> Self {
+        for (path, effect) in later.files {
+            self.record(path, effect);
+        }
+        self
+    }
+
+    fn is_written(&self, path: &str) -> bool {
+        self.files
+            .iter()
+            .any(|(p, e)| p == path && matches!(e, Effect::Created | Effect::Replaced))
+    }
+
+    fn written(&self) -> Vec<&str> {
+        self.files
+            .iter()
+            .filter(|(_, e)| matches!(e, Effect::Created | Effect::Replaced))
+            .map(|(p, _)| p.as_str())
+            .collect()
+    }
+
+    fn removed(&self) -> Vec<&str> {
+        self.files
+            .iter()
+            .filter(|(_, e)| *e == Effect::Removed)
+            .map(|(p, _)| p.as_str())
+            .collect()
+    }
 }
 
 /// Why files could not be saved
@@ -506,31 +579,29 @@ impl Unsaved {
     }
 
     /// The same after a try that left these changes
-    fn after(mut self, before: Changed) -> Self {
-        let Changed { written, removed } = &mut self.changed;
-        for (all, more) in [(written, before.written), (removed, before.removed)] {
-            let news: Vec<String> = more
-                .into_iter()
-                .filter(|path| !all.contains(path))
-                .collect();
-            all.extend(news);
+    fn after(self, before: Changed) -> Self {
+        Self {
+            why: self.why,
+            changed: before.then(self.changed),
         }
-        self
     }
 
     /// What this try and a second one without the spare ones of the `files` did together
     fn made_good(self, second: Saved, files: &[File]) -> Saved {
         let reason = self.cause();
-        let Changed { written, removed } = self.changed;
-        let is_new = |path: &String| {
-            second.written.contains(path)
-                || written.contains(path) && !second.removed.contains(path)
-        };
+        let mut net = self.changed;
+        for path in &second.written {
+            net.record(path.clone(), Effect::Replaced);
+        }
+        for path in &second.removed {
+            net.record(path.clone(), Effect::Removed);
+        }
+        let is_new = |path: &String| net.is_written(path);
         let paths = files.iter().map(|f| f.path().to_owned());
         let spare = files.iter().filter(|f| f.is_spare()).map(|f| f.path());
         let skipped = spare
             .clone()
-            .filter(|path| !is_new(&(*path).to_owned()))
+            .filter(|path| !net.is_written(path))
             .map(|path| Skipped {
                 path: path.into(),
                 reason: reason.clone(),
@@ -550,7 +621,7 @@ impl Unsaved {
                 .filter(|path| !spare.clone().any(|own| own == *path))
                 .cloned()
                 .collect(),
-            removed: removed.into_iter().chain(second.removed.clone()).collect(),
+            removed: net.removed().into_iter().map(str::to_owned).collect(),
             // what the second try says of a spare one is about the old one
             skipped: second
                 .skipped
@@ -579,19 +650,18 @@ impl Unsaved {
             why: failure,
             changed,
         } = self;
-        let all = |paths: &[String]| {
+        let all = |paths: &[&str]| {
             let paths = paths.iter().map(|path| shown(&folder.join(path)));
             paths.collect::<Vec<_>>().join(", ")
         };
+        let written = changed.written();
+        let removed = changed.removed();
         let mut left = Vec::new();
-        if !changed.written.is_empty() {
-            left.push(format!(
-                "these have the new version: {}",
-                all(&changed.written)
-            ));
+        if !written.is_empty() {
+            left.push(format!("these have the new version: {}", all(&written)));
         }
-        if !changed.removed.is_empty() {
-            left.push(format!("these are gone: {}", all(&changed.removed)));
+        if !removed.is_empty() {
+            left.push(format!("these are gone: {}", all(&removed)));
         }
         let left = left.join(", and ");
         let told = if left.is_empty() {

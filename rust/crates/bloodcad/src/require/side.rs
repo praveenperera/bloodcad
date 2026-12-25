@@ -45,6 +45,11 @@ impl FitSide {
         self.body.map(|body| body.inside)
     }
 
+    /// Which body of the part this is, or none for the whole part
+    pub(super) fn row(&self) -> Option<usize> {
+        self.body.map(|body| body.row)
+    }
+
     /// The same for a part of a design, whose body may be another one than when the side was made
     pub(super) fn of(&self, part: &Part) -> Result<Self> {
         match self.body {

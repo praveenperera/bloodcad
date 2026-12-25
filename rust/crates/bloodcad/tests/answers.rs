@@ -317,3 +317,81 @@ fn loose_bodies_that_are_too_close_are_one_answer_that_names_them_all() {
         .find(|a| a.id() == "first-layer:row");
     assert!(first_layer.unwrap().is_warning);
 }
+
+#[test]
+fn fits_between_different_bodies_of_one_part_have_distinct_answers() {
+    let at = |x: f64, z: f64| Point3::new(mm(x), mm(0.0), mm(z));
+    let leaf = |x: f64| block((10.0, 10.0, 4.0), (x, 0.0, 2.0));
+    let three = leaf(-10.3)
+        .join(&leaf(0.0))
+        .and_then(|s| s.join(&leaf(10.4)))
+        .unwrap();
+    let hinge = Part::new("hinge", &three).unwrap().with_pieces(3).unwrap();
+    let left = hinge.body_at(at(-10.3, 2.0)).unwrap();
+    let middle = hinge.body_at(at(0.0, 2.0)).unwrap();
+    let right = hinge.body_at(at(10.4, 2.0)).unwrap();
+    // sits on the left leaf and hovers above the right one
+    let lid = Part::new("lid", &block((24.0, 10.0, 4.0), (0.0, 0.0, 6.0))).unwrap();
+    let ask = |a: &bloodcad::FitSide, b: &bloodcad::FitSide, gap: f64| {
+        PartFit::clearance(a, b, bloodcad::Clearance::new(mm(gap)).unwrap()).unwrap()
+    };
+    let fits = vec![
+        ask(&left, &middle, 0.4),
+        ask(&middle, &right, 0.3),
+        PartFit::rests_on(&lid, &left).unwrap(),
+        PartFit::rests_on(&lid, &right).unwrap(),
+    ];
+    let made = design(vec![hinge.clone(), lid.clone()], fits, vec![]).unwrap();
+    let all = report(made.clone(), &Exceptions::none());
+    let mut ids = HashSet::new();
+    for answer in &all.answers {
+        assert!(
+            ids.insert(answer.id()),
+            "{} is there twice\n{all}",
+            answer.id()
+        );
+    }
+    let first_gap = "clearance:hinge+hinge/-10.3,0,2+0,0,2";
+    let second_gap = "clearance:hinge+hinge/0,0,2+10.4,0,2";
+    let left_rest = "rests-on:lid+hinge/+-10.3,0,2";
+    let right_rest = "rests-on:lid+hinge/+10.4,0,2";
+    for id in [first_gap, second_gap, left_rest, right_rest] {
+        assert!(ids.contains(id), "{id} missing from {ids:?}");
+    }
+    // both clearance fits fail (0.3 != 0.4 and 0.4 != 0.3), and excepting one leaves the other open
+    let left_open = open(&report(made.clone(), &Exceptions::named([first_gap])));
+    assert!(!left_open.iter().any(|id| id == first_gap), "{left_open:?}");
+    assert!(left_open.iter().any(|id| id == second_gap), "{left_open:?}");
+
+    // two different points inside the same body still ask the same question
+    let left_again = hinge.body_at(at(-11.0, 2.0)).unwrap();
+    let dup = design(
+        vec![hinge.clone()],
+        vec![ask(&left, &middle, 0.3), ask(&left_again, &middle, 0.4)],
+        vec![],
+    );
+    assert_eq!(dup.unwrap_err().code, FaultCode::AskedTwice);
+    let swapped = design(
+        vec![hinge.clone()],
+        vec![ask(&left, &middle, 0.3), ask(&middle, &left_again, 0.4)],
+        vec![],
+    );
+    assert_eq!(swapped.unwrap_err().code, FaultCode::AskedTwice);
+    let dup_rest = design(
+        vec![hinge, lid],
+        vec![
+            PartFit::rests_on(
+                &Part::new("lid", &block((24.0, 10.0, 4.0), (0.0, 0.0, 6.0))).unwrap(),
+                &left,
+            )
+            .unwrap(),
+            PartFit::rests_on(
+                &Part::new("lid", &block((24.0, 10.0, 4.0), (0.0, 0.0, 6.0))).unwrap(),
+                &left_again,
+            )
+            .unwrap(),
+        ],
+        vec![],
+    );
+    assert_eq!(dup_rest.unwrap_err().code, FaultCode::AskedTwice);
+}
