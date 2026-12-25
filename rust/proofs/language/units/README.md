@@ -40,7 +40,7 @@ anything but the three axioms of Lean, and `sorry` is an error.
 | Products of dimensions form a commutative group, and a quotient takes back what a product did | `times_assoc`, `times_comm`, `times_none`, `times_inverse`, `over_undoes` |
 | Powers and roots follow their laws, and a dimension has one root at most | `power_add`, `power_mul`, `times_power`, `root_iff`, `root_unique`, `root_times` |
 | Brackets and the order of factors never change a type | `brackets_do_not_matter` |
-| No product or quotient turns an angle into a number or the other way round | `no_angle_from_none`, `angle_stays`, `angle_of_root` |
+| Products and quotients of values without an angle never have one. One angle, or a power of it, stays in the type beside such values, so `2mm * 90deg` is no `Length`. Only another angle takes it away, as in `30deg / 10deg` | `no_angle_from_none`, `angle_stays`, `angle_of_root` |
 | With the limit of 12, the checker agrees with the plain powers where it takes an expression, and refuses just when a step leaves the limit | `checked_iff`, `taken_alike`, `cube_is` |
 | Brackets can decide whether an expression is taken: `a * b / b` with `a: Length^12` is refused, `a * (b / b)` is not | `brackets_can_decide` |
 | With `*` and `/` alone that takes five values or more, as up to four with named types are always taken. A power such as `volume.squared()` counts as its factors | `four_fit`, `five_need_not_fit` |
@@ -110,7 +110,7 @@ None is open. Five are mended, and their tests keep it so:
 | Test | Compares |
 | --- | --- |
 | `the_checker_takes_the_pairs_of_the_rules_and_no_others` | 64 places of the language, such as `+`, `<`, `min`, `atan2`, branches, lists, options, calls, records and loops, with all pairs of 20 types and a bare zero. That is 17,964 cases. The 2,994 that the rules take are also written with the type that they give, and with a wrong one |
-| `no_call_takes_values_that_could_change_places_without_a_name` | every call of the SDK with values that fit each other's places. 67 ask for a name, and the rest are on a list with a reason |
+| `no_call_takes_values_that_could_change_places_without_a_name` | every call of the SDK with values that fit each other's places. More than 80 ask for a name, and the rest are on a list with a reason |
 | `no_order_of_values_gives_another_call_without_a_word` | 3,000 made-up calls of functions, records and cases, with 22 types and 42 values, in every order. No two orders that the checker takes give a parameter another value, and it takes just those that the rule in `src/orders.rs` takes. The checker of before the cure swaps values in 14 of them |
 | `a_bare_zero_…`, `no_step_gives_…`, `the_ends_of_a_clamp_…`, `whole_numbers_…`, `brackets_decide_…` | the real interpreter with values that somebody wrote down |
 | `the_compiler_takes_right_pairs_and_no_others` in `crates/units/tests/pairs.rs` | every sign between all 121 pairs of types of Rust, as the compiler sees it. It takes no wrong one, and lacks none whose result has a type |
@@ -141,7 +141,7 @@ cargo test --manifest-path proofs/language/units/Cargo.toml
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- kani
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults kani
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults lean
-cd proofs/language/units/lean && lake build
+(cd proofs/language/units/lean && lake build)
 cargo run --release --manifest-path proofs/code/run/Cargo.toml -- faults tests
 ```
 

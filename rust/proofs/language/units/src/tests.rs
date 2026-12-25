@@ -47,7 +47,7 @@ fn no_call_takes_values_that_could_change_places_without_a_name() {
     let found = calls::swaps(all.iter().map(|call| call.signature.as_str()));
     assert_eq!(found.taken, [""; 0]);
     assert_eq!(found.unclear, [""; 0]);
-    assert!(found.refused >= 67, "{}", found.refused);
+    assert!(found.refused > 80, "{}", found.refused);
 }
 
 #[test]
