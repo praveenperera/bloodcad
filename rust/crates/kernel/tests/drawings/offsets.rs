@@ -112,3 +112,114 @@ fn a_nearly_straight_side_stays_within_the_fit() {
         assert_near(grown, d.area() + d.edge_length() + PI, 0.05);
     }
 }
+
+#[test]
+fn a_distance_of_zero_changes_nothing() {
+    let oval = drawn(Loop::ellipse(4.0, 2.0).unwrap());
+    let oval = oval.moved(Affine2::shift(5.0, 0.0)).unwrap();
+    let d = plate(10.0, 6.0).join(&oval).unwrap();
+    // what is left of 0.3 - 3 * 0.1 is no size either
+    for zero in [0.0, -0.0, 0.3 - 3.0 * 0.1] {
+        for join in [ROUND, CornerJoin::Miter, CornerJoin::Bevel] {
+            assert_eq!(d.offset(zero, join).unwrap(), d);
+        }
+        for cut in [
+            CornerCut::Round(zero),
+            CornerCut::Bevel(zero),
+            CornerCut::Dogbone(zero),
+        ] {
+            assert_eq!(d.cut_corners(cut, |_| true).unwrap(), d);
+        }
+    }
+    assert_refused(d.offset(1e-6, ROUND), ShapeErrorKind::BadSize);
+}
+
+#[test]
+fn the_offset_of_a_spline_keeps_its_distance() {
+    let mut p = Path::start(v2(0.0, 0.0)).unwrap();
+    p.line_to(v2(4.0, 0.0)).unwrap();
+    p.tangent_arc_to(v2(4.0, 2.0)).unwrap();
+    p.cubic_to(v2(3.0, 3.0), v2(1.0, 3.0), v2(0.0, 0.0))
+        .unwrap();
+    let l = p.close().unwrap();
+    let grown = drawn(l.clone()).offset(0.5, ROUND).unwrap();
+    for c in grown.loops().flat_map(Loop::curves) {
+        for t in [0.0, 0.4, 0.5, 1.0] {
+            assert_near(l.nearest(c.at(t)).distance, 0.5, 1e-4);
+        }
+    }
+}
+
+/// More curves than any of these drawings needs
+const MOST: usize = 10_000;
+
+fn oval(rx: f64, ry: f64) -> Drawing {
+    drawn(Loop::ellipse(rx, ry).unwrap())
+}
+
+fn curve_count(d: &Drawing) -> usize {
+    d.loops().map(|l| l.curves().len()).sum()
+}
+
+#[test]
+fn a_drawing_can_do_with_lines_and_arcs() {
+    let e = oval(5.0, 3.0).cut(&oval(2.0, 1.0)).unwrap();
+    for fit in [0.1, 0.001] {
+        let arcs = e.as_arcs(fit, MOST).unwrap();
+        assert!(farthest(&arcs, &e) <= fit);
+        for l in arcs.loops() {
+            let curves = l.curves();
+            for (i, c) in curves.iter().enumerate() {
+                assert_eq!(c.kind(), bloodcad_kernel::CurveKind::Circle);
+                // no corner between two arcs
+                let next = curves[(i + 1) % curves.len()];
+                assert!((c.heading(1.0) - next.heading(0.0)).len() < 1e-6);
+            }
+        }
+        assert_near(arcs.area(), e.area(), fit * e.edge_length());
+    }
+    let first = |fit| {
+        let arcs = e.as_arcs(fit, MOST).unwrap();
+        arcs.loops().next().unwrap().curves().len()
+    };
+    assert!(first(0.1) < first(0.001));
+    let count = curve_count(&e.as_arcs(0.001, MOST).unwrap());
+    assert_eq!(e.as_arcs(0.001, count).unwrap().loops().count(), 2);
+    let most = count - 1;
+    assert_refused(
+        e.as_arcs(0.001, most),
+        ShapeErrorKind::TooManyPoints(bloodcad_kernel::Excess { count, most }),
+    );
+    assert_refused(e.as_arcs(0.0, MOST), ShapeErrorKind::BadSize);
+}
+
+#[test]
+fn a_thin_wall_stays_one_out_of_arcs_or_is_refused() {
+    // both edges of a thin wall move alike
+    let thin = oval(5.0, 3.0).cut(&oval(4.99, 2.99)).unwrap();
+    let wall = thin.as_arcs(0.3, MOST).unwrap();
+    let [outer, inner] = wall.loops().collect::<Vec<_>>()[..] else {
+        panic!("a wall has two edges");
+    };
+    assert_near(wall.area(), thin.area(), 1e-3);
+    assert_sound(&raised(&wall, 1.0));
+    let full = drawn(outer.clone());
+    for c in inner.curves() {
+        for k in 0..20 {
+            assert_eq!(full.side_of(c.at(f64::from(k) / 20.0)), PointSide::Inside);
+        }
+    }
+    // corners 0.0001 mm inside of the ellipse stay, and coarse arcs run past them on the wrong side
+    let corners: Vec<V2> = (0..18)
+        .map(|i| toward(20.0 * f64::from(i)))
+        .map(|way| v2(4.9999 * way.x, 2.99994 * way.y))
+        .collect();
+    let hole = drawn(Loop::polygon(&corners).unwrap());
+    let tight = oval(5.0, 3.0).cut(&hole).unwrap();
+    assert_refused(tight.as_arcs(0.3, MOST), ShapeErrorKind::Touching);
+    assert_near(
+        tight.as_arcs(0.00002, MOST).unwrap().area(),
+        tight.area(),
+        0.001,
+    );
+}

@@ -369,11 +369,11 @@ fn a_duct_from_round_to_oval_gets_a_round_at_its_foot() {
         cell: Some(0.5),
         ..Blend::of(2.0)
     };
-    let made = duct.blend(&plate, how).unwrap();
+    let made = sound(Ok(duct.blend(&plate, how).unwrap()));
     let sharp = duct.union(&plate).unwrap();
     // a round of 2 mm around 14.4 mm fills (1 - pi / 4) 4 mm2 along its way, if the wall stood upright
     let fill = made.volume() - sharp.volume();
-    assert_eq!((made.self_crossing(), made.euler()), (Ok(None), 0));
+    assert_eq!(made.euler(), 0);
     assert!(fill > 60.0 && fill < 100.0, "{fill}");
     // the wall leans outward there, so its foot is a little wider than 2.4 mm
     let foot = duct
@@ -382,9 +382,10 @@ fn a_duct_from_round_to_oval_gets_a_round_at_its_foot() {
         .filter(|p| p.z.abs() < 1e-9 && p.x.abs() < 1e-6);
     let far = foot.map(|p| p.y).fold(0.0, f64::max);
     let edge = sharp.edges_at(&[v3(0.0, far, 0.0)]).unwrap();
-    let rolled = sharp.fillet(&edge, 1.0, Tolerance::STANDARD).unwrap();
+    let rolled = sharp.fillet(&edge, 1.0, Tolerance::STANDARD);
+    let rolled = sound(Ok(rolled.unwrap()));
     // a quarter of the round of 2 mm
-    assert_eq!((rolled.self_crossing(), rolled.euler()), (Ok(None), 0));
+    assert_eq!(rolled.euler(), 0);
     assert_near(rolled.volume() - sharp.volume(), fill / 4.0, 0.15 * fill);
 }
 

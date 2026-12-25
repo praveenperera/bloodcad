@@ -3,8 +3,8 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    BoxPosition, Direction, Drawing, FaceName, FaceNameErrorKind, FaceReach, ORIGIN, Plane,
-    PlaneName, RingOptions, Sheet, Solid, Surface, SweepError, V3, block, sphere, v2, v3,
+    BoxPosition, Direction, Drawing, FaceName, FaceNameErrorKind, FaceReach, FileMesh, ORIGIN,
+    Plane, PlaneName, RingOptions, Sheet, Solid, Surface, SweepError, V3, block, sphere, v2, v3,
 };
 
 use super::support::{
@@ -37,6 +37,7 @@ fn a_post_ends_in_the_next_surface_and_becomes_one_piece_with_it() {
         assert_near(b.high.z, high, 1e-9);
         assert_near(s.volume(), PI * 9.0 * high, 0.15 * high);
         assert!(s.to_mesh().to_solid().is_ok());
+        assert_eq!(FileMesh::new([&s]).err(), None);
         // the end is flat, and its face knows where it went
         let is_end = |f: &_| match s.surface(*f) {
             Some(Surface::Flat { through, outward }) => {
