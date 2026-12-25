@@ -58,12 +58,14 @@ mod order;
 mod paint;
 mod path;
 mod pick;
+mod pinch;
 mod pipe;
 mod placement;
 mod plane;
 mod plane_fit;
 mod primitive;
 mod printing;
+mod probe;
 mod profile;
 #[cfg(kani)]
 mod proofs;
@@ -188,6 +190,7 @@ pub use path::{
     SmoothOptions, polyside_inner_radius, toward,
 };
 pub use pick::FaceReach;
+pub use pinch::{Pinch, PinchKind, PinchSearch, Pinches, ThinEnds, ThinExtent, ThinPlace};
 pub use pipe::{PipeArm, PipeOptions, branched_pipe, rounded_branched_pipe};
 pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
@@ -198,6 +201,7 @@ pub use printing::{
     AirStart, BedFit, Growth, HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold,
     OverhangPlace, PrintRoom, SMALL_OVERHANG,
 };
+pub use probe::Probe;
 pub use profile::Profile;
 pub use repair::{
     CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, MeshFaults, RepairError,

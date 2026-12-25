@@ -48,6 +48,9 @@ const FACING: f64 = 0.965_925_826_289_068_3;
 /// Edges at both sides of a room lean by 25 degrees at most
 const ACROSS: f64 = 0.906_307_787_036_649_9;
 
+/// A place closer to an edge than this is on it, in mm. A section can join points that are closer
+const ON_EDGE: f64 = 1e-4;
+
 /// Most edges of a drawing that is measured
 const MOST_EDGES: usize = 100_000;
 
@@ -238,6 +241,30 @@ impl Drawing {
                 }
             };
             best = found.or(best);
+        }
+        Ok(best)
+    }
+
+    /// Like `stroke_where`, but only for the stroke between two pieces of its edges, of which each is given
+    /// by its ends. Both ends of a corner are one place. Much faster, as it looks at nothing else
+    pub fn stroke_between(
+        &self,
+        sides: [[V2; 2]; 2],
+        width: f64,
+        mut counts: impl FnMut(WidthAt) -> bool,
+        tolerance: Tolerance,
+    ) -> Result<Option<WidthAt>, ShapeError> {
+        let mut best: Option<WidthAt> = None;
+        for own in self.width_edges(tolerance)?.1 {
+            let [first, second] = sides.map(|side| own.edges_along(side));
+            for e in &first {
+                for f in second.iter().filter(|f| !f.is(e)) {
+                    let below = best.map_or(width, |b| b.width);
+                    best = own
+                        .thinner_between(e, f, Room::Ink, below, &mut counts)?
+                        .or(best);
+                }
+            }
         }
         Ok(best)
     }
@@ -551,20 +578,45 @@ impl SortedEdges {
                 if f.a.y.min(f.b.y) > high + limit || f.a.y.max(f.b.y) < low - limit {
                     continue;
                 }
-                let found = [
-                    self.facing_circle(e, f, room, limit)?,
-                    self.corner_circle(e, f, room, limit)?,
-                    self.corner_circle(f, e, room, limit)?,
-                ];
-                for c in found.into_iter().flatten() {
-                    if c.width < limit && counts(c) {
-                        limit = c.width;
-                        best = Some(c);
-                    }
+                if let Some(c) = self.thinner_between(e, f, room, limit, counts)? {
+                    limit = c.width;
+                    best = Some(c);
                 }
             }
         }
         Ok(best)
+    }
+
+    /// The narrowest free circle below a width that touches both edges
+    fn thinner_between(
+        &self,
+        e: &WidthEdge,
+        f: &WidthEdge,
+        room: Room,
+        below: f64,
+        counts: &mut impl FnMut(WidthAt) -> bool,
+    ) -> Result<Option<WidthAt>, Limit> {
+        let found = [
+            self.facing_circle(e, f, room, below)?,
+            self.corner_circle(e, f, room, below)?,
+            self.corner_circle(f, e, room, below)?,
+        ];
+        let mut best: Option<WidthAt> = None;
+        for c in found.into_iter().flatten() {
+            if c.width < best.map_or(below, |b| b.width) && counts(c) {
+                best = Some(c);
+            }
+        }
+        Ok(best)
+    }
+
+    /// The edges that a piece of one is a part of
+    fn edges_along(&self, piece: [V2; 2]) -> Vec<WidthEdge> {
+        let holds = |e: &&WidthEdge| {
+            let is_on = |&p: &V2| segment_gap(p, e.a, e.b) <= ON_EDGE;
+            piece.iter().all(is_on)
+        };
+        self.edges.iter().filter(holds).copied().collect()
     }
 
     /// An edge that comes into a circle

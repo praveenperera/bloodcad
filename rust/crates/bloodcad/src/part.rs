@@ -432,7 +432,11 @@ impl Part {
         self.with(|o| o.most_mid_air = Some(count))
     }
 
-    /// The least width of a wall, rib or stroke, seen from above
+    /// The least width of a wall, rib or stroke, seen from above at any height. The thickness of a
+    /// floor or a web that lies flat is not part of it
+    ///
+    /// A wedge whose thin end is in the air passes. So does the thin end of a rib that reaches at most 1 mm
+    /// out of a wall, also when it stands on something, as between two marks in a wall
     pub fn with_least_width(&self, width: Length) -> Result<Self> {
         let width = self.limit(width)?;
         Ok(self.with(|o| o.least_width = Some(width)))

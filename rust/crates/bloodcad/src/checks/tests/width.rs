@@ -15,7 +15,7 @@ pub(super) fn part_width(s: &Solid) -> Answer {
     look(Subject::BodyWidth, thing(s))
 }
 
-fn at_least(s: &Solid, width: f64) -> Answer {
+pub(super) fn at_least(s: &Solid, width: f64) -> Answer {
     let p = thing(s).with_least_width(mm(width)).unwrap();
     look(Subject::BodyWidth, p)
 }
@@ -28,8 +28,22 @@ fn width_of(s: &Solid) -> (f64, bool) {
         on_bed: 1e4,
     };
     let usual = Least::STANDARD;
-    let width = narrowest(s, all).unwrap().map_or(-1.0, |n| n.stroke.size);
-    (width, narrowest(s, usual).unwrap().is_some())
+    let width = narrowest(s, all)
+        .unwrap()
+        .narrow
+        .map_or(-1.0, |n| n.stroke.size);
+    (width, narrowest(s, usual).unwrap().narrow.is_some())
+}
+
+/// The narrowest place of a body if that is narrower than a limit, without the ends of what closes
+/// quickly
+fn thinnest_below(s: &Solid, above: f64) -> Option<f64> {
+    let least = Least {
+        above,
+        on_bed: above,
+    };
+    let narrow = narrowest(s, least).unwrap().narrow;
+    narrow.map(|n| n.stroke.size)
 }
 
 /// A plate with a bar in it that is so wide, each in a filament of its own
@@ -367,8 +381,7 @@ fn a_tilted_face_makes_neither_the_body_nor_its_inlay_narrow() {
         assert!((width - wide).abs() < 1e-4, "{width} at {degrees}");
         assert_eq!(is_narrow, warns);
         // the room for a thin bar is no narrow place of the material around it
-        let (around, is_narrow) = width_of(&base);
-        assert!(around > 5.0 && !is_narrow, "{around} at {degrees}");
+        assert_eq!(thinnest_below(&base, 5.0), None, "at {degrees}");
     }
     // the material between two rooms counts
     let mut ridge = cube(80.0, 40.0, 3.0, v3(0.0, 0.0, -1.5));
@@ -382,9 +395,12 @@ fn a_tilted_face_makes_neither_the_body_nor_its_inlay_narrow() {
 #[test]
 fn round_and_pointed_bodies_are_measured_through_their_middle() {
     let nose = cone(10.0, 0.0, 10.0, RoundOptions::default()).unwrap();
-    for solid in [ball(5.0, ORIGIN), nose] {
-        let (width, warns) = width_of(&solid);
-        assert!(width > 9.5 && width < 20.1 && !warns, "{width}");
+    // above the bed, as the thin end of what stands on it is a foot
+    let nose = nose.moved(Affine::shift(v3(0.0, 0.0, 5.0))).unwrap();
+    for solid in [ball(5.0, v3(0.0, 0.0, 9.0)), nose] {
+        assert_eq!(thinnest_below(&solid, 9.5), None);
+        // nothing of it is as wide as this, so its thin ends are no tips of something wider
+        assert!(thinnest_below(&solid, 20.1).is_some());
     }
     // no part of a grain of 0.2 mm prints
     assert!(width_of(&ball(0.1, ORIGIN)).1);

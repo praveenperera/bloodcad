@@ -44,7 +44,8 @@ pub enum Subject {
     /// How a part stands on the bed: firmly enough for its height, and with its weight over what
     /// lies there
     Foot,
-    /// Walls and strokes that are too narrow for the line of a printer, seen from above
+    /// Walls and strokes that are too narrow for the line of a printer, seen from above at any
+    /// height. How thick a floor or a web that lies flat is, nothing looks at
     BodyWidth,
     /// Material that parts share in the finished object, or that bodies of one part share
     Overlap,

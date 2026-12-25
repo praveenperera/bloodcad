@@ -8,6 +8,7 @@ mod gaps;
 mod layout;
 mod part;
 mod reach;
+mod thin;
 mod tip;
 mod width;
 

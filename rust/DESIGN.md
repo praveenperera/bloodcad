@@ -133,6 +133,10 @@ Inputs (declared sizes with ranges) + Printer
   itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood
 - The checks are those of the Blood packages with the same limits, in `checks`. They judge the whole design in one go, so one
   run shows all faults. A plate layout that only an export makes is checked before the first file is written
+- Walls are measured seen from above, as Blood does it, and besides at every height where two sides of the solid come closer than
+  the limit. `Solid::pinches` names those heights and `checks/width/pinched.rs` says what is promised. A search that ends early is
+  `NotClear`. The thin end of a wedge passes when only air is beyond it, or when it is a rib of up to 1 mm on a wall. Nothing
+  looks at floors, lids and webs that lie flat, also when they are thinner than one layer
 - Every answer gives its assumptions. No years of service from a static strength
 
 ## The language
