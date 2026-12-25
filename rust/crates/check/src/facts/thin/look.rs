@@ -456,9 +456,7 @@ impl<'a, 'b> Look<'a, 'b> {
         let s = &self.search.surface;
         let [a, b] = s.ends(e);
         let to = s.ends(corner)[0];
-        // a way to a corner of a triangle beside the edge runs in it and through nothing
-        let is_beside = |side: Side| s.face(side.face).at.contains(&to);
-        if is_beside(e) || is_beside(s.across(e)) {
+        if to == a || to == b {
             return;
         }
         let along = b - a;
