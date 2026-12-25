@@ -1250,10 +1250,81 @@ fn flush_boss_beside_sharp_wedge_tip_is_no_thin_wall() {
         [0, 8, 7],
     ];
     let shape = faces(&points, &corners);
+    // also test a subdivided flush wedge (split at x = 5) so rotated flush edges exercise in-plane
+    // endpoint emission and continuation across multiple flush segments
+    let sub_points = [
+        [0.0, -10.0, 0.0],
+        [6.0, -10.0, 0.0],
+        [6.0, 0.0, 0.0],
+        [4.0, 0.0, 0.0],
+        [4.0, 6.0, 0.0],
+        [0.0, 6.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.0, -10.0, 3.0],
+        [4.0, -10.0, 1.0],
+        [4.0, 0.0, 1.0],
+        [0.0, 0.0, 3.0],
+        [0.0, 0.0, 8.0],
+        [4.0, 0.0, 8.0],
+        [4.0, 6.0, 8.0],
+        [0.0, 6.0, 8.0],
+        [5.0, -10.0, 0.0],
+        [5.0, 0.0, 0.0],
+        [5.0, -10.0, 0.5],
+        [5.0, 0.0, 0.5],
+    ];
+    let sub_corners = [
+        // bottom (-z)
+        [0, 6, 3],
+        [0, 3, 16],
+        [0, 16, 15],
+        [15, 16, 2],
+        [15, 2, 1],
+        [6, 5, 4],
+        [6, 4, 3],
+        // wedge top (26.6 deg slope subdivided at x = 5)
+        [7, 8, 9],
+        [7, 9, 10],
+        [8, 17, 18],
+        [8, 18, 9],
+        [17, 1, 2],
+        [17, 2, 18],
+        // boss top (+z)
+        [11, 12, 13],
+        [11, 13, 14],
+        // boss inner wall y = 0 (-y)
+        [10, 9, 12],
+        [10, 12, 11],
+        // flush outer side of wedge tip y = 0 (+y), subdivided at x = 5
+        [3, 9, 18],
+        [3, 18, 16],
+        [16, 18, 2],
+        // boss right wall x = 4 (+x)
+        [3, 4, 13],
+        [3, 13, 12],
+        [3, 12, 9],
+        // boss back wall y = 6 (+y)
+        [4, 5, 14],
+        [4, 14, 13],
+        // left outer wall x = 0 (-x)
+        [6, 10, 5],
+        [10, 11, 5],
+        [11, 14, 5],
+        [0, 7, 10],
+        [0, 10, 6],
+        // wedge front wall y = -10 (-y), subdivided at x = 5
+        [0, 15, 17],
+        [0, 17, 8],
+        [15, 1, 17],
+        [0, 8, 7],
+    ];
+    let subdivided = faces(&sub_points, &sub_corners);
     // check both orientations (y <= 0 and mirrored y >= 0) across all TURNS
-    let mirrored = inside_out(&moved(&shape, |[x, y, z]| [x, -y, z]));
-    for s in [&shape, &mirrored] {
-        expect_thick(s, 1.5);
+    for base in [&shape, &subdivided] {
+        let mirrored = inside_out(&moved(base, |[x, y, z]| [x, -y, z]));
+        for s in [base, &mirrored] {
+            expect_thick(s, 1.5);
+        }
     }
 }
 

@@ -210,10 +210,11 @@ impl Surface<'_> {
         let first = side;
         loop {
             let hit = through(side, walk_at, walk_side);
-            let here = plane.spot(hit);
+            let mut here = plane.spot(hit);
             let last = out.last().map_or(0.0, |s| s[0]);
             // rounding can turn a very small piece around
-            out.push([here[0].max(last), here[1]]);
+            let mut progress = here[0].max(last);
+            out.push([progress, here[1]]);
             if here[0] > plane.reach || !work.take(1) {
                 return;
             }
@@ -232,9 +233,26 @@ impl Surface<'_> {
                 let long = (b - a).len();
                 let da = (a - walk_at).dot(walk_side).abs();
                 let db = (b - walk_at).dot(walk_side).abs();
-                let corner = if da <= 1e-6 * long {
+                let (a_near, b_near) = (da <= 1e-6 * long, db <= 1e-6 * long);
+                let corner = if a_near && b_near {
+                    // the whole edge lies in-plane and was crossed by rounding noise; advance to its forward
+                    // endpoint and emit it so a sharp tip or bend at that vertex is never dropped
+                    let (sa, sb) = (plane.spot(a), plane.spot(b));
+                    let (fwd_side, fwd_spot) = if sa[0] >= sb[0] {
+                        (side, sa)
+                    } else {
+                        (Side::new(side.face, (side.number + 1) % 3), sb)
+                    };
+                    progress = fwd_spot[0].max(progress);
+                    out.push([progress, fwd_spot[1]]);
+                    here = fwd_spot;
+                    if here[0] > plane.reach {
+                        return;
+                    }
+                    Some(fwd_side)
+                } else if a_near {
                     Some(side)
-                } else if db <= 1e-6 * long {
+                } else if b_near {
                     Some(Side::new(side.face, (side.number + 1) % 3))
                 } else {
                     None
@@ -252,7 +270,7 @@ impl Surface<'_> {
                 let Some(next) = pick_forward(next_face, next_at, next_side) else {
                     return;
                 };
-                if plane.spot(through(next, next_at, next_side))[0] <= here[0] + 1e-9 {
+                if plane.spot(through(next, next_at, next_side))[0] <= progress + 1e-9 {
                     return;
                 }
                 walk_at = next_at;
