@@ -1440,7 +1440,7 @@ impl Checker<'_> {
     }
 
     /// Whether a value that gets its type from its parameter can have this one. None for a value with a type of its own
-    pub(super) fn has_form<'a>(&self, value: &'a Expr, ty: &Type, around: Around) -> Option<bool> {
+    pub(super) fn has_form(&self, value: &Expr, ty: &Type, around: Around) -> Option<bool> {
         let inner = match ty {
             Type::Option(inner) => inner,
             _ => ty,
