@@ -1,5 +1,6 @@
 //! The look for lost fits and requirements, where a model cannot steer it
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use bloodcad::{
@@ -90,11 +91,30 @@ fn an_equal_ask_is_found_and_no_other() {
     let Ok(known) = Known::new(&all, &mut pace) else {
         panic!("there is time");
     };
+    let mut has = |own: &PartFit| {
+        let found = known.has(own, &mut pace);
+        found.unwrap_or_else(|_| panic!("there is time"))
+    };
     // a zero below zero is the same way
-    assert!(known.has(&fit(1.0, 0.0)) && known.has(&fit(1.0, -0.0)) && known.has(&fit(2.0, 0.5)));
+    assert!(has(&fit(1.0, 0.0)) && has(&fit(1.0, -0.0)) && has(&fit(2.0, 0.5)));
     // the text of this one differs in the minus sign alone
-    assert!(!known.has(&fit(2.0, -0.5)));
-    assert!(
-        !known.has(&fit(2.0, 0.0)) && !known.has(&PartFit::press(&own, &other).expect("two parts"))
-    );
+    assert!(!has(&fit(2.0, -0.5)));
+    assert!(!has(&fit(2.0, 0.0)) && !has(&PartFit::press(&own, &other).expect("two parts")));
+}
+
+#[test]
+fn names_that_differ_in_a_dash_do_not_share_a_place() {
+    let names = ["a-b-c", "ab-c", "a-bc", "abc"];
+    let mut keys = HashSet::new();
+    for name in names {
+        let own = cube(name, 0.0);
+        let limit = Requirement::volume_at_most(&own, Volume::mm3(9.0)).expect("it is a size");
+        keys.insert(Known::key(&limit));
+        for other in names {
+            let fit = PartFit::press(&own, &cube(other, 5.0));
+            keys.extend(fit.ok().map(|fit| Known::key(&fit)));
+        }
+    }
+    // one for each part, and one for each pair of two parts
+    assert_eq!(keys.len(), 4 + 12);
 }
