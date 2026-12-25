@@ -1,0 +1,163 @@
+FERUSCAD LAUNCH ONBOARDING
+
+Base: origin/master a4f60b493. No new dependency, Cargo.lock is unchanged.
+
+
+COMMITS AND CHANGED FILES
+
+1d17e97 Open viewer.html at a view named in its link
+    M	rust/DESIGN.md
+    A	rust/crates/view/src/explode.rs
+    M	rust/crates/view/src/lib.rs
+    M	rust/crates/view/src/viewer.rs
+    M	rust/crates/view/src/viewer/template.html
+    M	rust/docs/agents.md
+    M	rust/docs/pictures.md
+
+974b916 Draw one picture of a model from the command line
+    M	rust/DESIGN.md
+    M	rust/crates/cli/src/args.rs
+    M	rust/crates/cli/src/file.rs
+    M	rust/crates/cli/src/main.rs
+    M	rust/crates/cli/src/model.rs
+    A	rust/crates/cli/src/picture.rs
+    M	rust/crates/cli/src/show.rs
+    A	rust/crates/cli/tests/look.rs
+    M	rust/crates/feruscad/src/lib.rs
+    A	rust/crates/feruscad/src/look.rs
+    M	rust/crates/feruscad/src/pictures.rs
+    M	rust/crates/feruscad/tests/pictures.rs
+    M	rust/crates/view/src/camera.rs
+    M	rust/crates/view/src/lib.rs
+    M	rust/crates/view/src/part.rs
+    M	rust/crates/view/src/tests/cuts.rs
+    M	rust/crates/view/src/tests/truth.rs
+    M	rust/docs/agents.md
+    M	rust/docs/command.md
+    M	rust/docs/pictures.md
+
+8cf5d7b Start a folder and a demo part with one command
+    M	README.md
+    M	examples/README.md
+    A	examples/clamp.fcad
+    M	rust/DESIGN.md
+    M	rust/crates/cli/src/args.rs
+    A	rust/crates/cli/src/demo.rs
+    M	rust/crates/cli/src/file.rs
+    A	rust/crates/cli/src/init.rs
+    M	rust/crates/cli/src/main.rs
+    M	rust/crates/cli/src/model.rs
+    M	rust/crates/cli/src/new.rs
+    M	rust/crates/cli/src/printer.rs
+    A	rust/crates/cli/tests/onboarding.rs
+    M	rust/docs/agents.md
+    M	rust/docs/command.md
+    M	rust/docs/install.md
+    M	rust/docs/language.md
+    M	rust/docs/printers.md
+    M	rust/docs/start.md
+    A	rust/models/clamp.fcad
+
+3c52818 Let agents and editors find FerusCAD by themselves
+    A	.claude-plugin/marketplace.json
+    M	README.md
+    M	rust/README.md
+    M	skills/bloodcad/SKILL.md
+    M	skills/feruscad/SKILL.md
+
+590bb9c Keep the README heading that pages link to
+    M	README.md
+
+
+WHAT IS NEW
+
+viewer.html     #view=, #cut=, #explode= and #hide=, alone or joined with &, on load and on hashchange. What it does not know
+                or cannot read is left out without an error.
+feruscad look   New command. There was no command for a picture before; look.rs in the CLI holds fmt, explain and calls. It
+                takes --view, --cut, --explode, --hide, --out and --json, builds the model, runs no checks, writes one PNG.
+                A cut picture has two panels: the side that was asked for, and the cut face seen straight on.
+feruscad init   Ten presets, --list, --printer-only. Never writes over a file.
+feruscad demo   models/clamp.fcad, a pipe clamp of two parts, through the same export as any other model.
+Discovery       skills/feruscad/SKILL.md (94 lines), .claude-plugin/marketplace.json, snippets in both READMEs.
+
+
+DECISIONS TO KNOW ABOUT
+
+- A preset has the bed and the first layer, and no clearance. Every value that stands in printer.json counts as measured, so a
+  careful guess written there would hide the report that nobody measured it. The defaults stand in, and each answer says so.
+- printer.json has no field for a nozzle. The nozzle of 0.4 mm is in the name of the profile and in init --list.
+- Beds come from what the makers and reviews name. Two needed a choice: voron-2.4 is the smallest of its three sizes, with
+  the lowest height that a source names (250 x 250 x 220), and bambu-h2d is what both nozzles reach (300 x 320 x 325).
+- marketplace.json points at skills/feruscad and not at the root. With the root as source, an install copied the whole folder,
+  build output included, into the cache of Claude Code. A plugin.json is not needed for this.
+- skills/bloodcad/SKILL.md now has "metadata: internal: true". Without it `npx skills add` offered the skill of the frozen
+  Blood reference beside this one. Nothing else in it changed.
+- demo opens a browser only with a terminal and a screen, and never with --json, --no-open, CI or a connection by SSH.
+- Nobody has printed the clamp.
+
+
+VERIFICATION (Linux x64, 4 cores)
+
+cargo fmt --check                                                         clean
+cargo clippy --locked --workspace --all-targets -- -D warnings            clean
+cargo test --locked -p feruscad-view -p feruscad-cli --no-fail-fast       274 passed, 1 failed, see below
+  -- --test-threads=2
+cargo test --locked -p feruscad -p feruscad-lang --no-fail-fast           1031 passed, 1 failed, see below
+  -- --test-threads=2
+node verify/guide.ts                                                      279 links lead somewhere
+
+The two failures come from the machine of this run and not from the change. Both tests take away the right to write, and expect
+a refusal. The run was as root, who may write anyway. As an ordinary user both pass, run one by one:
+  feruscad-cli  the_formatter_replaces_a_file_whole_or_not_at_all
+  feruscad      print::tests::save::a_failed_or_interrupted_save_loses_nothing
+
+After the first of these two runs init learned that a .bcad file is a model too. The unit tests of the CLI, tests/onboarding.rs,
+fmt and clippy ran again after that, and passed. The long suites did not run again.
+
+feruscad init --list --json                      exit 0, ten presets
+feruscad init --printer bambu-p1s                exit 0 in a new folder of /tmp, and its starter.fcad checks ok
+feruscad demo --no-open --json                   exit 0, 24 checks hold, 0 warnings
+feruscad look starter.fcad --view front --cut z=5    exit 0, picture looked at
+Time of the demo, release build                  0.60 to 0.78 s in four runs
+viewer.html links                                six in Chromium, one of them malformed: no error in the console
+claude plugin validate, marketplace add, install     passes, and installs one skill with one file
+npx skills add (from the checkout)               finds and installs one skill, feruscad
+cargo install --locked --git (from the checkout) works, 10 minutes with -j 2 while tests ran beside it
+
+Not tried: the browser of demo on a real desktop, anything on macOS or Windows, and the install lines against GitHub itself.
+Those take the default branch, so they have demo, init and the new skill only once this is on master.
+
+
+ONCE `rust/` IS THE ROOT
+
+What moves together stays right: include_str! of models/, docs/ and proofs/ from the crates, `cargo install --git` (Cargo finds
+the package by its name), skills/ and .claude-plugin/. These need a change:
+
+[ ] Names that both folders have, to settle first: README.md, .gitignore, docs/ and models/ (those at the root are Blood's).
+    README.md at the root is the one to keep. scripts/, verify/, view/, kit/ and check/ of Blood use the docs/ beside them
+[ ] README.md: links to rust/README.md, rust/DESIGN.md, rust/docs/* and rust/models/ladder/, the words "from `rust/`", `cd rust`
+    under Build and Tests, ../examples/starter.fcad in the commands, and the table of the layout
+[ ] AGENTS.md: rust/, rust/docs/agents.md and rust/DESIGN.md
+[ ] examples/README.md: rust/docs/install.md, rust/docs/quick.md, rust/models/ladder/ and "build from `rust/`"
+[ ] examples/*.fcad repeat rust/models/*.fcad, the new clamp.fcad too. Keep one of the two folders
+[ ] fonts/inter, one ../ less in:
+      models: knob, label, nameplate, sensorbox, ladder/name-tag
+      crates/cli/tests: pages.rs, kits.rs
+      crates/feruscad/tests: grips.rs, inlays.rs, models.rs
+      crates/kernel: src/font/tests.rs, tests/text.rs, tests/detail/letters.rs, tests/detail/nozzle.rs
+      crates/lang/tests/language: runs.rs, told.rs
+      crates/models: src/nameplate.rs, tests/models.rs
+      crates/stress: src/stops.rs, tests/text.rs
+[ ] crates/cli/tests/reference.rs: verify/bassinet.json and verify/bassinet-printer.json, one ../ less
+[ ] crates/check/README.md: ../../../docs/facts.md is a page of Blood
+[ ] crates/release/src/papers.rs: LICENSE is no longer one folder above the workspace
+[ ] docs/install.md: three raw.githubusercontent.com addresses with master/rust/. The old address of install.sh stops working,
+    so change it before a release names it
+[ ] release/install.sh, release/notes.md, release/archive.md: addresses with rust/docs and rust/README.md
+[ ] docs/start.md: `cd feruscad/rust` becomes `cd feruscad`, and so does BY_HAND in crates/cli/tests/pages.rs
+[ ] docs/command.md, DESIGN.md, PORTED-command.md, crates/compare/README.md, crates/check/PORTED.md, proofs/**/README.md, and
+    comments in crates/cli and crates/models: text that says rust/docs, rust/models, rust/reference or "from `rust/`"
+[ ] crates/cli/src/notices.rs: its hint and its error name rust/NOTICES.md
+[ ] .github/workflows/rust.yml: working-directory, and rust/Cargo.lock in the key of the cache
+[ ] .github/workflows/release.yml: working-directory, and the rust/target/... paths of the artifacts
+[ ] skills/feruscad/SKILL.md and .claude-plugin/marketplace.json: nothing, as neither names a path under rust/
