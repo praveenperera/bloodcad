@@ -127,13 +127,11 @@ impl Solid {
             }
         }
         let blur = old.blur.taken_over(&old.of, &of);
-        Ok(self.clone().with_faces(Faces {
-            of,
-            surfaces,
-            names: old.names_gone(),
-            sides: None,
-            blur,
-        }))
+        Ok(self.clone().with_faces(
+            Faces::new(of, surfaces)
+                .with_names(old.names_gone())
+                .with_blur(blur),
+        ))
     }
 
     fn rounding_or(&self, within: Option<f64>) -> Result<f64, ShapeError> {

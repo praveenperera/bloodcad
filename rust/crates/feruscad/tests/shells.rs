@@ -4,8 +4,8 @@ use std::f64::consts::PI;
 use std::fmt::Write;
 
 use feruscad::{
-    Direction, FaceName, FaultCode, FaultPlace, FileUnit, Length, MeshFile, Point3, Solid, WallWay,
-    degrees, faces, mm, polar,
+    Direction, Drawing, FaceName, FaultCode, FaultPlace, FileUnit, Length, Loop, MeshFile, Order,
+    Plane, Point2, Point3, Solid, WallWay, degrees, faces, mm, polar,
 };
 
 fn block(x: f64, y: f64, z: f64) -> Solid {
@@ -121,4 +121,48 @@ fn a_wall_that_would_be_uneven_names_the_place_and_what_builds_it() {
         .any_shell_around(&ends, mm(2.4), Some(mm(1.3)))
         .unwrap_err();
     assert_eq!(fault.code, FaultCode::BadCells, "{fault}");
+}
+
+#[test]
+fn a_bottle_opened_at_its_top_keeps_its_shoulder() {
+    let z = |z: f64| Point3::new(mm(0.0), mm(0.0), mm(z));
+    let side = [
+        (0.0, 0.0),
+        (20.0, 0.0),
+        (20.0, 10.0),
+        (10.0, 20.0),
+        (10.0, 30.0),
+        (0.0, 30.0),
+    ];
+    let side = side.map(|(x, y)| Point2::new(mm(x), mm(y)));
+    let upright = Plane::facing(Point3::ORIGIN, -Direction::Y).unwrap();
+    let side = Drawing::from(Loop::polygon(&side).unwrap());
+    let turned = side
+        .revolve_on(upright, Direction::Z, degrees(360.0))
+        .unwrap();
+    // without its shoulder it would be 1,300 mm3 less. In the space inside, the shoulder moves in
+    // by 1 mm along its slope of 45 degrees
+    let step = 2f64.sqrt() - 1.0;
+    let cone = |a: f64, b: f64, h: f64| PI * h * (a * a + a * b + b * b) / 3.0;
+    let space = cone(19.0, 19.0, 9.0 - step) + cone(19.0, 9.0, 10.0) + cone(9.0, 9.0, 10.0 + step);
+    let up = faces().facing(Direction::Z);
+    let mouth = turned.find_faces(&up).unwrap();
+    let open = turned.shell(&mouth, mm(1.0)).unwrap();
+    assert_volume(&open, turned.volume().in_mm3() - space, 20.0);
+
+    // the neck has fewer facets than the shoulder when each is made by itself, and the slivers
+    // between both face up too. Such a wall is refused, and the largest face alone is the mouth
+    let joined = Solid::join_all(&[
+        Solid::cylinder(mm(20.0), mm(10.0), z(0.0)).unwrap(),
+        Solid::cone(mm(20.0), mm(10.0), mm(10.0), z(10.0)).unwrap(),
+        Solid::cylinder(mm(10.0), mm(10.0), z(20.0)).unwrap(),
+    ])
+    .unwrap();
+    let all = joined.find_faces(&up).unwrap();
+    let fault = joined.shell(&all, mm(1.0)).unwrap_err();
+    assert_eq!(fault.code, FaultCode::NoExactWall, "{fault}");
+    let mouth = joined.topology().unwrap();
+    let mouth = mouth.first_face(&up, Order::Largest).unwrap();
+    let open = joined.shell(&mouth, mm(1.0)).unwrap();
+    assert_volume(&open, joined.volume().in_mm3() - space, 20.0);
 }

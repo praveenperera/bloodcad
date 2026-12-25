@@ -1,6 +1,7 @@
 //! Faces that move, while those beside them grow or shrink to meet them again
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use crate::affine::Affine;
 use crate::error::ShapeErrorKind::OutOfReach;
@@ -11,6 +12,7 @@ use crate::plane::{Axis, Direction};
 use crate::plane_fit::PlaneFit;
 use crate::solid::Solid;
 use crate::surface::Surface;
+use crate::tolerance::Tolerance;
 use crate::topology::FaceId;
 use crate::trig::sin_cos_degrees;
 use crate::vector::{ORIGIN, V3};
@@ -84,10 +86,10 @@ struct Leads {
     own: Vec<FaceId>,
 }
 
-/// Faces with one number that are on one surface after their points moved
+/// Triangles with one face number that are on one surface after their points moved
 struct OneWay {
     surface: Surface,
-    faces: Vec<FaceId>,
+    triangles: Vec<Triangle>,
 }
 
 /// A solid before its points move, and the surface behind each of its face numbers after that
@@ -119,9 +121,11 @@ impl Rims<'_, '_> {
                 .map_err(EditError::of_strips)?
                 .sides,
         };
-        let points = drag.points()?;
+        let leads = drag.leads()?;
+        let points = drag.points(&leads)?;
         let levels = drag.levels(&points)?;
-        let Numbered { solid, surfaces } = drag.numbered(&points);
+        drag.check_widths(&points)?;
+        let Numbered { solid, surfaces } = drag.numbered(&points, &leads);
         solid
             .refaced(points, &levels, surfaces)
             .map_err(|e| EditError::of_planes(e, drag.first_to_go()))
@@ -170,12 +174,12 @@ impl Drag<'_, '_, '_> {
     }
 
     /// Where each point goes
-    fn points(&self) -> Result<Table<PointId, V3>, EditError> {
+    fn points(&self, leads: &Table<PointId, Leads>) -> Result<Table<PointId, V3>, EditError> {
         let s = self.solid();
         let slack = 1e-6 * (1.0 + s.bounds().size().len());
         let mut out = s.points().clone();
         let mut went = false;
-        for (v, leads) in self.leads()?.numbered() {
+        for (v, leads) in leads.numbered() {
             let from = s.points()[v];
             let way = |f: FaceId| self.motions[f].lead();
             if leads.all.iter().all(|&f| way(f) == FaceMove::NONE) {
@@ -233,6 +237,67 @@ impl Drag<'_, '_, '_> {
         s.triangles().map(level).collect()
     }
 
+    /// Refuses a face that gets narrower than the facets of a round one are exact
+    ///
+    /// Nothing would find it anymore, so a hole that is as wide as its counterbore but for that
+    /// would silently have none
+    fn check_widths(&self, points: &Table<PointId, V3>) -> Result<(), EditError> {
+        let s = self.solid();
+        let old = s.points();
+        for (f, face) in self.rims.t.faces().numbered() {
+            let went = |&&t: &&Triangle| {
+                let mut corners = t.sides().into_iter().map(|h| s.corners()[h]);
+                corners.any(|v| points[v] != old[v])
+            };
+            let Some(&first) = face.triangles().iter().find(went) else {
+                continue;
+            };
+            let least = Tolerance::STANDARD.chord;
+            if self.width(f, points) <= least && self.width(f, old) > least {
+                return Err(EditError::TooLarge(self.farthest(first, points)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Mean width (`2 * area / border`) of a face with its points at these places
+    ///
+    /// Exact for a strip or an even ring, and half the side for a square
+    fn width(&self, f: FaceId, points: &Table<PointId, V3>) -> f64 {
+        let s = self.solid();
+        let face_of = self.rims.t.face_of();
+        // a flat face gets new triangles afterwards, and until then its old ones can fold over each
+        // other; their signed areas still add up to its true area
+        let flat = match self.rims.surface(f) {
+            Surface::Flat { outward, .. } => Some(outward.vector()),
+            Surface::Unknown { flat: true, .. } => {
+                self.rims.face(f).outward().map(Direction::vector)
+            }
+            _ => None,
+        };
+        let (mut area, mut around) = (0.0, 0.0);
+        for t in self.rims.face(f).triangles() {
+            let [a, b, c] = t.sides().map(|h| points[s.corners()[h]]);
+            let cross = (b - a).cross(c - a);
+            area += match flat {
+                Some(outward) => cross.dot(outward) / 2.0,
+                None => cross.len() / 2.0,
+            };
+            for h in t.sides() {
+                if face_of[s.pair()[h].triangle()] != f {
+                    let [p, q] = [h, h.after()].map(|h| points[s.corners()[h]]);
+                    around += (q - p).len();
+                }
+            }
+        }
+        // a whole ball has no border
+        if around > 0.0 {
+            2.0 * area / around
+        } else {
+            f64::INFINITY
+        }
+    }
+
     /// The corner of a triangle that moves the most
     fn farthest(&self, t: Triangle, points: &Table<PointId, V3>) -> V3 {
         let s = self.solid();
@@ -247,87 +312,134 @@ impl Drag<'_, '_, '_> {
     /// Faces with one number can go different ways, as where one drill went through two walls and
     /// one of the holes gets wider. The first way keeps the number, and each other one gets a number
     /// of its own with the same names. Without that nobody would know the shape of any of them
-    fn numbered(&self, points: &Table<PointId, V3>) -> Numbered<'_> {
+    fn numbered(&self, points: &Table<PointId, V3>, leads: &Table<PointId, Leads>) -> Numbered<'_> {
         let s = self.solid();
         let old = &s.faces().surfaces;
         let mut ways: Table<FaceNumber, Vec<OneWay>> = old.map(|_| Vec::new());
         for (f, face) in self.rims.t.faces().numbered() {
-            let i = face.number();
-            let surface = old[i];
-            if surface.is_free() {
-                continue;
+            // a face of a part that was joined from two halves has two numbers and two surfaces
+            let mut pieces: BTreeMap<FaceNumber, Vec<Triangle>> = BTreeMap::new();
+            for &t in face.triangles() {
+                pieces.entry(s.faces().of[t]).or_default().push(t);
             }
-            let new = match self.motions[f] {
-                Motion::Goes(way) => surface.dragged(way),
-                Motion::Follows => self.strip(f, surface, points),
-            };
-            let is_same = |w: &&mut OneWay| {
-                w.surface.is_flush_with(new) || w.surface.is_free() && new.is_free()
-            };
-            match ways[i].iter_mut().find(is_same) {
-                Some(way) => {
-                    way.surface = new;
-                    way.faces.push(f);
+            for (i, triangles) in pieces {
+                let surface = old[i];
+                if surface.is_free() {
+                    continue;
                 }
-                None => ways[i].push(OneWay {
-                    surface: new,
-                    faces: vec![f],
-                }),
+                let new = match self.motions[f] {
+                    Motion::Goes(way) => surface.dragged(way),
+                    Motion::Follows => self.strip(f, &triangles, surface, points, leads),
+                };
+                let is_same = |w: &&mut OneWay| {
+                    w.surface.is_flush_with(new) || w.surface.is_free() && new.is_free()
+                };
+                match ways[i].iter_mut().find(is_same) {
+                    Some(way) => {
+                        way.surface = new;
+                        way.triangles.extend(triangles);
+                    }
+                    None => ways[i].push(OneWay {
+                        surface: new,
+                        triangles,
+                    }),
+                }
             }
         }
         let mut solid = Cow::Borrowed(s);
-        let mut surfaces = old.clone();
+        let mut changed: Vec<(FaceNumber, Surface)> = Vec::new();
         for (i, ways) in ways.numbered() {
             let Some((first, others)) = ways.split_first() else {
                 continue;
             };
-            surfaces[i] = first.surface;
+            changed.push((i, first.surface));
             for way in others {
-                let own = way.faces.iter().map(|&f| self.rims.face(f).triangles());
                 let mut faces = solid.faces().clone();
-                faces.split(&own.collect::<Vec<_>>().concat());
-                surfaces.push(way.surface);
+                let split = faces.split(&way.triangles);
+                changed.extend(split.iter().map(|f| (f.now, way.surface)));
                 solid = Cow::Owned(solid.into_owned().with_faces(faces));
             }
+        }
+        let mut surfaces = solid.faces().surfaces.clone();
+        for (f, surface) in changed {
+            surfaces[f] = surface;
         }
         Numbered { solid, surfaces }
     }
 
-    /// The surface of a round or a chamfer after its points moved
-    fn strip(&self, f: FaceId, surface: Surface, points: &Table<PointId, V3>) -> Surface {
+    /// The surface behind some triangles of a round or a chamfer after its points moved
+    fn strip(
+        &self,
+        f: FaceId,
+        triangles: &[Triangle],
+        surface: Surface,
+        points: &Table<PointId, V3>,
+        leads: &Table<PointId, Leads>,
+    ) -> Surface {
         let s = self.solid();
-        let v = s.corners()[self.rims.face(f).triangles()[0].side(0)];
+        // prefer a corner that lies on the true surface over a split point in the middle of a chord
+        let v = triangles
+            .iter()
+            .flat_map(|t| t.sides())
+            .map(|h| s.corners()[h])
+            .min_by(|&a, &b| {
+                let off = |v| {
+                    surface
+                        .round_gap(s.points()[v])
+                        .map_or(f64::INFINITY, |g| g.off.abs())
+                };
+                off(a).total_cmp(&off(b))
+            })
+            .expect("a strip has a triangle");
         let (from, to) = (s.points()[v], points[v]);
+        let base = |v: PointId| 1e-9 * (1.0 + points[v].len());
         // one that only went along keeps its shape
         let same = surface.dragged(FaceMove::by(to - from));
-        if self.still_fits(f, points, surface, same, 1e-9 * (1.0 + to.len())) {
+        if self.still_fits(triangles, points, surface, same, base) {
             return same;
         }
-        let leads = self.sides[f].faces().iter();
-        let wider = leads.fold(0.0, |sum, &a| sum + self.motions[a].lead().wider);
-        // the facets of a wider ring lie a little deeper
+        let sides = self.sides[f].faces();
+        let wider = sides
+            .iter()
+            .fold(0.0, |sum, &a| sum + self.motions[a].lead().wider);
+        // a split corner on a cylinder chord moves by `wider * (out / radius)` instead of `wider`,
+        // so its own sag changes by `|wider * (1 - out / radius)|`; unsplit corners stay tight
+        let slack = |v: PointId| {
+            let p = s.points()[v];
+            let lag = sides.iter().fold(0.0, |sum, &a| {
+                let Surface::Cylinder { axis, radius, .. } = self.rims.surface(a) else {
+                    return sum;
+                };
+                if !leads[v].own.contains(&a) {
+                    return sum;
+                }
+                let dw = self.motions[a].lead().wider;
+                sum + (dw * (1.0 - axis.view(p).out / radius)).abs()
+            });
+            base(v) + lag
+        };
         match surface.ringed(to, from, wider) {
-            Some(ring) if self.still_fits(f, points, surface, ring, 1e-3 * wider.abs()) => ring,
+            Some(ring) if self.still_fits(triangles, points, surface, ring, slack) => ring,
             _ => Surface::Free,
         }
     }
 
-    /// Whether the corners of a face are as far from a surface at their new places as they were from
-    /// the old one
+    /// Whether the corners of some triangles are as far from a surface at their new places as they
+    /// were from the old one, within each corner's allowed slack
     fn still_fits(
         &self,
-        f: FaceId,
+        triangles: &[Triangle],
         points: &Table<PointId, V3>,
         old: Surface,
         new: Surface,
-        slack: f64,
+        slack: impl Fn(PointId) -> f64,
     ) -> bool {
         let s = self.solid();
         let fits = |v: PointId| match (new.round_gap(points[v]), old.round_gap(s.points()[v])) {
-            (Some(now), Some(before)) => (now.off - before.off).abs() <= slack,
+            (Some(now), Some(before)) => (now.off - before.off).abs() <= slack(v),
             _ => false,
         };
-        let mut sides = self.rims.face(f).triangles().iter().flat_map(|t| t.sides());
+        let mut sides = triangles.iter().flat_map(|t| t.sides());
         sides.all(|h| fits(s.corners()[h]))
     }
 }

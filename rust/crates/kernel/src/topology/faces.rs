@@ -8,7 +8,7 @@ use crate::bounds::Bounds;
 use crate::budget::Limit;
 use crate::chosen::{ChosenFaces, FacesFrom};
 use crate::faces::FaceNumber;
-use crate::ids::{Id, Table, Triangle};
+use crate::ids::{Id, Side, Table, Triangle};
 use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::surface::Surface;
@@ -32,6 +32,8 @@ pub struct Face {
     center: V3,
     /// The sum of the normals, each as long as the area of its triangle
     mean: V3,
+    /// Whether it goes all the way around a line and leaves it free
+    is_ring: bool,
     bounds: Bounds,
 }
 
@@ -128,10 +130,13 @@ impl Face {
             .expect("a face has a triangle")
     }
 
-    /// The mean direction away from the material. A face that closes around itself, such as the
-    /// side of a whole cylinder, has none
+    /// The mean direction away from the material
+    ///
+    /// A face that goes all the way around a line and leaves it free has none, such as the side of a
+    /// whole cylinder, the shoulder of a bottle or a rounded rim. A cap over the line has one, such
+    /// as a dome
     pub fn outward(&self) -> Option<Direction> {
-        if self.mean.len() <= 1e-6 * self.area {
+        if self.is_ring || self.mean.len() <= 1e-6 * self.area {
             None
         } else {
             Direction::new(self.mean).ok()
@@ -252,7 +257,13 @@ impl Solid {
     }
 
     /// The face that some triangles make up
-    pub(super) fn measure_face(&self, of: Grouping, id: FaceId, group: &FaceGroup) -> Face {
+    pub(super) fn measure_face(
+        &self,
+        of: Grouping,
+        id: FaceId,
+        group: &FaceGroup,
+        on: &Table<Side, bool>,
+    ) -> Face {
         let triangles = group.triangles.clone();
         let first = self.triangle(triangles[0])[0];
         let mut number = self.faces().of[triangles[0]];
@@ -274,7 +285,7 @@ impl Solid {
         } else {
             first
         };
-        Face {
+        let mut face = Face {
             of,
             id,
             triangles,
@@ -284,7 +295,10 @@ impl Solid {
             area,
             center,
             mean,
+            is_ring: false,
             bounds,
-        }
+        };
+        face.is_ring = face.goes_around(self, on);
+        face
     }
 }

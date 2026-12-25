@@ -6,8 +6,6 @@ mod merge;
 mod outline;
 mod untangle;
 
-use std::mem::take;
-
 use crate::budget::{Limit, step};
 use crate::faces::{FaceNumber, Faces};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
@@ -112,7 +110,7 @@ impl Draft {
             points,
             corners,
             pair,
-            face: take(&mut faces.of),
+            face: faces.take_numbers(),
             gone: Table::filled(fresh.len(), false),
             awake: fresh.clone(),
             changed: fresh.clone(),

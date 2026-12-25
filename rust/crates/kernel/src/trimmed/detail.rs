@@ -12,7 +12,6 @@ use super::work::Work;
 use super::{EdgeNumber, TrimmedBody};
 use crate::budget::{Limit, step};
 use crate::error::ShapeErrorKind::{Nothing, TooFine};
-use crate::faces::blur::Blur;
 use crate::faces::{FaceNumber, Faces, root_of};
 use crate::ids::{PointId, Table};
 use crate::nearest::closest_on_triangle;
@@ -333,13 +332,7 @@ impl TrimmedBody {
             facets.part_sheets(&mut w.points);
         }
         let (points, triangles) = facets.used(&w.points);
-        let faces = Faces {
-            of: facets.of,
-            surfaces: self.faces.map(|f| f.surface.record()),
-            names: Vec::new(),
-            sides: None,
-            blur: Blur::default(),
-        };
+        let faces = Faces::new(facets.of, self.faces.map(|f| f.surface.record()));
         let mut s = Solid::from_triangles(points, triangles, Some(faces))?;
         // where a body touches itself along a line, two points lie at one place, and a triangle can
         // lead from one to the other

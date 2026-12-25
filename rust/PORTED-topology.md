@@ -35,6 +35,10 @@ answer. [docs/faces.md](docs/faces.md) shows them.
 - **An edge that goes on level is neither convex nor concave.** `convex` and `concave` of Blood both take an edge of 180 degrees, as its
   range of angles has 0.0001 degrees of room at both ends
 - **An edge without a length has no direction.** It fails with `NoLength`, where Blood gives the direction (0, 0, 0)
+- **A ring looks nowhere.** The shoulder of a bottle, a chamfered rim, a pipe bend and every other face that goes all the way around a line
+  or its own tube and leaves it free have no direction. In Blood their mean direction counts, which points along the line although no part
+  of the face does. So `facing` took the shoulder along with the lid, and a shell stayed open there. A cap over the line, such as a dome,
+  and a curved lid bent only one way keep their direction. `stress digest parts` compares the mean itself, which is the same in both
 
 ### Left out
 
@@ -119,8 +123,11 @@ Models use these through `feruscad`: `Solid::{balance, main_box, nearest_to, unr
 
 Both engines list the same features with the same bits: `stress digest machined all 1 2999` makes 11,996 parts as a workshop does,
 with steps that cross each other, and compares every kind, size, place, face, row and flat. `stress digest features all 1 300`
-does so for 2,700 pairs of solids and their Booleans. No line differed before the changes on purpose below. After them, 70 of the
-11,996 parts do: 12 have an opening with something across, and 58 a window with even sides that another step cut into.
+does so for 2,700 pairs of solids and their Booleans. No line differed before the changes on purpose below. After them, 2,849 of the
+11,996 parts differ in the digest (470 in printed sizes or features): 12 have an opening with something across, 58 a window with even sides
+that another step cut into, and the rest come from computing cone end radii from axis reach and slope and dropping conical slivers narrower
+than 0.01 mm as both chamfers and cones (cutting listed chamfers under 0.01 mm from 609 to 6 and cones under 0.01 mm high from 55 to 1
+across those 11,996 parts).
 
 `stress features all 1 5000` judges the finder by itself. It makes 10,000 plates and shafts from known holes, slots, pockets, bosses
 and steps. All 130,739 features come out with their sizes, places and directions within 0.000001 mm, and nothing else is found.
@@ -154,6 +161,10 @@ Models use these through `feruscad`: `Solid::{features, find_feature, find_featu
   taken as before
 - **A window with even sides keeps its size when a wall is cut into.** Blood goes by the middles of the walls, which a cut moves, so a
   coarse hole of 8 mm came out as 7.97 mm, or as a window with uneven sides
+- **A cut cone keeps its exact end radii.** Blood measures the small end from border points, so a cut through the middle of a facet pulls
+  the radius in by the chord sag (9.993 mm for a 10 mm end) and widens a conical chamfer that was cut across. Rust computes the radii from
+  the reach along the axis and the slope of the cone, and ignores conical slivers narrower than 0.01 mm (the standard chord tolerance) in
+  both chamfer and cone detection so facet-mismatch slivers on a rim are listed as neither
 - **An opening whose walls a bar parts is listed once**, not once from each side
 - **A turned neighbor is measured.** Blood takes the distance from a rounded edge to a neighbor of the kind `Turned` as endless, so any
   such face passes. Rust measures its height over that surface
@@ -184,6 +195,9 @@ Models use these through `feruscad`: `Solid::{features, find_feature, find_featu
 - **A drill may start farther in front of the part than 1 mm, also with a head.** Blood folds its tool there and refuses, or cuts with it
 - **A head deeper than its blind hole is refused.** Blood drills to the end of the head, deeper than asked
 - **A hole does not get as wide as its head.** Blood drops the head there
+- **No face gets narrower than 0.01 mm in an edit**, measured by its mean width (`2 * area / border`, exact for a strip or even ring and
+  half the side for a square), both when faces are dragged and when a hole is closed and drilled again. Nothing would find it anymore. A
+  wall that was pushed to 0.00001 mm from its counterbore gave a plain hole
 - **A head can move along a round wall to where the wall begins more than 1 mm below the mouth.** Blood refuses that
 - **A hole that runs past a pocket is not drilled again only as far as the pocket.** Half of such a hole can lie in the floor of the pocket.
   Where all of it moves into the pocket, Blood cuts the near part, closes the far part, and says nothing. Here that is refused with
@@ -191,6 +205,8 @@ Models use these through `feruscad`: `Solid::{features, find_feature, find_featu
 - **One of two holes from one drill changes without losing both.** A drill through two walls gives both holes one face number. Where one of
   them changes, it gets a number of its own with the same names. In Blood the number then stands for no surface anymore, and both
   holes are gone from the list of features
+- **A wall that was joined from two halves changes as a whole.** A part that was mirrored has two face numbers on one wall. Blood moves the
+  surface behind the lower number only, so half of the wall claims its old radius or place, and the hole is gone from the list of features
 
 ### Pieces, changed on purpose
 
@@ -210,9 +226,9 @@ by all points farther than 4 mm from it. Seeds 1 to 400 of each family:
 
 | Family | Refused | Not built | Wrong |
 | --- | --- | --- | --- |
-| dials, built and from a file | 0, 0 | 0, 0 | 0, 0 |
-| soft, built and from a file | 2, 2 | 0, 0 | 0, 0 |
-| workshop, built and from a file | 212, 210 | 1, 1 | 0, 0 |
+| dials, built, from a file and from halves | 0, 0, 1 | 0, 0, 0 | 0, 0, 0 |
+| soft, built, from a file and from halves | 2, 2, 2 | 0, 0, 0 | 0, 0, 0 |
+| workshop, built, from a file and from halves | 212, 210, 232 | 1, 1, 1 | 0, 0, 0 |
 | tools | 27 | 25 | 0 |
 | roofs | 0 | 9 | 0 |
 
@@ -294,7 +310,8 @@ part came out. Two that Rust refuses because a surface passes through itself are
 - **The volume left open is an estimate**, the same as in Blood. Of 6,000 parts with holes and no limit on
   their size or doubt it was too small in 15, mostly by a third or less. In some a hole took a whole wall of a bore, a step or a side of
   the part, of which nothing that is left tells. In the worst one 13,800 of 16,560 mm³ were off, and 2,760 reported. With the standard
-  limits, 859 of 3,000 such parts were repaired, none of them more than 1 % off, and the others refused
+  limits, 859 of 3,000 such parts were repaired, none of them more than 1 % off, and the others refused. Of these and the 302
+  repaired of another 1,000 (seeds 1 to 3,000 and 70,001 to 71,000), the volume told was too small in 4, by 0.46 % of the volume at most
 - Where a boss is gone as a whole, a flat hole is left, and nothing tells that something stood there
 - An inside-out body with another one wholly in it looks the same as a body with a cavity
 - Covers of large holes often pass through the rest of the part. That is found and refused, in about one of nine parts with holes

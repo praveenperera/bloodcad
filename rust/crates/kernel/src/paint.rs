@@ -184,11 +184,12 @@ impl Painted {
             if p.colors[f] == color {
                 continue;
             }
-            faces.of[t] = *split.entry((f, color)).or_insert_with(|| {
+            let own = *split.entry((f, color)).or_insert_with(|| {
                 p.colors.push(color);
                 faces.sides = None;
-                faces.surfaces.push(faces.surfaces[f])
+                faces.add(faces.surfaces[f])
             });
+            faces.give(t, own);
         }
         p.solid = p.solid.with_faces(faces);
         p

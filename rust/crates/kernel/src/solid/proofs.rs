@@ -2,7 +2,6 @@
 
 use super::{Rest, Solid};
 use crate::faces::Faces;
-use crate::faces::blur::Blur;
 use crate::ids::{Id, PointId, Side, Table};
 
 /// The triangles in a proof here
@@ -15,13 +14,7 @@ impl Solid {
             points: Table::new(),
             corners,
             pair,
-            faces: Faces {
-                of: Table::new(),
-                surfaces: Table::new(),
-                names: Vec::new(),
-                sides: None,
-                blur: Blur::default(),
-            },
+            faces: Faces::new(Table::new(), Table::new()),
             rest: Rest::Unknown,
         }
     }

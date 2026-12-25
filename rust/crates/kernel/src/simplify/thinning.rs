@@ -455,11 +455,11 @@ impl<'a> Thinning<'a> {
         check_triangles(self.gone.iter().filter(|&&gone| !gone).count())?;
         let mut faces = s.faces().clone();
         for t in s.triangles().filter(|&t| !self.gone[t]) {
-            let surface = &mut faces.surfaces[s.face_numbers()[t]];
-            if let Surface::Flat { through, outward } = *surface {
+            let number = s.face_numbers()[t];
+            if let Surface::Flat { through, outward } = faces.surfaces[number] {
                 let height = |p: V3| (p - through).dot(outward.vector()).abs();
                 if self.places(t).into_iter().any(|p| height(p) > SPECK) {
-                    *surface = Surface::Free;
+                    faces.set_surface(number, Surface::Free);
                 }
             }
         }

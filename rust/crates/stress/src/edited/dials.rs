@@ -195,8 +195,8 @@ impl Turned {
                 ..old
             },
         };
-        let laid = |dial: Dial| source.hold(dial.made()?.moved(place).ok()?).ok();
-        let part = laid(old)?;
+        let laid = |dial: Dial, source: Source| source.hold(dial.made()?.moved(place).ok()?);
+        let part = laid(old, source)?;
         // a bevel that is wide for its boss is a cone of its own, and a cone stays where it is
         if let Some(soft) = &mut new.soft
             && has_boss_cone(&part)
@@ -207,7 +207,12 @@ impl Turned {
                 _ => 0.0,
             };
         }
-        let want = laid(new);
+        // what was joined from halves has to be like what never was in pieces
+        let ideal = match source {
+            Source::Halves => Source::Built,
+            Source::Built | Source::File => source,
+        };
+        let want = laid(new, ideal);
         let feature = |finder: FeatureFinder, at: V3| {
             let t = part.topology().map_err(|e| e.to_string())?;
             let all = t.features();

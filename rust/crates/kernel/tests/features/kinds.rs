@@ -144,10 +144,10 @@ fn a_cone_tells_how_much_of_a_turn_it_covers_and_its_pieces_count_once() {
             tip.clone(),
             "cone, 20 to 0 mm, 20 mm high, at (0, 0, 0) along z",
         ),
-        // the cut crosses the middle of a facet at the top, which lies 0.003 mm below the round
+        // the cut crosses the middle of a facet at the top, and the cone keeps its exact radius
         (
             whole.intersect(&corner).unwrap(),
-            "part of a cone, 20 to 9.993 mm, 90 degrees, 20 mm high, at (0, 0, 0) along z",
+            "part of a cone, 20 to 10 mm, 90 degrees, 20 mm high, at (0, 0, 0) along z",
         ),
         (
             tip.intersect(&corner).unwrap(),
@@ -156,7 +156,7 @@ fn a_cone_tells_how_much_of_a_turn_it_covers_and_its_pieces_count_once() {
         // half of 5 mm at the radius 10 of the foot is 14.5 degrees, twice on both sides
         (
             whole.cut(&slit).unwrap(),
-            "part of a cone, 20 to 9.99 mm, 302 degrees, 20 mm high, at (0, 0, 0) along z",
+            "part of a cone, 20 to 10 mm, 302 degrees, 20 mm high, at (0, 0, 0) along z",
         ),
     ] {
         assert_eq!(told(&s), [line]);
@@ -245,6 +245,38 @@ fn a_thin_round_on_a_boss_is_a_round_and_a_thin_cone_is_a_chamfer() {
                 if (height - (5.0 - size)).abs() < 1e-9));
         }
     }
+}
+
+#[test]
+fn a_conical_rim_sliver_is_neither_a_chamfer_nor_a_cone() {
+    let bevelled = |size: f64| {
+        let mut side = Path::start(ORIGIN2).unwrap();
+        side.line_to(v2(8.0, 0.0)).unwrap();
+        side.line_to(v2(8.0, 5.0 - size)).unwrap();
+        side.line_to(v2(8.0 - size, 5.0)).unwrap();
+        side.line_to(v2(0.0, 5.0)).unwrap();
+        let profile = Profile::new(side.close().unwrap()).unwrap();
+        revolve(&profile, 360.0, Tolerance::default()).unwrap()
+    };
+    // slant width is 0.004 * sqrt(2) ≈ 0.0057 mm < 0.01 mm: neither chamfer nor cone
+    let sliver = bevelled(0.004);
+    let t = sliver.topology().unwrap();
+    let all = t.features();
+    assert!(
+        !all.iter().any(|f| matches!(
+            f.kind(),
+            FeatureKind::Chamfer { .. } | FeatureKind::Cone { .. }
+        )),
+        "unexpected chamfer or cone: {:?}",
+        told(&sliver)
+    );
+    assert_eq!(all.iter().count(), 1);
+    // above 0.01 mm it is still listed as a chamfer
+    let real = bevelled(0.02);
+    assert!(matches!(
+        only(&real, any().chamfers()).kind(),
+        FeatureKind::Chamfer { .. }
+    ));
 }
 
 const ORIGIN2: feruscad_kernel::V2 = v2(0.0, 0.0);

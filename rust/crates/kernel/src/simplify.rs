@@ -8,7 +8,6 @@ mod plane_sum;
 mod proof;
 mod thinning;
 
-use crate::faces::Faces;
 use crate::ids::Table;
 use crate::solid::Solid;
 use crate::surface::Surface;
@@ -155,10 +154,7 @@ impl Solid {
                 Surface::Flat { .. } => 0.0,
                 _ => farthest,
             });
-        let faces = Faces {
-            blur,
-            ..old.clone()
-        };
+        let faces = old.clone().with_blur(blur);
         self.with_faces(faces)
     }
 }

@@ -7,6 +7,7 @@ pub(crate) mod finder;
 mod found;
 mod loops;
 mod near;
+mod rings;
 pub(crate) mod short;
 mod summary;
 
@@ -130,7 +131,7 @@ impl Solid {
         };
         let faces: Table<FaceId, Face> = groups
             .numbered()
-            .map(|(id, g)| self.measure_face(of, id, g))
+            .map(|(id, g)| self.measure_face(of, id, g, &traced.on))
             .collect();
         let edges: Table<EdgeId, Edge> = traced
             .edges

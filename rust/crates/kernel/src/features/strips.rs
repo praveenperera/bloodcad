@@ -33,24 +33,34 @@ impl Search<'_, '_> {
         };
         let sharp: Vec<&FaceRim> = self.rims.of(f).iter().filter(is_sharp).collect();
         match self.rims.surface(f) {
-            Surface::Cone { axis, .. } => self.conical_strip(f, axis, &sharp),
+            Surface::Cone { axis, degrees, .. } => self.conical_strip(f, axis, degrees, &sharp),
             Surface::Flat { outward, .. } => self.flat_strip(f, outward, &sharp),
             _ => None,
         }
     }
 
-    fn conical_strip(&self, f: FaceId, axis: Axis, sharp: &[&FaceRim]) -> Option<CutStrip> {
-        let ConeEnds { small, large } = self.rims.cone_ends(f, axis);
+    fn conical_strip(
+        &self,
+        f: FaceId,
+        axis: Axis,
+        degrees: f64,
+        sharp: &[&FaceRim],
+    ) -> Option<CutStrip> {
+        let ends = self.rims.cone_ends(f, axis, degrees);
+        if ends.is_sliver() {
+            return None;
+        }
+        let ConeEnds { small, large } = ends;
         let (across, up) = (large.out - small.out, large.along - small.along);
         let width = (across * across + up * up).sqrt();
         let (mut at_small, mut at_large) = (None, None);
         for r in sharp {
             let path = self.rims.edge(r).points();
-            let out = axis.view(path[path.len() / 2]).out;
-            if out - small.out < 0.2 * across {
+            let along = axis.view(path[path.len() / 2]).along;
+            if along - small.along < 0.2 * up {
                 at_small = Some(r.convex);
             }
-            if large.out - out < 0.2 * across {
+            if large.along - along < 0.2 * up {
                 at_large = Some(r.convex);
             }
         }
@@ -175,8 +185,8 @@ impl Search<'_, '_> {
     /// A place in the middle of a chamfer, and the way that it runs or turns around
     fn strip_place(&self, f: FaceId) -> (V3, Option<Direction>) {
         let face = self.rims.face(f);
-        if let Surface::Cone { axis, .. } = face.surface() {
-            let ConeEnds { small, large } = self.rims.cone_ends(f, axis);
+        if let Surface::Cone { axis, degrees, .. } = face.surface() {
+            let ConeEnds { small, large } = self.rims.cone_ends(f, axis, degrees);
             let out = middle_way(axis, face.center(), large.out);
             let at =
                 axis.at((small.along + large.along) / 2.0) + out * ((small.out + large.out) / 2.0);

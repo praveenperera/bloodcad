@@ -102,8 +102,8 @@ impl FreeSides {
             let number = old.of[t];
             let is_flat = matches!(old.surfaces[number], Surface::Unknown { flat: true, .. });
             if !is_flat {
-                let to = *fresh[number].get_or_insert_with(|| faces.surfaces.push(Surface::Free));
-                faces.of[t] = to;
+                let to = *fresh[number].get_or_insert_with(|| faces.add(Surface::Free));
+                faces.give(t, to);
             }
         }
         made.with_faces(faces)
