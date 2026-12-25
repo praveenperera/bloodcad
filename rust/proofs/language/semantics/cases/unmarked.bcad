@@ -1,0 +1,153 @@
+//# case last
+//# told
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let all = [bad(), sphere(radius: 1mm, center: (0mm, 0mm, 0mm))]
+    let own = all.last().ok_or("no")??
+    dbg(own.volume())
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case some-with-dots
+//# told
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let one = [bad()].first()
+    dbg(match one { Some(..) => 1, None => 0 })
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case some-with-dots-or-none
+//# told
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let one = [bad()].first()
+    dbg(match one { Some(..) | None => 0 })
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case ok-with-dots
+//# told
+//! A model
+
+fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
+
+fn build() -> Result<Design> {
+    let one = [[bad()]].first().ok_or("none")
+    dbg(match one { Ok(..) => 1, Err(_) => 0 })
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case field-with-dots-that-another-match-reads
+//# told
+//! A model
+
+enum Ring { Plain, Made(size: Length, made: Result<Solid>) }
+
+fn ring(size: Length) -> Ring { .Made(size: size, made: sphere(radius: size, center: (0mm, 0mm, 5mm))) }
+
+fn build() -> Result<Design> {
+    let size = match ring(0mm) { .Made(size: size, ..) => size, .Plain => 1mm }
+    dbg(size)
+    let own = match ring(9mm) { .Made(made: made, ..) => made?, .Plain => return Err(fault("none")) }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(own)?)?])
+}
+
+//# case state-of-a-loop
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = for i in 0..=9 with last = ball(1mm) { if i == 5 { last } else { ball(i * 1mm) } }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(own?)?)?])
+}
+
+//# case returns-before-it-looks
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = ball(0mm)
+    let plain = box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    if plain.volume() > 1cm3 { return design(parts: [part("lid", plain)?]) }
+    design(parts: [part("lid", plain.join(own?)?)?])
+}
+
+//# case right-side-of-and
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = ball(0mm)
+    let plain = box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    ensure(plain.volume() < 1cm3 && own?.volume() > 1cm3 || plain.volume() > 1cm3, "no")?
+    design(parts: [part("lid", plain)?])
+}
+
+//# case one-place-of-a-list
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let all = for i in 0..3 { ball(i * 6mm) }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(all[2]?)?)?])
+}
+
+//# case a-loop-up-to-another-count
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let all = for i in 1..=4 { ball(if i == 4 { 0mm } else { i * 4mm }) }
+    let balls = for i in 0..3 { all[i]? }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(join_all(balls)?)?)?])
+}
+
+//# case limits-that-could-not-be-made
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limits = [volume_at_most(own, 0cm3), volume_at_most(own, 9cm3)]
+    design(parts: [own], requirements: [limits[1]?])
+}
+
+//# case one-of-two-checks
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let checks = [ensure(1mm > 2mm, "the wall is too thin"), ensure(3mm > 2mm, "the floor is too thin")]
+    checks[1]?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case a-check-behind-dots
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let checks = [ensure(1mm > 2mm, "the wall is too thin")]
+    dbg(match checks.first() { Some(..) => "checked", None => "free" })
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}

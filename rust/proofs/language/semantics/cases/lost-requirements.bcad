@@ -55,20 +55,6 @@ fn build() -> Result<Design> {
     design(parts: pair.parts)
 }
 
-//# case tuple
-//# told
-//! A model
-
-fn lid() -> Result<(Part, Requirement)> {
-    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
-    (own, volume_at_most(own, 1cm3)?)
-}
-
-fn build() -> Result<Design> {
-    let (own, _) = lid()?
-    design(parts: [own])
-}
-
 //# case field-of-a-call
 //# told
 //! A model
@@ -81,3 +67,71 @@ fn kit() -> Result<Kit> {
 
 fn build() -> Result<Design> { kit()?.design }
 
+//# case one-record-placed-in-an-assembly
+//# told
+//! A model
+
+struct Side { part: Part, limit: Requirement }
+
+fn side(name: Text, up: Length, limit: Volume) -> Result<Side> {
+    let own = part(name, box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, up))?)?
+    Side(part: own, limit: volume_at_most(own, limit)?)
+}
+
+fn build() -> Result<Design> {
+    let lid = side("lid", up: 25mm, limit: 1cm3)?
+    let tray = side("tray", up: 5mm, limit: 9cm3)?
+    let whole = assembly("whole", parts: [lid.part, tray.part], place: (0mm, 0mm, 5mm))?
+    design(parts: whole.parts()?, requirements: [tray.limit])
+}
+
+//# case one-record-in-an-assembly-that-does-not-move
+//# told
+//! A model
+
+struct Side { part: Part, limit: Requirement }
+
+fn side(name: Text, up: Length, limit: Volume) -> Result<Side> {
+    let own = part(name, box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, up))?)?
+    Side(part: own, limit: volume_at_most(own, limit)?)
+}
+
+fn build() -> Result<Design> {
+    let lid = side("lid", up: 25mm, limit: 1cm3)?
+    let tray = side("tray", up: 5mm, limit: 9cm3)?
+    let whole = assembly("whole", parts: [lid.part, tray.part])?
+    design(parts: whole.parts()?, requirements: [tray.limit])
+}
+
+//# case on-a-plate
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?, plate: 1, spot: (100mm, 100mm))?
+    dbg([volume_at_most(own, 1cm3)?])
+    design(parts: [own])
+}
+
+//# case some-requirement-with-dots
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    dbg(match [volume_at_most(own, 1cm3)?].first() { Some(..) => 1, None => 0 })
+    design(parts: [own])
+}
+
+//# case the-same-without-the-label
+//# told
+//! A model
+
+struct Side { part: Part, limit: Option<Requirement> }
+
+fn build() -> Result<Design> {
+    let lid = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let tray = part("tray", box(width: 20mm, depth: 20mm, height: 10mm, center: (30mm, 0mm, 5mm))?)?
+    let sides = [Side(part: lid, limit: volume_at_most(lid, 1cm3)?), Side(part: tray, limit: volume_at_most(tray, 9cm3)?)]
+    design(parts: for side in sides { side.part }, requirements: [sides[1].limit.ok_or("none")?])
+}

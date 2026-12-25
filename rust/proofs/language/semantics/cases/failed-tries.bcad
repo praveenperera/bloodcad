@@ -1,0 +1,107 @@
+//# case a-try-with-two-checks-that-was-given-up
+//# expect design
+//! A model
+
+fn attempt(wall: Length) -> Result<Part> {
+    let checks = [ensure(wall > 5mm, "too thin for a screw"), ensure(wall > 3mm, "too thin to print")]
+    for check in checks { check? }
+    part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)
+}
+
+fn build() -> Result<Design> {
+    let lid = match attempt(2mm) { Ok(good) => good, Err(_) => attempt(6mm)? }
+    design(parts: [lid])
+}
+
+//# case a-try-with-two-steps-that-was-given-up
+//# expect design
+//! A model
+
+fn attempt(size: Length) -> Result<Part> {
+    let body = box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))
+    let hole = cylinder(radius: size / 4, height: 30mm, at: (0mm, 0mm, -5mm))
+    part("lid", body?.cut(hole?)?)
+}
+
+fn build() -> Result<Design> {
+    let lid = match attempt(0mm) { Ok(good) => good, Err(_) => attempt(20mm)? }
+    design(parts: [lid])
+}
+
+//# case another-try-after-a-failed-one
+//# expect design
+//! A model
+
+fn attempt(wall: Length) -> Result<Design> {
+    let lid = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let limit = volume_at_most(lid, wall * 1cm2)?
+    let tray = part("tray", box(width: 20mm, depth: 20mm, height: 10mm, center: (30mm, 0mm, 5mm))?)?
+    ensure(wall > 50mm, "the wall is too thin")?
+    design(parts: [lid, tray], requirements: [limit])
+}
+
+fn build() -> Result<Design> {
+    match attempt(45mm) {
+        Ok(good) => good,
+        Err(_) => attempt(60mm)?,
+    }
+}
+
+//# case tries-inside-of-tries
+//# expect design
+//! A model
+
+fn wall(size: Length) -> Result<Length> {
+    let checks = [ensure(size > 9mm, "too thin"), ensure(size > 8mm, "far too thin")]
+    for check in checks { check? }
+    size
+}
+
+fn attempt(size: Length) -> Result<Part> {
+    let spare = [wall(size), wall(size + 1mm)]
+    let own = match spare[0] { Ok(own) => own, Err(_) => spare[1]? }
+    part("lid", box(width: own, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)
+}
+
+fn build() -> Result<Design> {
+    let lid = match attempt(5mm) { Ok(good) => good, Err(_) => match attempt(6mm) { Ok(good) => good, Err(_) => attempt(12mm)? } }
+    design(parts: [lid])
+}
+
+//# case thousands-of-tries-with-limits
+//# expect design
+//! Each try but the last makes a requirement and two failures, and the list of them is thinned on the way
+
+struct Lid { part: Part, limit: Requirement }
+
+fn attempt(own: Part, i: Int) -> Result<Lid> {
+    let limit = volume_at_most(own, 9cm3 + i * 1mm3)?
+    let checks = [ensure(i == 3000, "not this one"), ensure(i >= 3000, "not yet")]
+    for check in checks { check? }
+    Lid(part: own, limit: limit)
+}
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let none: Option<Lid> = None
+    let found = for i in 1..=3000 with found = none {
+        match attempt(own, i) { Ok(good) => Some(good), Err(_) => found }
+    }
+    let lid = found.ok_or("none fits")?
+    design(parts: [lid.part], requirements: [lid.limit])
+}
+
+//# case a-check-of-the-caller-that-a-try-asks
+//# expect design
+//! The caller made the check, and the call that ends by it hands it back
+
+fn lid(size: Length, fits: Result<()>) -> Result<Part> {
+    fits?
+    part("lid", box(width: size, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)
+}
+
+fn build() -> Result<Design> {
+    let fits = ensure(2mm > 3mm, "too thin")
+    let own = match lid(2mm, fits) { Ok(own) => own, Err(_) => lid(20mm, ensure(20mm > 3mm, "too thin"))? }
+    design(parts: [own])
+}

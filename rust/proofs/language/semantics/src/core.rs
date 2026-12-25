@@ -52,11 +52,24 @@ pub fn prove() -> Result<usize> {
     Ok(0)
 }
 
-/// Lets Lean write programs with what the core makes of them
-pub fn programs(seeds: Seeds, steps: Option<u64>) -> Result<String> {
+/// A model in Lean that writes programs with what it makes of them
+#[derive(Clone, Copy)]
+pub enum Model {
+    /// The core of the language, with the steps that each program has. Without them it is a random number
+    Core { steps: Option<u64> },
+    /// The marks of failures that nobody answered
+    Marks,
+}
+
+/// Lets Lean write programs
+pub fn programs(seeds: Seeds, model: Model) -> Result<String> {
+    let (name, steps) = match model {
+        Model::Core { steps } => ("programs", steps),
+        Model::Marks => ("marks", None),
+    };
     let mut words = vec![
         "exe".into(),
-        "programs".into(),
+        name.into(),
         seeds.from.to_string(),
         seeds.count.to_string(),
     ];
@@ -68,10 +81,10 @@ pub fn programs(seeds: Seeds, steps: Option<u64>) -> Result<String> {
     Ok(said[start..].into())
 }
 
-/// Runs fresh programs on the real checker and the real machine. Returns how many come out in another way than in the core
-pub fn agree(seeds: Seeds, steps: Option<u64>) -> Result<usize> {
+/// Runs fresh programs on the real checker and the real machine. Returns how many come out in another way than in the model
+pub fn agree(seeds: Seeds, model: Model) -> Result<usize> {
     let folder = tempfile::tempdir()?;
     let file = folder.path().join("programs.bcad");
-    fs::write(&file, programs(seeds, steps)?)?;
+    fs::write(&file, programs(seeds, model)?)?;
     cases::run_files(&[file], None, false, 1)
 }

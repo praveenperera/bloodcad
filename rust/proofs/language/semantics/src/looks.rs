@@ -123,13 +123,11 @@ fn respaced(random: &mut Random, text: &str) -> String {
     out
 }
 
-/// A line of `dbg` without the spaces of its left side, which has the text of the model as it stands there
-fn without_spaces(line: String) -> String {
+/// Keeps only the runtime value of a `dbg` line, since formatting turns `;` into line breaks
+/// and shifts where long source snippets truncate
+fn dbg_value(line: String) -> String {
     match line.rsplit_once(" = ") {
-        Some((text, value)) if line.starts_with("dbg ") => {
-            let text: String = text.split_whitespace().collect();
-            format!("{text} = {value}")
-        }
+        Some((_, value)) if line.starts_with("dbg ") => format!("dbg {value}"),
         _ => line,
     }
 }
@@ -148,7 +146,7 @@ fn meaning(text: &str) -> Vec<String> {
             let is_problem = line.starts_with("error ") || line.starts_with("warning ");
             match line.rsplit_once(' ') {
                 Some((start, _)) if is_problem => start.into(),
-                _ => without_spaces(line),
+                _ => dbg_value(line),
             }
         })
         .collect();

@@ -1,0 +1,155 @@
+//# case one-of-many-is-lost
+//# expect error unanswered_check 4:34
+//! A model
+
+fn build() -> Result<Design> {
+    let all = for i in 0..5000 { ensure(i != 2500, "it is that one") }
+    for i in 3000..5000 { all[i]? }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case answered-and-then-handed-on-again
+//# expect error unanswered_check 4:11
+//! A model
+
+fn again() -> Result<()> {
+    match ensure(1 > 2, "the wall is too thin") { Ok(own) => own, Err(why) => return Err(why) }
+}
+
+fn build() -> Result<Design> {
+    let both = [again(), ensure(2 > 1, "no")]
+    both[1]?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case a-failure-before-a-limit
+//# expect error list_too_long 6:15
+//# expect warning unanswered_failure 4:17
+//! A model
+
+fn build() -> Result<Design> {
+    let both = [ensure(1 > 2, "the wall is too thin"), ensure(2 > 1, "no")]
+    both[1]?
+    let all = for i in 0..2000000 { i }
+    design(parts: [part("lid-{all.len()}", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case answered-in-one-arm-of-several
+//# expect error unanswered_check 4:17
+//! A model
+
+fn build() -> Result<Design> {
+    let first = ensure(1 > 2, "the wall is too thin")
+    let second = ensure(1 > 2, "the floor is too thin")
+    let words = match [first, second].last() { Some(Err(_)) | None => "bad", Some(Ok(_)) => "good" }
+    design(parts: [part("lid-{words}", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case one-that-no-value-has-any-more-and-then-many
+//# expect error unanswered_check 3:43
+//! A model
+
+fn check(i: Int, of: Int) -> Result<()> { ensure(i != of, "it is that one")? }
+
+fn first() -> Result<Int> {
+    let both = [check(1, of: 1), check(1, of: 2)]
+    both[1]?
+    1
+}
+
+fn build() -> Result<Design> {
+    let start = first()?
+    let size = for i in 0..5000 with size = start { match check(i, of: i) { Ok(_) => size, Err(_) => size + 1 } }
+    ensure(size == 5001, "all fail")?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case a-check-that-only-a-lid-needs
+//# told
+//! A model
+
+/// Whether it has a lid
+input has_lid: Bool = false
+
+fn build() -> Result<Design> {
+    let fits = ensure(2mm > 3mm, "the lid is too thin")
+    if has_lid { fits? }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case one-lost-check-among-thousands-of-tries
+//# told
+//! A model
+
+fn attempt(i: Int) -> Result<Int> {
+    let checks = [ensure(i == 3000, "not this one"), ensure(i >= 3000, "not yet")]
+    for check in checks { check? }
+    i
+}
+
+fn build() -> Result<Design> {
+    let all = for i in 0..3 { ensure(i != 1, "the middle one is too thin") }
+    let found = for i in 1..=3000 with found = 0 { match attempt(i) { Ok(own) => own, Err(_) => found } }
+    ensure(found == 3000, "none fits")?
+    all[2]?
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case a-fault-that-a-failed-try-had-and-that-is-used-again
+//# told
+//! A model
+
+fn attempt(why: Fault) -> Result<Int> {
+    let first: Result<Int> = Err(why)
+    ensure(1 > 2, "it does not fit")?
+    first
+}
+
+fn build() -> Result<Design> {
+    let why = fault("the lid is too thin")
+    let size = match attempt(why) { Ok(own) => own, Err(_) => 1 }
+    let again: Result<Int> = Err(why)
+    if size > 1 { dbg(again?) }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case a-check-of-the-caller-that-a-failed-try-leaves
+//# told
+//! A model
+
+fn attempt(fits: Result<()>, size: Int) -> Result<Int> {
+    ensure(size > 1, "it is too small")?
+    fits?
+    size
+}
+
+fn build() -> Result<Design> {
+    let fits = ensure(1 > 2, "the lid is too thin")
+    let size = match attempt(fits, 1) { Ok(own) => own, Err(_) => 3 }
+    dbg(size)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}
+
+//# case a-requirement-of-the-caller-that-a-failed-try-leaves
+//# told
+//! A model
+
+fn attempt(own: Part, limit: Requirement, size: Int) -> Result<Design> {
+    ensure(size > 1, "it is too small")?
+    design(parts: [own], requirements: [limit])
+}
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    match attempt(own, volume_at_most(own, 1cm3)?, 1) { Ok(good) => good, Err(_) => design(parts: [own])? }
+}
+
+//# case the-others-of-a-build-that-fails
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let checks = [ensure(1 > 2, "the wall is too thin"), ensure(1 > 2, "the floor is too thin")]
+    for check in checks { check? }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
+}

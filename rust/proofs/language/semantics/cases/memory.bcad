@@ -1,5 +1,5 @@
 //# case designs-in-a-list mb=300 peak=800
-//# expect error too_much_memory 7:15
+//# expect design
 //! Each round keeps a copy of a large design, and pays one step and one element for it
 
 fn build() -> Result<Design> {

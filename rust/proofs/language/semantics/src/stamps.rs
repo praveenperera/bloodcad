@@ -10,10 +10,10 @@ use color_eyre::eyre::{Context, Result, bail};
 use crate::core::home;
 
 /// Functions with a model: the file of the model, the file of the function, and how it starts
-const MODELED: [(&str, &str, &str); 29] = [
+const MODELED: &[(&str, &str, &str)] = &[
     ("Asked", "bloodcad/src/design.rs", "pub fn new("),
     ("Asked", "bloodcad/src/verify.rs", "pub fn verify("),
-    ("Asked", "bloodcad/src/verify.rs", "fn report(\n"),
+    ("Asked", "bloodcad/src/verify.rs", "fn report(&self, set"),
     ("Asked", "bloodcad/src/verify.rs", "fn not_judged("),
     ("Asked", "bloodcad/src/report.rs", "pub fn id("),
     ("Asked", "bloodcad/src/report.rs", "pub fn open("),
@@ -22,6 +22,35 @@ const MODELED: [(&str, &str, &str); 29] = [
     ("Asked", "cli/src/model.rs", "fn build("),
     ("Asked", "cli/src/model.rs", "pub fn export("),
     ("Asked", "lang/src/run.rs", "pub fn run("),
+    ("Settled", "lang/src/asks.rs", "pub fn lost("),
+    ("Settled", "lang/src/asks.rs", "fn new(all"),
+    ("Settled", "lang/src/asks.rs", "fn has(&self"),
+    ("Settled", "lang/src/asks.rs", "fn key("),
+    ("Settled", "lang/src/asks.rs", "pub fn keep_first("),
+    ("Settled", "lang/src/asks.rs", "fn about(&self"),
+    ("Settled", "lang/src/asks.rs", "fn of(part"),
+    ("Settled", "lang/src/asks.rs", "fn to_held("),
+    ("Settled", "lang/src/asks.rs", "pub fn given_up("),
+    ("Settled", "lang/src/asks.rs", "fn give_up(ty"),
+    ("Marked", "lang/src/machine/raised.rs", "pub fn into_value("),
+    ("Marked", "lang/src/machine/raised.rs", "pub fn into_stop("),
+    (
+        "Marked",
+        "lang/src/machine/raised.rs",
+        "pub fn mark_answered(",
+    ),
+    ("Marked", "lang/src/machine/raised.rs", "fn waits_since("),
+    (
+        "Marked",
+        "lang/src/machine/raised.rs",
+        "fn add(&mut self, own: &Raised)",
+    ),
+    ("Marked", "lang/src/machine/raised.rs", "pub fn keep_first("),
+    ("Marked", "lang/src/machine.rs", "pub fn marks("),
+    ("Marked", "lang/src/machine.rs", "pub fn forget("),
+    ("Marked", "lang/src/machine/raised.rs", "pub fn unanswered("),
+    ("Marked", "lang/src/machine/raised.rs", "fn told(&self"),
+    ("Core", "lang/src/check/expr.rs", "fn question_mark("),
     ("Core", "lang/src/run.rs", "fn build("),
     ("Core", "lang/src/run.rs", "fn steps("),
     ("Core", "lang/src/machine.rs", "pub fn step("),
@@ -47,7 +76,7 @@ const MODELED: [(&str, &str, &str); 29] = [
     ("Core", "lang/src/check/expr.rs", "pub(super) fn collect<"),
     ("Core", "lang/src/check.rs", "fn close_block_from("),
     ("Core", "lang/src/check.rs", "fn unread_fields("),
-    ("Core", "lang/src/types.rs", "pub fn can_hold_failure("),
+    ("Core", "lang/src/types.rs", "pub fn holds("),
 ];
 
 /// The text of a function up to the brace that ends it, which the formatter puts below its start

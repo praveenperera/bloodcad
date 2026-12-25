@@ -1,0 +1,14 @@
+//# case names-with-an-underscore-for-shared-lists ms=3000
+//# told
+//! A model
+
+fn build() -> Result<Design> {
+    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
+    let a = for _ in 0..60 { volume_at_most(own, 9cm3)? }
+    let b = for _ in 0..60 { a }
+    let c = for _ in 0..60 { b }
+    let d = for _ in 0..60 { c }
+    let e = for _ in 0..60 { d }
+    let _f = for _ in 0..60 { e }
+    design(parts: [own])
+}

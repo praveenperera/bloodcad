@@ -9,12 +9,14 @@
 //! ```
 //!
 //! The lines behind `expect` are the ones of [`told`]. Lines of `dbg` are part of them. A case from the core of the language has lines
-//! behind `says` instead, which leave out places and warnings. `//# told` alone asks for a warning or an error, whichever
+//! behind `says` instead, which leave out places and warnings, and one about
+//! marks has the lines of [`marked`] behind `marks`. `//# told` alone asks for a warning or an error, whichever, and `//# told CODE` for one with this code
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bloodcad::{Budget, Design, Exceptions, Printer, Report};
+use bloodcad_lang::diagnostic::Diagnostic;
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{FileName, Job, Limits, Outcome, run};
 use color_eyre::eyre::{Context, Result, bail};
@@ -28,12 +30,17 @@ pub struct Case {
     expected: Vec<String>,
     /// The same without places, warnings and the text before a value, for programs that nobody wrote by hand
     said: Vec<String>,
+    /// The failures that the end of the run has to tell, and what ended it, for the programs about marks
+    marks: Vec<String>,
     /// The most megabytes that the program may have taken after it, however short
     peak: Option<u64>,
     /// Whether it is enough that anything at all is said, as nobody knows yet in which words
-    is_told: bool,
+    /// The code of a problem that has to be there, which is empty if any will do
+    told: Option<String>,
     /// Answers that the report has to have, each of them once
     answers: Vec<Wanted>,
+    /// True for a standalone model file without `//# case` headers, where `dbg` output is allowed
+    plain_model: bool,
     /// The text of the model
     pub text: String,
 }
@@ -60,9 +67,11 @@ pub fn read(path: &Path) -> Result<Vec<Case>> {
                 limits: Limits::default(),
                 expected: vec!["design".into()],
                 said: Vec::new(),
-                is_told: false,
+                marks: Vec::new(),
+                told: None,
                 peak: None,
                 answers: Vec::new(),
+                plain_model: true,
                 text: format!("{line}\n"),
             });
             continue;
@@ -71,10 +80,12 @@ pub fn read(path: &Path) -> Result<Vec<Case>> {
             case.expected.push(own.into());
         } else if let Some(own) = line.strip_prefix("//# says ") {
             case.said.push(own.into());
+        } else if let Some(own) = line.strip_prefix("//# marks ") {
+            case.marks.push(own.into());
         } else if let Some(own) = line.strip_prefix("//# answer ") {
             case.answers.push(Wanted::read(own)?);
-        } else if line == "//# told" {
-            case.is_told = true;
+        } else if let Some(code) = line.strip_prefix("//# told") {
+            case.told = Some(code.trim().to_string());
         } else {
             case.text.push_str(line);
             case.text.push('\n');
@@ -107,9 +118,11 @@ fn headed(head: &str) -> Result<Case> {
         limits,
         expected: Vec::new(),
         said: Vec::new(),
-        is_told: false,
+        marks: Vec::new(),
+        told: None,
         peak,
         answers: Vec::new(),
+        plain_model: false,
         text: String::new(),
     })
 }
@@ -248,6 +261,56 @@ fn said(source: &Source, outcome: &Outcome) -> Vec<String> {
     lines
 }
 
+/// The failures that the end of a run tells, by their own names, and the one that ended it
+fn marked(outcome: &Outcome) -> Vec<String> {
+    let mut left = Vec::new();
+    let mut end = Vec::new();
+    for problem in &outcome.checked.problems {
+        let code = problem.code_text();
+        if problem.is_error() {
+            // the reason of a fault is its name, and that of a limit is none
+            let name = if code == "refused" {
+                format!(" {}", problem.message)
+            } else {
+                String::new()
+            };
+            end.push(format!("error {code}{name}"));
+        } else if code == "unanswered_failure" {
+            left.push(told_place(&problem.message).unwrap_or_else(|| problem.message.clone()));
+        }
+    }
+    left.sort_by_key(|line| {
+        line.split(' ')
+            .nth(1)
+            .and_then(|name| name.get(1..)?.parse::<u64>().ok())
+    });
+    left.append(&mut end);
+    if outcome.design.is_some() {
+        left.push("design".into());
+    }
+    left
+}
+
+/// `left NAME COUNT`, and ` printed` if `dbg` has shown the first one, of a warning
+fn told_place(message: &str) -> Option<String> {
+    let rest = message.strip_prefix("this step failed, and ")?;
+    let (answer, rest) = rest.split_once(": ")?;
+    let (name, more) = rest
+        .split_once(". The same place failed ")
+        .unwrap_or((rest, ""));
+    let count = match more {
+        "" => 1,
+        "once more" => 2,
+        more => 1 + more.strip_suffix(" more times")?.parse::<u64>().ok()?,
+    };
+    let printed = match answer {
+        "nothing answered it" => "",
+        "it was printed, but never answered" => " printed",
+        _ => return None,
+    };
+    Some(format!("left {name} {count}{printed}"))
+}
+
 /// Everything that a run says, with its hints, and what the checks say about the design
 fn everything(source: &Source, case: &Case) -> String {
     let outcome = outcome(source, &case.sizes, case.limits);
@@ -309,14 +372,18 @@ pub fn run_files(paths: &[PathBuf], only: Option<&str>, show: bool, times: usize
         let source = Source::new(case.name.clone(), case.text.clone());
         let result = outcome(&source, &case.sizes, case.limits);
         let found = told(&source, &result);
-        if !case.said.is_empty() {
-            let found = said(&source, &result);
-            if found != case.said {
+        if !case.said.is_empty() || !case.marks.is_empty() {
+            let (wanted, found) = if case.marks.is_empty() {
+                (&case.said, said(&source, &result))
+            } else {
+                (&case.marks, marked(&result))
+            };
+            if found != *wanted {
                 bad += 1;
                 println!(
                     "{}: the core says\n  {}\nand the machine\n  {}\n{}",
                     case.name,
-                    case.said.join("\n  "),
+                    wanted.join("\n  "),
                     found.join("\n  "),
                     case.text
                 );
@@ -326,11 +393,13 @@ pub fn run_files(paths: &[PathBuf], only: Option<&str>, show: bool, times: usize
             }
             continue;
         }
-        if case.is_told && !show {
-            if result.checked.problems.is_empty() {
+        if let Some(code) = case.told.as_ref().filter(|_| !show) {
+            let missing = if code.is_empty() { "nothing" } else { "no " }.to_string() + code;
+            let is_said = |own: &Diagnostic| code.is_empty() || own.code_text() == *code;
+            if !result.checked.problems.iter().any(is_said) {
                 bad += 1;
                 println!(
-                    "{}: nothing is said, and this came of it\n  {}",
+                    "{}: {missing} is said, and this came of it\n  {}",
                     case.name,
                     found.join("\n  ")
                 );
@@ -343,14 +412,30 @@ pub fn run_files(paths: &[PathBuf], only: Option<&str>, show: bool, times: usize
             for line in &found {
                 println!("//# expect {line}");
             }
-        } else if found != case.expected {
-            bad += 1;
-            println!(
-                "{}: expected\n  {}\nfound\n  {}",
-                case.name,
-                case.expected.join("\n  "),
-                found.join("\n  ")
-            );
+            if let Some(design) = &result.design {
+                let judged = design.clone().verify(&Exceptions::none());
+                let word = if judged.is_ok() {
+                    "verified"
+                } else {
+                    "refused"
+                };
+                println!("and its checks: {word}");
+            }
+        } else {
+            let checked: Vec<&String> = found
+                .iter()
+                .filter(|line| !case.plain_model || !line.starts_with("dbg "))
+                .collect();
+            let expected: Vec<&String> = case.expected.iter().collect();
+            if checked != expected {
+                bad += 1;
+                println!(
+                    "{}: expected\n  {}\nfound\n  {}",
+                    case.name,
+                    case.expected.join("\n  "),
+                    found.join("\n  ")
+                );
+            }
         }
         if !show {
             let missing = unanswered(case, result.design.clone());

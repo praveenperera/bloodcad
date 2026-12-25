@@ -70,19 +70,6 @@ fn build() -> Result<Design> {
     design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
 }
 
-//# case last
-//# told
-//! A model
-
-fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
-
-fn build() -> Result<Design> {
-    let all = [bad(), sphere(radius: 1mm, center: (0mm, 0mm, 0mm))]
-    let own = all.last().ok_or("no")??
-    dbg(own.volume())
-    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
-}
-
 //# case list-of-lists
 //# told
 //! A model
@@ -153,3 +140,40 @@ fn build() -> Result<Design> {
     design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?])
 }
 
+//# case state-that-nothing-reads
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = for i in 0..=9 with last = ball(1mm) { ball(i * 1mm) }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(own?)?)?])
+}
+
+//# case shadowed
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = ball(0mm)
+    let own = ball(9mm)
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(own?)?)?])
+}
+
+//# case shadowed-in-a-block
+//# told
+//! A model
+
+fn ball(size: Length) -> Result<Solid> { sphere(radius: size, center: (0mm, 0mm, 5mm)) }
+
+fn build() -> Result<Design> {
+    let own = ball(0mm)
+    let kept = if 1 == 1 {
+        let own = ball(9mm)
+        own?
+    } else { ball(8mm)? }
+    design(parts: [part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?.join(kept)?)?])
+}

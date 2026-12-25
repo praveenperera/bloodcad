@@ -23,7 +23,7 @@ fn build() -> Result<Design> {
 }
 
 //# case loop-variable
-//# expect error unread_failure 7:17
+//# expect error must_be_used 7:17
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -36,7 +36,7 @@ fn build() -> Result<Design> {
 }
 
 //# case field-of-a-case
-//# expect error unread_failure 5:12
+//# expect error must_be_used 9:16
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }
@@ -50,7 +50,7 @@ fn build() -> Result<Design> {
 }
 
 //# case named-arm
-//# expect error unread_failure 5:47
+//# expect error must_be_used 5:47
 //! A model
 
 fn build() -> Result<Design> {
@@ -73,7 +73,7 @@ fn build() -> Result<Design> {
 }
 
 //# case same-name-again
-//# expect error unread_failure 6:9
+//# expect error must_be_used 6:9
 //! A model
 
 fn bad() -> Result<Solid> { sphere(radius: 0mm, center: (0mm, 0mm, 0mm)) }

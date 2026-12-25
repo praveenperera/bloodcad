@@ -29,18 +29,21 @@ enums, options and results a third. The proofs about the core are about that.
 | --- | --- | --- |
 | An accepted program gives a value of the type that it says, ends with a failure of its own, or meets a limit. It never looks for a value where none is | `sound`, `linked` and `never_stuck` of `Semantics/Core.lean`: `infer` stands for the checker, `eval` for `Code`, `call_with`, `Rounds::each`, `hand_on` and `collect` | the core: whole numbers, `Bool`, `List`, `Option`, `Result`, blocks, `if`, `match` on both of its cases, three kinds of loops, `?`, `Ok`, `dbg`, `.first()`, `.len()`, and calls of earlier functions with two parameters. Any size, any number of steps |
 | A limit that is met is what comes of the whole run, whatever the model does with failures | `limit_ends` | the same core, with the limit for steps and the largest whole number |
-| In code without calls that gives a value, every failure that was made is inside of that value, or `dbg` said it, or a `match` took it by naming `Err`. This needs a stricter rule than the one of the checker, and list 3 has what gets lost without it: every way through the code reads a value that can hold a failure, and a list with failures is not counted or asked for one of its places | `nothing_lost` in `Semantics/Lost.lean`, with the stricter rule as `careful` | the core without calls. A function that ends with one failure drops the others that it has. The file has an example for each way to lose one |
+| In code without calls that gives a value, every failure that was made is inside of that value, or `dbg` said it, or a `match` took it by naming `Err`. This needs a stricter rule than the one of the checker, and list 3 has what gets lost without it: every way through the code reads a value that can hold a failure, and a list with failures is not asked for one of its places | `nothing_lost` in `Semantics/Lost.lean`, with the stricter rule as `careful` | the core without calls. A function that ends with one failure drops the others that it has. The file has an example for each way to lose one |
 | Each requirement and each fit of a design has an answer about its own part, one for each and in their order | `each_need_is_answered`, `as_many_answers_as_needs` in `Semantics/Asked.lean`, of `Design::new` and `Design::report` | what the checks answer comes from outside. No part is split |
 | Files are written only if every requirement and every fit holds or the caller named its answer, if the checks came to their end, and if every exception is the name of an answer | `written_means_answered`, of `Report::open`, `Design::verify`, `Session::build` and `main_build` | the same. A budget that ends is found by the run around the checks |
-| If a run ends only when every requirement and fit that it made about parts of the design is in the design or was given up by name, then nothing that it made is lost on the way to the files | `made_means_answered` in `Semantics/Settled.lean` | the rule itself. **The code does not have it yet**, see list 3 |
+| When files are written, then for each requirement and fit that the run made about parts whose names the design has, one of the same call holds or is excepted, or the model gave it up. It is the very same one if the part still has the solid that it was made with | `made_means_answered` in `Semantics/Settled.lean`, of `Asks::lost` | the same call is one of the same function about parts of the same names. So a limit for an earlier shape may have had another number, and one about a part that the design has under no name may stay behind |
+| Only a name such as `_limit` gives a requirement up, and a bare `_` does not. None gets lost unless the text has such a name for it | `left_means_named`, `made_means_answered_or_named` in `Semantics/Settled.lean` | the same. The file has the counterexample of the older rule, two lids of which one breaks its limit |
 | No place for a value is given out twice, each takes values, and reads as what was written there last | `each_once`, `fresh`, `own_value` in `Semantics/Places.lean`, of `Places::next`, `Places::empty`, `Place::read` and `Place::write` | none |
 | All that several bodies or places say about one question can go into one answer, which holds only if all of them do. That gives each answer a name of its own, and files are written in just the same cases | `gathered_unique`, `gathered_judges_the_same` in `Semantics/Asked.lean` | a rule that the code does not have yet. What the texts of the answers say is not a part of it |
-| With a mark on each failure, every one that a run makes ends the run, or a `match` or a name with `_` took it, or the end of the run tells of it, also when a limit ends it | `none_without_a_word` in `Semantics/Marked.lean` | a rule that the code does not have yet. The marks of `?` have to be taken back where a call gives the failure as a value. The file has the two programs that lose one otherwise |
+| Every failure that a run makes ends the run, or a `match` or a name with `_` took it, or the end of the run tells of it, or a call that had it inside ended by another failure and forgot it. Also when a limit ends the run | `none_without_a_word` in `Semantics/Marked.lean`, of `machine/raised.rs` and the end of a run | a small language without types, with failures as values. |
+| No value that a program can still get to holds a failure that was forgotten, so none is hidden by that | `reached_is_good` in `Semantics/Marked.lean` | the same. The file has a program for each part of the rule that shows what goes wrong without it |
 | In a report where no two answers share a name, each exception is about exactly one answer, one more exception opens one more answer at most, and files need as many exceptions as there are answers that do not hold | `one_exception_one_answer`, `opens_one`, `written_means_each_is_named` in `Semantics/Asked.lean`, of `Report::open` and the command | the names of a report are unique, which the checks do not keep to yet: list 3 |
 
 ### How this goes together with the other proofs
 
-1. A model makes a requirement. That one reaches `design(..)` is **not** promised, see list 3
+1. `Settled.lean`: a requirement about a part of the design reaches `design(..)`, or the run ends, or the model gave it up by a name
+   beginning with `_` (not a bare `_`)
 2. `Asked.lean`: each one that reaches it has an answer, and files are written only if all answers hold or are excepted
 3. [proofs/code](../../code/README.md): an answer about a volume, a mass or a size holds only if all that the measured value may be is
    within the limit, and is not clear when a number is missing (`judge`, `judge_sides`)
@@ -58,17 +61,19 @@ thin later. That is meant so, and the report still shows it as failed.
 
 ## 3. Faults in the product
 
-None of them is repaired yet. Each has a small replay, which is an ignored test in [tests/cases.rs](tests/cases.rs) until it is.
+These are open. Each has a small replay, which is an ignored test in [tests/cases.rs](tests/cases.rs) until it is repaired.
+Those that are repaired have their replays as tests: requirements that nothing hands on (`cases/lost-requirements.bcad`), requirements on
+earlier shapes of a part (`cases/earlier-shapes.bcad`), bare `_` passing over requirements or failures (`cases/given-up.bcad`), failed
+tries leaving behind requirements or checks (`cases/failed-tries.bcad`), quadratic search over many requirements (`cases/many-limits.bcad`),
+failures that are only counted (`cases/lost-failures.bcad`), failures that no step of the run looks at (`cases/unmarked.bcad`), errors in
+another order on each run (`cases/one-order.bcad`), a variable that takes the place of another argument and `clamp` with its ends the other
+way round (`cases/arguments.bcad`), copies of large designs in a list that took 1.9 GB with a limit of 300 MB (`cases/memory.bcad`), and
+input range ends that rounded onto the neighbor when read back (`cases/range-ends.bcad`).
 
 | What happens | Replay |
 | --- | --- |
-| A requirement that is made and never given to `design(..)` is dropped without a word, and files are written | `cases/lost-requirements.bcad` |
-| A failure in a list that is only counted, in a list of which one place is read, under a name with `_`, or in a value that is read only on a way that does not run, is dropped without a word | `cases/lost-failures.bcad` |
 | A time that ends during the checks makes them panic, in `print/mesh.rs` and `checks/layout.rs`. No files are written, and the caller sees a panic instead of the limit | `cases/ended.bcad`, and `cases/ends.bcad` for small models of every kind |
 | Two limits of one kind for one part are both taken, and share the name of their answer. So do answers about several bodies of a part. One `--except` opens all of them | `cases/shared-names.bcad` |
-| The end of a range is read back from its printed text, which for some masses gives the neighbor. The range then refuses its own end | `cases/range-ends.bcad` |
-| A loop that keeps copies of a large design takes 1.9 GB with a limit of 300 MB before anything looks at the memory | `cases/memory.bcad` |
-| Which of several errors comes first is not the same on each run | `cases/one-order.bcad` |
 | `check` accepts a piece of a split part that has the name of another part, and `export` refuses it | `cases/piece-names.bcad` |
 
 ## 4. What stays open
@@ -80,8 +85,10 @@ None of them is repaired yet. Each has a small replay, which is an ignored test 
   is taken apart. The core has no such places. Random programs meet them, and no proof does
 - **Arguments of the SDK.** Two arguments of one type that are swapped in a binding are nothing that types can see. The bindings
   were read, and there is no test for each
-- **The cost of one step.** A step pays before it works, but a copy of a large value costs no more than a small one, see list 3. A file for an input
-  is read before the budget starts
+- **The cost of one step.** A step pays before it works, however long it takes. A file for an input is read before the budget starts
+- **A check behind a value.** `ensure(..)?` in a function that gives a value makes a failure of a step. If nobody asks for what the function
+  gave, that is a warning, and a design comes out. `ensure(..)` whose own result nobody asks for is an error
+- **Counting.** `limits.len()` is refused also where the list goes on to `design`, as the checker does not follow a list
 - **Export has no budget.** The command writes files after the run, without a limit for time
 - **Which limit comes first** depends on the machine when it is time or memory
 - **Checking has no time limit**, only limits for the size of texts, types and calls
@@ -95,14 +102,16 @@ These are evidence and no proofs. `cargo test` runs all of them but the last two
 | --- | --- |
 | `programs_do_what_the_core_says` | 260 random programs that Lean wrote, with the value, the failure or the limit that the core gives. `agree` writes new ones for another seed |
 | `a_failure_that_nobody_reads_is_refused`, `what_can_get_lost_is_what_the_proof_leaves_out` | the rule of the checker for unread failures with small programs on both sides of it |
+| `the_end_tells_what_the_model_of_the_marks_says` | 363 random programs that Lean wrote about failures in lists, calls, loops and `Fault` values, with the places that the end of a run has to tell. `agree --marks` writes new ones |
+| `a_model_that_loses_nothing_is_accepted` | ordinary models that hand everything on in some long way, which no rule may refuse |
 | `requirements_reach_the_report_and_the_files` | 60 random designs: each requirement and fit has its answer, and files are there only if all hold or are named |
 | `values_at_the_ends_of_a_range_are_in_it` | 60 random inputs of each type at, inside and outside of both ends, in several units |
 | `the_usual_look_keeps_meaning_and_comments` | the models of this repository, laid out at random: the same words, comments and result, and a second time changes nothing |
 | `each_run_says_the_same_with_any_number_of_threads` | the models of this repository five times, with 1 to 8 threads |
-| `stamps.txt` | the text of the functions that have a model, with that from the last look at it |
+| `stamps.txt` | the text of the 50 functions that have a model, with that from the last look at it |
 | `crates/lang/tests/language/broken.rs` | broken and random texts, which must never make the checker panic |
 | `stops FILES --count N` | the same model with its time ending at N places, in the build and in the checks |
-| `faults` | mistakes that were put into a copy of the proofs and of the code. Each has to be found for the reason beside it in [the list](src/faults/list.rs) |
+| `faults` | 19 mistakes put into a copy of the proofs and 18 into a copy of the code. Each has to be found for the reason beside it in [the list](src/faults/list.rs) |
 
 ## Running them
 
@@ -111,7 +120,7 @@ From `rust/proofs/language/semantics`:
 ```text
 cargo test
 cargo run -- prove
-cargo run -- agree --seed 1 --count 400
+cargo run -- agree --from 1 --count 400
 cargo run -- faults proofs
 cargo run -- faults build
 cargo run -- faults code

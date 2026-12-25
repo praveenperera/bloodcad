@@ -20,6 +20,8 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 use color_eyre::eyre::Result;
 
+use crate::core::Model;
+
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -108,6 +110,9 @@ enum What {
         /// The steps that each program has, or else a random number that many do not get by with
         #[arg(long)]
         steps: Option<u64>,
+        /// Programs about the marks of failures in the place of the ones about the core
+        #[arg(long, conflicts_with = "steps")]
+        marks: bool,
         /// Only prints the programs
         #[arg(long)]
         print: bool,
@@ -157,16 +162,21 @@ fn main() -> Result<ExitCode> {
         What::Agree {
             seeds,
             steps,
-            print: true,
+            marks,
+            print,
         } => {
-            print!("{}", core::programs(seeds, steps)?);
-            0
+            let model = if marks {
+                Model::Marks
+            } else {
+                Model::Core { steps }
+            };
+            if print {
+                print!("{}", core::programs(seeds, model)?);
+                0
+            } else {
+                core::agree(seeds, model)?
+            }
         }
-        What::Agree {
-            seeds,
-            steps,
-            print: false,
-        } => core::agree(seeds, steps)?,
         What::Stamps { write } => stamps::run(write)?,
         What::Faults { place } => match place {
             Place::Proofs => faults::proofs()?,
