@@ -4,8 +4,20 @@ What the [language](language.md) may get after the first release. Nothing here w
 
 ## Next
 
+- **Non-printed reference parts.** First-class purchased or existing hardware (motors, bearings, springs, fasteners, rails) declared separately
+  from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
+  staying excluded from printability checks, plate layout, printable files and the printed overview limit
+- **Motion and assembly playback in `.fcad` and `viewer.html`.** Expose the engine's `Motion` and `PartPlay` checks directly in `.fcad`,
+  covering continuous travel ranges and ordered piece-by-piece `assembly_order` insertion checks, and emit declarative play/scrub and
+  step-explode tracks in `viewer.html`
+- **Nozzle, filament and process profiles in `printer.json`.** Extend printer profiles with nozzle diameter (minimum wall), max overhang angle,
+  max bridge length and material clearance bias (PLA, PETG, ABS, ASA) so one `.fcad` re-checks across printers and materials without editing the
+  model
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
+- **Mechanical checks and standard hardware helpers.** Tool-access clearance checks for screws and hex keys, thread flank-clearance and
+  engagement helpers, bore and feature size summaries (`check --features`), a small library of verified standard hardware (motors, bearings,
+  springs) and optional throated worm wheels
 - **Rules between inputs.** Today each input has a range of its own, and `ensure` refuses sizes that do not go together once the model runs. A rule
   such as `require diameter > 2 * wall` beside the inputs would be known before anything is built, so that a caller sees which sizes are allowed
 - **Types with a condition.** A `Length` that is always above zero, or a wall that is never thinner than 0.8 mm, checked once where the value
@@ -28,6 +40,8 @@ What the [language](language.md) may get after the first release. Nothing here w
 - **Automated design optimization.** Exploring bounded model parameters and print orientation to minimize weight, print time or cost while
   every explicit geometry, fit and printability requirement holds. Finalists are built and checked with slicer results, uncertain or
   unsupported strength constraints stay visible and never count as passes, and the search says when its limit ended it
+- **Language ergonomics.** Convenience helpers such as `Drawing.with_holes`, nominal press-fit exemptions for touching reference hardware and
+  rough filament mass estimates alongside solid volume
 - **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both
   and have the name of only one, up to some millimeters away from it. The shape is right. The old border would have to be drawn into
   the face when it is filled again
@@ -37,3 +51,16 @@ What the [language](language.md) may get after the first release. Nothing here w
 How to show in a function what it may touch. Four kinds seem enough: pure functions that only compute, reads of files and of the printer
 that are recorded with the design, checks, and the export. Models are pure apart from their named files and the printer today, so this
 is worth its price only if models are to call checks or tools by themselves.
+
+## What we will not add
+
+- **Hard caps on part count, mass or complexity scores.** Real assemblies vary widely; FerusCAD surfaces part counts, sizes, volumes and diffs
+  since the last export so the designer can judge against the budget without forcing unrelated parts into unprintable blobs
+- **Mandatory planning wizards or approval gates.** Simple parts stay one-shot; extra layout steps apply only to moving or open-ended
+  mechanisms through guidance, never by blocking the CLI
+- **Built-in AI reviewers or arbitrary JavaScript plugins in `viewer.html`.** The viewer stays declarative and driven by model data (axes,
+  ghost/x-ray, sections and motion tracks), not embedded user scripts
+- **Weaker overlap, clearance or export-order checks.** Real clash refusals catch real physical interference; false noise from non-printed
+  hardware is solved by first-class reference parts, not by loosening geometric checks
+- **Uncalibrated strength promises.** Strength checks stay honest about what the evidence covers and report `NotClear` rather than handing out
+  synthetic passes
