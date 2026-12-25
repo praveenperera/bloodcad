@@ -169,6 +169,8 @@ fn an_outline_along_a_bent_path_has_a_skin_that_becomes_a_wall() {
     let fault = FreeSurface::sweep_between(&stops, &up, &plain).unwrap_err();
     assert_eq!(fault.code, FaultCode::Bulges);
     assert!(fault.place.is_some() && fault.measured.is_some());
+    assert!(fault.hints.iter().any(|h| h.contains("bulge")));
+    assert!(fault.hints.iter().all(|h| !h.contains("direction")));
     let allowed = SurfaceSweep {
         bulge: mm(2.0),
         ..plain

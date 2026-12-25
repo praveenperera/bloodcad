@@ -380,7 +380,13 @@ fn of_skin(step: &str, e: SurfaceSweepError, path: &Wire, how: &SurfaceSweep) ->
         SurfaceSweepError::Sweep(e) => Fault::of_sweep(step, e, Some(&path.0)),
         SurfaceSweepError::Surface(e) => match e.kind {
             FreeformErrorKind::Bulges { by } => {
-                of_free(step, e).measured(Length::mm(by), how.bulge)
+                let fault = Fault::new(FaultCode::Bulges, step, e.kind.to_string())
+                    .measured(Length::mm(by), how.bulge)
+                    .hint("add an outline there, or allow more with `bulge`");
+                match e.place {
+                    Some(p) => fault.at(FaultPlace::Space(p.into())),
+                    None => fault,
+                }
             }
             _ => of_free(step, e),
         },

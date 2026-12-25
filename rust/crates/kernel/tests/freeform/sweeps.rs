@@ -6,7 +6,7 @@ use bloodcad_kernel::{
     Direction, FreeSurface, FreeformErrorKind, Hand, Loop, ORIGIN, Profile, SizeStop, Solid,
     SurfaceSweepError, SurfaceSweepOptions, SweepChange, SweepError, SweepFrame, SweepGuides,
     SweepSize, SweepStop, SweepTwist, Tolerance, TurnOptions, WallSide, Wire, sweep, sweep_between,
-    trig::sin_cos_degrees, v3,
+    trig::sin_cos_degrees, v2, v3,
 };
 
 use super::{assert_near, assert_sound};
@@ -321,6 +321,108 @@ fn sizes_and_bulges_that_are_no_lengths_are_refused() {
         assert_eq!(
             refused(&circle(3.0), &path, &options),
             SurfaceSweepError::Surface(FreeformErrorKind::BadSize.into())
+        );
+    }
+}
+
+#[test]
+fn near_end_jumps_short_end_curves_and_tiny_corners_are_handled_honestly() {
+    let path = Wire::line(ORIGIN, v3(0.0, 0.0, 100.0)).unwrap();
+    // a jump right before the end is refused instead of silently dropping share = 1.0
+    for stops in [
+        vec![
+            SizeStop {
+                at: 0.0,
+                x: 1.0,
+                y: 1.0,
+            },
+            SizeStop {
+                at: 0.99999995,
+                x: 1.0,
+                y: 1.0,
+            },
+            SizeStop {
+                at: 1.0,
+                x: 2.0,
+                y: 2.0,
+            },
+        ],
+        vec![
+            SizeStop {
+                at: 0.0,
+                x: 1.0,
+                y: 1.0,
+            },
+            SizeStop {
+                at: 0.99999990,
+                x: 1.0,
+                y: 1.0,
+            },
+            SizeStop {
+                at: 0.99999995,
+                x: 2.0,
+                y: 2.0,
+            },
+            SizeStop {
+                at: 1.0,
+                x: 1.0,
+                y: 1.0,
+            },
+        ],
+    ] {
+        for size in [SweepSize::Stops(stops.clone()), SweepSize::EvenStops(stops)] {
+            let options = SurfaceSweepOptions { size, ..plain() };
+            assert_eq!(
+                refused(&circle(5.0), &path, &options),
+                SurfaceSweepError::Sweep(SweepError::BadPath)
+            );
+        }
+    }
+
+    // a long smooth wire with a tiny valid curve at its start or end keeps its full length
+    for pts in [
+        [ORIGIN, v3(0.0, 0.0, 5e-5), v3(0.0, 0.0, 1000.0)],
+        [ORIGIN, v3(0.0, 0.0, 1000.0 - 5e-5), v3(0.0, 0.0, 1000.0)],
+    ] {
+        let long = Wire::lines(&pts).unwrap();
+        let made = skin(&circle(5.0), &long, &plain());
+        assert_near(made.spot(0.0, 0.0).unwrap().at.z, 0.0, 1e-9);
+        assert_near(made.spot(0.0, 1.0).unwrap().at.z, 1000.0, 1e-9);
+    }
+
+    // a sharp corner after a tiny valid segment on a long wire is still refused
+    let kink = Wire::lines(&[
+        ORIGIN,
+        v3(0.0, 0.0, 500.0),
+        v3(0.0, 0.0, 500.0 + 5e-5),
+        v3(500.0, 0.0, 500.0 + 5e-5),
+    ])
+    .unwrap();
+    assert_eq!(
+        refused(&circle(5.0), &kink, &plain()),
+        SurfaceSweepError::Sweep(SweepError::BadPath)
+    );
+}
+
+#[test]
+fn a_closed_sweep_of_an_off_center_outline_catches_seam_mismatch() {
+    let path = ring(200.0);
+    // poles[0] lies at the origin while the far edge sits 100 mm away
+    let bar =
+        Loop::polygon(&[v2(0.0, 0.0), v2(100.0, 0.0), v2(100.0, 10.0), v2(0.0, 10.0)]).unwrap();
+    for options in [
+        SurfaceSweepOptions {
+            twist: SweepTwist::Total(0.1),
+            ..plain()
+        },
+        SurfaceSweepOptions {
+            size: SweepSize::To(1.0015),
+            ..plain()
+        },
+    ] {
+        assert_eq!(
+            refused(&bar, &path, &options),
+            SurfaceSweepError::Sweep(SweepError::Mismatch)
         );
     }
 }

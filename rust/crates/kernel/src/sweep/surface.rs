@@ -32,6 +32,9 @@ const HOLD: f64 = 0.002;
 /// Places closer together than this are one, as a share of the path
 const SAME_PLACE: f64 = 1e-7;
 
+/// Places closer than this are the same point from rounding, as a share of the path
+const SAME_STOP: f64 = 1e-12;
+
 /// How far before and after a place a bend is measured, as a share of a curve
 const BEND_LOOK: f64 = 1e-4;
 
@@ -292,6 +295,21 @@ impl Skin<'_> {
     /// The places to begin with: every stop, and the rings of the solid of the same sweep, so that
     /// nothing hides between two of them
     fn first_marks(&self, outline: &SweepOutline) -> Result<Vec<Mark>, SurfaceSweepError> {
+        let curves = self.path.curves();
+        for w in curves.windows(2) {
+            if !is_smooth(w[0].tangent(1.0).vector(), w[1].tangent(0.0).vector()) {
+                return Err(SweepError::BadPath.into());
+            }
+        }
+        if self.path.is_closed() {
+            let last = curves.len() - 1;
+            if !is_smooth(
+                curves[last].tangent(1.0).vector(),
+                curves[0].tangent(0.0).vector(),
+            ) {
+                return Err(SweepError::BadPath.into());
+            }
+        }
         let length = self.path.length();
         let row = |share: f64| Wish {
             share,
@@ -328,18 +346,7 @@ impl Skin<'_> {
             share: s.share,
             cause: Cause::Test,
         }));
-        wishes.sort_by(|a, b| a.share.total_cmp(&b.share));
-        let mut kept: Vec<Wish> = Vec::with_capacity(wishes.len());
-        for wish in wishes {
-            match kept.last_mut() {
-                Some(last) if wish.share <= last.share + SAME_PLACE => {
-                    if wish.cause > last.cause {
-                        *last = wish;
-                    }
-                }
-                _ => kept.push(wish),
-            }
-        }
+        let kept = keep_wishes(wishes, SAME_PLACE.min(0.5 * SPECK / length));
         let mut marks = kept
             .into_iter()
             .map(|w| self.mark(w))
@@ -347,9 +354,6 @@ impl Skin<'_> {
         if self.path.is_closed() {
             let last = marks.len() - 1;
             let (before, after) = (marks[last].stop.before, marks[0].stop.after);
-            if !is_smooth(before, after) {
-                return Err(SweepError::BadPath.into());
-            }
             marks[0].stop.before = before;
             marks[last].stop.after = after;
         }
@@ -363,7 +367,8 @@ impl Skin<'_> {
         let left = share * ends[ends.len() - 1];
         if cause == Cause::Joint {
             let mut next = 1;
-            while (ends[next - 1] - left).abs() > (ends[next] - left).abs() {
+            while next + 1 < ends.len() && (ends[next - 1] - left).abs() > (ends[next] - left).abs()
+            {
                 next += 1;
             }
             let before = curves[next - 1].tangent(1.0).vector();
@@ -579,14 +584,103 @@ impl Skin<'_> {
         if self.path.is_closed() {
             let last = out.len() - 1;
             let (a, b) = (out[0], out[last]);
-            let reach = self.flat.net.poles[0].at.len().max(1.0);
-            if (a.x - b.x).len().max((a.y - b.y).len()) * reach > HOLD {
+            let reach = self.flat.net.poles[..self.flat.net.along]
+                .iter()
+                .map(|p| v3(p.at.x, p.at.y, 0.0).len())
+                .fold(1.0, f64::max);
+            if (a.origin - b.origin).len() + (a.x - b.x).len().max((a.y - b.y).len()) * reach > HOLD
+            {
                 return Err(SweepError::Mismatch);
             }
             out[last] = a;
         }
         Ok(out)
     }
+}
+
+/// Keeps sorted wishes while pinning 0 and 1, spacing rows by at least `same_place`, and keeping
+/// any closer stop as a test place so jumps and spikes are still caught
+fn keep_wishes(mut wishes: Vec<Wish>, same_place: f64) -> Vec<Wish> {
+    struct Kept {
+        wish: Wish,
+        // stops that came from a Row or Joint stay as test points even when too close to make a row
+        must_keep: bool,
+    }
+    wishes.sort_by(|a, b| {
+        a.share
+            .total_cmp(&b.share)
+            .then_with(|| a.cause.cmp(&b.cause))
+    });
+    let mut kept: Vec<Kept> = Vec::with_capacity(wishes.len());
+    let mut last_row: Option<usize> = None;
+    for wish in wishes {
+        if wish.cause == Cause::Test {
+            let near = kept
+                .last()
+                .is_some_and(|last| wish.share <= last.wish.share + same_place);
+            if !near {
+                kept.push(Kept {
+                    wish,
+                    must_keep: false,
+                });
+            }
+            continue;
+        }
+        if let Some(r) = last_row {
+            let row = kept[r].wish;
+            if wish.share <= row.share + SAME_STOP {
+                if wish.share == 1.0 {
+                    kept[r].wish = wish;
+                } else if wish.cause > row.cause {
+                    kept[r].wish.cause = wish.cause;
+                    if row.share > 0.0 {
+                        kept[r].wish.share = wish.share;
+                    }
+                }
+                continue;
+            }
+            if wish.share <= row.share + same_place {
+                if wish.share == 1.0 {
+                    // never drop the end of the path; test the stop just before it instead
+                    kept[r].wish.cause = Cause::Test;
+                    kept.push(Kept {
+                        wish,
+                        must_keep: true,
+                    });
+                    last_row = Some(kept.len() - 1);
+                } else if kept
+                    .last()
+                    .is_none_or(|last| wish.share > last.wish.share + SAME_STOP)
+                {
+                    kept.push(Kept {
+                        wish: Wish {
+                            share: wish.share,
+                            cause: Cause::Test,
+                        },
+                        must_keep: true,
+                    });
+                }
+                continue;
+            }
+        }
+        let replace = kept
+            .last()
+            .is_some_and(|last| !last.must_keep && wish.share <= last.wish.share + same_place);
+        if replace {
+            let last = kept.last_mut().unwrap();
+            *last = Kept {
+                wish,
+                must_keep: true,
+            };
+        } else {
+            kept.push(Kept {
+                wish,
+                must_keep: true,
+            });
+        }
+        last_row = Some(kept.len() - 1);
+    }
+    kept.into_iter().map(|k| k.wish).collect()
 }
 
 /// The share of a curve at which so much of its length is behind

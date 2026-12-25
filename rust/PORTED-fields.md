@@ -102,6 +102,9 @@ before: 3,000 parts with 118,891 places, 0 wrong. It takes a refusal as right on
   afterwards, which the caller never sees
 - **Two equal round stops in a smooth sweep are not refused as too fine.** Rounding when turning one circle onto the other left a
   tiny gap that divided the bend of the other stops into millions of twist steps; Blood has this fault too
+- **Skin sweeps keep both path ends, check every curve joint, and measure seam mismatch across the whole outline.** Blood merges stops
+  within `1e-7` of the path length (which can drop `1.0`, clip a tiny end curve on a long wire, or skip a corner) and checks closed-seam
+  mismatch only at the first pole
 - More refusals carry a place, such as a guide that misses an outline
 
 ## Trimmed bodies

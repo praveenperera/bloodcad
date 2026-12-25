@@ -127,6 +127,11 @@ impl SweepPlan {
     /// number for all of its sides
     pub(super) fn growth(&self, share: f64) -> Option<f64> {
         self.volume?;
+        self.even_growth(share)
+    }
+
+    /// How large a single-factor size rule is at a share of the way
+    fn even_growth(&self, share: f64) -> Option<f64> {
         match self.options.size {
             SweepSize::Same => Some(1.0),
             SweepSize::To(end) => Some(1.0 + (end - 1.0) * share),
@@ -134,6 +139,39 @@ impl SweepPlan {
                 Some(1.0 + (end - 1.0) * share * share * (3.0 - 2.0 * share))
             }
             _ => None,
+        }
+    }
+
+    /// How far the outline reaches from the path at a share of the way, in mm
+    fn reach_at(&self, share: f64, base: f64) -> f64 {
+        if let Some(growth) = self.even_growth(share) {
+            return growth * base;
+        }
+        match &self.options.size {
+            SweepSize::Stops(stops) | SweepSize::EvenStops(stops) => {
+                let scale = stops
+                    .windows(2)
+                    .find(|w| share <= w[1].at)
+                    .map_or(1.0, |w| w[0].x.max(w[0].y).max(w[1].x.max(w[1].y)));
+                scale * base
+            }
+            SweepSize::WidthTo(guide) | SweepSize::ReachTo(guide) => self
+                .path
+                .at(share)
+                .ok()
+                .zip(guide.at(share).ok())
+                .map_or(base, |(at, to)| base.max((to - at).len())),
+            SweepSize::Guides(all) => {
+                let Ok(at) = self.path.at(share) else {
+                    return base;
+                };
+                [&all.right, &all.left, &all.top, &all.bottom]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|g| g.at(share).ok().map(|to| (to - at).len()))
+                    .fold(base, f64::max)
+            }
+            _ => base,
         }
     }
 
@@ -167,10 +205,7 @@ impl SweepPlan {
         };
         (0..BENDS).any(|i| {
             let share = f64::from(i) * step;
-            let growth = self.growth(share);
-            growth
-                .zip(radius(share))
-                .is_some_and(|(growth, radius)| radius < growth * reach + NO_ROOM)
+            radius(share).is_some_and(|radius| radius < self.reach_at(share, reach) + NO_ROOM)
         })
     }
 
