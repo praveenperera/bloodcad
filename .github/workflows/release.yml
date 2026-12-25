@@ -4,7 +4,13 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    # only until this file is on master, from where it can be started by hand
+    branches: ["cloud/release"]
   workflow_dispatch:
+
+env:
+  # the first part of the names of all packages
+  PACKAGE: bloodcad
 
 # each job says what it needs
 permissions: {}
@@ -64,10 +70,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends musl-tools
       # the licences of all dependencies, and the installer with the shell of this system
-      - run: cargo test --locked --package bloodcad-release
+      - run: cargo test --locked --package "$PACKAGE-release"
       # only Windows locks no folders, and the checks of a push do not run there
       - if: runner.os == 'Windows'
-        run: cargo test --locked --package bloodcad --lib print
+        run: cargo test --locked --package "$PACKAGE" --lib print
       - run: release/pack.sh ${{ matrix.target }} ${{ matrix.system }}
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
