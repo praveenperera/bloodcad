@@ -1,0 +1,125 @@
+Promotion of FerusCAD to the repository root
+============================================
+
+Base: a4f60b49 (origin/master). Product commits are on cloud/root-promotion.
+cloud/root-promotion-ready has the same ones and this file in a last commit.
+
+Result
+------
+The layout is done, and the workspace builds, lints and packs from the root.
+Nothing found was broken by the move and left broken. The requested test
+commands did not all exit with 0 on the machine used: three tests fail there
+because of that machine, see "Failures". CI has not run on these branches.
+
+Commits
+-------
+e09f9d92  Remove the frozen Blood reference
+865383c4  Promote FerusCAD to the repository root
+ed56f480  Add an index of the proof suites
+a32c4f69  Describe facts for the judge that answers them
+7ca16547  Build the command again in the language proofs
+341fedfe  Follow the start page into the new folder    (belongs to 865383c4)
+d055265e  Leave the tests of the command to its own crate
+                                                       (belongs to 7ca16547)
+
+Moved and removed
+-----------------
+- All of rust/ is at the root. rust/README.md is gone, and its table of pages
+  is in README.md. There is no docs/README.md: the command takes every page in
+  docs/ into its guide, so an index there would become a page of the guide
+- All Blood folders and files that were listed are gone, with the ten
+  rust/PORTED*.md. An eleventh, crates/check/PORTED.md, is gone too
+- .gitignore: target/ now also covers the packages in proofs/. .blood/ and
+  /build/ are gone
+
+Kept from the removed folders, since something still needs it
+-------------------------------------------------------------
+- verify/bassinet.json and verify/bassinet-printer.json are now in
+  crates/cli/tests/samples/. A test of the command reads them
+- docs/facts.md is now crates/check/FACTS.md. It is the only description of
+  the lines that feruscad-check facts takes, an error message names it, and
+  its section "What a wall is" is not on legacy-blood. Its commands and three
+  stale rows of its table are now those of the current judge
+
+Paths and code
+--------------
+- Fonts, models, workflows, release scripts, install addresses, docs, proofs
+  and comments follow the new root
+- crates/release/src/papers.rs reads LICENSE at the root of the workspace
+- crates/cli/tests: rust() is root(), and the test of start.md has the new line
+- proofs/language/semantics and proofs/models copy the whole workspace to plant
+  mistakes. They now leave out .git, which lies in that folder since the move
+- proofs/language/semantics did not compile on master either: it builds the
+  command without the crates and the build script that the command needs. It
+  has them now, and crates/cli/build.rs finds docs/ from any depth
+- proofs/README.md is new
+- The word Blood is left in a note in README.md, in crates/compare, which can
+  still run the old programs, in names of formats and in a few comments
+
+Checks
+------
+git ls-files '*.blood', '*PORTED*', 'rust/*'   empty, all three
+rg for stale paths                 no stale path. Two hits in
+                                   crates/feruscad/src/checks/layout.rs are the
+                                   word SUPPORTED, and the others are this file
+shellcheck release/*.sh            passes
+cargo fmt --check                  passes
+cargo clippy ... -D warnings       passes
+tests, engine                      3362 passed, 1 failed (1)
+tests, stress                      232 passed, 0 failed, 2 ignored
+tests, lang and cli                491 passed, 3 failed (1, 2, 3), 2 ignored
+cargo check, proofs/code/run       passes
+cargo check, proofs/models         passes
+cargo check, language/semantics    passes, after the repair above
+stamps, proofs/code                0 of 14 functions changed
+stamps, geometry/clearance         0 of 21 changed
+stamps, language/semantics         0 of 55 changed
+changed, geometry/solids           none
+changed, proofs/lean               1 changed, also on master (4)
+feruscad check                     starter and calibration hold, and so do all
+                                   78 models in examples/ and models/
+release/pack.sh and try.sh         pass for linux-x64: packed, installed, and
+                                   four models exported
+trig and units on musl             24 passed
+links between pages                207, none broken
+
+Failures
+--------
+(1) a_failed_or_interrupted_save_loses_nothing in feruscad, and
+    the_formatter_replaces_a_file_whole_or_not_at_all in the command, expect
+    that a folder without the right to write refuses a file. The machine ran
+    them as root, who may write anyway. Both pass as an ordinary user
+(2) broken::every_text_gets_an_answer in lang fails when all tests of its file
+    run at once on 4 cores, with the same text on master. Alone it passes, and
+    so do all 304 tests of that file, one at a time. It seems to be the time
+    limit of 5 s for a model
+(3) start_makes_a_part_and_measures_a_printer still had the old folder. It is
+    repaired in 341fedfe, and all 12 tests of its file pass. The whole command
+    for lang and cli was not run again after that
+
+Open, and the same on master
+----------------------------
+(4) proofs/lean: `moved` in kernel/src/solid.rs has changed since it was
+    compared with its proof. Somebody has to look at the proof, then `record`
+- proofs/language/reference: 2 of 29 tests fail, as IDs of answers have changed
+- proofs/geometry/files does not compile, as Report::answers has another type
+- proofs/geometry/certificates: 1 of 11 tests in its file fails, one that
+  should panic
+- proofs/language/semantics: 3 cases fail, since a question that is asked twice
+  is now refused and a requirement prints differently. `faults build` stops at
+  a planted mistake whose text is no longer in report.rs
+- The kept results in reference/ name commit 5fae35a0, which is not in this
+  repository, so feruscad-compare make cannot repeat them from here
+
+Not run
+-------
+- The tools Kani, Verus, Lean and WarpSpec, which were not installed
+- The packages for macOS, Windows and arm64, and the workflows on GitHub
+- The planted mistakes of proofs/models, which need WarpSpec
+
+Before the final promotion
+--------------------------
+- The crate strength and proofs/strength are not on master, so they are not
+  here. They need the same paths, and a row in proofs/README.md and DESIGN.md
+- If checks of GitHub are required by name, the job of the removed test.yml has
+  to leave that list
