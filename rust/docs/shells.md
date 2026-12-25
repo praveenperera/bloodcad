@@ -49,7 +49,9 @@ fn main() -> bloodcad::Result<()> {
 
 ## How even a wall is
 
-- Every place on the new surface is at the thickness from the old one, up to the usual 0.01 mm of facets on both sides
+- The corners of the facets on the new surface are at the thickness from the old one. The middle of a facet over a round face or a
+  rounded edge is closer, by up to half a percent of the thickness, which is 0.01 mm at 2 mm and 0.05 mm at 10 mm. Where sharp
+  edges meet in a corner it can be 0.04 mm closer at any thickness
 - Where two faces bend by less than 30 degrees, their walls meet in a corner without a round. It stands out by up to 4 percent of the
   thickness
 - A wall that cannot be even is refused. The fault has the place, how thick the wall would be there, and the call that can still build it
