@@ -3,9 +3,9 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine2, BoxPosition, Direction, Drawing, Loop, ORIGIN, Profile, PunchOptions,
-    RectanglePosition, ShapeErrorKind, Solid, Tolerance, Triangle, TurnOptions, Wire, block, v2,
-    v3,
+    Affine2, BoxPosition, CornerJoin, Direction, Drawing, Loop, ORIGIN, Plane, PlaneName, Profile,
+    PunchOptions, RectanglePosition, ShapeErrorKind, Solid, Tolerance, Triangle, TurnOptions, Wire,
+    block, v2, v3,
 };
 
 use crate::assert_near;
@@ -131,4 +131,37 @@ fn a_drawing_moves_with_its_sheet() {
     );
     let w = &wide.wires()[0];
     assert_near(w.length(), 4.0 * PI, 1e-9);
+}
+
+#[test]
+fn a_ridge_stands_on_a_face_of_any_direction_inset_from_its_edges() {
+    let filled = |w, h, at| {
+        let l = Loop::rectangle(w, h, RectanglePosition::Center(at)).unwrap();
+        Drawing::from(Profile::new(l).unwrap())
+    };
+    let d = filled(8.0, 6.0, v2(0.0, 0.0))
+        .cut(&filled(2.0, 2.0, v2(1.0, 1.0)))
+        .unwrap();
+    let side = Plane::named(PlaneName::Zy, 3.0).unwrap();
+    let out = side.normal().vector();
+    let s = d.on(side).extrude(2.0, Tolerance::STANDARD).unwrap();
+    let outer: Vec<Triangle> = s
+        .triangles()
+        .filter(|&t| s.normal(t).unit().dot(out) > 0.999)
+        .collect();
+    let face = s.sheet(&s.choose_faces(&outer).unwrap()).unwrap();
+    assert_near(face.drawing().area(), 44.0, 1e-9);
+    assert_eq!(face.drawing().loops().count(), 2);
+    assert_near(face.plane().origin().dot(out), 5.0, 1e-9);
+    assert!(face.plane().normal().vector().dot(out) > 0.999999);
+    // material on the face, inset by 0.5 from all of its edges
+    let inset = face.drawing().offset(-0.5, CornerJoin::Round).unwrap();
+    let ridge = inset
+        .on(face.plane())
+        .extrude(1.0, Tolerance::STANDARD)
+        .unwrap();
+    let ridge = s.union(&ridge).unwrap();
+    let wanted = 88.0 + 7.0 * 5.0 - 9.0 + (4.0 - PI) * 0.25;
+    assert_near(ridge.volume(), wanted, 0.01);
+    assert_eq!(ridge.self_crossing(), Ok(None));
 }

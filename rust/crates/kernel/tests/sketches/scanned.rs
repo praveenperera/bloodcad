@@ -48,7 +48,13 @@ fn along(curves: &[Curve]) -> impl Iterator<Item = V2> {
 
 #[test]
 fn a_scanned_circle_comes_back_round() {
-    let mut rolls = Rolls(5);
+    for seed in 0..8 {
+        a_scanned_circle_comes_back_round_with(seed);
+    }
+}
+
+fn a_scanned_circle_comes_back_round_with(seed: u64) {
+    let mut rolls = Rolls(seed * 911 + 5);
     for (count, noise, most) in [(60, 0.05, 1.5), (400, 0.1, 0.8), (3000, 0.1, 0.4)] {
         let points: Vec<V2> = (0..count)
             .map(|i| toward(360.0 * f64::from(i) / f64::from(count)) * (20.0 + rolls.error(noise)))
@@ -65,7 +71,13 @@ fn a_scanned_circle_comes_back_round() {
 
 #[test]
 fn a_scanned_outline_keeps_its_shape_and_makes_a_clean_solid() {
-    let mut rolls = Rolls(3);
+    for seed in 0..8 {
+        a_scanned_outline_keeps_its_shape_and_makes_a_clean_solid_with(seed);
+    }
+}
+
+fn a_scanned_outline_keeps_its_shape_and_makes_a_clean_solid_with(seed: u64) {
+    let mut rolls = Rolls(seed * 77 + 3);
     let truth = Loop::rounded_rectangle(60.0, 40.0, 8.0, RectanglePosition::default()).unwrap();
     // 0.3 mm apart, with errors in all directions, so some points lie behind the one before
     let mut points: Vec<V2> = Vec::new();
@@ -106,7 +118,13 @@ fn wave(x: f64) -> f64 {
 
 #[test]
 fn open_rows_of_points_keep_their_ends() {
-    let mut rolls = Rolls(11);
+    for seed in 0..8 {
+        open_rows_of_points_keep_their_ends_with(seed);
+    }
+}
+
+fn open_rows_of_points_keep_their_ends_with(seed: u64) {
+    let mut rolls = Rolls(seed * 1201 + 11);
     let points: Vec<V2> = (1..=200)
         .map(|i| {
             let x = 0.2 * f64::from(i);
@@ -144,7 +162,13 @@ fn open_rows_of_points_keep_their_ends() {
 
 #[test]
 fn a_measured_helix_comes_back_in_space() {
-    let mut rolls = Rolls(7);
+    for seed in 0..8 {
+        a_measured_helix_comes_back_in_space_with(seed);
+    }
+}
+
+fn a_measured_helix_comes_back_in_space_with(seed: u64) {
+    let mut rolls = Rolls(seed * 313 + 7);
     let points: Vec<V3> = (0..=300)
         .map(|i| {
             let (sin, cos) = sin_cos(0.04 * f64::from(i));
@@ -221,7 +245,13 @@ fn the_curve_stays_as_close_as_the_noise_allows() {
 
 #[test]
 fn no_random_row_strays_further_than_its_noise() {
-    let mut rolls = Rolls(1);
+    for seed in 0..8 {
+        no_random_row_strays_further_than_its_noise_with(seed);
+    }
+}
+
+fn no_random_row_strays_further_than_its_noise_with(seed: u64) {
+    let mut rolls = Rolls(seed * 509 + 1);
     for count in 3..27 {
         let size = pow(10.0, rolls.between(-1.0, 3.0));
         let noise = (size * pow(10.0, rolls.between(-6.0, -1.5))).max(SPECK);
