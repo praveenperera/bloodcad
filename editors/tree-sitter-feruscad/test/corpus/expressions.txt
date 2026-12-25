@@ -1,0 +1,492 @@
+================================================================================
+Unit literals and numeric formats
+================================================================================
+
+fn units() -> Number {
+    let a = 12mm + 2.5in + 1.5cm + 100um + 50µm + 50μm + 1e-3mm + 10_000mm
+    let b = 50g + 0.2kg + 1t + 10N + 2kN + 3MPa + 100kPa + 2GPa
+    let c = 1.24g/cm3 + 1000kg/m3 + 45deg + 1rad + 0.5turn + 10Nmm + 2Nm
+    let d = 10mm2 + 2cm2 + 1m2 + 10mm3 + 2cm3 + 5ml + 1l + 5s + 10ms + 2min + 1h + 300K
+    let e = 1_000 + 0.5 + 1.5e2 + 2.5.round()
+    e
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list)
+    return_type: (type_identifier)
+    body: (block
+      (let_declaration
+        target: (identifier)
+        value: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (binary_expression
+                left: (binary_expression
+                  left: (binary_expression
+                    left: (binary_expression
+                      left: (quantity_literal
+                        value: (integer_literal)
+                        unit: (unit_suffix))
+                      right: (quantity_literal
+                        value: (float_literal)
+                        unit: (unit_suffix)))
+                    right: (quantity_literal
+                      value: (float_literal)
+                      unit: (unit_suffix)))
+                  right: (quantity_literal
+                    value: (integer_literal)
+                    unit: (unit_suffix)))
+                right: (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix)))
+              right: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix)))
+            right: (quantity_literal
+              value: (float_literal)
+              unit: (unit_suffix)))
+          right: (quantity_literal
+            value: (integer_literal)
+            unit: (unit_suffix))))
+      (let_declaration
+        target: (identifier)
+        value: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (binary_expression
+                left: (binary_expression
+                  left: (binary_expression
+                    left: (binary_expression
+                      left: (quantity_literal
+                        value: (integer_literal)
+                        unit: (unit_suffix))
+                      right: (quantity_literal
+                        value: (float_literal)
+                        unit: (unit_suffix)))
+                    right: (quantity_literal
+                      value: (integer_literal)
+                      unit: (unit_suffix)))
+                  right: (quantity_literal
+                    value: (integer_literal)
+                    unit: (unit_suffix)))
+                right: (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix)))
+              right: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix)))
+            right: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))
+          right: (quantity_literal
+            value: (integer_literal)
+            unit: (unit_suffix))))
+      (let_declaration
+        target: (identifier)
+        value: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (binary_expression
+                left: (binary_expression
+                  left: (binary_expression
+                    left: (quantity_literal
+                      value: (float_literal)
+                      unit: (unit_suffix))
+                    right: (quantity_literal
+                      value: (integer_literal)
+                      unit: (unit_suffix)))
+                  right: (quantity_literal
+                    value: (integer_literal)
+                    unit: (unit_suffix)))
+                right: (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix)))
+              right: (quantity_literal
+                value: (float_literal)
+                unit: (unit_suffix)))
+            right: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))
+          right: (quantity_literal
+            value: (integer_literal)
+            unit: (unit_suffix))))
+      (let_declaration
+        target: (identifier)
+        value: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (binary_expression
+                left: (binary_expression
+                  left: (binary_expression
+                    left: (binary_expression
+                      left: (binary_expression
+                        left: (binary_expression
+                          left: (binary_expression
+                            left: (binary_expression
+                              left: (quantity_literal
+                                value: (integer_literal)
+                                unit: (unit_suffix))
+                              right: (quantity_literal
+                                value: (integer_literal)
+                                unit: (unit_suffix)))
+                            right: (quantity_literal
+                              value: (integer_literal)
+                              unit: (unit_suffix)))
+                          right: (quantity_literal
+                            value: (integer_literal)
+                            unit: (unit_suffix)))
+                        right: (quantity_literal
+                          value: (integer_literal)
+                          unit: (unit_suffix)))
+                      right: (quantity_literal
+                        value: (integer_literal)
+                        unit: (unit_suffix)))
+                    right: (quantity_literal
+                      value: (integer_literal)
+                      unit: (unit_suffix)))
+                  right: (quantity_literal
+                    value: (integer_literal)
+                    unit: (unit_suffix)))
+                right: (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix)))
+              right: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix)))
+            right: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))
+          right: (quantity_literal
+            value: (integer_literal)
+            unit: (unit_suffix))))
+      (let_declaration
+        target: (identifier)
+        value: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (integer_literal)
+              right: (float_literal))
+            right: (float_literal))
+          right: (method_call_expression
+            receiver: (float_literal)
+            method: (identifier)
+            arguments: (argument_list))))
+      (identifier))))
+
+================================================================================
+Strings, escapes, and interpolation
+================================================================================
+
+fn label(i: Int, p: Point2) -> Text {
+    let empty = ""
+    let escaped = "line\n\t\"quoted\"\\{{literal}}\{brace\}"
+    "pin-{i + 1}: ({p.x / 1mm}, {p.y / 1mm})"
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier))
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    return_type: (type_identifier)
+    body: (block
+      (let_declaration
+        target: (identifier)
+        value: (string_literal))
+      (let_declaration
+        target: (identifier)
+        value: (string_literal
+          (string_content)
+          (escape_sequence)
+          (escape_sequence)
+          (escape_sequence)
+          (string_content)
+          (escape_sequence)
+          (escape_sequence)
+          (escape_sequence)
+          (string_content)
+          (escape_sequence)
+          (escape_sequence)
+          (string_content)
+          (escape_sequence)))
+      (string_literal
+        (string_content)
+        (string_interpolation
+          (binary_expression
+            left: (identifier)
+            right: (integer_literal)))
+        (string_content)
+        (string_interpolation
+          (binary_expression
+            left: (field_expression
+              object: (identifier)
+              field: (identifier))
+            right: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix))))
+        (string_content)
+        (string_interpolation
+          (binary_expression
+            left: (field_expression
+              object: (identifier)
+              field: (identifier))
+            right: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix))))
+        (string_content)))))
+
+================================================================================
+Calls, named arguments, enums, records, lists, tuples, indexing, and try
+================================================================================
+
+fn make(xs: List<Length>) -> Result<Solid> {
+    let a = box(width: 20mm, depth: 10mm, height: 5mm, center: (0mm, 0mm, 0mm))?
+        .moved((xs[0], 0mm, 0mm))?
+    let b = FRONT.moved((0mm, 10mm, 0mm))?
+    let c = Fit.Sliding
+    let d = Fit::Loose
+    let e = .Countersink(radius: 3mm, angle: 90deg)
+    let f = Screw { hole: 4mm, head: 8mm }
+    let g = [1mm, 2mm]
+    let h = !false && (1 + 2 * 3 == 7 || -4 <= 0)
+    (a, b)
+    [c, d]
+    a
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (generic_type
+          name: (type_identifier)
+          (type_identifier))))
+    return_type: (generic_type
+      name: (type_identifier)
+      (type_identifier))
+    body: (block
+      (let_declaration
+        target: (identifier)
+        value: (try_expression
+          value: (method_call_expression
+            receiver: (try_expression
+              value: (call_expression
+                function: (identifier)
+                arguments: (argument_list
+                  (named_argument
+                    name: (identifier)
+                    value: (quantity_literal
+                      value: (integer_literal)
+                      unit: (unit_suffix)))
+                  (named_argument
+                    name: (identifier)
+                    value: (quantity_literal
+                      value: (integer_literal)
+                      unit: (unit_suffix)))
+                  (named_argument
+                    name: (identifier)
+                    value: (quantity_literal
+                      value: (integer_literal)
+                      unit: (unit_suffix)))
+                  (named_argument
+                    name: (identifier)
+                    value: (tuple_expression
+                      (quantity_literal
+                        value: (integer_literal)
+                        unit: (unit_suffix))
+                      (quantity_literal
+                        value: (integer_literal)
+                        unit: (unit_suffix))
+                      (quantity_literal
+                        value: (integer_literal)
+                        unit: (unit_suffix)))))))
+            method: (identifier)
+            arguments: (argument_list
+              (tuple_expression
+                (index_expression
+                  target: (identifier)
+                  index: (integer_literal))
+                (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix))
+                (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix)))))))
+      (let_declaration
+        target: (identifier)
+        value: (try_expression
+          value: (method_call_expression
+            receiver: (type_identifier)
+            method: (identifier)
+            arguments: (argument_list
+              (tuple_expression
+                (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix))
+                (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix))
+                (quantity_literal
+                  value: (integer_literal)
+                  unit: (unit_suffix)))))))
+      (let_declaration
+        target: (identifier)
+        value: (qualified_case_expression
+          type: (type_identifier)
+          variant: (enum_variant_name)))
+      (let_declaration
+        target: (identifier)
+        value: (qualified_case_expression
+          type: (type_identifier)
+          variant: (type_identifier)))
+      (let_declaration
+        target: (identifier)
+        value: (enum_variant_expression
+          variant: (enum_variant_name)
+          arguments: (argument_list
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix)))
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix))))))
+      (let_declaration
+        target: (identifier)
+        value: (record_expression
+          type: (type_identifier)
+          arguments: (brace_argument_list
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix)))
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix))))))
+      (let_declaration
+        target: (identifier)
+        value: (list_expression
+          (quantity_literal
+            value: (integer_literal)
+            unit: (unit_suffix))
+          (quantity_literal
+            value: (integer_literal)
+            unit: (unit_suffix))))
+      (let_declaration
+        target: (identifier)
+        value: (binary_expression
+          left: (unary_expression
+            operand: (boolean_literal))
+          right: (parenthesized_expression
+            (binary_expression
+              left: (binary_expression
+                left: (binary_expression
+                  left: (integer_literal)
+                  right: (binary_expression
+                    left: (integer_literal)
+                    right: (integer_literal)))
+                right: (integer_literal))
+              right: (binary_expression
+                left: (unary_expression
+                  operand: (integer_literal))
+                right: (integer_literal))))))
+      (tuple_expression
+        (identifier)
+        (identifier))
+      (list_expression
+        (identifier)
+        (identifier))
+      (identifier))))
+
+================================================================================
+Keyword-named arguments and brace-constructed enum variants
+================================================================================
+
+fn variants() -> Mouth {
+    let a = foo(in: 5mm, with: 1, for: true)
+    let b = .Pocket { depth: 2mm, width: 4mm }
+    let c = Mouth.Pocket { depth: 2mm }
+    let d = Mouth::Pocket { depth: 2mm }
+    b
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list)
+    return_type: (type_identifier)
+    body: (block
+      (let_declaration
+        target: (identifier)
+        value: (call_expression
+          function: (identifier)
+          arguments: (argument_list
+            (named_argument
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix)))
+            (named_argument
+              value: (integer_literal))
+            (named_argument
+              value: (boolean_literal)))))
+      (let_declaration
+        target: (identifier)
+        value: (enum_variant_expression
+          variant: (enum_variant_name)
+          arguments: (brace_argument_list
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix)))
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix))))))
+      (let_declaration
+        target: (identifier)
+        value: (qualified_case_expression
+          type: (type_identifier)
+          variant: (enum_variant_name)
+          arguments: (brace_argument_list
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix))))))
+      (let_declaration
+        target: (identifier)
+        value: (qualified_case_expression
+          type: (type_identifier)
+          variant: (type_identifier)
+          arguments: (brace_argument_list
+            (named_argument
+              name: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix))))))
+      (identifier))))

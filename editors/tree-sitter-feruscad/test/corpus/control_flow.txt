@@ -1,0 +1,373 @@
+================================================================================
+If, else if, else, and blocks
+================================================================================
+
+fn pick(n: Int) -> Int {
+    if n < 0 {
+        -1
+    } else if n == 0 {
+        0
+    } else {
+        { let x = n; x }
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    return_type: (type_identifier)
+    body: (block
+      (if_expression
+        condition: (binary_expression
+          left: (identifier)
+          right: (integer_literal))
+        consequence: (block
+          (unary_expression
+            operand: (integer_literal)))
+        alternative: (if_expression
+          condition: (binary_expression
+            left: (identifier)
+            right: (integer_literal))
+          consequence: (block
+            (integer_literal))
+          alternative: (block
+            (block
+              (let_declaration
+                target: (identifier)
+                value: (identifier))
+              (identifier))))))))
+
+================================================================================
+Match expressions and patterns
+================================================================================
+
+fn handle(v: Result<Int>, kind: FeatureKind, code: Int) -> Result<Int> {
+    let x = match v {
+        Ok(own) => own
+        Err(fault) => return Err(fault)
+    }
+    let y = match kind {
+        .Hole(radius, mouth: .Open, ..) => 1
+        .Slot | .Pocket => 2
+        _ => 3
+    }
+    let z = match code {
+        -1 => 0,
+        0 => 1,
+        _ => x + y,
+    }
+    Ok(z)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (generic_type
+          name: (type_identifier)
+          (type_identifier)))
+      (parameter
+        name: (identifier)
+        type: (type_identifier))
+      (parameter
+        name: (identifier)
+        type: (type_identifier)))
+    return_type: (generic_type
+      name: (type_identifier)
+      (type_identifier))
+    body: (block
+      (let_declaration
+        target: (identifier)
+        value: (match_expression
+          value: (identifier)
+          body: (match_block
+            (match_arm
+              pattern: (case_pattern
+                variant: (type_identifier)
+                (case_pattern_tuple_fields
+                  (identifier)))
+              value: (identifier))
+            (match_arm
+              pattern: (case_pattern
+                variant: (type_identifier)
+                (case_pattern_tuple_fields
+                  (identifier)))
+              value: (return_expression
+                value: (call_expression
+                  function: (type_identifier)
+                  arguments: (argument_list
+                    (identifier))))))))
+      (let_declaration
+        target: (identifier)
+        value: (match_expression
+          value: (identifier)
+          body: (match_block
+            (match_arm
+              pattern: (case_pattern
+                variant: (enum_variant_name)
+                (case_pattern_tuple_fields
+                  (identifier)
+                  (named_pattern_field
+                    name: (identifier)
+                    pattern: (case_pattern
+                      variant: (enum_variant_name)))
+                  (rest_pattern)))
+              value: (integer_literal))
+            (match_arm
+              pattern: (or_pattern
+                (case_pattern
+                  variant: (enum_variant_name))
+                (case_pattern
+                  variant: (enum_variant_name)))
+              value: (integer_literal))
+            (match_arm
+              pattern: (identifier)
+              value: (integer_literal)))))
+      (let_declaration
+        target: (identifier)
+        value: (match_expression
+          value: (identifier)
+          body: (match_block
+            (match_arm
+              pattern: (negative_integer_pattern
+                (integer_literal))
+              value: (integer_literal))
+            (match_arm
+              pattern: (integer_literal)
+              value: (integer_literal))
+            (match_arm
+              pattern: (identifier)
+              value: (binary_expression
+                left: (identifier)
+                right: (identifier))))))
+      (call_expression
+        function: (type_identifier)
+        arguments: (argument_list
+          (identifier))))))
+
+================================================================================
+For loops with ranges, guards, state, tuple targets, and postfix chaining
+================================================================================
+
+fn loops(pairs: List<(Int, Length)>) -> List<Int> {
+    let a = for i in 0..10 { i }
+    let b = for i in 0..=5 if i % 2 == 0 with sum = 0 { sum + i }
+    let c = for (k, len) in pairs with acc = 0mm if len > 0mm { acc + len }
+    for x in [1, 2] { [x, x] }.flat()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (generic_type
+          name: (type_identifier)
+          (tuple_type
+            (type_identifier)
+            (type_identifier)))))
+    return_type: (generic_type
+      name: (type_identifier)
+      (type_identifier))
+    body: (block
+      (let_declaration
+        target: (identifier)
+        value: (for_expression
+          target: (identifier)
+          source: (for_source
+            (integer_literal)
+            (integer_literal))
+          body: (block
+            (identifier))))
+      (let_declaration
+        target: (identifier)
+        value: (for_expression
+          target: (identifier)
+          source: (for_source
+            (integer_literal)
+            (integer_literal))
+          (for_guard
+            condition: (binary_expression
+              left: (binary_expression
+                left: (identifier)
+                right: (integer_literal))
+              right: (integer_literal)))
+          (for_state
+            name: (identifier)
+            value: (integer_literal))
+          body: (block
+            (binary_expression
+              left: (identifier)
+              right: (identifier)))))
+      (let_declaration
+        target: (identifier)
+        value: (for_expression
+          target: (tuple_target
+            (identifier)
+            (identifier))
+          source: (for_source
+            (identifier))
+          (for_state
+            name: (identifier)
+            value: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))
+          (for_guard
+            condition: (binary_expression
+              left: (identifier)
+              right: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix))))
+          body: (block
+            (binary_expression
+              left: (identifier)
+              right: (identifier)))))
+      (method_call_expression
+        receiver: (for_expression
+          target: (identifier)
+          source: (for_source
+            (list_expression
+              (integer_literal)
+              (integer_literal)))
+          body: (block
+            (list_expression
+              (identifier)
+              (identifier))))
+        method: (identifier)
+        arguments: (argument_list)))))
+
+================================================================================
+Control-flow headers ending in enum cases or uppercase identifiers before braces
+================================================================================
+
+fn headers(size: Size, mode: Fit, items: List<State>) -> Length {
+    if size == .Odd { return 3mm }
+    if mode == Fit.Sliding { return 4mm }
+    if mode == Fit::Loose { return 5mm }
+    if FLAG { return 6mm }
+    let a = match X {
+        _ => 1mm
+    }
+    let b = for i in 0..MAX { i }
+    let c = for i in 0..3 with state = .Idle { state }
+    let d = for x in items if x == .Active { x }
+    a
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier))
+      (parameter
+        name: (identifier)
+        type: (type_identifier))
+      (parameter
+        name: (identifier)
+        type: (generic_type
+          name: (type_identifier)
+          (type_identifier))))
+    return_type: (type_identifier)
+    body: (block
+      (if_expression
+        condition: (binary_expression
+          left: (identifier)
+          right: (enum_variant_expression
+            variant: (enum_variant_name)))
+        consequence: (block
+          (return_expression
+            value: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))))
+      (if_expression
+        condition: (binary_expression
+          left: (identifier)
+          right: (qualified_case_expression
+            type: (type_identifier)
+            variant: (enum_variant_name)))
+        consequence: (block
+          (return_expression
+            value: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))))
+      (if_expression
+        condition: (binary_expression
+          left: (identifier)
+          right: (qualified_case_expression
+            type: (type_identifier)
+            variant: (type_identifier)))
+        consequence: (block
+          (return_expression
+            value: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))))
+      (if_expression
+        condition: (type_identifier)
+        consequence: (block
+          (return_expression
+            value: (quantity_literal
+              value: (integer_literal)
+              unit: (unit_suffix)))))
+      (let_declaration
+        target: (identifier)
+        value: (match_expression
+          value: (type_identifier)
+          body: (match_block
+            (match_arm
+              pattern: (identifier)
+              value: (quantity_literal
+                value: (integer_literal)
+                unit: (unit_suffix))))))
+      (let_declaration
+        target: (identifier)
+        value: (for_expression
+          target: (identifier)
+          source: (for_source
+            (integer_literal)
+            (type_identifier))
+          body: (block
+            (identifier))))
+      (let_declaration
+        target: (identifier)
+        value: (for_expression
+          target: (identifier)
+          source: (for_source
+            (integer_literal)
+            (integer_literal))
+          (for_state
+            name: (identifier)
+            value: (enum_variant_expression
+              variant: (enum_variant_name)))
+          body: (block
+            (identifier))))
+      (let_declaration
+        target: (identifier)
+        value: (for_expression
+          target: (identifier)
+          source: (for_source
+            (identifier))
+          (for_guard
+            condition: (binary_expression
+              left: (identifier)
+              right: (enum_variant_expression
+                variant: (enum_variant_name))))
+          body: (block
+            (identifier))))
+      (identifier))))

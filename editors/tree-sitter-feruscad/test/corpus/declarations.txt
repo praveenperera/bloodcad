@@ -1,0 +1,173 @@
+================================================================================
+Comments and top-level inputs
+================================================================================
+
+//! A bracket for a wall
+
+/// Outside width
+input width: Length = 60mm in 20mm..=250mm
+/// How tight the lid sits
+input fit: Fit = .Sliding
+//// plain line comment with four slashes
+/* block comment */
+let lip = 4mm;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (doc_comment)
+  (doc_comment)
+  (input_declaration
+    name: (identifier)
+    type: (type_identifier)
+    default: (quantity_literal
+      value: (integer_literal)
+      unit: (unit_suffix))
+    (input_range
+      start: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix))
+      end: (quantity_literal
+        value: (integer_literal)
+        unit: (unit_suffix))))
+  (doc_comment)
+  (input_declaration
+    name: (identifier)
+    type: (type_identifier)
+    default: (enum_variant_expression
+      variant: (enum_variant_name)))
+  (line_comment)
+  (block_comment)
+  (let_declaration
+    target: (identifier)
+    value: (quantity_literal
+      value: (integer_literal)
+      unit: (unit_suffix))))
+
+================================================================================
+Functions, structs, enums, and dimension types
+================================================================================
+
+struct Screw {
+    hole: Length,
+    head: Length
+}
+
+enum Mouth {
+    Plain,
+    By(Length),
+    Countersink(radius: Length, angle: Angle),
+    .Pocket { depth: Length, width: Length }
+}
+
+fn check_inertia(a: Length^4, b: Force * Length / Time^2, c: (Int, Length)) -> Result<()> {
+    let (x, _): (Int, Length) = c
+    let inv: Length^-1 = 1 / 2mm
+    Ok()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    name: (type_identifier)
+    fields: (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier))))
+  (enum_declaration
+    name: (type_identifier)
+    variants: (enum_variant_list
+      (enum_variant
+        name: (type_identifier))
+      (enum_variant
+        name: (type_identifier)
+        (enum_variant_tuple_fields
+          (type_identifier)))
+      (enum_variant
+        name: (type_identifier)
+        (enum_variant_tuple_fields
+          (field_declaration
+            name: (identifier)
+            type: (type_identifier))
+          (field_declaration
+            name: (identifier)
+            type: (type_identifier))))
+      (enum_variant
+        name: (enum_variant_name)
+        (enum_variant_brace_fields
+          (field_declaration
+            name: (identifier)
+            type: (type_identifier))
+          (field_declaration
+            name: (identifier)
+            type: (type_identifier))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (power_type
+          base: (type_identifier)
+          exponent: (integer_literal)))
+      (parameter
+        name: (identifier)
+        type: (binary_type
+          left: (binary_type
+            left: (type_identifier)
+            right: (type_identifier))
+          right: (power_type
+            base: (type_identifier)
+            exponent: (integer_literal))))
+      (parameter
+        name: (identifier)
+        type: (tuple_type
+          (type_identifier)
+          (type_identifier))))
+    return_type: (generic_type
+      name: (type_identifier)
+      (tuple_type))
+    body: (block
+      (let_declaration
+        target: (tuple_target
+          (identifier)
+          (identifier))
+        type: (tuple_type
+          (type_identifier)
+          (type_identifier))
+        value: (identifier))
+      (let_declaration
+        target: (identifier)
+        type: (power_type
+          base: (type_identifier)
+          exponent: (integer_literal))
+        value: (binary_expression
+          left: (integer_literal)
+          right: (quantity_literal
+            value: (integer_literal)
+            unit: (unit_suffix))))
+      (call_expression
+        function: (type_identifier)
+        arguments: (argument_list)))))
+
+================================================================================
+Struct with parenthesized fields
+================================================================================
+
+struct Pair(first: Length, second: Length)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    name: (type_identifier)
+    fields: (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier)))))
