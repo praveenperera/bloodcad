@@ -4,6 +4,7 @@ use bloodcad_kernel::{self as kernel, FaceName, Surface};
 use bloodcad_units::Angle;
 
 use crate::fault::{FaultCode, FaultPlace};
+use crate::finder::faces;
 use crate::joint::{Joint, Seam};
 use crate::part::{Body, Part};
 use crate::piece::PieceSet;
@@ -228,6 +229,40 @@ fn bodies_without_the_face_or_below_it_are_refused() {
         several.reason,
         "no face for the bed: step start is 2 different faces of its bodies"
     );
+}
+
+#[test]
+fn a_body_whose_feature_has_no_parts_keeps_that_fault_in_either_order() {
+    let plate = block("plate", [20.0, 20.0, 3.0], at(0.0, 0.0, 1.5));
+    let rest = Solid::block(mm(10.0), mm(10.0), mm(3.0), at(25.0, 0.0, 1.5)).unwrap();
+    let side = rest.find_faces(&faces().facing(Direction::X)).unwrap();
+    let rest = rest.with_faces_named("rest", &side).unwrap();
+    let plate_body = Body::new("plate", &plate, &ink(1, "white")).unwrap();
+    let rest_body = Body::new("rest", &rest, &ink(2, "blue")).unwrap();
+
+    for bodies in [
+        vec![plate_body.clone(), rest_body.clone()],
+        vec![rest_body, plate_body],
+    ] {
+        let part = Part::of_bodies("assembly", bodies).unwrap();
+        let refused = part.with_bed(&face("rest").end()).unwrap_err();
+        assert_eq!(refused.code, FaultCode::UnknownFaceName, "{refused}");
+        assert_eq!(
+            refused.reason, "no face for the bed: rest end: the feature has no such part",
+            "{refused}"
+        );
+        assert!(
+            !refused.reason.contains("its bodies have no such name"),
+            "{refused}"
+        );
+        assert!(
+            refused
+                .hints
+                .iter()
+                .any(|h| h.contains("ask for the whole feature")),
+            "{refused:?}"
+        );
+    }
 }
 
 /// A beam along x that a flat seam cuts in the middle

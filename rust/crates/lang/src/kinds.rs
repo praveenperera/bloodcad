@@ -355,8 +355,6 @@ kinds! { $
         Color Colors color all_color: copied crate::sdk::Color,
         Filament Filaments filament all_filament: shared bloodcad::Filament,
         Body Bodies body all_body: shared bloodcad::Body,
-        BedFace BedFaces bed_face all_bed_face: shared crate::sdk::BedFace,
-        PieceTurns AllPieceTurns piece_turns all_piece_turns: shared crate::sdk::PieceTurns,
         Painted AllPainted painted all_painted: shared bloodcad::Painted,
         Part Parts part all_part: shared bloodcad::Part,
         PartFit PartFits part_fit all_part_fit: shared crate::asks::Asked<bloodcad::PartFit>,

@@ -74,8 +74,15 @@ struct Ground<'a> {
 
 impl<'a> Ground<'a> {
     fn of(bodies: &[Body], face: &'a FaceName) -> Result<Self> {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        enum Miss {
+            Unknown,
+            NoParts,
+            Gone,
+        }
+
         let mut found: Vec<kernel::Surface> = Vec::new();
-        let mut lost: Option<Fault> = None;
+        let mut lost: Option<(Miss, Fault)> = None;
         for body in bodies {
             match body.solid.0.named_surface(face) {
                 Ok(surface) => {
@@ -84,15 +91,19 @@ impl<'a> Ground<'a> {
                     }
                 }
                 Err(e) => {
-                    use FaceNameErrorKind::{Gone, NoParts, Unknown};
-                    let is_elsewhere = matches!(e.kind, Unknown { .. } | NoParts | Gone);
+                    let miss = match e.kind {
+                        FaceNameErrorKind::Unknown { .. } => Some(Miss::Unknown),
+                        FaceNameErrorKind::NoParts => Some(Miss::NoParts),
+                        FaceNameErrorKind::Gone => Some(Miss::Gone),
+                        _ => None,
+                    };
                     let fault = body.solid.lost_name("bed", e);
-                    if !is_elsewhere {
+                    let Some(miss) = miss else {
                         return Err(no_face(&fault));
-                    }
-                    // a body that had the face tells more than one that never did
-                    if lost.is_none() || fault.code == FaultCode::Gone {
-                        lost = Some(fault);
+                    };
+                    // a body that knew the feature tells more than one that never did
+                    if lost.as_ref().is_none_or(|(kind, _)| miss > *kind) {
+                        lost = Some((miss, fault));
                     }
                 }
             }
@@ -108,10 +119,8 @@ impl<'a> Ground<'a> {
                 let reason = format!("the face for the bed, {face}, is not flat");
                 refused(FaultCode::NotFlat, reason)
             }
-            ([], Some(lost)) if lost.code == FaultCode::UnknownFaceName && bodies.len() > 1 => {
-                Err(unknown(bodies, face))
-            }
-            ([], Some(lost)) => Err(no_face(&lost)),
+            ([], Some((Miss::Unknown, _))) if bodies.len() > 1 => Err(unknown(bodies, face)),
+            ([], Some((_, lost))) => Err(no_face(&lost)),
             ([], None) => refused(FaultCode::BadCount, "a part has at least one body".into()),
             _ => {
                 let reason = format!(

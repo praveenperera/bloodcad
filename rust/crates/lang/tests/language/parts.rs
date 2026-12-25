@@ -2,6 +2,7 @@
 
 use bloodcad::{Exceptions, Export};
 use bloodcad_check::{Limits, Verdict, read_file, read_project};
+use bloodcad_lang::calls;
 use bloodcad_lang::source::Source;
 use tempfile::TempDir;
 
@@ -230,6 +231,110 @@ fn values_without_a_name_go_where_they_went_before_there_was_a_bed() {
         let told: Vec<String> = told.collect();
         assert!(told.is_empty(), "{}", told.join("\n"));
     }
+}
+
+#[test]
+fn bed_and_prints_take_lists_widened_points_and_option_values() {
+    for (extra, part_call, heights) in [
+        (
+            "",
+            "split(\"bar\", bar, seams: [middle], prints: [])?",
+            [10.0, 10.0],
+        ),
+        (
+            "",
+            "split(\"bar\", bar, seams: [middle], prints: [(10mm, 0mm, 0mm)])?",
+            [10.0, 10.0],
+        ),
+        (
+            "",
+            "split(\"bar\", bar, seams: [middle], prints: [(0, 0, 0)])?",
+            [10.0, 10.0],
+        ),
+        (
+            "let turns: Option<List<Move>> = Some([turned])\nlet bed_face: Option<FaceName> = Some(\"bar\".side(0, of: 4))",
+            "split(\"bar\", bar, seams: [middle], bed: bed_face, prints: turns)?",
+            [20.0, 20.0],
+        ),
+        (
+            "let bed_face: Option<FaceName> = Some(\"bar\".side(1, of: 4))",
+            "part(\"bar\", bar, bed: bed_face)?",
+            [100.0, 0.0],
+        ),
+    ] {
+        let lines = if extra.is_empty() {
+            BAR.to_string()
+        } else {
+            format!("{BAR}\n{extra}")
+        };
+        let source = model(&lines, part_call);
+        let (folder, _) = export(&source, &[]);
+        if heights[1] == 0.0 {
+            let file = folder.path().join("parts/bar.stl");
+            let bounds = read_file(&file, &Limits::USUAL).unwrap()[0].mesh.bounds();
+            let found = bounds.high.z - bounds.low.z;
+            assert!((found - heights[0]).abs() < 1e-4, "{part_call}: {found}");
+        } else {
+            for (number, height) in [1, 2].into_iter().zip(heights) {
+                let file = folder.path().join(format!("parts/bar-{number}.stl"));
+                let bounds = read_file(&file, &Limits::USUAL).unwrap()[0].mesh.bounds();
+                let found = bounds.high.z - bounds.low.z;
+                assert!(
+                    (found - height).abs() < 1e-4,
+                    "{part_call} piece {number}: {found}"
+                );
+            }
+        }
+    }
+
+    // Option<List<Move>> with None also works on split
+    let lines = format!(
+        "{BAR}\nlet turns: Option<List<Move>> = None\nlet bed_face: Option<FaceName> = None"
+    );
+    let source = model(
+        &lines,
+        "split(\"bar\", bar, seams: [middle], bed: bed_face, prints: turns)?",
+    );
+    let (folder, _) = export(&source, &[]);
+    for number in [1, 2] {
+        let file = folder.path().join(format!("parts/bar-{number}.stl"));
+        let bounds = read_file(&file, &Limits::USUAL).unwrap()[0].mesh.bounds();
+        let found = bounds.high.z - bounds.low.z;
+        assert!((found - 10.0).abs() < 1e-4, "piece {number}: {found}");
+    }
+}
+
+#[test]
+fn calls_show_face_name_and_list_of_moves_for_part_and_split() {
+    let find = |name: &str, prefix: &str| -> String {
+        calls(Some(name))
+            .into_iter()
+            .find(|call| call.signature.starts_with(prefix))
+            .map(|call| call.signature)
+            .unwrap_or_else(|| panic!("no call starting with {prefix}"))
+    };
+    let part_sig = find("part", "part(name: Text, solid: Solid,");
+    assert!(part_sig.contains("bed: Option<FaceName>"), "{part_sig}");
+    assert!(!part_sig.contains("BedFace"), "{part_sig}");
+
+    let bodies_sig = find(
+        "part_of_bodies",
+        "part_of_bodies(name: Text, bodies: List<Body>,",
+    );
+    assert!(bodies_sig.contains("bed: Option<FaceName>"), "{bodies_sig}");
+    assert!(!bodies_sig.contains("BedFace"), "{bodies_sig}");
+
+    let split_sig = find("split", "split(name: Text, whole: Solid,");
+    assert!(split_sig.contains("bed: Option<FaceName>"), "{split_sig}");
+    assert!(
+        split_sig.contains("prints: Option<List<Move>>"),
+        "{split_sig}"
+    );
+    assert!(!split_sig.contains("BedFace"), "{split_sig}");
+    assert!(!split_sig.contains("PieceTurns"), "{split_sig}");
+
+    assert!(calls(Some("BedFace")).is_empty());
+    assert!(calls(Some("PieceTurns")).is_empty());
 }
 
 #[test]
