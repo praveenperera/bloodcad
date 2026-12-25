@@ -222,6 +222,11 @@ impl Ends {
             .any(EndBuild::fails)
     }
 
+    /// Unique warnings that appeared only at range ends, not on the sizes as given
+    pub fn new_warnings(&self) -> usize {
+        self.warnings.new_at_ends()
+    }
+
     /// What fails, for the last line of an answer
     pub fn failures(&self) -> String {
         let count = |all: &[EndBuild]| all.iter().filter(|own| own.fails()).count();

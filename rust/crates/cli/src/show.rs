@@ -139,6 +139,7 @@ impl Shown<'_> {
         let is_held = |own: &&Done<'_>| {
             !matches!(self.command, Command::Check)
                 && own.build.is_good()
+                && own.ends.is_good()
                 && own.written.is_none()
                 && own.ready.as_ref().is_none_or(|_| own.passes())
         };
@@ -155,7 +156,7 @@ impl Shown<'_> {
         }
         let good = all.iter().filter(|own| own.is_good).count();
         let _ = if good == all.len() {
-            let warnings = all.iter().map(|own| warnings_of(&own.build)).sum();
+            let warnings = all.iter().map(warnings_of).sum();
             let warned = with_warnings(warnings);
             writeln!(out, "\nok: all {good} variants{warned}")
         } else {
@@ -262,7 +263,7 @@ impl Shown<'_> {
                     (Some(pass), Some(ready)) => pass.text(&done.run.out.join(&ready.project)),
                     _ => "ok".to_string(),
                 };
-                format!("{start}{}", with_warnings(warnings_of(build)))
+                format!("{start}{}", with_warnings(warnings_of(done)))
             }
             Judged::ModelRefuses(_) => "refused by the model itself".to_string(),
             Judged::NoDesign => refused(problems),
@@ -669,8 +670,9 @@ fn report_text(out: &mut String, report: &Report) {
     let _ = writeln!(out, "{report}\n{}", report.tally());
 }
 
-/// Everything that somebody should look at though nothing is wrong: in the lines of the model, and in what its design has to hold
-fn warnings_of(build: &Build) -> usize {
+/// Everything that somebody should look at though nothing is wrong: in the lines of the model, in what its design has to hold, and at the ends of its ranges
+fn warnings_of(done: &Done<'_>) -> usize {
+    let build = &done.build;
     let problems = build.outcome.checked.problems.iter();
     let of_model = problems.filter(|own| !own.is_error()).count();
     let report = match &build.judged {
@@ -679,7 +681,11 @@ fn warnings_of(build: &Build) -> usize {
         Judged::Refused(own) => Some(&own.report),
         Judged::Verified(own) => Some(own.report()),
     };
-    of_model + report.map_or(0, |own| own.tally().warnings)
+    let of_ends = match &done.ends {
+        EndsTried::Tried(ends) => ends.new_warnings(),
+        EndsTried::NotAsked | EndsTried::LeftOut | EndsTried::Skipped => 0,
+    };
+    of_model + report.map_or(0, |own| own.tally().warnings) + of_ends
 }
 
 /// Behind a word that sounds as if nothing was left to do

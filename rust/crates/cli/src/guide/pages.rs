@@ -37,7 +37,12 @@ pub enum About {
 impl About {
     /// A page tells by its examples: models in the language, or programs in Rust. One without either is about using the command
     fn of(page: &str, text: &str) -> Self {
-        let has = |fence: &str| text.lines().any(|own| own == fence);
+        let has = |fence: &str| {
+            text.lines().any(|own| {
+                own.strip_prefix(fence)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+            })
+        };
         if page == ROADMAP {
             Self::Plans
         } else if has("```rust") && !has("```bcad") {
@@ -252,9 +257,12 @@ They have ranges.
     #[test]
     fn a_page_is_for_those_whose_language_its_examples_are_in() {
         let model = "# A\n\n```bcad\n```\n\n```rust\n```\n";
+        let named = "# Named\n\n```bcad example.bcad\n```\n\n```rust\n```\n";
         let pages = Pages::of(&[
             ("a.md", "# A\n\n```rust\n```\n"),
             ("b.md", model),
+            ("named.md", named),
+            ("lib.md", "# Lib\n\n```rust example.rs\n```\n"),
             ("language.md", "# L\n"),
             ("roadmap.md", "# R\n"),
             ("c.md", "# C\n\nThe word rust alone says nothing\n"),
@@ -270,7 +278,9 @@ They have ranges.
                 ("language.md", About::Models),
                 ("b.md", About::Models),
                 ("c.md", About::Models),
+                ("named.md", About::Models),
                 ("a.md", About::Library),
+                ("lib.md", About::Library),
                 ("roadmap.md", About::Plans),
             ]
         );

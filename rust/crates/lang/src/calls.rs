@@ -111,7 +111,6 @@ fn bare(word: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(_, name)| name)
 }
 
-/// Every call with its name
 /// The calls with a word in their text or in their parameters, besides those that [`calls`] finds for it
 ///
 /// There are none for a type, which would be in most of them
@@ -132,6 +131,7 @@ pub fn calls_that_tell(word: &str) -> Vec<CallInfo> {
         .collect()
 }
 
+/// Every call with its name
 fn everything() -> Vec<(String, CallInfo)> {
     let registry = sdk::registry();
     let functions = registry.functions().iter().map(|own| {

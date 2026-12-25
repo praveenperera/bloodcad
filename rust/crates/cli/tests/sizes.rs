@@ -650,6 +650,30 @@ fn a_warning_is_told_once_with_the_size_where_it_is_worst() {
         &[
             "warns with wall=0.2mm: ",
             "warns body-width:wall at 3 of 3 sizes, worst with wall=0.2mm, where it is 0.2mm and should be at least ",
+            "ok, with 1 warning, ",
+        ],
+    );
+
+    // a warning that shows up only at an end is still counted on the last line
+    let rib = r#"//! A base with a rib
+
+/// Across the rib
+input rib: Length = 2mm in 0.2mm..=4mm
+
+fn build() -> Result<Design> {
+    let base = box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let top = box(width: 16mm, depth: rib, height: 5mm, center: (0mm, 0mm, 11.5mm))?
+    design(parts: [part("part", base.join(top)?)?])
+}
+"#;
+    fs::write(folder.0.join("rib.bcad"), rib).expect("a file");
+    let (exit, text) = folder.told(&["check", "rib.bcad", "--ends"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "warns body-width:part at 1 of 3 sizes, first with rib=0.2mm",
+            "ok, with 1 warning, ",
         ],
     );
 }

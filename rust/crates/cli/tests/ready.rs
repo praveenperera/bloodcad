@@ -166,6 +166,91 @@ fn ends_that_were_left_out_are_told() {
 }
 
 #[test]
+fn a_variant_that_fails_at_its_ends_is_named_beside_one_that_fails_to_build() {
+    let model = r#"//! A plate with modes
+
+/// Along x
+input width: Length = 40mm in 20mm..=60mm
+/// Which kind
+input mode: Text = "good" in 3..=4
+
+fn build() -> Result<Design> {
+    let _check = if mode == "bad" {
+        box(width: 30mm - width, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
+    } else if mode == "end" {
+        box(width: 55mm - width, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
+    } else {
+        box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?
+    }
+    let plate = box(width, depth: 20mm, height: 4mm, center: (0mm, 0mm, 2mm))?
+    design(parts: [part("plate", plate)?])
+}
+"#;
+    let variants = r#"{"variants": {"good": {"mode": "good"}, "end": {"mode": "end"}, "bad": {"mode": "bad"}}}"#;
+    let folder = Folder::new(
+        "ready-variants",
+        &[("plate.bcad", model), ("v.json", variants)],
+    );
+    let (exit, text) = alone(
+        &folder,
+        &["ready", "plate.bcad", "--file", "v.json", "--no-slicer"],
+    );
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &[
+            "held back: the files of all variants go out together, and end, bad is not ready",
+            "NOT READY: refused: 1 of 4 ends failed",
+            "refused: 0 of 3 variants are ready. Look at end, bad\n",
+        ],
+    );
+    assert!(!folder.0.join("out").exists());
+}
+
+#[test]
+fn warnings_at_the_ends_are_counted_on_the_last_line_of_ready() {
+    let model = r#"//! A base with a rib
+
+/// Across the rib
+input rib: Length = 2mm in 0.2mm..=4mm
+
+fn build() -> Result<Design> {
+    let base = box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let top = box(width: 16mm, depth: rib, height: 5mm, center: (0mm, 0mm, 11.5mm))?
+    design(parts: [part("part", base.join(top)?)?])
+}
+"#;
+    let variants = r#"{"variants": {"thick": {"rib": "2mm"}, "thin": {"rib": "0.3mm"}}}"#;
+    let folder = Folder::new(
+        "ready-end-warnings",
+        &[("rib.bcad", model), ("v.json", variants)],
+    );
+    let (exit, text) = alone(&folder, &["ready", "rib.bcad", "--no-slicer"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "warns body-width:part at 1 of 3 sizes, first with rib=0.2mm",
+            "NOT OPENED IN ORCASLICER, all else passed. To look at it, open out/rib/rib.3mf there, with 1 warning, ",
+        ],
+    );
+
+    let (exit, text) = alone(
+        &folder,
+        &["ready", "rib.bcad", "--file", "v.json", "--no-slicer"],
+    );
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "open out/rib/thick/rib.3mf there, with 1 warning, ",
+            "open out/rib/thin/rib.3mf there, with 1 warning, ",
+            "\nok: all 2 variants, with 2 warnings\n",
+        ],
+    );
+}
+
+#[test]
 fn a_number_of_walls_that_nobody_prints_is_refused() {
     let folder = Folder::new("ready-walls", &[("plate.bcad", PLATE)]);
     for walls in [

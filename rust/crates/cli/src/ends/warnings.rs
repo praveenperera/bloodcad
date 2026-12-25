@@ -77,6 +77,14 @@ impl Warnings {
         self.all.iter().map(|own| &own.first.0)
     }
 
+    /// Unique warnings that appeared only at range ends, not on the sizes as given
+    pub fn new_at_ends(&self) -> usize {
+        self.all
+            .iter()
+            .filter(|own| own.first.1 != AS_GIVEN)
+            .count()
+    }
+
     /// A line for each. One that only the sizes as given have stands in their report already
     pub fn text(&self, out: &mut String) {
         for own in &self.all {
