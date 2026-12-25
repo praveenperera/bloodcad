@@ -1,19 +1,14 @@
 # Check a file against the request
 
-`check facts` measures finished files against the numbers of a request. You write each fact as one short line, and it
+`feruscad-check facts` measures finished files against the numbers of a request. You write each fact as one short line, and it
 says what the file has and where it is wrong. There is no program to write or to build for a part. It reads the files that will be
 printed, not the model, and those of other programs too.
 
-The program is `build/check`, which `bloodcad.sh new` has built already. This is the whole way with the starter, in a clone of
-this repository, such as the folder `bloodcad` of your designs:
+This is the whole way with the starter, in a clone of this repository:
 
 ```sh
-cd bloodcad
-. scripts/env.sh
-mkdir -p build out
-blood build check.main --release -o build/check     # once, for all parts
-blood build starter.main --dev -o build/starter
-build/starter export --out out/starter
+cargo build --release -p feruscad-cli -p feruscad-check     # once, for all parts
+target/release/feruscad export models/starter.fcad --out out/starter
 cat > out/box.txt <<'END'
 # a box of 60 x 40 x 25 mm with a lid that drops in
 part base
@@ -33,7 +28,7 @@ gap base lid 0.2 when lid slide 0 0 2
 free lid slide 0 0 40
 stopped lid slide +-1 0 0 after 0.2 within 0.05
 END
-build/check facts out/starter out/box.txt
+target/release/feruscad-check facts out/starter out/box.txt
 ```
 
 ```
@@ -48,7 +43,7 @@ Each answer has the number of its line. A fact that does not hold says what is t
 standard input:
 
 ```sh
-echo 'solid at 0 0 from 0 to 3' | build/check facts out/starter/parts/base.stl - || test $? = 1
+echo 'solid at 0 0 from 0 to 3' | target/release/feruscad-check facts out/starter/parts/base.stl - || test $? = 1
 ```
 
 ```
@@ -79,7 +74,7 @@ With several parts, `part lid` comes before the lines about the lid. `gap`, `fre
 - A number can be a calculation without blanks: `45-3*cos(30)`, `pi*4*4`, `sqrt(2)`. Angles are in degrees.
 - Write all numbers of the request before you look at the answers, with the numbers of the request and not those of the model.
 
-One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
+`feruscad-check facts --kinds` prints this table and the three below it.
 
 | Line | It says | For example |
 | --- | --- | --- |
@@ -93,8 +88,8 @@ One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
 | `tunnels N` | Ways through the material: a plate has one for each hole, a ring has one, a blind hole is none | `tunnels 5` |
 | `solid at X Y from Z to Z` | Material on this line starts and ends there, which gives the place and thickness of walls and floors. Also `solid at X Y Z`: there is material at this place, and `solid from X Y Z to X Y Z`: along a slanted line | `solid along x at 5 10 from -45 to -43, 43 to 45` |
 | `air at X Y from Z to Z` | The same for air. The end `out` is outside of the part | `air at 0 20 from 3 to out` |
-| `hole d D at X Y from Z to Z` | The wall of a hole: only air inside and only material around it, all the way from one height to the other. Beyond an end, a part of the wall may go on. Where the end is a slope or a curve, any height on it is right. `flat`: one end is closed and level. `through`: nothing is in the way in the whole part. `ring`: a groove around something, so its middle is not looked at. `d D to D` widens or narrows evenly, as a countersink does. With the end `out`, any end is right. Without `from`, the hole may lie at any height | `hole d 4.4 at +-26 -51.5, +-26 26 from 5.4 to 26.6 through` |
-| `post d D at X Y from Z to Z` | The same the other way round: a pin, a disk, a rounded corner or the outside of a whole plate. It may be hollow, since only its outside counts | `post rect 64 90 corner 6 at 0 -13 from 0 to 16` |
+| `hole d D at X Y from Z to Z` | The wall of a hole: only air inside and only material around it, all the way from one height to the other. Beyond an end, a part of the wall may go on. Where the end is a slope or a curve, any height on it is right. `flat`: one end is closed and level, without a screw hole in it. `through`: nothing is in the way in the whole part. `ring`: a groove around something, so its middle is not looked at. `d D to D` widens or narrows evenly, as a countersink does. With the end `out`, any end is right. Without `from`, the hole may lie at any height | `hole d 4.4 at +-26 -51.5, +-26 26 from 5.4 to 26.6 through` |
+| `post d D at X Y from Z to Z` | The same the other way round: a pin, a disk, a rounded corner or the outside of a whole plate. It may be hollow, since only its outside counts. `from` and `to` are where its material really ends, also when a request names only a piece of its height | `post rect 64 90 corner 6 at 0 -13 from 0 to 16` |
 | `wall MM at X Y Z` | The material at this place is so thick, measured square to its nearest surface. `wall min MM` without a place: no wall of the part is thinner | `wall 2 at 0 25 36.9, 20 0 37.6` |
 | `face at X Y Z facing z` | The surface goes through this place. `facing` is the way out of the material, `z`, `-z` or a direction as `1 0 1`, within 1 degree | `face at 15 0 10.8 facing z` |
 | `edge round R at X Y Z` | The edge that would be at this place is rounded with this radius. `edge bevel C`: it is cut off, C mm on each side. `edge sharp`: neither, and two faces meet there. For edges that are not square, `angle` has the angle between the faces | `edge round 6 at +-32 32 8` |
@@ -106,7 +101,7 @@ One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
 | `overhang max MM2` | The area that hangs more than 50 degrees from upright. `angle` sets others. A folder of `kit` knows which way each part prints. For other files it is `z`, unless `up -x` says more | `overhang max 130 up -z` |
 | `bed min MM2` | The area that lies on the bed, the way the part prints or with the `up` that follows | `bed min 400` |
 | `gap A B MM` | The smallest distance between two parts. Also `min MM`, `max MM` and `A to B`. `min 0` lets them touch but not overlap, and `gap all min 0` asks that of every two parts. Bodies count there once `body` has named them. `when` moves parts first | `gap worm wheel 0.08 to 0.25` |
-| `free A turn DEG around z X Y` | The part moves that far without running into another one. `slide X Y Z` moves it straight, and more parts follow after a comma. `min MM` is the distance it keeps, `against B, C` leaves out the others, and `when` moves parts first | `free worm turn 360 around x -34 16, wheel turn -15 around z 0 0 min 0.05` |
+| `free A turn DEG around z X Y` | The part moves that far without running into another one. `slide X Y Z` moves it straight, and `turn 540 around z 0 0 slide 0 0 7.5`, without a comma, is a screw. More parts follow after a comma. `min MM` is the distance it keeps, `against B, C` leaves out the others, and `when` moves parts first | `free worm turn 360 around x -34 16, wheel turn -15 around z 0 0 min 0.05` |
 | `stopped A slide X Y Z` | The part runs into another one on this way. `after A to B` is how far it gets, in mm or degrees. `against` and `when` as for `free` | `stopped lid slide +-1 0 0` |
 
 These outlines work for `hole` and `post`:
@@ -150,7 +145,7 @@ And these repeat a line:
 and angles. `min`, `max` and `A to B` are exact limits.
 
 The wall of a hole or a post is looked at all around, in steps of less than 0.8 mm, and over its full length. So `post d 40 at 0 0 from 0 to 5 within 0.05` also says that no
-flat piece is more than 0.05 mm off the true circle. Models from `cad` stay within 0.05 mm. Files with coarser curves need more.
+flat piece is more than 0.05 mm off the true circle.. Files with coarser curves need more.
 
 ## What a wall is
 
@@ -185,14 +180,13 @@ not far outside.
 Of a sum such as `part a + b` each solid is measured by itself. Nobody can tell from a file how well solids hold together where they touch, so when some
 of them do and nothing else is too thin, the answer is `????`.
 
-The judge in Rust looks at every face, edge and corner of the file for this. Where that takes more work than it allows itself, it says `????` in place of `ok`,
-unless it has found a thin wall already. The judge in Blood looks straight in from 30,000 places and from some on each triangle. It can miss the wall below a groove
-and the one between two corners.
+The judge looks at every face, edge and corner of the file for this. Where that takes more work than it allows itself, it says `????` in place of `ok`,
+unless it has found a thin wall already.
 
 ## Facts and other sizes
 
-A list of facts belongs to the values that its files were exported with, which are those of the request. `check --ends` of a
-[model](models.md#the-ends-of-the-ranges) builds it at the ends of its ranges and runs the checks of the model itself. It writes no files, so it measures none of
+A list of facts belongs to the values that its files were exported with, which are those of the request. `feruscad check --ends`
+builds a model at the ends of its ranges and runs the checks of the model itself. It writes no files, so it measures none of
 your facts, and it does not have to: at `width=250`, `bounds` of a box 60 mm wide would be wrong, and the box right.
 
 Some facts do hold for more than one size. To ask them of another one, export it into a folder of its own, and keep only the lines that do not
@@ -209,7 +203,7 @@ depend on the dimension that you changed:
 If you are not sure about a line, leave it out. That each part is closed and clean is asked of every size.
 
 ```sh
-build/starter export width=100 --out out/starter-wide
+target/release/feruscad export models/starter.fcad width=100mm --out out/starter-wide
 cat > out/any-width.txt <<'END'
 part base, lid
 bodies 1
@@ -219,7 +213,7 @@ overhang max 0
 gap base lid 0.2 when lid slide 0 0 2
 free lid slide 0 0 40
 END
-build/check facts out/starter-wide out/any-width.txt
+target/release/feruscad-check facts out/starter-wide out/any-width.txt
 ```
 
 ```
@@ -236,14 +230,13 @@ all 12 facts hold
   Look whether the request has such a slope.
 - The inside of a hole is looked at along 37 lines. A pin in it that is thinner than a sixth of the hole can stay unseen. `cut` finds it.
 - `cut` at the height of a face shows one side of it. Ask a little above or below.
-- `free` and `stopped` look at 40 to 240 places on the way, at least every 6 degrees or 0.25 mm if that is enough of them. A contact that is shorter
-  than one step can stay unseen.
+- `free` and `stopped` judge the whole way. A line that takes too long to prove is answered with `????`, and
+  [the README](README.md#what-free-and-stopped-promise) says what they promise.
 - `teeth` counts all that crosses its circle, so also the teeth of another gear that mesh there. For gears that print together, give it an STL file
-  of a single gear: `solid.bodies()` in a small program takes them apart.
+  of a single gear.
 - `gap A B 0` holds when parts touch. When they overlap by more than 0.01 mm, no gap holds.
 
 ## What no line can say
 
-A few facts need Blood: the distance of a curved surface from a formula, such as a dome or the flank of an involute tooth; which letters stand on a
-part; movements that no straight way and no turn around x, y or z describes; and whether light gets through a gap. [recipes.md](recipes.md#measure-a-part) has the
-functions to copy for these. Keep all other facts as lines.
+Some facts need a program or a look at the picture: the distance of a curved surface from a formula, such as a dome or the flank of an involute tooth; which letters stand on a
+part; movements that no straight way and no turn around x, y or z describes; and whether light gets through a gap. Keep all other facts as lines.
