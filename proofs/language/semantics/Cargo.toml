@@ -35,6 +35,8 @@ path = "src/main.rs"
 [[bin]]
 name = "feruscad"
 path = "../../../crates/cli/src/main.rs"
+# its own tests run in its crate, and look for files from there
+test = false
 
 [lints.rust]
 missing_docs = "warn"
