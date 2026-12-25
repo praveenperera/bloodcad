@@ -64,6 +64,9 @@ fn main() -> bloodcad::Result<()> {
 - `no_wall_room` means that the wall is too thick for the part. Use a thinner one
 - `no_exact_wall` means that the faces of the part do not give this wall, as where they bend more sharply than it is thick. `any_shell`,
   `any_hollow`, `any_shell_around` and `any_offset` try the exact way first and a grid after it
+- A shoulder that meets a neck, or any round part on another, can leave ledges of a few thousandths of a mm2 between the facets of the two.
+  They look along the axis as well, so `faces().facing(Direction::Z)` opens them too, and there is no wall there. Open one face, as with
+  `topology()?.first_face(&top, Order::Largest)?`, or turn the whole outline in one step
 - A grid rounds what comes from it by its cells, about a quarter of the thickness. `WallWay::Grid` says how far off that is, and how far
   the parts reach that are too narrow for it. Checks that need it more exact answer `not_clear`
 - Round edges after the hollow is made, or choose rounds that are larger than the wall. A round smaller than the wall leaves a sharp edge
