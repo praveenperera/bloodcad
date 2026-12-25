@@ -14,5 +14,6 @@ mod editing {
     mod finishes;
     mod halves;
     mod parts;
+    mod pieces;
     mod removals;
 }
