@@ -54,6 +54,11 @@ impl Walls {
     /// Looks through all walls under an inner time limit while still honoring any active outer
     /// budget's deadline or stop signal. Inner expiry never trips the outer budget
     pub(crate) fn of_within(lying: &kernel::Solid, time: Duration) -> Result<Self, Limit> {
+        if let Err(err) = kernel::check_budget()
+            && let kernel::ShapeErrorKind::OverBudget(limit) = err.kind
+        {
+            return Err(limit);
+        }
         let budget = kernel::Budget {
             time: Some(time),
             ..kernel::Budget::default()

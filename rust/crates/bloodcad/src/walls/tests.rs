@@ -177,7 +177,11 @@ fn an_outer_budget_stop_is_prompt_and_does_not_poison_walls() {
     // an already-set stop flag stops walls() immediately without poisoning the piece
     let stop = Arc::new(AtomicBool::new(true));
     let started = Instant::now();
-    let stopped = Budget::new().stop_with(stop).run(|| {
+    let stopped = Budget::new().stop_with(Arc::clone(&stop)).run(|| {
+        assert_eq!(
+            Walls::of_within(tile.kernel(), WALL_TIME),
+            Err(Limit::Stopped)
+        );
         let walls = verified.pieces()[0].walls();
         assert_eq!(
             walls,
@@ -188,9 +192,23 @@ fn an_outer_budget_stop_is_prompt_and_does_not_poison_walls() {
     assert!(stopped.is_err());
     assert!(started.elapsed() < Duration::from_secs(1));
 
+    // exporting under an already-tripped outer budget aborts cleanly without writing report.json
+    let cancelled_dir = TempDir::new().unwrap();
+    let started = Instant::now();
+    let cancelled_export = Budget::new()
+        .stop_with(stop)
+        .run(|| verified.export(cancelled_dir.path()));
+    assert_eq!(
+        cancelled_export.unwrap_err().code,
+        crate::fault::FaultCode::OverBudget
+    );
+    assert!(!cancelled_dir.path().join("report.json").exists());
+    assert!(started.elapsed() < Duration::from_secs(1));
+
     // a shorter outer time limit also stops promptly and leaves the piece unpoisoned
     let started = Instant::now();
     let timed_out = Budget::new().time(Duration::ZERO).run(|| {
+        assert_eq!(Walls::of_within(tile.kernel(), WALL_TIME), Err(Limit::Time));
         let walls = verified.pieces()[0].walls();
         assert_eq!(
             walls,

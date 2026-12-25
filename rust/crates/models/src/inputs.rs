@@ -107,16 +107,16 @@ impl Inputs {
         find(&chosen).map(|&(_, value)| value).ok_or_else(refused)
     }
 
-    /// `on` or `off`
+    /// `true`/`false`, `on`/`off`, or `yes`/`no`
     pub fn switch(&mut self, name: &str) -> Result<bool> {
         self.take(
             name,
             false,
             |&is_on| InputValue::Switch(is_on),
-            |text| match text {
-                "off" => Ok(false),
-                "on" => Ok(true),
-                _ => Err(bad(name, "it is one of off, on")),
+            |text| match text.trim() {
+                "false" | "off" | "no" => Ok(false),
+                "true" | "on" | "yes" => Ok(true),
+                _ => Err(bad(name, "it is one of true, false, on, off, yes, no")),
             },
         )
     }
@@ -169,7 +169,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use bloodcad::InputValue;
+    use bloodcad::{FaultCode, InputValue};
 
     use super::Inputs;
 
@@ -182,10 +182,25 @@ mod tests {
         assert_eq!(recorded[0].value(), &InputValue::Switch(false));
         assert!(recorded[0].is_default());
 
-        let mut on_inputs = Inputs::parse(["tails=on"]).unwrap();
-        assert!(on_inputs.switch("tails").unwrap());
-        let recorded = on_inputs.finish().unwrap();
-        assert_eq!(recorded[0].value(), &InputValue::Switch(true));
-        assert!(!recorded[0].is_default());
+        for (text, wanted, is_default) in [
+            ("on", true, false),
+            ("true", true, false),
+            ("yes", true, false),
+            ("off", false, true),
+            ("false", false, true),
+            ("no", false, true),
+        ] {
+            let mut inputs = Inputs::parse([format!("tails={text}")]).unwrap();
+            assert_eq!(inputs.switch("tails").unwrap(), wanted, "{text}");
+            let recorded = inputs.finish().unwrap();
+            assert_eq!(recorded[0].value(), &InputValue::Switch(wanted), "{text}");
+            assert_eq!(recorded[0].is_default(), is_default, "{text}");
+        }
+
+        let mut bad_inputs = Inputs::parse(["tails=maybe"]).unwrap();
+        assert_eq!(
+            bad_inputs.switch("tails").unwrap_err().code,
+            FaultCode::OutOfRange
+        );
     }
 }

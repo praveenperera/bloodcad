@@ -1,9 +1,10 @@
 //! The report of a design as a file, for programs that look at a folder later
 
+use bloodcad_kernel as kernel;
 use bloodcad_units::{Quantity, Unit};
 use serde::Serialize;
 
-use crate::fault::{Fault, FaultCode, Result};
+use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::input::{Input, InputValue};
 use crate::json::pretty;
 use crate::name::Name;
@@ -282,6 +283,7 @@ fn filaments(project: &Project) -> Vec<RawFilament<'_>> {
 /// The parts as the files have them, so with rounded points
 fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<RawPart<'a>>> {
     measure_walls(pieces);
+    kernel::check_budget().step("report")?;
     let plates = project.plates().iter().enumerate();
     let parts = plates.flat_map(|(i, plate)| plate.parts().iter().map(move |part| (i + 1, part)));
     let entries = parts.map(|(plate, part)| {
