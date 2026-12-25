@@ -41,7 +41,7 @@ const MEMORY: &str = "4000000";
 /// The most time that it computes for, in seconds
 const TIME: &str = "300";
 
-const FAULTS: [Fault; 16] = [
+const FAULTS: [Fault; 18] = [
     Fault {
         name: "a crossing counts the wrong way for the triangle above it",
         file: "boolean/cross.rs",
@@ -88,7 +88,7 @@ const FAULTS: [Fault; 16] = [
         finder: PIECES,
         right: "clipper.clip(weave, SCANNED)?;",
         wrong: "clipper.clip(weave, SCANNED)?;\n        let last = weave.corners.last().copied();\n        weave.corners.extend(last);",
-        says: "pieces miss their outline",
+        says: "too many or too few pieces",
     },
     Fault {
         name: "a hole is left out of its outline",
@@ -96,7 +96,25 @@ const FAULTS: [Fault; 16] = [
         finder: PIECES,
         right: "                self.bridge(corner, hole);\n",
         wrong: "",
+        says: "too many or too few pieces",
+    },
+    // the number stays the same here, so that only the comparison with the outline can tell
+    Fault {
+        name: "a piece is there instead of another",
+        file: "boolean/seams.rs",
+        finder: PIECES,
+        right: "clipper.clip(weave, SCANNED)?;",
+        wrong: "clipper.clip(weave, SCANNED)?;\n        let last = weave.corners.len() - 1;\n        if n > 3 {\n            weave.corners[last] = weave.corners[last - 1];\n        }",
         says: "pieces miss their outline",
+    },
+    // and these two cancel each other, so that only the number can tell
+    Fault {
+        name: "two pieces lie back to back for nothing",
+        file: "boolean/seams.rs",
+        finder: PIECES,
+        right: "clipper.clip(weave, SCANNED)?;",
+        wrong: "clipper.clip(weave, SCANNED)?;\n        if let Some(&[a, b, c]) = weave.corners.last() {\n            weave.corners.extend([[a, b, c], [a, c, b]]);\n        }",
+        says: "too many or too few pieces",
     },
     Fault {
         name: "a swapped edge gets the neighbors of the other side",

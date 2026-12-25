@@ -35,6 +35,8 @@ impl Edges {
             outlines.entry(e.left).or_default().push([e.from, e.to]);
             outlines.entry(e.right).or_default().push([e.to, e.from]);
         }
+        // a list that ends early would hide the rest of the other one
+        assert_eq!(woven.weave.corners.len(), woven.from.len());
         let mut pieces: HashMap<Source, Vec<[PointId; 3]>> = HashMap::new();
         for (&t, &source) in woven.weave.corners.iter().zip(&woven.from) {
             pieces.entry(source).or_default().push(t);

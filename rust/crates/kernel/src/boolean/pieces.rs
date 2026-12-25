@@ -133,6 +133,7 @@ fn pieces_of(p: &Solid, q: &Solid, op: Operation, nudge: Nudge) -> Result<Pieces
             normals.push(if turns { normal * -1.0 } else { normal });
         }
     }
+    assert_eq!(woven.weave.corners.len(), woven.from.len());
     let mut last = None;
     for (corners, &source) in woven.weave.corners.iter().zip(&woven.from) {
         found.faces += usize::from(last != Some(source));
@@ -269,15 +270,17 @@ fn sum_of(seeds: std::ops::Range<u64>) -> Pieces {
                 continue;
             };
             // at once, as a surface with a piece too many can lead later steps around for hours
+            assert_eq!(
+                one.miscounted, 0,
+                "too many or too few pieces: seed {seed}, {op:?}, {one:?}"
+            );
             // a piece is turned only where rounding moved a point over a side, by less than a hair
             assert!(
                 one.deep < 1e-8,
                 "a piece is turned: seed {seed}, {op:?}, {one:?}"
             );
-            let miss = [one.uncovered, one.miscounted];
             assert_eq!(
-                miss,
-                [0, 0],
+                one.uncovered, 0,
                 "pieces miss their outline: seed {seed}, {op:?}, {one:?}"
             );
             all.faces += one.faces;
