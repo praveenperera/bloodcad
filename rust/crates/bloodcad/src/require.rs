@@ -373,8 +373,9 @@ impl PartFit {
     ///   deep, up to 0.09 mm wide
     /// - Pressed walls leave room for a wider ball in the corner where they meet. When both are as
     ///   deep as the limit and meet at a right angle, that is up to 18 percent more, and up to 28
-    ///   percent more for three walls, or 34 percent for two walls at 60 degrees. Sharper corners count in
-    ///   full. A corner that is left out passes while each wall on its own is within the limit, and the
+    ///   percent more for three walls. For two walls at 60 degrees it is up to 34 percent, and up to 40
+    ///   percent where a floor meets them. Sharper corners count in full, and so does the point of a
+    ///   spike. A corner that is left out passes while each wall on its own is within the limit, and the
     ///   answer names it and how deep it is at most
     /// - The proof has a budget of steps. When it runs out, the answer is not clear and names the place
     ///   that is left

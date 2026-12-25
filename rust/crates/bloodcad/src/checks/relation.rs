@@ -1,8 +1,8 @@
 //! How two parts sit in relation to each other
 
 use bloodcad_kernel::{
-    Affine, BallOver, Bounds, PressedCorners, ShapeError, ShapeErrorKind, Solid, V3, check_budget,
-    v3,
+    Affine, BallOver, Bounds, InnerBall, PressedCorners, ShapeError, ShapeErrorKind, Solid, V3,
+    check_budget, v3,
 };
 use bloodcad_units::Volume;
 
@@ -40,27 +40,38 @@ impl Shared {
     /// What is found is a lower end. That it is no more than the most is proven on its own, and so is
     /// that it is less than the least
     pub(super) fn depth(&self, least: f64, most: f64) -> Result<Depth, ShapeError> {
-        let ball = self.0.widest_ball(0.0, f64::INFINITY);
-        let found = ball.map_or(0.0, |b| 2.0 * b.radius);
+        let wide = |ball: Option<InnerBall>| ball.map_or(0.0, |b| 2.0 * b.radius);
         // in a hole that prints much smaller, a press fit may have no overlap at all
         let most = most.max(0.0);
-        if tidy(found) > most {
-            return Ok(Depth::Over { found });
-        }
         let over = |deep: f64| self.0.ball_over(deep / 2.0, PressedCorners::LeaveOut);
-        let corner = match over(most)? {
-            BallOver::Nowhere { .. } => None,
-            BallOver::OnlyInCorners { most, corner, .. } => Some(Corner {
-                most: 2.0 * most,
-                place: corner,
-            }),
+        // this comes first, as only the proof can tell whether a ball lies in a corner
+        let (elsewhere, corner) = match over(most)? {
+            BallOver::Nowhere { most } => (most, None),
+            BallOver::OnlyInCorners {
+                elsewhere,
+                most,
+                corner,
+            } => {
+                let most = 2.0 * most;
+                (
+                    elsewhere,
+                    Some(Corner {
+                        most,
+                        place: corner,
+                    }),
+                )
+            }
             BallOver::Found(ball) => {
+                // the proof ends at the first ball that is too wide, and there may be a wider one
+                let widest = wide(self.0.widest_ball(ball.radius, f64::INFINITY));
                 return Ok(Depth::Over {
-                    found: 2.0 * ball.radius,
+                    found: widest.max(2.0 * ball.radius),
                 });
             }
             BallOver::Unclear(place) => return Ok(Depth::Unclear { place }),
         };
+        // the proof rounds up, and the answer does not have to
+        let found = wide(self.0.widest_ball_within(elsewhere)).min(most);
         if tidy(found) >= least {
             return Ok(Depth::Within { found, corner });
         }
@@ -69,7 +80,7 @@ impl Shared {
                 Depth::Within { found, corner }
             }
             BallOver::Found(ball) => Depth::Within {
-                found: 2.0 * ball.radius,
+                found: (2.0 * ball.radius).min(most),
                 corner,
             },
             BallOver::Unclear(place) => Depth::Unclear { place },

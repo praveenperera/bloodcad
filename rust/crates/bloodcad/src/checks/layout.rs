@@ -276,8 +276,9 @@ fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
             let near = box_gap(a.bounds, b.bounds);
             // boxes that are in each other say nothing about a gap, so such parts are always compared.
             // Parts whose boxes only touch may touch as well, which is told before any lack of room,
-            // unless others do already
-            let is_far = near > -TOUCH
+            // unless others do already. Half of `TOUCH` leaves room for how exact that comparison is, so
+            // that the order of the parts decides nothing
+            let is_far = near > -TOUCH / 2.0
                 && closest.is_some_and(|c| {
                     (near > TOUCH || c.gap <= TOUCH) && near.max(0.0) - need.gap() >= c.spare()
                 });

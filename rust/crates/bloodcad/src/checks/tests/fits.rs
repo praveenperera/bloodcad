@@ -1280,3 +1280,40 @@ fn the_overlap_that_a_refusal_names_is_taken() {
         ask(works).unwrap_or_else(|e| panic!("{told}, and then {e}"));
     }
 }
+
+#[test]
+fn a_pressed_corner_is_left_out_wherever_the_first_search_looks() {
+    // a shallow step in one side of the peg leaves a narrow flat beside a corner, so that the first
+    // search looks right into it, where a ball of 0.13 mm fits. Each wall is at most 0.115 mm deep
+    let hole = without(
+        &cube(20.0, 20.0, 10.0, ORIGIN),
+        &cube(8.0, 8.0, 12.0, ORIGIN),
+    );
+    let peg = without(
+        &cube(8.23, 8.23, 10.0, ORIGIN),
+        &span((2.855, 3.855), (4.105, 5.0), (-6.0, 6.0)),
+    );
+    let common = hole.intersect(&peg).unwrap();
+    let ball = common.widest_ball(0.0, f64::INFINITY).unwrap();
+    assert!(2.0 * ball.radius > 0.125, "{ball:?}");
+    let [overlap, gap] = depths_of(-0.1, &hole, &peg);
+    let (a, b) = (part("hole", &hole), part("peg", &peg));
+    let chosen = judged([a, b], |a, b| PartFit::press_by(a, b, mm(0.1)).unwrap());
+    let by = of(Subject::Clearance, chosen).remove(0);
+    assert_eq!(outcome(&overlap[0]), Some(Passed), "{}", overlap[0]);
+    for told in [&gap[0], &by] {
+        assert_eq!(outcome(told), Some(Passed), "{told}");
+        let deep = -number(told).unwrap();
+        assert!(deep > 0.1149 && deep <= 0.12, "{told}");
+        assert_says(told, "In a corner where pressed walls meet");
+    }
+}
+
+#[test]
+fn a_press_fit_with_a_gap_in_the_model_overlaps_nowhere() {
+    let first = cube(10.0, 10.0, 10.0, ORIGIN);
+    let second = shifted(&first, 10.05, 0.0, 0.0);
+    let [overlap, gap] = depths_of(0.05, &first, &second);
+    assert_eq!(outcome(&overlap[0]), Some(Passed), "{}", overlap[0]);
+    assert_is(&gap[0], Subject::Clearance, Passed, 0.05);
+}

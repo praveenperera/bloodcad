@@ -3,7 +3,7 @@
 use bloodcad_kernel::{Affine, ORIGIN, v2, v3};
 
 use super::super::Outcome::{Failed, Passed, Warned};
-use super::super::{Filed, check_layout};
+use super::super::{Filed, TOUCH, check_layout};
 use super::*;
 use crate::part::{Brim, Supports};
 use crate::plates::{Laid, Spot, Turn};
@@ -255,4 +255,20 @@ fn parts_that_meet_are_told_also_beside_two_that_have_too_little_room() {
     assert_eq!(told.len(), 1);
     assert_is(&told[0], Subject::PlateGap, Warned, 4.0);
     assert_eq!(told[0].id(), "plate-gap:a+b");
+}
+
+#[test]
+fn parts_that_meet_are_told_in_every_order() {
+    // the last two go into each other by a hair less than what counts as contact, which is too much
+    // to be sure of it
+    let deep = TOUCH - 5e-7;
+    let touch = [(cube_named("a"), 0.0), (cube_named("b"), 10.0)];
+    let met = [(cube_named("c"), 50.0), (cube_named("d"), 60.0 - deep)];
+    let told = |all: Vec<(Part, f64)>| {
+        let told = of(Subject::PlateGap, on_plate(all));
+        told.iter().map(Answer::id).collect::<Vec<_>>()
+    };
+    let first = told(touch.iter().chain(&met).cloned().collect());
+    assert_eq!(first, ["plate-gap:c+d"]);
+    assert_eq!(told(met.iter().chain(&touch).cloned().collect()), first);
 }
