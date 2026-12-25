@@ -15,18 +15,12 @@ pub(crate) struct Package {
     id: String,
     pub(crate) name: String,
     pub(crate) version: String,
-    /// Where it comes from. The packages of the workspace come from nowhere
-    source: Option<String>,
     license: Option<String>,
     pub(crate) repository: Option<String>,
     manifest_path: PathBuf,
 }
 
 impl Package {
-    pub(crate) fn is_ours(&self) -> bool {
-        self.source.is_none()
-    }
-
     pub(crate) fn folder(&self) -> Result<&Path, Fault> {
         let folder = self.manifest_path.parent();
         folder.ok_or_else(|| Fault::Metadata(format!("{self} has no folder")))
@@ -52,6 +46,7 @@ impl std::fmt::Display for Package {
 struct Metadata {
     packages: Vec<Package>,
     resolve: Resolve,
+    workspace_members: BTreeSet<String>,
     workspace_root: PathBuf,
 }
 
@@ -83,6 +78,8 @@ struct Kind {
 pub struct Packages {
     pub(crate) root: PathBuf,
     all: BTreeMap<String, Package>,
+    /// Members of the workspace itself, excluding non-workspace path dependencies
+    members: BTreeSet<String>,
     /// What goes into the program with each of them
     with: BTreeMap<String, Vec<String>>,
 }
@@ -112,9 +109,15 @@ impl Packages {
         let all = read.packages.into_iter();
         Ok(Self {
             root: read.workspace_root,
+            members: read.workspace_members,
             with: with.collect(),
             all: all.map(|package| (package.id.clone(), package)).collect(),
         })
+    }
+
+    /// Whether a package belongs to the workspace itself
+    pub(crate) fn is_ours(&self, package: &Package) -> bool {
+        self.members.contains(&package.id)
     }
 
     /// All packages, also those that only build or test
@@ -126,7 +129,7 @@ impl Packages {
     pub(crate) fn inside(&self, names: &[String]) -> Result<Vec<&Package>, Fault> {
         let mut open = Vec::new();
         for name in names {
-            let ours = |package: &&Package| package.is_ours() && package.name == *name;
+            let ours = |package: &&Package| self.is_ours(package) && package.name == *name;
             let found = self
                 .all()
                 .find(ours)

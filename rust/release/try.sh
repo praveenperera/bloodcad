@@ -68,7 +68,16 @@ for one in $programs; do
       vtool -show-build "$bin/$one" | grep -E 'minos 11\.0|version 11\.0' || stop "$one needs a newer macOS than 11"
       ;;
     windows-*)
-      if grep -qai vcruntime "$bin/$one.exe"; then stop "$one needs a library that Windows does not have"; fi
+      if command -v objdump >/dev/null; then
+        objdump -p "$bin/$one.exe" > "$work/pe"
+        grep -i 'DLL Name:' "$work/pe" > "$work/needs"
+        if grep -qi vcruntime "$work/needs"; then stop "$one needs a library that Windows does not have"; fi
+      elif command -v dumpbin >/dev/null; then
+        dumpbin /nologo /dependents "$(cygpath -w "$bin/$one.exe")" > "$work/needs"
+        if grep -qi vcruntime "$work/needs"; then stop "$one needs a library that Windows does not have"; fi
+      elif grep -qai vcruntime "$bin/$one.exe"; then
+        stop "$one needs a library that Windows does not have"
+      fi
       ;;
   esac
 done

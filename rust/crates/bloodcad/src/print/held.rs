@@ -30,7 +30,14 @@ fn stand_in(folder: &Path, place: &Path) -> io::Result<File> {
     let name = format!("{}-{hash}.lock", env!("CARGO_PKG_NAME"));
     let mut options = File::options();
     options.read(true).write(true).create(true).truncate(false);
-    options.open(place.join(name))
+    options.open(place.join(name)).map_err(|e| {
+        // callers read NotFound as a missing export folder, not a missing temporary folder
+        if e.kind() == io::ErrorKind::NotFound {
+            io::Error::other(e)
+        } else {
+            e
+        }
+    })
 }
 
 /// A folder that this program has a lock on, until this is dropped
@@ -110,8 +117,10 @@ mod tests {
         let file = base.path().join("file");
         fs::write(&file, "").unwrap();
         assert_eq!(kind(&file), io::ErrorKind::NotADirectory);
-        // without the place nobody can tell whether another export runs, so none goes on
+        // without the place nobody can tell whether another export runs, so none goes on, and
+        // the error must not be NotFound (which callers read as a missing export folder)
         let place = base.path().join("no place");
-        assert!(stand_in(base.path(), &place).is_err());
+        let err = stand_in(base.path(), &place).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
     }
 }

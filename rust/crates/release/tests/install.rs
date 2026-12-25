@@ -276,6 +276,12 @@ fn a_download_that_is_not_what_it_should_be_leaves_nothing() {
     let line = format!("{}  ../{PROGRAM}-0.2.0-linux-x64.tar.gz\n", "0".repeat(64));
     fs::write(world.at(sums), line).expect("a file");
     world.refuses(&[], "has nothing for linux-x64");
+
+    // dots in --version are literal, not regex wildcards
+    let sums_v = "server/download/v0.2.0/SHA256SUMS";
+    let bogus = format!("{}  {PROGRAM}-0x2x0-linux-x64.tar.gz\n", "0".repeat(64));
+    fs::write(world.at(sums_v), bogus).expect("a file");
+    world.refuses(&["--version", "0.2.0"], "has nothing for linux-x64");
     assert!(world.home().is_empty(), "{:?}", world.home());
 }
 
@@ -342,6 +348,7 @@ fn a_wrong_command_line_is_refused() {
         );
     }
     world.refuses(&["--version", "../../other"], "is no version");
+    world.refuses(&["--version", "v"], "is no version");
     refused(
         &world
             .command(&[])

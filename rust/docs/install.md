@@ -48,17 +48,26 @@ Paste this into PowerShell. It does the same by hand:
     $new = "$folder\.new"
     if (Test-Path $new) { Remove-Item $new -Recurse -Force }
     New-Item $new -ItemType Directory | Out-Null
-    $from = "$repository/releases/latest/download"
-    Invoke-WebRequest "$from/SHA256SUMS" -OutFile "$new\SHA256SUMS" -UseBasicParsing
-    # a line has the checksum and the name of an archive
-    $wanted, $name = -split (Select-String "-windows-x64\.zip$" "$new\SHA256SUMS").Line
-    if (-not $name) { throw "that release has nothing for Windows" }
-    Invoke-WebRequest "$from/$name" -OutFile "$new\$name" -UseBasicParsing
-    if ((Get-FileHash "$new\$name" -Algorithm SHA256).Hash -ne $wanted) { throw "$name has another checksum. Nothing is installed" }
-    Expand-Archive "$new\$name" $new
-    Move-Item "$new\$($name -replace '\.zip$')\*" $folder -Force
-    Remove-Item $new -Recurse -Force
-    & "$folder\$program.exe" --version
+    try {
+        $from = "$repository/releases/latest/download"
+        Invoke-WebRequest "$from/SHA256SUMS" -OutFile "$new\SHA256SUMS" -UseBasicParsing
+        # a line has the checksum and the name of an archive
+        $pattern = "^([0-9a-f]{64})  ($program-[0-9A-Za-z.-]+-windows-x64\.zip)$"
+        $lines = @(Select-String -Path "$new\SHA256SUMS" -Pattern $pattern)
+        if ($lines.Count -eq 0) { throw "that release has nothing for Windows" }
+        if ($lines.Count -gt 1) { throw "that release has more than one archive for Windows" }
+        $wanted = $lines[0].Matches[0].Groups[1].Value
+        $name = $lines[0].Matches[0].Groups[2].Value
+        Invoke-WebRequest "$from/$name" -OutFile "$new\$name" -UseBasicParsing
+        if ((Get-FileHash "$new\$name" -Algorithm SHA256).Hash -ne $wanted) { throw "$name has another checksum. Nothing is installed" }
+        Expand-Archive "$new\$name" $new
+        $unpacked = "$new\$($name -replace '\.zip$')"
+        & "$unpacked\$program.exe" --version
+        if ($LASTEXITCODE -ne 0) { throw "$program does not run on this system. Nothing is installed" }
+        Move-Item "$unpacked\*" $folder -Force
+    } finally {
+        if (Test-Path $new) { Remove-Item $new -Recurse -Force }
+    }
 }
 ```
 

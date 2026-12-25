@@ -59,7 +59,10 @@ main() {
   while [ $# -gt 0 ]; do
     if [ $# -lt 2 ] || [ -z "$2" ]; then stop "usage: install.sh [--version 0.1.0] [--to FOLDER]"; fi
     case $1 in
-      --version) version=${2#v} ;;
+      --version)
+        version=${2#v}
+        [ -n "$version" ] || stop "$2 is no version, such as 0.1.0"
+        ;;
       --to) folder=$2 ;;
       *) stop "usage: install.sh [--version 0.1.0] [--to FOLDER]" ;;
     esac
@@ -97,8 +100,21 @@ main() {
   [ -z "$version" ] || from=$repository/releases/download/v$version
   fetch "$from/SHA256SUMS" "$work/sums" || stop "cannot download $from/SHA256SUMS. Is there such a release, and a network?"
   # each line is a checksum and the name of an archive, which has the version in it
-  line=$(grep -E "^[0-9a-f]{64}  $program-${version:-[0-9A-Za-z.-]+}-$system\.tar\.gz\$" "$work/sums") ||
-    stop "that release has nothing for $system. See $repository/releases"
+  if [ -n "$version" ]; then
+    rest=$version
+    escaped=''
+    while :; do
+      case $rest in
+        *.*) escaped="${escaped}${rest%%.*}\\." ; rest=${rest#*.} ;;
+        *) escaped="${escaped}${rest}" ; break ;;
+      esac
+    done
+    line=$(grep -E "^[0-9a-f]{64}  $program-$escaped-$system\.tar\.gz\$" "$work/sums") ||
+      stop "that release has nothing for $system. See $repository/releases"
+  else
+    line=$(grep -E "^[0-9a-f]{64}  $program-[0-9A-Za-z.-]+-$system\.tar\.gz\$" "$work/sums") ||
+      stop "that release has nothing for $system. See $repository/releases"
+  fi
   [ "$(printf '%s\n' "$line" | wc -l)" -eq 1 ] || stop "that release has more than one archive for $system"
   name=${line#*  }
   wanted=${line%% *}

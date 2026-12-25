@@ -31,7 +31,7 @@ pub struct Release {
 pub fn check_licences(packages: &Packages) -> Result<usize, Fault> {
     let mut count = 0;
     let mut refused = Vec::new();
-    for package in packages.all().filter(|package| !package.is_ours()) {
+    for package in packages.all().filter(|package| !packages.is_ours(package)) {
         count += 1;
         let said = package.licence_text();
         match package.licence().filter(Licence::is_allowed) {
@@ -62,8 +62,9 @@ pub fn write_papers(
     check_licences(packages)?;
     let own = packages.root.join("release");
     let inside = packages.inside(&release.packages)?;
-    let (ours, others): (Vec<_>, Vec<_>) =
-        inside.into_iter().partition(|package| package.is_ours());
+    let (ours, others): (Vec<_>, Vec<_>) = inside
+        .into_iter()
+        .partition(|package| packages.is_ours(package));
 
     let notices = notices(&packages.root.join("NOTICES.md"), &ours)?;
     let said = match &notices {

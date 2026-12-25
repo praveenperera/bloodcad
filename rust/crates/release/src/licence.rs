@@ -17,7 +17,7 @@ const ALLOWED: [Allowed; 5] = [
     },
     Allowed {
         name: "Apache-2.0",
-        words: "apache license version 2.0",
+        words: "terms and conditions for use, reproduction, and distribution",
     },
     Allowed {
         name: "BSD-2-Clause",
@@ -29,7 +29,7 @@ const ALLOWED: [Allowed; 5] = [
     },
     Allowed {
         name: "Unicode-3.0",
-        words: "unicode license v3",
+        words: "permission is hereby granted, free of charge, to any person obtaining a copy of data files and any associated documentation",
     },
 ];
 
@@ -41,7 +41,7 @@ const DEMANDING: [(&str, &str); 8] = [
     ("gnu general public license", "GPL-"),
     ("gnu lesser general public license", "GPL-"),
     ("gnu library general public license", "GPL-"),
-    ("gnu affero general public license", "GPL-"),
+    ("gnu affero general public license", "AGPL-"),
     ("eclipse public license", "EPL-"),
     ("common development and distribution license", "CDDL-"),
     ("european union public licence", "EUPL-"),
@@ -66,10 +66,27 @@ pub(crate) enum Licence {
 impl Licence {
     /// Nothing if it is not written as SPDX asks, or in the older form with a slash for OR
     pub(crate) fn read(text: &str) -> Option<Self> {
-        let spaced = text
-            .replace('(', " ( ")
-            .replace(')', " ) ")
-            .replace('/', " OR ");
+        // Cargo's older `/` syntax is only a flat OR of bare licence names; mixing it with SPDX
+        // operators such as AND would invert precedence
+        if text.contains('/') {
+            let parts: Vec<&str> = text.split('/').map(str::trim).collect();
+            let valid = |part: &&str| {
+                !part.is_empty()
+                    && !part
+                        .chars()
+                        .any(|c| c.is_whitespace() || matches!(c, '(' | ')'))
+                    && !matches!(*part, "OR" | "AND" | "WITH")
+            };
+            return parts.iter().all(valid).then(|| {
+                Self::Any(
+                    parts
+                        .into_iter()
+                        .map(|part| Self::One(part.to_owned()))
+                        .collect(),
+                )
+            });
+        }
+        let spaced = text.replace('(', " ( ").replace(')', " ) ");
         let words: Vec<&str> = spaced.split_whitespace().collect();
         let mut rest = words.as_slice();
         let licence = any(&mut rest, DEEPEST)?;
@@ -183,9 +200,9 @@ fn one(rest: &mut &[&str], deeper: usize) -> Option<Licence> {
 mod tests {
     use super::*;
 
-    const MIT: &str =
-        "Permission is hereby granted, free of\n charge, to any person obtaining a copy";
-    const UNICODE: &str = "UNICODE LICENSE V3\n\nCOPYRIGHT";
+    const MIT: &str = "Permission is hereby granted, free of\n charge, to any person obtaining a copy of this software";
+    const APACHE: &str = "Apache License\nVersion 2.0, January 2004\n\nTERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION";
+    const UNICODE: &str = "UNICODE LICENSE V3\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of data files and any associated documentation";
 
     #[test]
     fn only_what_the_list_names_is_allowed() {
@@ -228,6 +245,12 @@ mod tests {
             "MIT WITH OR",
             "MIT AND OR Zlib",
             "/",
+            "MIT/",
+            "MIT/Apache-2.0 AND GPL-3.0-only",
+            "GPL-3.0-only AND MIT/Apache-2.0",
+            "(MIT/Apache-2.0) AND Unicode-3.0",
+            "MIT/Apache-2.0 WITH LLVM-exception",
+            "MIT/OR",
             &deep,
         ] {
             assert_eq!(Licence::read(text), None, "{:.40}", text);
@@ -248,7 +271,11 @@ mod tests {
         assert!(!met("MIT", &[]));
         assert!(!met("MIT", &["see the licence on our web page"]));
         assert!(met("MIT OR Apache-2.0", &[MIT]));
+        assert!(met("Apache-2.0", &[APACHE]));
+        assert!(!met("Apache-2.0", &["Apache License Version 2.0"]));
         assert!(!met("MIT AND Unicode-3.0", &[MIT]));
+        assert!(!met("Unicode-3.0", &["UNICODE LICENSE V3\n\nCOPYRIGHT"]));
+        assert!(!met("Unicode-3.0", &[MIT]));
         assert!(met("MIT AND Unicode-3.0", &[UNICODE, MIT]));
         // the text of a licence that is not allowed helps nobody
         assert!(!met("GPL-3.0-only", &[MIT, "GNU General Public License"]));
@@ -272,6 +299,12 @@ mod tests {
         let lesser =
             "GNU Lesser General Public License, a version of the GNU General Public License";
         assert_eq!(found("MIT OR LGPL-2.1-or-later", &[MIT, lesser]), None);
+        let affero = "GNU Affero General Public License Version 3";
+        assert_eq!(
+            found("MIT OR LGPL-2.1-or-later", &[MIT, affero]),
+            Some("gnu affero general public license")
+        );
+        assert_eq!(found("MIT OR AGPL-3.0-only", &[MIT, affero]), None);
         // but a choice between two others says nothing about a third one
         assert_eq!(
             found("Unlicense OR MIT", &[MIT, eigen]),
