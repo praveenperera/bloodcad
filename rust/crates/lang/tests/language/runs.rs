@@ -370,6 +370,36 @@ let _h: Option<Fit> = dbg(if width > 1mm { .Snug } else { .Loose })";
 }
 
 #[test]
+fn dbg_handles_nested_options_and_overloaded_call_arguments() {
+    let lines = "fn make_loop() -> Result<Loop> { circle(radius: 5mm) }
+fn make_solid() -> Result<Solid> { box(width: 4mm, depth: 4mm, height: 4mm, center: (0mm, 0mm, 0mm)) }
+fn make_faces() -> FaceFinder { faces() }
+let _a: Option<Option<Int>> = dbg(None)
+let _b: Option<Option<Int>> = dbg(Some(3))
+let _c: Option<Option<Length>> = dbg(0)
+let _d: Option<Option<Int>> = dbg(if width > 1mm { 3 } else { 4 })
+let _e = turned(angle: dbg(0), make_loop()?)?
+let _f = at(place: dbg((0, 0, 0)), make_faces())
+let _g = moved(by: dbg((0, 0, 0)), make_solid()?)?";
+    let shown: Vec<String> = printed(lines)
+        .iter()
+        .filter_map(|line| Some(line.rsplit_once(" = ")?.1.to_string()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "None",
+            "Some(Some(3))",
+            "0mm",
+            "3",
+            "0deg",
+            "(0mm, 0mm, 0mm)",
+            "(0mm, 0mm, 0mm)"
+        ]
+    );
+}
+
+#[test]
 fn faults_are_told_apart_by_a_closed_code() {
     let model = |case: &str| {
         format!(

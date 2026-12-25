@@ -95,42 +95,59 @@ impl Checker<'_> {
         }
         // a first value without a name says most, unless it gets its type from the call
         if let Some(Argument { name: None, value }) = arguments.first()
-            && has_own_type(value)
+            && readiness(value) == Readiness::Own
             && self.has_form(value, &Type::Text, Around::Outer).is_none()
         {
             self.look(&mut values, 0)?;
         }
         let mut left: Vec<&Function> = candidates.iter().collect();
-        let mut later = 0..arguments.len();
+        let mut own = 0..arguments.len();
+        let mut soft = 0..arguments.len();
         loop {
             left.retain(|function| self.takes_all(function, &values));
-            if left.len() > 1 {
-                self.keep_exact(&mut left, &values);
+            match left.as_slice() {
+                [] => break,
+                [only] => return self.call_host(only, None, values, span),
+                _ => {}
             }
+            let next = own
+                .find(|at| {
+                    values.seen[*at].is_none() && readiness(&arguments[*at].value) == Readiness::Own
+                })
+                .or_else(|| {
+                    soft.find(|at| {
+                        values.seen[*at].is_none()
+                            && readiness(&arguments[*at].value) == Readiness::Soft
+                            && self.differs(&left, arguments, *at)
+                    })
+                });
+            if let Some(at) = next {
+                self.look(&mut values, at)?;
+                continue;
+            }
+            // exact matches win over widening only after all helpful values have spoken
+            self.keep_exact(&mut left, &values);
             match left.as_slice() {
                 [] => break,
                 [only] => return self.call_host(only, None, values, span),
                 [one, other, ..] => {
-                    let Some(at) = later.find(|at| has_own_type(&arguments[*at].value)) else {
-                        self.check_unseen(&values);
-                        let problem = Diagnostic::new(
-                            ErrorCode::CannotInfer,
-                            span,
-                            format!("these values fit more than one `{}`", name.text),
-                        );
-                        return Err(self.tell(problem.hint(format!(
-                            "write the names, as in `{}` or `{}`",
-                            one.signature(),
-                            other.signature()
-                        ))));
-                    };
-                    self.look(&mut values, at)?;
+                    self.check_unseen(&values);
+                    let problem = Diagnostic::new(
+                        ErrorCode::CannotInfer,
+                        span,
+                        format!("these values fit more than one `{}`", name.text),
+                    );
+                    return Err(self.tell(problem.hint(format!(
+                        "write the names, as in `{}` or `{}`",
+                        one.signature(),
+                        other.signature()
+                    ))));
                 }
             }
         }
         // a call fits everything until its type is known, so the value that the function works on has to tell its own first
         if let Some(at) = works_on
-            && has_own_type(&arguments[at].value)
+            && readiness(&arguments[at].value) != Readiness::NeedsWant
         {
             let mut works = candidates.iter();
             let mut works = || works.any(|own| self.nearness(own, &values).works_on == Match::Yes);
@@ -252,12 +269,31 @@ impl Checker<'_> {
         (goes, open)
     }
 
+    /// Whether the remaining calls do not all ask for the same single type at this value
+    fn differs(&mut self, left: &[&Function], arguments: &[Argument], at: usize) -> bool {
+        let mut expected: Option<&Type> = None;
+        for function in left {
+            let (goes, _) = self.goes(function, arguments);
+            let Goes::To(place) = goes[at] else {
+                return true;
+            };
+            let ty = &function.parameters[place].ty;
+            match expected {
+                None => expected = Some(ty),
+                Some(first) if first != ty => return true,
+                Some(_) => {}
+            }
+        }
+        false
+    }
+
     /// Whether a function could take all values of a call and needs no more
     fn takes_all(&mut self, function: &Function, values: &Values<'_>) -> bool {
         let (goes, open) = self.goes(function, values.written);
         let parameters = &function.parameters;
         let mut reached = vec![false; parameters.len()];
         let mut loose = 0;
+        let mut loose_for_required = 0;
         for (at, own) in goes.iter().enumerate() {
             let fits = |place: usize| self.matches(values, at, &parameters[place].ty) == Match::Yes;
             match *own {
@@ -272,12 +308,29 @@ impl Checker<'_> {
                     if places.is_empty() {
                         return false;
                     }
+                    if places
+                        .iter()
+                        .any(|place| !matches!(parameters[*place].ty, Type::Option(_)))
+                    {
+                        loose_for_required += 1;
+                    }
                     places.into_iter().for_each(|place| reached[place] = true);
                 }
             }
         }
+        let open_reached = open
+            .iter()
+            .zip(&reached)
+            .filter(|(open, reached)| **open && **reached)
+            .count();
+        let open_required = parameters
+            .iter()
+            .zip(&open)
+            .filter(|(own, open)| **open && !matches!(own.ty, Type::Option(_)))
+            .count();
         let mut both = parameters.iter().zip(reached);
-        loose <= open.iter().filter(|open| **open).count()
+        loose <= open_reached
+            && loose_for_required >= open_required
             && both.all(|(own, reached)| reached || matches!(own.ty, Type::Option(_)))
     }
 
@@ -397,18 +450,55 @@ fn onto_first(goes: &[Goes], open: &[bool]) -> impl Iterator<Item = usize> {
         .map(|(at, _)| at)
 }
 
-/// Whether a value has a type where no parameter gives it one
-fn has_own_type(value: &Expr) -> bool {
+/// How ready a value is to be checked without knowing its parameter's type
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Readiness {
+    /// Its type and behavior do not depend on the parameter
+    Own,
+    /// Can be checked without the parameter only if all `Own` values leave several calls that disagree on it
+    Soft,
+    /// Depends on the parameter's type and must wait for the chosen call
+    NeedsWant,
+}
+
+/// How ready a value is to be checked before its call is chosen
+fn readiness(value: &Expr) -> Readiness {
     match &value.kind {
-        ExprKind::Case { ty: None, .. } | ExprKind::Return(_) => false,
-        ExprKind::Name(name) => &*name.text != "None",
+        ExprKind::Whole(0) | ExprKind::Case { ty: None, .. } | ExprKind::Return(_) => {
+            Readiness::NeedsWant
+        }
+        ExprKind::Name(name) if &*name.text == "None" => Readiness::NeedsWant,
         ExprKind::Call { name, arguments } => match &*name.text {
-            "Err" => false,
-            "Some" | "Ok" | "dbg" => arguments.iter().all(|own| has_own_type(&own.value)),
-            _ => true,
+            "Err" => Readiness::NeedsWant,
+            "Some" | "Ok" | "dbg" => {
+                if arguments
+                    .iter()
+                    .all(|own| readiness(&own.value) != Readiness::NeedsWant)
+                {
+                    Readiness::Soft
+                } else {
+                    Readiness::NeedsWant
+                }
+            }
+            _ => Readiness::Own,
         },
+        ExprKind::Method { target, name, .. } if &*name.text == "dbg" => match readiness(target) {
+            Readiness::NeedsWant => Readiness::NeedsWant,
+            _ => Readiness::Soft,
+        },
+        ExprKind::Unary(_, inner) => readiness(inner),
         ExprKind::List(all) => one_decides(all.iter().map(Some)),
-        ExprKind::Tuple(all) => all.iter().all(has_own_type),
+        ExprKind::Tuple(all) => {
+            let mut best = Readiness::Own;
+            for part in all {
+                match readiness(part) {
+                    Readiness::NeedsWant => return Readiness::NeedsWant,
+                    Readiness::Soft => best = Readiness::Soft,
+                    Readiness::Own => {}
+                }
+            }
+            best
+        }
         ExprKind::Block(block) => one_decides([block.result.as_deref()]),
         ExprKind::If {
             then,
@@ -417,22 +507,43 @@ fn has_own_type(value: &Expr) -> bool {
         } => one_decides([then, otherwise].map(|own| own.result.as_deref())),
         ExprKind::Match { arms, .. } => one_decides(arms.iter().map(|arm| Some(&arm.value))),
         ExprKind::For(step) => match &step.state {
-            Some((_, start)) => has_own_type(start),
+            Some((_, start)) => match readiness(start) {
+                Readiness::NeedsWant => Readiness::NeedsWant,
+                _ => Readiness::Soft,
+            },
             None => one_decides([step.body.result.as_deref()]),
         },
-        ExprKind::Try { value, .. } => has_own_type(value),
-        _ => true,
+        ExprKind::Try { value, .. } => readiness(value),
+        _ => Readiness::Own,
     }
 }
 
-/// Whether one of these says what type all of them have, and the others have one too or wait for it. A block without a value has one
-fn one_decides<'e>(all: impl IntoIterator<Item = Option<&'e Expr>>) -> bool {
-    let mut is_known = false;
-    let mut all = all.into_iter();
-    let is_right = all.all(|value| {
-        let own = value.is_none_or(has_own_type);
-        is_known |= own;
-        own || value.is_some_and(|value| Branch::Value(value).is_vague())
-    });
-    is_right && is_known
+/// Readiness of values that share one type. A block without a value has its own type (`Nothing`)
+fn one_decides<'e>(all: impl IntoIterator<Item = Option<&'e Expr>>) -> Readiness {
+    let mut has_known = false;
+    let mut is_soft = false;
+    for value in all {
+        match value.map_or(Readiness::Own, readiness) {
+            Readiness::Own => has_known = true,
+            Readiness::Soft => {
+                has_known = true;
+                is_soft = true;
+            }
+            Readiness::NeedsWant => {
+                let Some(value) = value else { continue };
+                match &value.kind {
+                    ExprKind::Whole(0) | ExprKind::Return(_) => {}
+                    _ if Branch::Value(value).is_vague() => is_soft = true,
+                    _ => return Readiness::NeedsWant,
+                }
+            }
+        }
+    }
+    if !has_known {
+        Readiness::NeedsWant
+    } else if is_soft {
+        Readiness::Soft
+    } else {
+        Readiness::Own
+    }
 }

@@ -1012,9 +1012,11 @@ impl Checker<'_> {
         self.only_value(name, arguments)?;
         let want = want.filter(|want| **want != Type::Nothing);
         // where a value may be missing, the place wraps one that is there, outside of the `dbg`
-        let plain = want.map(|want| match want {
-            Type::Option(inner) => inner,
-            _ => want,
+        let plain = want.map(|mut want| {
+            while let Type::Option(inner) = want {
+                want = inner;
+            }
+            want
         });
         let (value, place) = match (receiver, arguments) {
             (Some(receiver), []) => (receiver.value, receiver.expr.span),
@@ -1466,6 +1468,17 @@ impl Checker<'_> {
                     _ => None,
                 }
             }
+            ExprKind::Call { name, arguments } if &*name.text == "dbg" => {
+                match arguments.as_slice() {
+                    [only] => self.has_form(&only.value, ty, around),
+                    _ => None,
+                }
+            }
+            ExprKind::Method {
+                target,
+                name,
+                arguments,
+            } if &*name.text == "dbg" && arguments.is_empty() => self.has_form(target, ty, around),
             ExprKind::Tuple(parts) => Some(match inner {
                 Type::Tuple(types) => {
                     let mut both = parts.iter().zip(&**types);
@@ -1559,6 +1572,19 @@ impl Checker<'_> {
             ExprKind::Whole(0) => Type::Zero,
             ExprKind::Whole(_) => Type::Whole,
             ExprKind::Unary(_, inner) => return self.could_be(inner, ty, around),
+            ExprKind::Call { name, arguments } if &*name.text == "dbg" => {
+                if let [only] = arguments.as_slice() {
+                    return self.could_be(&only.value, ty, around);
+                }
+                return true;
+            }
+            ExprKind::Method {
+                target,
+                name,
+                arguments,
+            } if &*name.text == "dbg" && arguments.is_empty() => {
+                return self.could_be(target, ty, around);
+            }
             // a pattern or a step in it may have given the name to something else
             ExprKind::Name(_) if around == Around::Inner => return true,
             ExprKind::Name(name) => {

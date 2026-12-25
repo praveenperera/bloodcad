@@ -529,9 +529,8 @@ when a part hangs over the bed. A spot needs a `plate`, and the pieces of a `spl
 - `if a { x } else { y }` and `match` are values. A `match` has an arm for every case, or `_`. Arms
   on one line need a comma between them
 - `for i in 0..7 { hole(i)? }` gives the list of its values. `for x in xs if x > 0mm { x }` leaves some out
-- Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`.
-  A `let body = ..` in the loop that nothing there reads would leave the `body` outside as it is, so it is refused
-  gives the last `body`. A later `let` may use a name again
+- Nothing changes after it is made. A loop hands a value on with `with`: `for at in places with body = plate { body.cut(post(at)?)? }`
+  gives the last `body`. A `let body = ..` in the loop that nothing there reads would leave the `body` outside as it is, so it is refused. A later `let` may use a name again
 - `_` alone leaves a value out where it stands: it is no name, so nothing can read it, and no function, field or input can be called that. `_made` is a name like any other, which may be read or not, and
   nobody is told if it is not
 - Two values go through a loop as one: `with both = start { let (count, at) = both .. }`. `(0, 0mm)` is a point, so a number beside a length

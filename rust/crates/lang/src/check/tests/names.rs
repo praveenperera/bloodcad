@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
+use bloodcad::{Angle, Drawing, Length, Loop};
+
 use super::{check, refused};
 use crate::diagnostic::Code as ErrorCode;
 use crate::host::{Function, Registry};
@@ -206,9 +208,82 @@ fn a_value_that_waits_for_its_type_leaves_the_choice_to_the_others() {
         "fn made(own: Printer, thin: Bool) -> Length { gap(fit: if thin { { .Sliding } } else { .Snug }, own) }".into(),
         "fn made(own: Loop) -> Result<Loop> { moved(by: (1mm, 0mm), own) }".into(),
         "fn made(own: Loop) -> Result<Loop> { turned(angle: { 30deg }, own) }".into(),
+        "fn make_solid(own: Solid) -> Solid { own }\nfn made(own: Solid) -> Result<Solid> { moved(by: (0, 0, 0), make_solid(own)) }".into(),
+        "fn make_solid(own: Solid) -> Solid { own }\nfn made(own: Solid) -> Result<Solid> { moved(by: dbg((0, 0, 0)), make_solid(own)) }".into(),
+        "fn made(ring: Loop, hole: Loop, base: Drawing) -> Result<Drawing> { join(for _ in 0..2 with d = ring { d.cut(hole)? }, base) }".into(),
+        "fn made(own: Solid) -> Result<Solid> { moved(for _ in 0..2 with s = own { s }, by: (5mm, 0mm, 0mm)) }".into(),
     ] {
         assert_eq!(told(&line), [], "{line}");
     }
+}
+
+#[test]
+fn one_loose_value_cannot_fill_two_required_parameters() {
+    let mut registry = sdk::registry();
+    registry
+        .function(
+            "span",
+            "two lengths and an angle",
+            ["first", "second", "turn"],
+            |first: Length, second: Length, _: Angle| first + second,
+        )
+        .function(
+            "span",
+            "one length and an angle",
+            ["first", "turn"],
+            |first: Length, _: Angle| first,
+        )
+        .function(
+            "span_opt",
+            "two lengths and an optional angle",
+            ["first", "second", "turn"],
+            |first: Length, second: Length, _: Option<Angle>| first + second,
+        )
+        .function(
+            "span_opt",
+            "one length and an angle",
+            ["first", "turn"],
+            |first: Length, _: Angle| first,
+        );
+    let check_line = |line: &str| {
+        let text = format!("{line}\nfn build() -> Result<Design> {{ Err(fault(\"none\")) }}\n");
+        let source = Source::new("example.bcad", text);
+        check(&source, &registry)
+            .problems
+            .into_iter()
+            .filter(|own| own.is_error())
+            .map(|own| (own.code, own.message))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(check_line("let _a: Length = span(turn: 10deg, 1mm)"), []);
+    assert_eq!(check_line("let _b: Length = span_opt(1mm, 10deg)"), []);
+}
+
+#[test]
+fn later_arguments_are_checked_before_dropping_widening_calls() {
+    let mut registry = sdk::registry();
+    registry
+        .function(
+            "bend",
+            "loop with length",
+            ["shape", "size"],
+            |_: Loop, size: Length| size,
+        )
+        .function(
+            "bend",
+            "drawing with angle",
+            ["shape", "turn"],
+            |_: Drawing, turn: Angle| turn,
+        );
+    let text = "fn make_angle() -> Angle { 30deg }\nfn made(ring: Loop) -> Angle { bend(ring, make_angle()) }\nfn build() -> Result<Design> { Err(fault(\"none\")) }\n";
+    let source = Source::new("example.bcad", text);
+    let errors: Vec<_> = check(&source, &registry)
+        .problems
+        .into_iter()
+        .filter(|own| own.is_error())
+        .map(|own| (own.code, own.message))
+        .collect();
+    assert_eq!(errors, []);
 }
 
 #[test]
