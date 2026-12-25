@@ -249,3 +249,68 @@ fn a_rest_without_sense_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_loose_part_beneath_a_shelf_falls_even_when_parts_may_touch() {
+    // empty air 0.2 mm under the shelf, nothing under the tab
+    let shelf = span((0.0, 20.0), (0.0, 10.0), (9.2, 10.0));
+    let tab = span((2.0, 8.0), (2.0, 8.0), (8.5, 9.0));
+    for moves in [&[][..], &[ALONG_X][..]] {
+        let m = against(0.0, 10.0, ("tab", &tab, moves), ("shelf", &shelf))
+            .with_touching("tab", "shelf", 1.5)
+            .unwrap();
+        assert!(
+            matches!(m.at_rest(&["shelf"], Direction::Z, 0.2), Err(MotionError::Falls { name, .. }) if name == "tab"),
+            "moving={}",
+            !moves.is_empty()
+        );
+    }
+
+    // with a floor far below the same shelf, the tab falls onto the floor instead of floating
+    let bracket = shelf
+        .union(&span((0.0, 20.0), (0.0, 10.0), (0.0, 1.0)))
+        .and_then(|s| s.union(&span((0.0, 1.0), (0.0, 10.0), (0.0, 10.0))))
+        .unwrap();
+    let m = against(0.0, 10.0, ("tab", &tab, &[ALONG_X]), ("bracket", &bracket))
+        .with_touching("tab", "bracket", 1.5)
+        .unwrap();
+    let rest = rest_of(&lying(&m, &["bracket"]), "tab");
+    assert_near(rest.sinks, 7.5, 1e-9);
+    assert_near(rest.climbs, 0.0, 1e-9);
+}
+
+#[test]
+fn support_must_reach_down_to_a_sunk_part_when_overlap_exceeds_motion_depth() {
+    // tab overlaps a thin shelf at [9.2, 9.5], but its bottom at 8.5 hangs in empty air below it
+    let shelf = span((0.0, 20.0), (0.0, 10.0), (9.2, 10.0));
+    let tab = span((2.0, 8.0), (2.0, 8.0), (8.5, 9.5));
+    let m = against(0.0, 10.0, ("tab", &tab, &[ALONG_X]), ("shelf", &shelf))
+        .with_touching("tab", "shelf", 1.5)
+        .unwrap();
+    assert!(matches!(
+        m.at_rest(&["shelf"], Direction::Z, 0.2),
+        Err(MotionError::Falls { name, .. }) if name == "tab"
+    ));
+
+    // a sunk block slides off a thick floor under a thin bridge whose top stays at 10.0 (far - near = 0.5 > deep)
+    let floor = span((-5.0, 15.0), (0.0, 10.0), (0.0, 10.0))
+        .union(&span((14.0, 35.0), (0.0, 10.0), (9.7, 10.0)))
+        .unwrap();
+    let sunk = span((0.0, 4.0), (2.0, 8.0), (9.5, 11.0));
+    let over_bridge = against(0.0, 25.0, ("sunk", &sunk, &[ALONG_X]), ("floor", &floor))
+        .with_touching("sunk", "floor", 0.6)
+        .unwrap();
+    assert!(matches!(
+        over_bridge.at_rest(&["floor"], Direction::Z, 0.2),
+        Err(MotionError::Falls { name, .. }) if name == "sunk"
+    ));
+
+    // on a solid floor that reaches down past 9.5 the whole way, the same sunk block stays supported
+    let solid = span((-5.0, 35.0), (0.0, 10.0), (0.0, 10.0));
+    let on_solid = against(0.0, 25.0, ("sunk", &sunk, &[ALONG_X]), ("solid", &solid))
+        .with_touching("sunk", "solid", 0.6)
+        .unwrap();
+    let rest = rest_of(&lying(&on_solid, &["solid"]), "sunk");
+    assert_near(rest.sinks, 0.0, 1e-9);
+    assert_near(rest.climbs, 0.0, 1e-9);
+}

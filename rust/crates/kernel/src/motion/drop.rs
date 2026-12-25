@@ -122,6 +122,18 @@ impl<'a> Hanging<'a> {
         Placement::of_rigid(self.place).inverse().point(p)
     }
 
+    /// Whether this solid contains a place in the up-aligned frame
+    fn contains_here(&self, p: V3) -> bool {
+        let all = self.all[0];
+        p.x >= all.low.x
+            && p.x <= all.high.x
+            && p.y >= all.low.y
+            && p.y <= all.high.y
+            && p.z >= all.low.z
+            && p.z <= all.high.z
+            && self.solid.contains(self.modeled(p))
+    }
+
     /// Where faces that look down are above ones of `other` that look up, by less than `limit`
     pub(super) fn spots(&self, other: &Self, limit: f64, sunk: f64) -> Vec<Spot> {
         let mut out = Vec::new();
@@ -144,7 +156,7 @@ impl<'a> Hanging<'a> {
                         for &t in &self.tree.order[TreeKind::leaf(first, count)] {
                             let p = self.faces[t as usize];
                             if falls_onto(Bounds::of(&p), bounds, limit, sunk) {
-                                out.extend(facet_spot(p, q, limit, sunk));
+                                out.extend(facet_spot(p, q, limit, sunk, other));
                             }
                         }
                     }
@@ -278,7 +290,7 @@ impl<'a> Hanging<'a> {
                             if !falls_onto(Bounds::of(&p), bounds, best, sunk) {
                                 continue;
                             }
-                            if let Some(l) = facet_landing(p, q, sunk)
+                            if let Some(l) = facet_landing(p, q, sunk, other)
                                 && l.fall < best
                             {
                                 best = l.fall;
@@ -379,7 +391,7 @@ impl Room {
 
 /// The middle of what two triangles have above each other, if the upper one is less than `limit`
 /// above the lower one there
-fn facet_spot(p: [V3; 3], q: [V3; 3], limit: f64, sunk: f64) -> Option<Spot> {
+fn facet_spot(p: [V3; 3], q: [V3; 3], limit: f64, sunk: f64, other: &Hanging<'_>) -> Option<Spot> {
     let [m, n] = [p, q].map(across_if_flat);
     let (m, n) = (m.filter(|m| m.z < 0.0)?, n.filter(|n| n.z > 0.0)?);
     let shape = shared_from_above(p, q);
@@ -396,7 +408,15 @@ fn facet_spot(p: [V3; 3], q: [V3; 3], limit: f64, sunk: f64) -> Option<Spot> {
     let at = sum * (1.0 / twice);
     let heights = [height(p[0], m, at), height(q[0], n, at)];
     let fall = heights[0] - heights[1];
-    (fall < limit && fall >= -sunk).then_some(Spot {
+    if fall >= limit || fall < -sunk {
+        return None;
+    }
+    // when the upper face lies below the lower one, the lower solid must still reach down to it,
+    // or the upper part is only hanging in empty air beneath a shelf
+    if fall < -AT_ONCE && !other.contains_here(at.at_height(heights[0])) {
+        return None;
+    }
+    Some(Spot {
         at,
         area: twice.abs() / 2.0,
         heights,
@@ -451,7 +471,7 @@ fn shared_from_above(p: [V3; 3], q: [V3; 3]) -> Vec<V2> {
 }
 
 /// How far one triangle falls until it meets another one below it
-fn facet_landing(p: [V3; 3], q: [V3; 3], sunk: f64) -> Option<Touchdown> {
+fn facet_landing(p: [V3; 3], q: [V3; 3], sunk: f64, other: &Hanging<'_>) -> Option<Touchdown> {
     let [m, n] = [p, q].map(across_if_flat);
     let (m, n) = (m.filter(|m| m.z < 0.0)?, n.filter(|n| n.z > 0.0)?);
     let shape = shared_from_above(p, q);
@@ -474,6 +494,27 @@ fn facet_landing(p: [V3; 3], q: [V3; 3], sunk: f64) -> Option<Touchdown> {
     let most = falls.iter().copied().fold(falls[0], f64::max);
     if most < -sunk {
         return None;
+    }
+    // when the whole overlap lies below the lower face, the lower solid must reach down to it,
+    // or the upper part is only hanging in empty air beneath a shelf
+    if most < -AT_ONCE {
+        let center =
+            shape.iter().copied().fold(v2(0.0, 0.0), |a, b| a + b) * (1.0 / shape.len() as f64);
+        let at_center = center.at_height(height(p[0], m, center));
+        let supported = other.contains_here(at_center)
+            || (most > least + AT_ONCE && {
+                let best_xy = shape
+                    .iter()
+                    .zip(&falls)
+                    .max_by(|a, b| a.1.total_cmp(b.1))
+                    .map(|(&s, _)| s)
+                    .expect("shape is non-empty");
+                let inward = best_xy + (center - best_xy) * 1e-3;
+                other.contains_here(inward.at_height(height(p[0], m, inward)))
+            });
+        if !supported {
+            return None;
+        }
     }
     // the middle of the corners that meet first
     let (mut sum, mut count) = (v2(0.0, 0.0), 0.0f64);

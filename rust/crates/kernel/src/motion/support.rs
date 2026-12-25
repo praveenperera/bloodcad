@@ -212,14 +212,17 @@ impl Resting<'_> {
                 let limit = best.map_or(limit, |b| b.fall);
                 let place = own.modeled(s.at.at_height(near));
                 let [aside, along, turn] = self.views[&base].reach(place, now, other.place());
+                let deep = (along + limit * turn * turn / 2.0).max(ROUNDING);
                 let block = Block {
                     at: s.at,
                     wide: (aside + limit * turn).max(ROUNDING),
-                    deep: (along + limit * turn * turn / 2.0).max(ROUNDING),
-                    top: side.height(far),
+                    deep,
+                    // material must support the part at or below `near`, never strictly above it
+                    top: (side.height(near) + deep).min(side.height(far)),
                     lowest: side.height(near) - limit,
                 };
                 if let Some(middle) = other.material(side, block) {
+                    debug_assert!(middle <= side.height(near) + 1e-9);
                     best = Some(Touchdown {
                         fall: (side.height(near) - middle).max(0.0),
                         place: s.at.at_height(s.heights[1]),
