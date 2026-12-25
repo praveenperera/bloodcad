@@ -12,7 +12,10 @@ bloodcad = { workspace = true }
 bloodcad-trig = { workspace = true }
 bloodcad-units = { workspace = true }
 memory-stats = { workspace = true }
-sha2 = { workspace = true }
+
+[dev-dependencies]
+bloodcad-check = { workspace = true }
+tempfile = "3"
 
 [[test]]
 name = "language"

@@ -13,7 +13,7 @@ use crate::plane::Direction;
 use crate::primitive::{BoxPosition, block};
 use crate::profile::Profile;
 use crate::solid::Solid;
-use crate::sweep::{SweepError, SweepFrame, SweepOptions, in_hundredths, sweep};
+use crate::sweep::{SweepError, SweepFrame, SweepOptions, sweep};
 use crate::tolerance::{REACH, SPECK, Tolerance};
 use crate::vector::{ORIGIN, v3};
 use crate::wire::{Hand, SpaceCurve, Wire};
@@ -114,6 +114,9 @@ impl SpringWire {
     }
 }
 
+/// How much room the inside of a coil gets where a refusal names the least one
+const COIL_ROOM: f64 = 1.002;
+
 impl WireSize {
     /// The size of a wire that can be wound to such a coil
     fn wound(wire: SpringWire, coil: f64, turns: f64) -> Result<Self, SweepError> {
@@ -137,8 +140,9 @@ impl WireSize {
         if radius <= least + SPECK {
             Err(SweepError::TightBend {
                 along: 0.0,
-                radius: in_hundredths(radius),
-                least: in_hundredths(least) + 0.01,
+                radius,
+                // the wire around the coil needs some more than its outline alone
+                least: least * COIL_ROOM + 0.01,
             })
         } else {
             Ok(())

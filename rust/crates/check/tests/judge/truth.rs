@@ -606,8 +606,10 @@ fn compared(number: u64) -> ([Tally; 2], Option<String>) {
     let mut out = [Tally::default(); 2];
     out[0].add(soon, late);
     out[1].add(near, nearer);
+    // what parts at rest share counts from 0.0004 mm on. A movement that begins with that and calls it a touch is not told
+    let begins = s.a.ball(&s.b);
     for (k, said) in [(0, &free), (0, &stopped), (1, &kept)] {
-        out[k].not_told += usize::from(said.word == "????");
+        out[k].not_told += usize::from(said.word == "????" && begins <= 0.0);
     }
     // the number that is told may be a tenth more than the truth
     let told = free
@@ -630,6 +632,10 @@ fn compared(number: u64) -> ([Tally; 2], Option<String>) {
     let off: Vec<&str> = [
         (late.is_some() && free.word == "ok", "MISSED by free"),
         (late.is_some() && nothing, "MISSED by stopped"),
+        (
+            begins > 0.0005 && (free.word == "ok" || stopped.word == "ok"),
+            "BEGINS in each other",
+        ),
         (nearer.is_some() && kept.word == "ok", "MISSED by min"),
         (soon.is_none() && free.word == "FAIL", "FALSE ALARM of free"),
         (

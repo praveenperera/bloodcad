@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::{
     Affine, Direction, DrillHead, DrillOptions, FeatureError, FeatureErrorKind, ORIGIN,
-    ReliefOptions, ShapeErrorKind, Solid, Tolerance, V3, relief, v3,
+    ReliefOptions, RoundOptions, ShapeErrorKind, Solid, Tolerance, V3, cylinder, relief, v3,
 };
 
 use crate::support::{around, assert_near, rod, shifted, stood};
@@ -395,4 +395,68 @@ fn a_head_that_is_deeper_than_its_blind_hole_is_refused() {
         PI * 3.5 / 3.0 * (25.0 + 2.25 + 7.5),
         0.3,
     );
+}
+
+/// A pipe around z with a wall of 10 mm around a bore of 20 mm
+fn bored_pipe(tolerance: Tolerance) -> Solid {
+    let round = |radius, height, low| {
+        let options = RoundOptions {
+            at: v3(0.0, 0.0, low),
+            tolerance,
+            ..RoundOptions::default()
+        };
+        cylinder(radius, height, options).unwrap()
+    };
+    round(30.0, 20.0, 0.0)
+        .cut(&round(20.0, 22.0, -1.0))
+        .unwrap()
+}
+
+/// How much a hole of 1 mm and 4 mm deep takes from a pipe, whose drill may not run the other way
+#[track_caller]
+fn gone_from_bore(pipe: &Solid, at: V3, axis: Direction) -> f64 {
+    let hole = |axis| DrillOptions {
+        depth: Some(4.0),
+        ..DrillOptions::through(at, axis, 1.0)
+    };
+    let back = why(pipe.drill(&hole(axis.reversed())));
+    assert_eq!(back, FeatureErrorKind::Backwards, "{at:?} {axis:?}");
+    let made = pipe.drill(&hole(axis)).unwrap();
+    assert_eq!((made.shell_count(), made.euler()), (1, 0));
+    assert!(made.to_mesh().to_solid().is_ok());
+    pipe.volume() - made.volume()
+}
+
+#[test]
+fn a_slanted_hole_starts_on_the_true_wall_of_a_bore() {
+    let pipe = bored_pipe(Tolerance::STANDARD);
+    for degrees in [0.0, 1.8, 4.0, 5.3, 11.0] {
+        let turn = Affine::turn_z(degrees);
+        let at = turn.point(v3(20.0, 0.0, 10.0));
+        for rise in [0.4, 1.0, 2.5] {
+            let axis = Direction::new(turn.vector(v3(1.0, 0.0, rise))).unwrap();
+            let gone = gone_from_bore(&pipe, at, axis);
+            // the slant takes as much away on one side of the mouth as it leaves on the other
+            assert!(gone > 12.0 && gone < 12.9, "{gone} at {degrees} and {rise}");
+        }
+    }
+}
+
+#[test]
+fn a_hole_starts_on_the_true_wall_of_a_coarse_bore() {
+    for chord in [0.01, 0.05, 0.1] {
+        let pipe = bored_pipe(Tolerance::new(chord, 8.0).unwrap());
+        for i in 0..7 {
+            let turn = Affine::turn_z(11.3 * f64::from(i));
+            let out = Direction::new(turn.x).unwrap();
+            let at = turn.point(v3(20.0, 0.0, 10.0));
+            let gone = gone_from_bore(&pipe, at, out);
+            assert!(gone > 12.0 && gone < 12.8, "{gone} at {i} of {chord}");
+            let deeper = DrillOptions {
+                depth: Some(4.0),
+                ..DrillOptions::through(turn.point(v3(21.0, 0.0, 10.0)), out, 1.0)
+            };
+            assert_eq!(why(pipe.drill(&deeper)), FeatureErrorKind::Buried);
+        }
+    }
 }

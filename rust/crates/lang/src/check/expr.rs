@@ -1078,13 +1078,10 @@ impl Checker<'_> {
             head: span.to(end),
             has_state: step.state.is_some(),
         };
-        self.body.loops.push(own);
-        let made = self.looped(step, want, span);
-        self.body.loops.pop();
-        made
+        self.looped(step, own, want, span)
     }
 
-    fn looped(&mut self, step: &For, want: Option<&Type>, span: Span) -> Checked {
+    fn looped(&mut self, step: &For, whole: Loop, want: Option<&Type>, span: Span) -> Checked {
         self.in_block(|own| {
             let mut around = Steps::default();
             let (element, rounds) = match own.source(&step.source, &mut around) {
@@ -1092,6 +1089,8 @@ impl Checker<'_> {
                 Err(Told) => (Err(Told), None),
             };
             let state = step.state.as_ref().map(|(name, start)| own.state(name, start, want, &mut around));
+            // what stands before the rounds runs once, and a name in there is not one of each round
+            own.body.loops.push(whole);
             let each_round = own.in_block(|own| {
                 let mut inner = Steps::default();
                 let place = match &step.target {
@@ -1108,6 +1107,7 @@ impl Checker<'_> {
                 };
                 body.map(|body| (body, inner, guard.flatten()))
             });
+            own.body.loops.pop();
             let (body, inner, guard) = each_round?;
             let rounds = rounds.filter(|_| !inner.broken).map(|(round, count)| Rounds { round, count, inner, guard, span });
             let (ty, code) = match state {

@@ -38,7 +38,15 @@ pub(super) struct PatchPlace {
 #[derive(Clone, Debug)]
 pub(super) enum Patch {
     /// A piece of a ball, or a flat for radius 0. `tip` is the outer corner of the tool
-    Even { radius: f64, tip: V3 },
+    ///
+    /// At a wide corner the ball can leave an edge at a place behind the corner, where the edge
+    /// does not go. `behind` has the section there for each such edge, and the tool goes on from it
+    /// to the section where the edge begins
+    Even {
+        radius: f64,
+        tip: V3,
+        behind: Vec<Option<EdgeCut>>,
+    },
     /// A free patch where no ball touches all faces, with the turn of each edge. `up` leads from the
     /// corner to the outer corner of a tool for outer edges
     Free { turns: Vec<Turn>, up: V3 },
@@ -345,6 +353,7 @@ impl EdgeWork<'_> {
             patch: Patch::Even {
                 radius,
                 tip: at + up,
+                behind: vec![None; n],
             },
         })
     }
@@ -410,7 +419,9 @@ impl Around {
             .iter()
             .map(|t| tool_margin(t.len()))
             .fold(0.0, f64::max);
+        let tip = lift * (margin * turns);
         let mut cuts = Vec::with_capacity(n);
+        let mut behind = Vec::with_capacity(n);
         for i in 0..n {
             let before = (i + n - 1) % n;
             let far = |v: V3| v.dot(along[i]);
@@ -420,13 +431,10 @@ impl Around {
             } else {
                 far(touch[i]).max(far(touch[before]))
             };
-            if set <= 0.0 {
-                return Err(Flaw::BadEdge);
-            }
             let shift = along[i] * set;
             let (na, nb) = (normals[i] * turns, normals[before] * turns);
             let (left, right) = (touch[i] - shift, touch[before] - shift);
-            cuts.push(EdgeCut {
+            let cut = EdgeCut {
                 at: at + shift,
                 along: along[i],
                 plane: along[i],
@@ -439,7 +447,16 @@ impl Around {
                 ridge: ridge_over(na, nb, margin),
                 lean: Lean::Loose,
                 beside: ORIGIN,
-            });
+            };
+            // the edge has to begin past the corner and past the tip over it
+            let least = far(tip).max(0.0);
+            if set > least {
+                cuts.push(cut);
+                behind.push(None);
+            } else {
+                cuts.push(cut.square_at(at + along[i] * (least + margin)));
+                behind.push(Some(cut));
+            }
         }
         Ok(EdgeCorner {
             sides,
@@ -447,7 +464,8 @@ impl Around {
             center: at + center,
             patch: Patch::Even {
                 radius,
-                tip: at + lift * (margin * turns),
+                tip: at + tip,
+                behind,
             },
         })
     }

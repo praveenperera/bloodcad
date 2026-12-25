@@ -1,11 +1,12 @@
 use std::f64::consts::{PI, TAU};
 
 use bloodcad_kernel::{
-    Affine, DetailError, DetailErrorKind as Kind, Direction, FileMesh, Grip, GripEnd,
+    Affine, BoxPosition, DetailError, DetailErrorKind as Kind, Direction, FileMesh, Grip, GripEnd,
     GripEnd::{Open, RunOut},
     GripOptions,
     GripPattern::{self, Diagonal, Diamond, Straight},
-    Path, RingOptions, Room, START_FACE, Skin, SkinErrorKind, Solid, Tolerance, V3, torus,
+    Path, RingOptions, Room, RoundOptions, START_FACE, Skin, SkinErrorKind, Solid, Tolerance, V3,
+    block, cylinder, torus,
     trig::{asin, cos, hypot, sin, sin_cos_degrees, tan},
     v2, v3,
 };
@@ -385,13 +386,21 @@ fn the_overhang_of_a_grip_is_that_of_its_steepest_triangle() {
 fn an_end_of_a_grip_that_lies_beyond_the_part_does_not_count() {
     let part = upright(18.0, 30.0);
     let on = standing(&part, v3(0.0, -18.0, 15.0));
-    // the grooves run out below the part, so only their lean of 30 degrees stays
+    // the grooves pass beyond both ends of the part, so only their lean of 30 degrees stays
+    let o = GripOptions {
+        depth: 1.0,
+        ..ending(grip(Diagonal(30.0), 40.0), Open, Open)
+    };
+    let overhang = cut(&part, &on, o).overhang;
+    assert!(overhang > 20.0 && overhang < 30.0, "{overhang}");
+    // a RunOut end that stays on the lower side faces upwards and adds no overhang either
+    let upper = standing(&part, v3(0.0, -18.0, 20.0));
     let o = GripOptions {
         depth: 1.0,
         high: Open,
-        ..grip(Diagonal(30.0), 40.0)
+        ..grip(Diagonal(30.0), 26.0)
     };
-    let overhang = cut(&part, &on, o).overhang;
+    let overhang = cut(&part, &upper, o).overhang;
     assert!(overhang > 20.0 && overhang < 30.0, "{overhang}");
     // a pattern of 500 million rows is refused at once
     let endless = GripOptions {
@@ -631,23 +640,29 @@ fn an_open_end_lets_no_groove_through_a_wall_or_over_a_hole() {
     ]);
     let stepped = lathe(&[(10.0, 0.0), (10.0, 16.0), (9.7, 16.0), (9.7, 20.0)]);
     let parts = [
-        ("thin", &thin, 10.0),
-        ("cup", &cup, 5.0),
-        ("mouth", &mouth, 5.0),
-        ("bored", &bored, 10.0),
-        ("seat", &seat, 5.0),
-        ("stepped", &stepped, 5.0),
+        ("thin", &thin, 10.0, Kind::OffFace),
+        ("cup", &cup, 5.0, Kind::OffFace),
+        ("mouth", &mouth, 5.0, Kind::OffFace),
+        ("bored", &bored, 10.0, Kind::OffFace),
+        ("seat", &seat, 5.0, Kind::OffFace),
+        ("stepped", &stepped, 5.0, Kind::Blocked),
     ];
-    for (name, part, z) in parts {
-        let on = standing(part, v3(0.0, -10.0, z));
+    for (name, part, z, wanted) in parts {
         let shift = 2.0 * (10.0 - z);
         for (pattern, low, high) in ALL_OPEN {
+            // keep a RunOut end inside the part so only the open end leaves the top
+            let (at_z, length) = if low == Open {
+                (z, 22.0 + shift)
+            } else {
+                (12.0, 20.0)
+            };
+            let on = standing(part, v3(0.0, -10.0, at_z));
             let o = GripOptions {
-                length: 22.0 + shift,
+                length,
                 ..deep(pattern, low, high)
             };
             let e = refusal(part, &on, o);
-            assert_eq!(e.kind, Kind::OffFace, "{name} {pattern:?}");
+            assert_eq!(e.kind, wanted, "{name} {pattern:?} {low:?} {high:?}");
             let at = e.spot().unwrap();
             assert!((9.0..10.1).contains(&radius_of(at)), "{name}: {at:?}");
         }
@@ -662,6 +677,18 @@ fn an_open_end_lets_no_groove_through_a_wall_or_over_a_hole() {
         };
         assert_one_body(&cut(part, &on, o).solid, part);
     }
+    // one open end does not let a RunOut end leave through the other lid
+    let on = standing(&rod, v3(0.0, -10.0, 8.0));
+    let o = GripOptions {
+        depth: 0.8,
+        length: 26.0,
+        low: RunOut(3.0),
+        high: Open,
+        ..grip(Straight, 26.0)
+    };
+    let e = refusal(&rod, &on, o);
+    assert_eq!(e.kind, Kind::OffFace);
+    assert!(e.spot().unwrap().z.abs() < 0.05, "{e}");
 }
 
 #[test]
@@ -678,20 +705,93 @@ fn an_open_end_goes_out_through_a_lid_a_bevel_a_shoulder_and_a_slanted_end() {
         .unwrap();
     let slanted = [&rod, &tube].map(|s| s.cut(&away).unwrap());
     for part in [&rod, &beveled, &necked, &tube, &slanted[0], &slanted[1]] {
-        let on = standing(part, v3(0.0, -10.0, 8.0));
         for (pattern, low, high) in ALL_OPEN {
+            // keep a RunOut end on the straight side while the Open end passes the top
+            let (z, length) = if low == Open {
+                (8.0, 26.0)
+            } else {
+                (11.5, 20.0)
+            };
+            let on = standing(part, v3(0.0, -10.0, z));
             let o = GripOptions {
-                length: 26.0,
+                length,
                 ..deep(pattern, low, high)
             };
             let g = cut(part, &on, o);
             assert_one_body(&g.solid, part);
             assert_saves(&g.solid);
-            // half of the depth over a circle of 63 mm and at least 12 mm of height
+            // half of the depth over a circle of 63 mm and at least 11 mm of height
             let taken = part.volume() - g.solid.volume();
-            assert!(taken > 0.3 * 63.0 * 12.0, "{taken}");
+            assert!(taken > 0.3 * 63.0 * 11.0, "{taken}");
         }
     }
+}
+
+#[test]
+fn an_open_end_goes_out_through_a_coped_or_notched_end() {
+    let rod = upright(10.0, 20.0);
+    let tube = rod.cut(&post(6.0, 30.0, -5.0, PLAIN)).unwrap();
+    let saddle = |radius: f64, z: f64| {
+        let across = RoundOptions {
+            at: v3(-30.0, 0.0, z),
+            axis: Direction::X,
+            ..RoundOptions::default()
+        };
+        cylinder(radius, 60.0, across).unwrap()
+    };
+    // a tube coped by another of radius 20, and a rod coped tightly by radius 12
+    let coped_tube = tube.cut(&saddle(20.0, 32.0)).unwrap();
+    let tight_cope = rod.cut(&saddle(12.0, 26.0)).unwrap();
+    for (part, depths) in [(&coped_tube, &[0.8, 0.3, 0.1][..]), (&tight_cope, &[0.8])] {
+        let on = standing(part, v3(0.0, -10.0, 5.0));
+        for &depth in depths {
+            let o = GripOptions {
+                depth,
+                length: 34.0,
+                ..deep(Straight, Open, Open)
+            };
+            let g = cut(part, &on, o);
+            assert_one_body(&g.solid, part);
+            assert_saves(&g.solid);
+        }
+    }
+    // V-notches with sides at 35, 45 and 55 degrees
+    let tall = upright(10.0, 30.0);
+    let slab = block(
+        v3(60.0, 60.0, 60.0),
+        BoxPosition::Corner(v3(-30.0, -30.0, 0.0)),
+    )
+    .unwrap();
+    for degrees in [35.0, 45.0, 55.0] {
+        let half = |sign: f64| {
+            slab.moved(Affine::turn_x(sign * degrees))
+                .unwrap()
+                .moved(Affine::shift(v3(0.0, 0.0, 12.0)))
+                .unwrap()
+        };
+        let notch = half(1.0).intersect(&half(-1.0)).unwrap();
+        let notched = tall.cut(&notch).unwrap();
+        let on = standing(&notched, v3(0.0, -10.0, 5.0));
+        let o = GripOptions {
+            length: 50.0,
+            ..deep(Straight, Open, Open)
+        };
+        let g = cut(&notched, &on, o);
+        assert_one_body(&g.solid, &notched);
+        assert_saves(&g.solid);
+    }
+    // a thin-walled coped tube is still refused when the grooves pierce the wall
+    let thin_coped = rod
+        .cut(&post(9.5, 30.0, -5.0, PLAIN))
+        .unwrap()
+        .cut(&saddle(20.0, 32.0))
+        .unwrap();
+    let on = standing(&thin_coped, v3(0.0, -10.0, 5.0));
+    let o = GripOptions {
+        length: 34.0,
+        ..deep(Straight, Open, Open)
+    };
+    assert_eq!(refusal(&thin_coped, &on, o).kind, Kind::OffFace);
 }
 
 #[test]

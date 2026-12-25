@@ -100,6 +100,11 @@ Inputs (declared sizes with ranges) + Printer
   an older shape cannot travel with a newer one
 - `Verified` also holds which piece lies on which plate. A folder that has files already keeps its plates, since OrcaSlicer
   knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
+- `Verified` and `Refused` list every `PrintedPiece` with what its files ask of the slicer and its thinnest wall. That number comes
+  from the exact search through all walls, measured on demand under an inner time limit so an early search yields `Walls::NotKnown`
+  without refusing a verified design (while still honoring any outer budget's stop or shorter deadline without caching that stop)
+- An `Input` keeps its kind and its unit (whole counts as exact JSON integers), and a file puts its path in `value` and its SHA-256
+  and byte size under `file` in `report.json` (version 1). The digest still covers `"path sha256:..."` for files and ignores `is_default`
 - `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
   also when the program is killed. It may then know a part that no project has. A fresh export that is cut off is followed
   only by another one
@@ -124,9 +129,10 @@ Inputs (declared sizes with ranges) + Printer
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
   a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
 - A relief narrows the first layer before anything is judged, so checks, pictures, files and requirements are about the part that
-  prints. Its step is no overhang, as the layer spreads over it again. It takes the outline through the middle of the layer, as a
-  slicer does, so a bevel or a round foot loses no more than an upright wall. Blood takes only what lies flat on the bed, and measures
-  thin walls before the relief
+  prints. Its step is no overhang, as the layer spreads over it again, and an explicit `least_width` checks the walls before the
+  relief while the default slicer-line check warns on what actually prints. It takes the outline through the middle of the layer,
+  as a slicer does, so a bevel or a round foot loses no more than an upright wall. Blood takes only what lies flat on the bed, and
+  measures all thin walls before the relief
 - `verify` looks at every part the way the files hold it, with points in single precision. Only thin walls and overhangs are
   looked for in the solid as it was made, since rounding tilts flat faces
 - Two proofs that share no code tell whether the triangles of a part are closed and free of crossings, and whether bodies share

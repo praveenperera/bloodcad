@@ -8,6 +8,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::iter;
 
 use bloodcad::{Design, Name, Part, PartFit, Requirement};
 
@@ -201,27 +202,56 @@ pub struct Asks(Vec<Made>);
 /// The fits or the requirements of a design, to find an equal one without a look at all of them
 struct Known<'d, T>(HashMap<u64, Vec<&'d T>>);
 
-impl<'d, T: Debug + PartialEq> Known<'d, T> {
+/// Something that asks about parts with a name
+trait OfParts: Debug + PartialEq {
+    /// Their names, in the order that matters to it
+    fn names(&self) -> impl Iterator<Item = &Name>;
+}
+
+impl OfParts for PartFit {
+    fn names(&self) -> impl Iterator<Item = &Name> {
+        self.parts().into_iter()
+    }
+}
+
+impl OfParts for Requirement {
+    fn names(&self) -> impl Iterator<Item = &Name> {
+        iter::once(self.part())
+    }
+}
+
+impl<'d, T: OfParts> Known<'d, T> {
     fn new(all: &'d [T], pace: &mut Pace<'_>) -> Flow<Self> {
         let mut known: HashMap<u64, Vec<&T>> = HashMap::with_capacity(all.len());
         for own in all {
             pace.one()?;
             let same = known.entry(Self::key(own)).or_default();
-            if !same.contains(&own) {
+            if !Self::is_in(same, own, pace)? {
                 same.push(own);
             }
         }
         Ok(Self(known))
     }
 
-    fn has(&self, own: &T) -> bool {
+    fn has(&self, own: &T, pace: &mut Pace<'_>) -> Flow<bool> {
         let same = self.0.get(&Self::key(own));
-        same.is_some_and(|all| all.contains(&own))
+        same.map_or(Ok(false), |all| Self::is_in(all, own, pace))
+    }
+
+    fn is_in(all: &[&T], own: &T, pace: &mut Pace<'_>) -> Flow<bool> {
+        for one in all {
+            pace.one()?;
+            if *one == own {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The same number for two that are equal, and hardly ever for others
     ///
-    /// The SDK does not say what is in them other than by their text. Its minus signs stay out, as a zero below zero equals zero
+    /// The SDK does not say what is in them other than by their text. Its minus signs stay out, as a zero below zero equals zero.
+    /// So the names go in once more, as those can differ in a `-` alone
     fn key(own: &T) -> u64 {
         struct Letters(DefaultHasher);
         impl fmt::Write for Letters {
@@ -233,6 +263,7 @@ impl<'d, T: Debug + PartialEq> Known<'d, T> {
             }
         }
         let mut letters = Letters(DefaultHasher::new());
+        own.names().for_each(|name| name.hash(&mut letters.0));
         write!(letters, "{own:?}").expect("a number takes all letters");
         letters.0.finish()
     }
@@ -292,8 +323,8 @@ impl Asks {
         for own in &self.0 {
             pace.one()?;
             let is_there = match &own.ask {
-                Ask::Fit(own) => fits.has(own),
-                Ask::Requirement(own) => requirements.has(own),
+                Ask::Fit(own) => fits.has(own, &mut pace)?,
+                Ask::Requirement(own) => requirements.has(own, &mut pace)?,
             };
             if is_there {
                 asked.insert(own.about());

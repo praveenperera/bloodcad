@@ -1,13 +1,14 @@
 //! Whether the pieces of each cut triangle cover it once, asked with whole numbers of any length
 //!
-//! The pieces are those of the production code, before anything is cleaned
+//! The pieces are those of the production code, before anything is cleaned. All triangles are looked
+//! at here, while the operations leave out those that are far from the other solid
 
 use std::cmp::Ordering;
 
-use super::cross::{Hair, Nudge, Pairing, Stuck};
+use super::cross::{Nudge, Pairing};
 use super::seams::{Cutting, Edges, Kept, ResultPoints, Sources};
 use super::which::{Both, Which};
-use super::{Counting, Look, Operation, fill_all, near_parts};
+use super::{Counting, Look, NUDGES, Operation, fill_all, near_parts};
 use crate::affine::Affine;
 use crate::budget::Limit;
 use crate::error::ShapeError;
@@ -44,6 +45,12 @@ struct Pieces {
     turned: usize,
     /// The largest height of a turned one, in mm
     deep: f64,
+    /// Triangles whose pieces go around some place another time than their outline does
+    uncovered: usize,
+    /// Triangles that were cut into another number of pieces than their outline asks for
+    miscounted: usize,
+    /// Holes in outlines, each cut open by a bridge
+    holes: usize,
     /// Solids that could not be made, and pairs that could not be cut
     refused: usize,
 }
@@ -56,12 +63,7 @@ fn height(t: [V2; 3]) -> f64 {
 }
 
 /// Cuts two solids as `combine_moved` does, and looks at the pieces where the clipper worked
-fn pieces_of(p: &Solid, q: &Solid, op: Operation) -> Result<Pieces, Limit> {
-    let nudge = Nudge {
-        mover: Which::First,
-        hair: Hair::Fine,
-        stuck: Stuck::Forward,
-    };
+fn pieces_of(p: &Solid, q: &Solid, op: Operation, nudge: Nudge) -> Result<Pieces, Limit> {
     let whole = Both {
         first: p,
         second: q,
@@ -117,6 +119,12 @@ fn pieces_of(p: &Solid, q: &Solid, op: Operation) -> Result<Pieces, Limit> {
     let woven = fill_all(&k, op, &edges, sources, &points).expect("no budget is set");
 
     let mut found = Pieces::default();
+    // `pieces_go_around` and `bridge_goes_around` in `covers`, and `piece_count` in `count_fits`
+    for face in edges.covered_by(&woven) {
+        found.uncovered += usize::from(!face.covers);
+        found.miscounted += usize::from(!face.count_fits);
+        found.holes += face.holes;
+    }
     let mut normals = Table::<super::seams::Source, V3>::new();
     for which in Which::BOTH {
         let turns = op == Operation::Cut && which == Which::Second;
@@ -125,6 +133,7 @@ fn pieces_of(p: &Solid, q: &Solid, op: Operation) -> Result<Pieces, Limit> {
             normals.push(if turns { normal * -1.0 } else { normal });
         }
     }
+    assert_eq!(woven.weave.corners.len(), woven.from.len());
     let mut last = None;
     for (corners, &source) in woven.weave.corners.iter().zip(&woven.from) {
         found.faces += usize::from(last != Some(source));
@@ -199,6 +208,19 @@ fn star(d: &mut Dice) -> Result<Solid, ShapeError> {
     Solid::join_all(&fins.iter().collect::<Vec<_>>())
 }
 
+/// Up to four thin pins, clear of the diagonals of a plate and of each other
+fn pins(d: &mut Dice) -> Result<Solid, ShapeError> {
+    let count = 1 + d.pick(4) as usize;
+    let pins: Vec<Solid> = [v2(2.5, 0.0), v2(-2.5, 0.0), v2(3.5, 0.8), v2(3.5, -0.8)][..count]
+        .iter()
+        .map(|at| {
+            let pin = cylinder(0.1 + 0.3 * d.part(), 6.0, RoundOptions::default()).unwrap();
+            pin.moved(Affine::shift(v3(at.x, at.y, -3.0))).unwrap()
+        })
+        .collect();
+    Solid::join_all(&pins.iter().collect::<Vec<_>>())
+}
+
 fn grid_block(d: &mut Dice) -> Solid {
     let mut one = |least: u64| (least + d.pick(4)) as f64;
     let (size, low) = (v3(one(1), one(1), one(1)), v3(one(0), one(0), one(0)));
@@ -207,12 +229,15 @@ fn grid_block(d: &mut Dice) -> Solid {
 
 fn pair(seed: u64) -> Result<(Solid, Solid), ShapeError> {
     let mut d = Dice(seed);
-    let (p, q) = match seed % 4 {
+    let plate = || stood(9.0, 9.0, 1.0, v3(-4.5, -4.5, -0.5));
+    let (p, q) = match seed % 5 {
+        // holes inside of one triangle
+        0 => (plate(), pins(&mut d)?),
         // blocks that share faces, edges and corners
-        0 => (grid_block(&mut d), grid_block(&mut d)),
+        1 => (grid_block(&mut d), grid_block(&mut d)),
         // lines that meet in one place of a triangle
-        1 => (stood(9.0, 9.0, 1.0, v3(-4.5, -4.5, -0.5)), star(&mut d)?),
-        2 => {
+        2 => (plate(), star(&mut d)?),
+        3 => {
             let radius = 0.5 + 2.0 * d.part();
             let bar = |r: f64| cylinder(r, 4.0, RoundOptions::default()).unwrap();
             let by = Affine::shift(v3(radius, 0.0, 1.0));
@@ -235,31 +260,51 @@ fn sum_of(seeds: std::ops::Range<u64>) -> Pieces {
             all.refused += 1;
             continue;
         };
-        for op in [Operation::Union, Operation::Cut, Operation::Intersect] {
-            let Ok(one) = pieces_of(&p, &q, op) else {
+        for (k, op) in [Operation::Union, Operation::Cut, Operation::Intersect]
+            .into_iter()
+            .enumerate()
+        {
+            let nudge = NUDGES[(seed as usize / 5 + k) % NUDGES.len()];
+            let Ok(one) = pieces_of(&p, &q, op, nudge) else {
                 all.refused += 1;
                 continue;
             };
+            // at once, as a surface with a piece too many can lead later steps around for hours
+            assert_eq!(
+                one.miscounted, 0,
+                "too many or too few pieces: seed {seed}, {op:?}, {one:?}"
+            );
+            // a piece is turned only where rounding moved a point over a side, by less than a hair
+            assert!(
+                one.deep < 1e-8,
+                "a piece is turned: seed {seed}, {op:?}, {one:?}"
+            );
+            assert_eq!(
+                one.uncovered, 0,
+                "pieces miss their outline: seed {seed}, {op:?}, {one:?}"
+            );
             all.faces += one.faces;
             all.pieces += one.pieces;
             all.flat += one.flat;
             all.turned += one.turned;
             all.deep = all.deep.max(one.deep);
+            all.holes += one.holes;
         }
     }
     all
 }
 
 #[test]
-fn pieces_of_a_cut_triangle_lie_the_right_way_round() {
+fn pieces_cover_a_cut_triangle_as_often_as_its_outline_does() {
     assert_eq!(
         twice([v2(0.0, 0.0), v2(1.0, 0.0), v2(0.0, 1.0)]).sign(),
         Ordering::Greater
     );
-    let count = std::env::var("PIECES").map_or(60, |n| n.parse().unwrap());
+    let count = std::env::var("PIECES").map_or(75, |n| n.parse().unwrap());
     let all = sum_of(0..count);
-    // a piece is turned only where rounding moved a point over a side, by less than a hair
-    assert!(all.deep < 1e-8, "a piece is turned: {all:?}");
     assert_eq!(all.refused, 0, "{all:?}");
-    assert!(all.pieces > 1000 && all.faces > 500, "{all:?}");
+    assert!(
+        all.pieces > 1000 && all.faces > 500 && all.holes > 20,
+        "{all:?}"
+    );
 }

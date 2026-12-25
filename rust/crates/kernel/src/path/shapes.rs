@@ -170,6 +170,13 @@ impl Loop {
             .expect("a loop has a curve")
     }
 
+    /// Whether the edges of two loops touch or cross. A loop that lies inside of another one does not
+    /// meet it
+    pub fn meets(&self, other: &Self) -> bool {
+        let is_met = |a: Curve| other.curves.iter().any(|&b| !a.meets(b).is_empty());
+        self.curves.iter().any(|&a| is_met(a))
+    }
+
     /// Points along the loop that keep straight lines between them within the tolerance
     ///
     /// They run counterclockwise, and the last one is not a copy of the first

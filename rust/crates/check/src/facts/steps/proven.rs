@@ -247,6 +247,7 @@ fn a_gap_is_kept_for_the_time_that_is_told() {
             match look(&a, &b, way.place(at)) {
                 Meeting::Clear => {}
                 Meeting::Close(x) => assert!(x.far >= least - 2.0 * SHORT, "{} {least}", x.far),
+                Meeting::Unsure(x) => panic!("nobody can tell at {:?}", x.at),
                 Meeting::Overlap(p) => panic!("they meet at {p:?}"),
             }
         }
@@ -381,10 +382,8 @@ fn a_look_finds_a_ball_that_is_wider_by_a_third() {
     }
 }
 
-/// `STRIDE` says that none of 0.01 mm fits where a look finds none. That is not so: a look tries only a few places along each
-/// line in which two faces cross, and the ball can lie between them
+/// The ball lies between the stops along the line in which two faces cross, when they are a quarter of it apart
 #[test]
-#[ignore = "a look misses this ball, whose width is 0.011 mm"]
 fn a_look_finds_every_ball_that_it_asks_for() {
     let at = |p: [[f64; 3]; 4]| wedge(p.map(|[x, y, z]| Point::new(x, y, z)));
     let a = at([
@@ -410,10 +409,9 @@ fn a_look_finds_every_ball_that_it_asks_for() {
     assert!(matches!(found, Meeting::Overlap(_)), "{found:?}");
 }
 
-/// The top of the plate lies right above the sharp edge of the gem. The lower faces of the gem then hide every place that a
-/// look tries, so that parts count as touching that are 2 mm deep in each other
+/// The top of the plate lies right above the sharp edge of the gem. The lower faces of the gem then hide every stop beside a
+/// line, and only the search from the line itself finds the overlap
 #[test]
-#[ignore = "a look takes this overlap of 2 mm for a touch"]
 fn a_gem_that_is_deep_in_a_plate_is_no_touch() {
     let p = Point::new;
     let edge = [

@@ -2,9 +2,11 @@
 
 mod chain;
 mod corner;
+mod noisy;
 mod pen;
 mod shapes;
 mod spline;
+mod svg;
 pub(crate) mod tidy;
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};

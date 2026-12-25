@@ -255,7 +255,7 @@ impl Checker<'_> {
     }
 
     /// Tells that a function of this name does not work on the value before the dot
-    fn wrong_receiver(
+    pub(super) fn wrong_receiver(
         &mut self,
         receiver: &Receiver<'_>,
         name: &Name,
@@ -1010,12 +1010,21 @@ impl Checker<'_> {
         span: Span,
     ) -> Checked {
         self.only_value(name, arguments)?;
+        let want = want.filter(|want| **want != Type::Nothing);
+        // where a value may be missing, the place wraps one that is there, outside of the `dbg`
+        let plain = want.map(|mut want| {
+            while let Type::Option(inner) = want {
+                want = inner;
+            }
+            want
+        });
         let (value, place) = match (receiver, arguments) {
             (Some(receiver), []) => (receiver.value, receiver.expr.span),
-            (None, [Argument { value, .. }]) => (
-                self.expr(value, want.filter(|want| **want != Type::Nothing))?,
-                value.span,
-            ),
+            (None, [Argument { value, .. }]) => {
+                let is_plain = plain.is_some_and(|plain| !self.may_be_missing(value, plain));
+                let want = if is_plain { plain } else { want };
+                (self.expr(value, want)?, value.span)
+            }
             _ => {
                 self.check_loose(arguments);
                 return Err(self.tell(
@@ -1028,6 +1037,15 @@ impl Checker<'_> {
                 ));
             }
         };
+        // a bare zero prints as what it stands for, as it does where a branch gave it
+        let wanted = match value.ty {
+            Type::Option(_) => want,
+            _ => plain,
+        };
+        let value = wanted
+            .filter(|_| value.ty.is_open())
+            .and_then(|want| self.turned(&value, want, place))
+            .unwrap_or(value);
         let written = self.slice(place).to_string();
         let code = value.code.map(|code| {
             of_kind!(value.ty.kind(), K => {
@@ -1424,7 +1442,7 @@ impl Checker<'_> {
     }
 
     /// Whether a value that gets its type from its parameter can have this one. None for a value with a type of its own
-    pub(super) fn has_form<'a>(&self, value: &'a Expr, ty: &Type, around: Around) -> Option<bool> {
+    pub(super) fn has_form(&self, value: &Expr, ty: &Type, around: Around) -> Option<bool> {
         let inner = match ty {
             Type::Option(inner) => inner,
             _ => ty,
@@ -1450,6 +1468,17 @@ impl Checker<'_> {
                     _ => None,
                 }
             }
+            ExprKind::Call { name, arguments } if &*name.text == "dbg" => {
+                match arguments.as_slice() {
+                    [only] => self.has_form(&only.value, ty, around),
+                    _ => None,
+                }
+            }
+            ExprKind::Method {
+                target,
+                name,
+                arguments,
+            } if &*name.text == "dbg" && arguments.is_empty() => self.has_form(target, ty, around),
             ExprKind::Tuple(parts) => Some(match inner {
                 Type::Tuple(types) => {
                     let mut both = parts.iter().zip(&**types);
@@ -1479,40 +1508,83 @@ impl Checker<'_> {
                 otherwise: Some(otherwise),
                 ..
             } => {
-                let of_block = |block: &'a Block| {
-                    let around = match block.statements.as_slice() {
-                        [] => around,
-                        _ => Around::Inner,
-                    };
-                    Some((block.result.as_deref()?, around))
-                };
-                self.branches_have_form(&[of_block(then)?, of_block(otherwise)?], ty)
+                let (then, otherwise) = (around.end_of(then)?, around.end_of(otherwise)?);
+                self.branches_have_form(&[then, otherwise], ty)
+            }
+            ExprKind::Block(block) => {
+                let (end, around) = around.end_of(block)?;
+                self.has_form(end, ty, around)
             }
             _ => None,
         }
     }
 
-    /// The same for a value that is one of these. One that gets its type from the parameter is enough, since the others then get it too
+    /// Whether a value where one of this type may be missing has to know that, as one of its ends is `None` or could become it
+    fn may_be_missing(&self, value: &Expr, ty: &Type) -> bool {
+        let ends_so = |block: &Block| {
+            let end = block.result.as_deref();
+            end.is_some_and(|end| self.may_be_missing(end, ty))
+        };
+        match &value.kind {
+            // the type of a state comes from its start alone, and a later round may have none
+            ExprKind::For(step) => step.state.is_some(),
+            ExprKind::Block(block) => ends_so(block),
+            ExprKind::If {
+                then, otherwise, ..
+            } => ends_so(then) || otherwise.as_ref().is_some_and(ends_so),
+            ExprKind::Match { arms, .. } => {
+                let mut arms = arms.iter();
+                arms.any(|arm| self.may_be_missing(&arm.value, ty))
+            }
+            ExprKind::Call { name, arguments } if &*name.text == "dbg" => {
+                let mut all = arguments.iter();
+                all.any(|own| self.may_be_missing(&own.value, ty))
+            }
+            _ => self.has_form(value, ty, Around::Inner) == Some(false),
+        }
+    }
+
+    /// [`Self::has_form`] of a value that is one of these. One that gets its type from the parameter is enough, since the others then get it too
     fn branches_have_form(&self, branches: &[(&Expr, Around)], ty: &Type) -> Option<bool> {
-        let mut all = branches.iter();
-        all.any(|(value, around)| self.has_form(value, ty, *around).is_some())
-            .then(|| {
-                let mut all = branches.iter();
-                all.all(|(value, around)| self.could_be(value, ty, *around))
+        // each is looked at once, as branches lie in branches
+        let forms = branches.iter();
+        let forms = forms.map(|(value, around)| self.has_form(value, ty, *around));
+        let forms: Vec<Option<bool>> = forms.collect();
+        forms.iter().any(Option::is_some).then(|| {
+            let mut all = forms.iter().zip(branches);
+            all.all(|(form, (value, around))| {
+                form.unwrap_or_else(|| self.could_be_without_form(value, ty, *around))
             })
+        })
     }
 
     /// Whether a value in a list, a tuple or a branch may have a type there. It is not checked yet, so a doubt is a yes: then the call asks for
     /// a name that it could do without, and takes none for another one
     pub(super) fn could_be(&self, value: &Expr, ty: &Type, around: Around) -> bool {
-        if let Some(could) = self.has_form(value, ty, around) {
-            return could;
-        }
+        self.has_form(value, ty, around)
+            .unwrap_or_else(|| self.could_be_without_form(value, ty, around))
+    }
+
+    /// The same for a value that does not get its type from its place
+    fn could_be_without_form(&self, value: &Expr, ty: &Type, around: Around) -> bool {
         let own = match &value.kind {
             ExprKind::Real(number) => Type::Quantity(number.dimension),
             ExprKind::Whole(0) => Type::Zero,
             ExprKind::Whole(_) => Type::Whole,
             ExprKind::Unary(_, inner) => return self.could_be(inner, ty, around),
+            ExprKind::Call { name, arguments } if &*name.text == "dbg" => {
+                if let [only] = arguments.as_slice() {
+                    return self.could_be(&only.value, ty, around);
+                }
+                return true;
+            }
+            ExprKind::Method {
+                target,
+                name,
+                arguments,
+            } if &*name.text == "dbg" && arguments.is_empty() => {
+                return self.could_be(target, ty, around);
+            }
             // a pattern or a step in it may have given the name to something else
             ExprKind::Name(_) if around == Around::Inner => return true,
             ExprKind::Name(name) => {
@@ -1754,6 +1826,17 @@ pub(super) enum Around {
     Outer,
     /// It may use names from a pattern or a block in the value, which nobody knows yet
     Inner,
+}
+
+impl Around {
+    /// What a block comes to, and where that stands
+    fn end_of(self, block: &Block) -> Option<(&Expr, Self)> {
+        let around = match block.statements.as_slice() {
+            [] => self,
+            _ => Self::Inner,
+        };
+        Some((block.result.as_deref()?, around))
+    }
 }
 
 /// Whether a pattern gives a name to something

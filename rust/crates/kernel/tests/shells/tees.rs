@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use bloodcad_kernel::{Direction, OffsetError, Solid, Tolerance, v3};
+use bloodcad_kernel::{Direction, FileMesh, OffsetError, Solid, Tolerance, v3};
 
 use super::foot::round_at_crossing;
 use super::support::{STANDARD, assert_near, bar, faces_at, refused, rod, shaped, sound};
@@ -77,6 +77,7 @@ fn piped(s: &Solid, wall: f64) -> Solid {
     let made = shaped(s.shell(&faces_at(s, &ends), wall, STANDARD), 1, -2);
     let grown = made.bounds().size() - s.bounds().size();
     assert!(grown.len() < 1e-9, "{grown:?}");
+    assert_eq!(FileMesh::new([&made]).err(), None);
     made
 }
 

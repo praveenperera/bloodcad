@@ -354,17 +354,8 @@ impl RawBody {
 
 impl RawPart {
     fn new(part: &Part, mut bodies: Vec<RawBody>) -> Self {
-        let supports = part.extras.supports().map(|supports| match supports {
-            Supports::Everywhere => "everywhere",
-            Supports::FromBed => "from-bed",
-            Supports::Off => "off",
-        });
-        let (brim, brim_mm) = match part.extras.brim() {
-            Some(Brim::Auto) => (Some("auto"), None),
-            Some(Brim::Width(wide)) => (Some("width"), Some(wide.in_mm())),
-            Some(Brim::Off) => (Some("off"), None),
-            None => (None, None),
-        };
+        let supports = part.extras.supports().map(Supports::as_str);
+        let (brim, brim_mm) = part.extras.brim().map(Brim::told).unzip();
         // a body with a name of its own needs a list, even alone
         let is_plain = matches!(&bodies[..], [b] if b.id == part.id.as_str());
         let mut mesh = RawMesh::default();
@@ -378,7 +369,7 @@ impl RawPart {
             bodies: (!is_plain).then_some(bodies),
             supports: supports.map(Into::into),
             brim: brim.map(Into::into),
-            brim_mm,
+            brim_mm: brim_mm.flatten(),
             print_transform: part.on_plate.numbers().into(),
             assembly_transform: part.in_assembly.numbers().into(),
         }

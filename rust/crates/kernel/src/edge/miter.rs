@@ -281,9 +281,12 @@ impl Solid {
 
     /// Whether a chain has a sharp corner between two sides that follow each other
     pub(super) fn turns_sharply(&self, into: Side, out: Side) -> bool {
-        !self.is_one_curve(into, out)
-            && self.along(into).dot(self.along(out)) < SAME_FACE
-            && self.heading(out).dot(self.heading(self.pair()[into])) > -SAME_FACE
+        if self.is_one_curve(into, out) {
+            return false;
+        }
+        let heads_on = self.along(into).dot(self.along(out)) >= SAME_FACE
+            || self.heading(out).dot(self.heading(self.pair()[into])) <= -SAME_FACE;
+        !heads_on || !self.faces_go_on(into, out)
     }
 }
 
