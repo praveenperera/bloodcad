@@ -3,9 +3,9 @@
 use std::f64::consts::PI;
 
 use bloodcad_kernel::{
-    Affine, ChamferSize, Curve, Direction, FaceFinder, FinderOrder, Loop, Mesh, ORIGIN, Profile,
-    RingOptions, RoundOptions, Solid, Surface, Tolerance, Topology, V3, cone, cylinder, revolve,
-    sphere, v2, v3,
+    Affine, Affine2, ChamferSize, Curve, Direction, FaceFinder, FinderOrder, Loop, Mesh, ORIGIN,
+    Profile, RingOptions, RoundOptions, Solid, Surface, Tolerance, Topology, V3, cone, cylinder,
+    revolve, sphere, v2, v3,
 };
 
 use super::support::{assert_near, rod, shifted, stood};
@@ -221,4 +221,72 @@ fn a_shoulder_without_a_known_axis_looks_nowhere() {
     let t = dome.topology().unwrap();
     let cap = t.find_face(&facing(UP)).unwrap();
     assert!(matches!(cap.surface(), Surface::Free), "{cap}");
+}
+
+#[test]
+fn a_curved_lid_with_a_hole_keeps_its_direction() {
+    // a cylinder bent only one way has all normals in one plane through the mean
+    let base = rod(20.0, 60.0, v3(0.0, -30.0, 0.0), Direction::Y);
+    let upper = shifted(&stood(100.0, 100.0, 100.0), -50.0, -50.0, 0.0);
+    for k in [0.3, 0.6, 1.0, 1.4] {
+        let lid = base
+            .moved(Affine::scale(1.0, 1.0, k, ORIGIN))
+            .unwrap()
+            .intersect(&upper)
+            .unwrap();
+        let t = lid.topology().unwrap();
+        assert!(t.find_face(&facing(UP)).is_ok(), "plain lid k={k}");
+        for r in [2.0, 3.0, 5.0] {
+            let hole = rod(r, 100.0, v3(0.0, 0.0, -20.0), UP);
+            let drilled = lid.cut(&hole).unwrap();
+            let t = drilled.topology().unwrap();
+            let found = t.find_face(&facing(UP));
+            assert!(found.is_ok(), "lid k={k}, r={r}: {found:?}");
+            // arbitrary turns must give the same answer
+            if k == 0.6 && r == 3.0 {
+                for turn in [
+                    Affine::turn_x(27.0).then(Affine::turn_y(41.0)),
+                    Affine::turn_z(73.0).then(Affine::turn_x(19.0)),
+                    Affine::turn_y(55.0).then(Affine::turn_z(112.0)),
+                    Affine::turn_x(131.0)
+                        .then(Affine::turn_y(67.0))
+                        .then(Affine::turn_z(23.0)),
+                ] {
+                    let rotated = drilled.moved(turn).unwrap();
+                    let up = Direction::new(turn.vector(UP.vector())).unwrap();
+                    let t = rotated.topology().unwrap();
+                    let found = t.find_face(&FaceFinder::new().facing(up, 0.01));
+                    assert!(found.is_ok(), "turned lid: {found:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pipe_bend_looks_nowhere_as_a_torus_or_scaled() {
+    let section = Loop::circle(4.0)
+        .unwrap()
+        .moved(Affine2::shift(20.0, 0.0))
+        .unwrap();
+    let profile = Profile::new(section).unwrap();
+    for degrees in [90.0, 180.0, 270.0] {
+        let bend = revolve(&profile, degrees, STANDARD).unwrap();
+        let scaled = bend.moved(Affine::scale(1.0, 1.0, 1.3, ORIGIN)).unwrap();
+        for (kind, s) in [("torus", &bend), ("scaled", &scaled)] {
+            let t = s.topology().unwrap();
+            let wall = t
+                .find_face(&FaceFinder::new().not(FaceFinder::new().flat()))
+                .unwrap();
+            assert_eq!(wall.outward(), None, "{kind} {degrees} deg");
+        }
+    }
+    // half a pipe bend sliced lengthwise does not wrap around its tube and keeps its direction
+    let bend = revolve(&profile, 180.0, STANDARD).unwrap();
+    let upper = shifted(&stood(100.0, 100.0, 100.0), -50.0, -50.0, 0.0);
+    let trough = bend.intersect(&upper).unwrap();
+    let t = trough.topology().unwrap();
+    let wall = t.find_face(&FaceFinder::new().torus()).unwrap();
+    let out = wall.outward().expect("half bend faces outward").vector();
+    assert!(out.z > 0.5, "half bend outward: {out:?}");
 }
