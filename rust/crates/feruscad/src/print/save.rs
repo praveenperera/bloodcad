@@ -174,6 +174,11 @@ impl<'a, D: Disk> Lock<'a, D> {
         })
     }
 
+    /// Whether the folder takes these files, without writing any
+    pub(crate) fn check(&self, files: &[File], leftovers: Leftovers) -> Result<()> {
+        Plan::new(&self.folder, files, leftovers).map(drop)
+    }
+
     /// Writes the files into the folder, or none of them when one is refused
     ///
     /// Where the disk fails, the files that nothing needs may be what it has no room for, so the

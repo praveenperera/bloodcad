@@ -1,8 +1,13 @@
 //! The command as a caller meets it: exit codes, words and files
 
+#[path = "shared/folder.rs"]
+mod folder;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+
+use folder::{Folder, assert_has};
+use serde_json::Value;
 
 const BLOCK: &str = r#"//! A block
 
@@ -41,53 +46,11 @@ fn build() -> Result<Design> {
 }
 "#;
 
-/// A folder of its own that goes away with the test
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let path = std::env::temp_dir().join(format!("feruscad-{name}-{}", std::process::id()));
-        fs::create_dir_all(&path).expect("a folder");
-        for (name, text) in files {
-            fs::write(path.join(name), text).expect("a file");
-        }
-        Self(path)
-    }
-
-    fn run(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_feruscad"))
-            .args(arguments)
-            .current_dir(&self.0)
-            .output()
-            .expect("the command runs")
-    }
-
-    /// The exit code and what it prints
-    fn told(&self, arguments: &[&str]) -> (i32, String) {
-        let output = self.run(arguments);
-        assert!(output.stderr.is_empty(), "{output:?}");
-        let text = String::from_utf8(output.stdout).expect("text");
-        (output.status.code().expect("an exit code"), text)
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 /// The text of a field in one line of JSON
 fn field<'a>(json: &'a str, name: &str) -> &'a str {
     let start = json.find(&format!("\"{name}\":")).expect("the field") + name.len() + 3;
     let rest = &json[start..];
     &rest[..rest.find([',', '}']).expect("its end")]
-}
-
-fn assert_has(text: &str, parts: &[&str]) {
-    for part in parts {
-        assert!(text.contains(part), "no {part:?} in\n{text}");
-    }
 }
 
 #[test]
@@ -317,7 +280,7 @@ fn each_wrong_size_is_told_by_itself_and_all_of_them_in_one_run() {
     // both are right by themselves, and the model says why they do not go together
     let crowded = shelf(&["holes=7"]);
     let why = "error[refused]: each hole takes 10 mm of the width\n";
-    assert_has(&crowded, &[why, "refused: 1 error,"]);
+    assert_has(&crowded, &[why, "refused by the model itself,"]);
     let long = shelf(&["width=300mm", "legs=false"]);
     assert_has(
         &long,
@@ -376,12 +339,19 @@ fn only_an_answer_that_nothing_can_give_is_offered_as_an_exception() {
         &text,
         &[
             "fails bed:block",
-            "hint: change the model so that bed:block holds",
             "nothing can tell yet whether rests-on:block+long holds",
             "--except rests-on:block+long",
         ],
     );
     assert!(!text.contains("--except bed:block"), "{text}");
+    // it says itself what helps, and a hint with the same words only makes the answer longer
+    assert!(!text.contains("hint: for bed:block"), "{text}");
+    assert_eq!(
+        text.matches("22mm (should be at most 0mm) over the edge")
+            .count(),
+        1,
+        "{text}"
+    );
     let except = ["--except", "bed:block"];
     let wide = [&["check", "block.fcad", "width=300mm"][..], &except].concat();
     let (_, text) = folder.told(&wide);
@@ -408,7 +378,13 @@ fn an_exception_that_names_no_requirement_is_an_error() {
     );
     // one run tells about the wrong name and about the part
     let (_, text) = with("contact:blok", &["width=300mm"]);
-    assert_has(&text, &["so that bed:block holds", "unknown_exception"]);
+    assert_has(
+        &text,
+        &[
+            "fails bed:block: 22mm (should be at most 0mm) over the edge",
+            "unknown_exception",
+        ],
+    );
     let (exit, text) = with("nonsense", &[]);
     assert_eq!(exit, 1);
     assert_has(&text, &["The requirements are ", "bed:block, "]);
@@ -444,8 +420,8 @@ fn both_ends_of_every_range_are_built() {
         &text,
         &[
             "holds with width=4mm",
-            "refused with width=300mm",
-            "1 of 2 edges",
+            "fails with width=300mm",
+            "1 of 2 ends failed",
         ],
     );
     let small = BLOCK.replace("300mm", "200mm");
@@ -599,7 +575,7 @@ fn a_check_tells_files_that_a_killed_export_of_another_design_left() {
     let list = ".print-files.json";
     let hash = |own: &Path| {
         let all = fs::read(own.join(list)).expect("the list");
-        let all: serde_json::Value = serde_json::from_slice(&all).expect("JSON");
+        let all: Value = serde_json::from_slice(&all).expect("JSON");
         let files = all["files"].as_array().expect("files").iter();
         let mut own = files.filter(|file| file["path"] == "block.3mf");
         own.next().expect("the project")["sha256"][0]
@@ -780,7 +756,11 @@ fn a_fit_that_is_not_there_is_refused() {
     // they touch
     let (exit, text) = told(&["way=10mm", "gap=0.03mm"]);
     assert_eq!(exit, 1);
-    assert_has(&text, &["holds overlap:a+b", "fails clearance:a+b: 0mm"]);
+    let hint = "hint: for clearance:a+b, move the faces of one of the two";
+    assert_has(
+        &text,
+        &["holds overlap:a+b", "fails clearance:a+b: 0mm", hint],
+    );
     assert!(!text.contains("--except"), "{text}");
 
     // no check of a gap this small could tell it from parts that touch
@@ -988,7 +968,17 @@ fn codes_and_calls_can_be_looked_up() {
     assert_eq!(exit, 2);
     assert_has(&text, &["drawing.rounded(1mm)?"]);
     assert_eq!(folder.told(&["calls", "body.zzz(..)"]).0, 2);
-    assert_eq!(folder.told(&["calls", "zzz"]).0, 2);
+    let (exit, text) = folder.told(&["calls", "zzz"]);
+    assert_eq!(exit, 2);
+    assert_has(
+        &text,
+        &[
+            "no call has \"zzz\" in its name or its text",
+            "`feruscad guide recipes.md`",
+        ],
+    );
+    assert_eq!(folder.told(&["guide", "recipes.md"]).0, 0);
+
     // which values need their names
     let (_, text) = folder.told(&["calls", "blend"]);
     assert_has(
@@ -999,6 +989,31 @@ fn codes_and_calls_can_be_looked_up() {
     assert_has(&text, &["\n    always by name: radius\n"]);
     let (_, text) = folder.told(&["calls", "circle", "--json"]);
     assert_has(&text, &[r#""always_named":["radius"],"in_order":false"#]);
+
+    // names come first, and then the calls that tell of it in their text
+    let (exit, text) = folder.told(&["calls", "thread"]);
+    assert_eq!(exit, 0);
+    let (named, told) = text
+        .split_once("\nThe text of these has the word too:\n")
+        .expect("both");
+    assert_has(named, &["threaded_rod("]);
+    let of = |text: &str| -> Vec<String> {
+        let lines = text.lines().filter(|line| !line.starts_with(' '));
+        lines.map(str::to_owned).collect()
+    };
+    let (named, told) = (of(named), of(told));
+    let has_name = |own: &String| {
+        let name = own.split(['(', ':']).next().unwrap_or_default();
+        let name = name.rsplit('.').next().unwrap_or_default();
+        name.to_lowercase().contains("thread")
+    };
+    assert!(named.iter().all(has_name), "{named:?}");
+    assert!(!told.is_empty() && !told.iter().any(has_name), "{told:?}");
+    let (_, json) = folder.told(&["calls", "thread", "--json"]);
+    let json: Value = serde_json::from_str(&json).expect("one JSON object");
+    for (field, all) in [("calls", named), ("mentions", told)] {
+        assert_eq!(json[field].as_array().map(Vec::len), Some(all.len()));
+    }
 }
 
 #[test]
@@ -1018,6 +1033,38 @@ fn a_split_part_says_what_it_prints_as() {
     let (_, json) = folder.told(&["check", "block.fcad", "--json"]);
     let block = r#"{"name":"block","plate":1,"size_mm":[20,5,5],"volume_mm3":500}"#;
     assert_has(&json, &[block]);
+}
+
+#[test]
+fn a_wrong_argument_is_told_in_json_too() {
+    let folder = Folder::new("misused", &[("block.fcad", BLOCK)]);
+    for (arguments, told) in [
+        (&["check", "block.fcad", "width"][..], "width"),
+        (&["check", "block.fcad", "--seconds", "0"], "--seconds"),
+        (&["check", "block.fcad", "--nope"], "--nope"),
+        (&["check"], "required"),
+        (&["nope"], "nope"),
+    ] {
+        let output = folder.run(&[arguments, &["--json"]].concat());
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let text = String::from_utf8(output.stdout).expect("text");
+        assert_eq!(text.lines().count(), 1, "{text}");
+        let answer: Value = serde_json::from_str(&text).expect("one JSON object");
+        assert_eq!(answer["ok"], false);
+        let problem = &answer["problems"][0];
+        assert_eq!(problem["code"], "bad_command");
+        let message = problem["message"].as_str().expect("a message");
+        assert!(message.contains(told), "{message}");
+
+        // for a person it stays as it is
+        let output = folder.run(arguments);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(!output.stderr.is_empty(), "{output:?}");
+    }
+    let help = folder.run(&["check", "--help", "--json"]);
+    assert_eq!(help.status.code(), Some(0), "{help:?}");
 }
 
 #[test]
@@ -1043,13 +1090,23 @@ fn a_step_file_holds_the_finished_object_for_a_cad_program() {
     assert_eq!(slip.status.code(), Some(2));
     let kept = fs::read_to_string(folder.0.join("disk.fcad")).expect("the model");
     assert_eq!(kept, round);
-    let (exit, text) = folder.told(&["export", "disk.fcad", "--step", "none/disk.step"]);
+    let nowhere = [
+        "export",
+        "disk.fcad",
+        "--out",
+        "new",
+        "--step",
+        "none/disk.step",
+    ];
+    let (exit, text) = folder.told(&nowhere);
+    assert!(!folder.0.join("new/disk.3mf").exists());
     assert_eq!(exit, 2, "{text}");
     assert_has(
         &text,
         &[
             "STEP file none/disk.step",
-            "the files for the slicer are written",
+            "name a file in a folder that is there",
+            "failed: the files are not written, ",
         ],
     );
 

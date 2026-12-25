@@ -256,6 +256,17 @@ impl Default for PartOptions {
     }
 }
 
+impl PartOptions {
+    /// Whether the model asks for supports, or says that it prints without them and how far it may hang over
+    pub(crate) fn settles_supports(&self) -> bool {
+        match self.supports {
+            Some(Supports::Everywhere | Supports::FromBed) => true,
+            Some(Supports::Off) => self.most_overhang.is_some() || self.most_reach.is_some(),
+            None => false,
+        }
+    }
+}
+
 impl Digested for PartOptions {
     fn digest_into(&self, d: &mut Digester) {
         let Self {

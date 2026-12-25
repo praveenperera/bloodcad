@@ -64,8 +64,8 @@ impl CallInfo {
 
 /// Everything that a model can use, or what fits a search
 ///
-/// The name of a type finds the calls that work on it and those that make it. Any other word is searched in names, and in the
-/// texts if no name has it. A call can also stand as a model writes it, such as `printer.hole`
+/// The name of a type finds the calls that work on it and those that make it. Any other word is searched in names, and
+/// [`calls_that_tell`] has the others whose text has it. A call can also stand as a model writes it, such as `printer.hole`
 pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     let registry = sdk::registry();
     let Some(word) = search else {
@@ -126,17 +126,6 @@ pub fn calls(search: Option<&str>) -> Vec<CallInfo> {
     if !named.is_empty() {
         return named;
     }
-    let told: Vec<CallInfo> = all
-        .iter()
-        .map(|(_, call)| call)
-        .filter(|call| {
-            call.doc.to_lowercase().contains(&word) || call.signature.to_lowercase().contains(&word)
-        })
-        .cloned()
-        .collect();
-    if !told.is_empty() {
-        return told;
-    }
     let name = bare(&word);
     all.into_iter()
         .filter(|(own, _)| own.to_lowercase() == name)
@@ -153,6 +142,26 @@ pub fn known_elsewhere(name: &str) -> Option<&'static str> {
 fn bare(word: &str) -> &str {
     let name = word.split('(').next().unwrap_or_default();
     name.rsplit_once('.').map_or(name, |(_, name)| name)
+}
+
+/// The calls with a word in their text or in their parameters, besides those that [`calls`] finds for it
+///
+/// There are none for a type, which would be in most of them
+pub fn calls_that_tell(word: &str) -> Vec<CallInfo> {
+    let is_type = Type::simple(word).is_some()
+        || sdk::registry().type_named(word).is_some()
+        || word.is_empty();
+    if is_type {
+        return Vec::new();
+    }
+    let found = calls(Some(word));
+    let word = word.to_lowercase();
+    let has = |text: &str| text.to_lowercase().contains(&word);
+    everything()
+        .into_iter()
+        .map(|(_, call)| call)
+        .filter(|call| (has(&call.doc) || has(&call.signature)) && !found.contains(call))
+        .collect()
 }
 
 /// Every call with its name

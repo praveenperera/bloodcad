@@ -9,18 +9,20 @@ publish.workspace = true
 
 [dependencies]
 feruscad = { workspace = true }
+feruscad-check = { workspace = true }
+feruscad-kernel = { workspace = true }
 feruscad-lang = { workspace = true }
+feruscad-trig = { workspace = true }
 clap = { workspace = true }
 mimalloc = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = { workspace = true }
+tempfile = "3"
 
 [dev-dependencies]
-feruscad-check = { workspace = true }
 feruscad-compare = { path = "../compare" }
 feruscad-models = { path = "../models" }
-feruscad-trig = { workspace = true }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
 
 [lints]
 workspace = true

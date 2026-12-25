@@ -107,6 +107,9 @@ pub struct PrintedPiece {
     pub supports: Option<Supports>,
     /// The brim that its files ask for. None leaves it to the settings of the slicer
     pub brim: Option<Brim>,
+    /// Whether the model settles how it prints where it hangs over: with supports, or with
+    /// [`Supports::Off`] and a limit for its overhangs. `Off` alone only repeats what a slicer does anyway
+    pub settles_supports: bool,
     /// Exact wall search, computed once on demand under its own non-fatal time limit
     walls: Arc<WallSearch>,
 }
@@ -149,6 +152,7 @@ impl PartialEq for PrintedPiece {
             && self.relief == other.relief
             && self.supports == other.supports
             && self.brim == other.brim
+            && self.settles_supports == other.settles_supports
             && self.walls() == other.walls()
     }
 }
@@ -227,6 +231,7 @@ impl PieceSet {
                 relief: piece.before.as_ref().map(|b| b.width),
                 supports: piece.options.supports,
                 brim: piece.options.brim,
+                settles_supports: piece.options.settles_supports(),
                 walls: Arc::new(WallSearch {
                     lying: Arc::clone(piece.without_step_arc()),
                     found: OnceLock::new(),

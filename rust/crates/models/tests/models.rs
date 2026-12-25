@@ -4,21 +4,16 @@ use std::f64::consts::PI;
 use std::fs;
 use std::path::Path;
 
-use feruscad::{Bed, Exceptions, Fit, Font, Printer, Subject, Verified, mm};
+use feruscad::{Exceptions, Fit, Font, Printer, Subject, Verified, mm};
 use feruscad_check::{Limits, Verdict, check_parts, read_file};
-use feruscad_models::{Calibration, Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
+use feruscad_models::{Channel, Funnel, Inputs, Model, Nameplate, Screw, Starter};
 use rayon::ThreadPoolBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
 
 /// Builds a model and holds it against every check, without any exception
 fn made<M: Model>(sizes: &[&str]) -> Verified {
-    made_on::<M>(sizes, &Printer::unmeasured())
-}
-
-/// The same for a printer
-fn made_on<M: Model>(sizes: &[&str], printer: &Printer) -> Verified {
-    let design = M::design(Inputs::parse(sizes).unwrap(), printer).unwrap();
+    let design = M::design(Inputs::parse(sizes).unwrap(), &Printer::unmeasured()).unwrap();
     match design.verify(&Exceptions::none()) {
         Ok(verified) => verified,
         Err(refused) => {
@@ -213,7 +208,7 @@ fn any_number_of_threads_gives_the_same_files() {
             .install(|| made::<Channel>(&["tails=on"]).files().unwrap())
     };
     let one = files(1);
-    assert_eq!(one.len(), 20);
+    assert_eq!(one.len(), 21);
     for threads in [2, 7] {
         for (a, b) in one.iter().zip(files(threads)) {
             assert_eq!(a.path(), b.path());
@@ -252,52 +247,6 @@ fn a_lid_can_press_into_its_box() {
     let lid = volumes(&made)[1];
     assert!((lid - (4.0 * 56.0 * 36.0 + 2.0 * 60.0 * 40.0)).abs() < 1e-3);
     assert_eq!(exported(&made).len(), 2);
-}
-
-#[test]
-fn every_slot_hole_and_foot_has_the_size_that_its_number_says() {
-    // the smallest and the largest rod, on a bed that the gauge nearly fills
-    let bed = Bed {
-        width: mm(120.0),
-        depth: mm(120.0),
-        height: mm(100.0),
-    };
-    let printer = Printer::unmeasured().with_bed(bed).unwrap();
-    // a hole through 5 mm that opens by 0.6 mm on each side below, for the area of a wide one
-    let opened = |area: &dyn Fn(f64) -> f64, wide: f64| {
-        area(wide) * 4.4 + 0.2 * (area(wide) + 4.0 * area(wide + 0.6) + area(wide + 1.2)) / 2.0
-    };
-    let square = |x: f64| x * x;
-    let round = |x: f64| PI / 4.0 * x * x;
-    for rod in [3.0, 5.0, 8.0] {
-        let made = made_on::<Calibration>(&[&format!("rod={rod}")], &printer);
-        let answers = &made.report().answers;
-        assert!(
-            answers
-                .iter()
-                .all(|a| a.verdict == feruscad::Verdict::Holds)
-        );
-        let volumes = volumes(&made);
-        assert_eq!(volumes.len(), 9);
-        let slots = (0..14).map(|i| opened(&square, 7.8 + 0.1 * f64::from(i)));
-        let holes = (0..14).map(|i| opened(&round, rod + 0.05 * f64::from(i)));
-        // -10 -5 0 5 ... 55 and 0 5 ... 65 have 123 and 131 strokes of 1.2 x 0.6 x 0.6 mm
-        let strokes = 254.0 * 0.432;
-        let gauge = 88.0 * 66.0 * 5.0 - slots.sum::<f64>() - holes.sum::<f64>() - strokes;
-        // facets leave a little more material around the round holes
-        let more = volumes[0] - gauge;
-        assert!(more > 0.0 && more < 16.0, "{rod}: {more}");
-        assert!((volumes[1] - (14.0 * 14.0 * 5.0 + 8.0 * 8.0 * 13.0)).abs() < 1e-6);
-        // a step of 0.2 mm, and the strokes of 0 5 10 15 20 25 30
-        for (i, strokes) in [6.0, 5.0, 8.0, 7.0, 11.0, 10.0, 11.0]
-            .into_iter()
-            .enumerate()
-        {
-            let side = 8.0 - 0.1 * i as f64;
-            let foot = 640.0 - 0.2 * (64.0 - side * side) - strokes * 0.432;
-            assert!((volumes[i + 2] - foot).abs() < 1e-6, "{i}: {volumes:?}");
-        }
-    }
 }
 
 #[test]

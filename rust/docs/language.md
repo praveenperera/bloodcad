@@ -5,31 +5,12 @@ Everything is checked before anything runs, and nothing is compiled.
 
 ```sh
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
-feruscad check models/starter.fcad --ends                           # also with each size at both ends of its range
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
-feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
 feruscad calls Solid                                                # what makes a Solid and what works on one
 feruscad explain open_path                                          # what a code in an error means, with an example
-feruscad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
-feruscad fmt models/starter.fcad                                    # format in place
 ```
 
-`check` and `export` take `--printer FILE` for the profile of a measured printer. A requirement that does not hold keeps files from being
-written: change the model. Where the report says `not_supported`, nothing can tell yet, and `--except ID` goes on without that answer, as in
-`--except clearance:lid+box`. An ID that no requirement has is an error. All commands take `--json`. The exit code is 0 if all is well, 1 if the model is
-refused, and 2 if an argument is wrong or a file cannot be read or written.
-
-Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In the JSON
-`pieces` lists everything that prints.
-
-The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` says when files there are stale, so of another design
-such as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`:
-`nothing`, `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason`
-and `hint`. The lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as
-projects of OrcaSlicer know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone.
-A file that somebody changed is never replaced: the export is refused then, also where `check` had only called the files stale, as
-it does not know of files that no export has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there.
-After `--anew` such a file no longer fits the new ones, so do not open it together with them.
+[The command](command.md) has all of them, with sizes from a file, the ends of the ranges and what to do before a print.
 
 The models [starter](../models/starter.fcad), [nameplate](../models/nameplate.fcad), [channel](../models/channel.fcad) and
 [bassinet](../models/bassinet.fcad) show most of it. The last one has curved skins and parts with a spot. A loft makes the
@@ -38,6 +19,7 @@ The models [starter](../models/starter.fcad), [nameplate](../models/nameplate.fc
 | Model | It shows |
 | --- | --- |
 | [bracket](../models/bracket.fcad) | an outline with an arc, holes with a countersink, and a bevel along one edge |
+| [calibration](../models/calibration.fcad) | a table of texts that says what to cut, and a size that comes from the printer |
 | [crank](../models/crank.fcad) | parts that turn and slide on each other, and the gaps between them |
 | [duct](../models/duct.fcad) | a sweep from a round outline to a flat one, and a fault in words of its own |
 | [handle](../models/handle.fcad) | a grip through ovals with a round end |
@@ -103,7 +85,8 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
 everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
-read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` or a `File` names a file, seen
+read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. It is one line, and a character that
+nobody sees, such as U+200B from a page on the web, is refused with its place. A `Font` or a `File` names a file, seen
 from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds,
 and `report.json` has its SHA-256 beside the other inputs with their units.
 
@@ -380,6 +363,7 @@ fn build() -> Result<Design> {
 - `feature.kind()` is an enum with all sizes, `feature.faces()` its walls and floor for a step that works on faces, and `feature.bore()` the whole
   hole or shaft with all its widths. `solid.flats_on(boss)` gives the flats of a shaft
 - A hole goes through only when a drill could leave on the other side
+- To make a hole for a screw, with room for its head, `drill` is the step, as in [changes of a finished part](#changes-of-a-finished-part)
 
 ## Drawings on faces
 
@@ -630,7 +614,7 @@ Ends and patterns
 
 ## Limits
 
-A run has a budget of steps, list elements, text length, triangles, memory and time. A model that needs more stops with the code of the limit, such as
+A run has a budget of steps, list elements, text length, triangles, memory and time. Only the time can be changed, with `--seconds`. A model that needs more stops with the code of the limit, such as
 `too_many_steps`, `list_too_long` or `text_too_long`. A step that failed, and whose `Fault` the model holds, counts as one element of a list. There are 2,000,000 steps. Each round of a loop and each call takes one, also a call of
 a function of the model. So a value that is the same in every round is worked out once, in a `let` above the loop. A second name for a large value,
 or a list that holds it 300 times, takes no more memory than the value itself. The memory is looked at between the steps, so a run can stand

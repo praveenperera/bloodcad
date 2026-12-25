@@ -354,12 +354,14 @@ dependencies = [
  "feruscad",
  "feruscad-check",
  "feruscad-compare",
+ "feruscad-kernel",
  "feruscad-lang",
  "feruscad-models",
  "feruscad-trig",
  "mimalloc",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

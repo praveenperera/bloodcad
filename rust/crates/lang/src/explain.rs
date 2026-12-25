@@ -119,6 +119,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "enum Side {}",
             "enum Side { Left, Right }",
         ),
+        Code::BadCommand => (
+            "The command line has an argument that is not known, that has a wrong value, or that is missing. Nothing was read or written. `feruscad check --help` lists what `check` takes, and so for each other command.",
+            "",
+            "",
+        ),
         Code::UnknownException => (
             "`--except` takes the name of an answer in the report, such as bed:lid, and no answer has this one. A slip of the pen would go unseen otherwise.",
             "",
@@ -129,8 +134,18 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
             "",
         ),
+        Code::UnknownTopic => (
+            "The guide has nothing about these words, and the answer names what is most like them. `feruscad guide` without words lists all sections.",
+            "",
+            "",
+        ),
         Code::BadProfile => (
-            "The file behind `--printer` is not the JSON profile of a printer. Without the option every size of the printer is a default, and the report says so.",
+            "The file behind `--printer`, or printer.json beside the model, is not the JSON profile of a printer. It is never left out in silence, since the parts would then fit another printer.",
+            "",
+            "",
+        ),
+        Code::BadValues => (
+            "The file behind `--file` is no JSON object with `sizes` or `variants`, each name in it once, or `--variant` names none of them. Values are written as on the command line, so a length is a text with its unit, and whole numbers, true and false go without quotes.",
             "",
             "",
         ),
@@ -325,7 +340,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "ensure(width > 0mm, \"the width is not above zero\")?",
         ),
         Code::TooManySteps => (
-            "A run may take 2 million calls and rounds, and 120 s. The model asks for more, which is most often a range with a wrong end, or a function of the model that every round calls again for the same value. Work that one out once, above the loop.",
+            "A run may take 2 million calls and rounds, and 120 s unless `--seconds` allows more time. The model asks for more, which is most often a range with a wrong end, or a function of the model that every round calls again for the same value. Work that one out once, above the loop.",
             "for i in 0..9000000 { let _x = i }",
             "for i in 0..9 { let _x = i }",
         ),

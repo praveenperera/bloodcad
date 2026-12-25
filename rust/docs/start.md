@@ -57,15 +57,21 @@ feruscad check bitstand.fcad
 ```
 
 ```text
+printer with defaults, as no printer.json lies beside the model
 part stand: size (81.6mm, 18.6mm, 25mm), from (-40.8mm, -9.3mm, 0mm), volume 33041.065mm3
 ..
 note nobody has measured these values of the printer, so they are defaults: ..
 digest ..
+11 hold
 ok, ..
 ```
 
-The first line has the size of your part: compare it with what you wanted. Every line that starts with `holds` is something that
-was checked and is fine. When the word `warning` stands in one, read it, since `ok` comes at the end all the same.
+The second line has the size of your part: compare it with what you wanted. Every line that starts with `holds` is something that
+was checked and is fine. Read a line that starts with `warns`: the files are written all the same, and the last line then says
+`ok, with 1 warning`.
+
+To begin with another part, `feruscad new clip` writes a box with a lid into `clip.fcad`, for you to change. For a task,
+`feruscad guide round edges` shows what these pages say about it.
 
 `check` writes no part. It is for while you work, and takes less than a second for a part like this one.
 
@@ -84,6 +90,7 @@ feruscad check bitstand.fcad bits=50
 ```
 
 ```text
+printer with defaults, as no printer.json lies beside the model
 error[size_out_of_range]: bits=50 is outside of its range
   --> argument bits=50
   --> bitstand.fcad:4:7: the input
@@ -132,6 +139,13 @@ After a change, `check` calls these files stale. Then `export` again before you 
 2. Slice, and go through the layers in the preview. Look below everything that hangs over
 3. Print
 
+With Docker on your computer, one command does everything before a print. It checks the part, tries both ends of every range, slices the
+file with OrcaSlicer, and writes the files only when all of it is right. The first time downloads about 500 MB:
+
+```sh
+feruscad ready bitstand.fcad
+```
+
 To keep settings that you make there, save the project beside the 3MF file under another name. After the next `export`, open your
 project, right-click an empty spot of the plate and choose **Reload All**. Supports and seams that you painted are lost then.
 Leave the parts in the same order in the model, and add new ones at the end, because OrcaSlicer knows them by their place in the list.
@@ -152,60 +166,31 @@ these values, and says so at every run:
 
 The first four are gaps on **one** side: a square peg of 10 mm slides in a hole of 10.4 mm.
 
-There is no finished gauge yet, but this one is a model like any other. **Nobody has printed it**, so trust the parts that you try with
-your own hands more than its numbers. Measure a drill bit or a metal rod with a caliper first, and give that as `rod`:
-
-```fcad gauge.fcad
-//! A gauge for the gaps and holes of a printer: a plate, and a key that goes into it
-
-/// Across a drill bit or a rod of metal, measured with a caliper
-input rod: Length = 6mm in 3mm..=8mm
-
-/// How much wider each opening is than the one before
-let step = 0.05mm
-let key = 10mm
-let count = 9
-
-fn build() -> Result<Design> {
-    let slots = for i in 0..count {
-        let side = key + 2 * i * step
-        rectangle(width: side, height: side, at: ((i + 0.5) * 15mm, 11mm))?
-    }
-    let holes = for i in 0..count { circle(radius: (rod + i * step) / 2, at: ((i + 0.5) * 15mm, 26mm))? }
-    // the corner beside the tightest slot is cut off
-    let width = count * 15mm
-    let outline = polygon([(5mm, 0mm), (width, 0mm), (width, 35mm), (0mm, 35mm), (0mm, 5mm)])?
-    let plate = outline.with_holes([slots, holes].flat())?.extrude(8mm)?
-    let key = box(width: key, depth: key, height: 25mm, center: (-20mm, 11mm, 12.5mm))?
-
-    // the first layer gets wider than the others, so a bevel keeps it away from the openings and the key
-    let foot = edges().beside(faces().facing(-Z))
-    design(parts: [part("plate", plate.chamfer(foot, size: 0.6mm)?)?, part("key", key.chamfer(foot, size: 0.6mm)?)?])
-}
-```
+The calibration plate shows the values of yours. **Nobody has printed it yet**, so trust the parts that you try with your own hands more
+than its numbers. Measure a drill bit or a metal rod of 3 to 8 mm with a caliper first, and give that as `rod`:
 
 ```sh
-feruscad export gauge.fcad rod=5.98mm
+feruscad calibrate rod=4.98mm
 ```
 
-In the slicer, set its own corrections to 0 before you slice. OrcaSlicer calls them "Elephant foot compensation", "X-Y hole
-compensation" and "X-Y contour compensation". Print both parts as they lie, without supports, and let them cool.
+Open `out/calibration/calibration.3mf`. In the slicer, set its own corrections to 0 before you slice. OrcaSlicer calls them "Elephant foot
+compensation", "X-Y hole compensation" and "X-Y contour compensation". Print all parts as they lie, without supports, and let them cool.
 
-Now count from the corner that is cut off. **The first slot and the first hole are number 0**, and the last are number 8. Put the key and
-the rod in from above. The top end of the key is the one without a bevel.
+Put the key and the rod in from the side with the numbers. The slots for the key are in the two rows at the back, and the round holes
+for the rod in front of them.
 
 | Value | How to find it |
 | --- | --- |
-| `press` | The tightest slot that takes the key with force |
+| `press` | The tightest slot that takes the end of the key with force, and holds it when shaken |
 | `snug` | The tightest slot that takes the key by hand, and holds it when you turn the plate over |
 | `sliding` | The tightest slot where the key slides through with a light push |
 | `loose` | The first slot where the key has room to move |
 | `hole_allowance_mm` | The tightest round hole that the rod goes through without force |
 
-Each value is the number of the slot or hole, times 0.05 mm. Slot 3 is 0.15 mm. Only `press` may be less than 0.03 mm, and no value may
-be smaller than the one above it.
+Each value is the number at the slot or hole, divided by 100. Slot 15 is 0.15 mm. Only `press` may be less than 0.03 mm, and no value may
+be smaller than the one above it. [Printers](printers.md#print-the-calibration-plate) says what the seven small feet are for.
 
-Write what you found into a file `printer.json`, with the size of your bed. The numbers here are only an example:
+Write what you found into a file `printer.json` beside your models, with the size of your bed. The numbers here are only an example:
 
 ```json printer.json
 {
@@ -219,10 +204,11 @@ Write what you found into a file `printer.json`, with the size of your bed. The 
 ```
 
 ```sh
-feruscad check bitstand.fcad --printer printer.json
+feruscad check bitstand.fcad
 ```
 
 ```text
+printer "my printer, 0.4 mm nozzle, PLA" from printer.json, which lies beside the model
 part stand: size (80.7mm, 18.45mm, 25mm), from (-40.35mm, -9.225mm, 0mm), volume 32531.498mm3
 ..
 note nobody has measured these values of the printer, so they are defaults: first_layer.relief_mm, first_layer.height_mm
@@ -231,8 +217,8 @@ ok, ..
 ```
 
 The stand got narrower, since the holes need less room now. So the files from before are stale: `export` again. What you leave out of
-the profile stays a default, and the note names it. Give `--printer printer.json` at every run, also to `export`. Make another file for
-another printer, nozzle or material.
+the profile stays a default, and the note names it. Every command uses this file by itself for the models beside it, and says so in the first
+line. For another printer, nozzle or material make another file, and name it with `--printer other.json`.
 
 ## Go on
 

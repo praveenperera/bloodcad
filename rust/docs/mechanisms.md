@@ -192,6 +192,8 @@ fn main() -> feruscad::Result<()> {
   for all of them
 - `PlanetarySet::check` also proves that its teeth hold it together
 
+### Motion in a design
+
 A design can ask for a motion as it asks for a fit. The report then says the gap that was found, and there are no files without it:
 
 ```rust
@@ -226,6 +228,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - The report names the parts of the motion that are not in the design, such as a screw that you buy, and the parts of the design that the
   motion does not have
 
+### How far a part can go
+
 How far a part can go is a requirement too:
 
 ```rust,no_run
@@ -249,6 +253,8 @@ fn rules(lid: &Part, screw: &Part, front: &Part, latch: &SnapLatch) -> Result<Ve
   are in the way and stay where they are. A part that a `press` fit holds goes nowhere without the other one
 - It goes from where it is modeled, straight or in a circle. A part that has to tilt on its way out is not free here. Parts are rigid, so a
   snap fit stops where its hook meets the edge
+
+### What counts as in the way
 
 What the proof counts as in the way:
 

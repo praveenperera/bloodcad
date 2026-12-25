@@ -18,7 +18,7 @@ repository stay as the reference that results are compared with.
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `feruscad` |
 | `cli` | the `feruscad` command | all |
-| `models` | three of the models in `models/` as Rust programs, to compare both ways | `feruscad` |
+| `models` | five of the models in `models/` as Rust programs, to compare both ways | `feruscad` |
 | `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
 

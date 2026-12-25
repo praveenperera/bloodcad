@@ -34,11 +34,16 @@ const RECIPES: Page = Page {
 };
 
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
-const BY_HAND: [&str; 3] = [
+const BY_HAND: [&str; 5] = [
     "git clone https://github.com/praveenperera/feruscad",
     "cd feruscad/rust",
     "cargo install --locked --path crates/cli",
+    "feruscad ready bitstand.fcad",
+    "feruscad ready ledge.fcad",
 ];
+
+/// It is used by itself from the place on where the page has it
+const PROFILE: &str = "printer.json";
 
 /// A part with one hole, as somebody else would send it
 const BRACKET: &str = r#"//! A plate with a hole in its middle
@@ -97,11 +102,11 @@ impl Page {
         code.map(str::to_owned).collect()
     }
 
-    /// A folder with all files that the page names
+    /// A folder with all files that the page names, but for a profile, which changes every size in the folder
     fn folder(&self) -> Folder {
         let folder = Folder::new();
         for block in self.blocks() {
-            if let Some(file) = block.file {
+            if let Some(file) = block.file.filter(|own| *own != PROFILE) {
                 folder.write(file, block.text.as_bytes());
             }
         }
@@ -256,7 +261,7 @@ fn assert_programs(page: Page, count: usize) {
 
         let (exit, text) = folder.run(["check", file]);
         assert_eq!(exit, 0, "{file}: {text}");
-        for line in text.lines().filter(|line| line.contains("warning")) {
+        for line in text.lines().filter(|line| line.starts_with("warn")) {
             let is_shown = shown.lines().any(|own| own != ".." && is_line(own, line));
             assert!(is_shown, "{file}: {line}");
         }
@@ -289,17 +294,24 @@ fn assert_commands(page: Page) {
                 let all: String = answers.into_iter().map(|(_, text)| text).collect();
                 assert_shows(&all, block.text);
             }
+            _ if block.file == Some(PROFILE) => {
+                assert_fine(asked.take());
+                folder.write(PROFILE, block.text.as_bytes());
+            }
             _ => {}
         }
     }
     assert_fine(asked);
 
     for code in page.code() {
+        if BY_HAND.contains(&code.as_str()) {
+            continue;
+        }
         if code.starts_with("feruscad ") {
             let (exit, text) = folder.typed(&code);
             assert_eq!(exit, 0, "{code}: {text}");
         } else if code.starts_with("cargo ") {
-            assert!(BY_HAND.contains(&code.as_str()), "{code}");
+            panic!("{code} is not tested");
         }
     }
 }
@@ -371,8 +383,8 @@ fn recipes_make_their_parts() {
 }
 
 #[test]
-fn start_makes_a_part_and_a_gauge() {
-    assert_programs(START, 2);
+fn start_makes_a_part_and_measures_a_printer() {
+    assert_programs(START, 1);
     assert_commands(START);
     assert_links(START);
 }
@@ -445,28 +457,6 @@ fn start_knows_the_values_of_a_printer() {
     }
 }
 
-/// The number of a slot or hole times 0.05 mm is its gap
-#[test]
-fn the_gauge_of_start_has_the_steps_that_it_says() {
-    let blocks = START.blocks();
-    let gauge = blocks.iter().find(|block| block.file == Some("gauge.fcad"));
-    let gauge = gauge.expect("the gauge").text;
-    let measure = "
-    for i in 0..9 {
-        let gap = (slots[i].bounds().width - 10mm) / 2
-        ensure(abs(gap - i * 0.05mm) < 0.000001mm, \"another gap\")?
-        let hole = plate.find_feature(features().holes().through().with_radius((rod + i * 0.05mm) / 2))?
-        ensure(abs(hole.at().x - (7.5mm + i * 15mm)) < 0.000001mm, \"another place\")?
-    }
-";
-    let (start, end) = gauge.split_once("    let key = box(").expect("the key");
-    let folder = Folder::new();
-    let text = format!("{start}{measure}    let key = box({end}");
-    folder.write("measured.fcad", text.as_bytes());
-    let (exit, text) = folder.run(["check", "measured.fcad", "rod=5.98mm"]);
-    assert_eq!(exit, 0, "{text}");
-}
-
 #[test]
 fn agents_says_what_a_run_tells() {
     assert_programs(AGENTS, 1);
@@ -476,6 +466,12 @@ fn agents_says_what_a_run_tells() {
     let folder = AGENTS.folder();
     let (_, calls) = folder.run(["calls"]);
     assert!(calls.lines().count() > 1700);
+    // a task finds its program without the list at the top of the recipes
+    let (exit, text) = folder.run(["guide", "hinge"]);
+    assert!(
+        exit == 0 && text.starts_with("(recipes.md#a-hinge-with-a-pin)"),
+        "{text}"
+    );
     let (exit, text) = folder.run(["export", "ledge.fcad"]);
     assert_eq!(exit, 0, "{text}");
 
@@ -483,10 +479,7 @@ fn agents_says_what_a_run_tells() {
     let (exit, json) = folder.run(["check", "ledge.fcad", "--json"]);
     let json: serde_json::Value = serde_json::from_str(&json).expect("one object");
     let answers = json["report"]["answers"].as_array().expect("the answers");
-    let warnings = answers.iter().filter(|own| {
-        let text = own["text"].as_str().unwrap_or_default();
-        text.starts_with("warning:") && own["verdict"] == "holds"
-    });
+    let warnings = answers.iter().filter(|own| own["is_warning"] == true);
     assert_eq!((exit, warnings.count()), (0, 2));
 
     let report = fs::read(folder.path().join("out/ledge/report.json"));
@@ -640,13 +633,9 @@ fn judged(shape: &str, id: &str) -> &'static str {
     let name = format!(" {id}:p: ");
     let line = text.lines().find(|line| line.contains(&name));
     let line = line.unwrap_or_else(|| panic!("{shape} has no {id}: {text}"));
-    match (
-        exit,
-        line.starts_with("holds "),
-        line.contains(" warning: "),
-    ) {
+    match (exit, line.starts_with("holds "), line.starts_with("warns ")) {
         (0, true, false) => "holds",
-        (0, true, true) => "warning",
+        (0, false, true) => "warning",
         (1, false, false) => "fails",
         _ => panic!("{shape}: {text}"),
     }

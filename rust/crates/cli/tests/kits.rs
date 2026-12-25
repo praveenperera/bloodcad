@@ -15,6 +15,7 @@ use feruscad::{
 use feruscad_check::{Limits, Model, Point, read_file};
 use feruscad_compare::{Asked, AskedOfCases, Frozen, Limit, Outcome, Sameness, Verdict, against};
 use feruscad_trig::{asin, atan2, hypot, sin, sin_cos_degrees};
+use serde_json::Value;
 use tempfile::TempDir;
 
 fn rust() -> PathBuf {
@@ -113,22 +114,26 @@ fn refused(model: &str, values: &[&str], code: &str, words: &str) {
     assert!(error.contains(words), "{model} {values:?}: {error}");
 }
 
-/// The ends of the ranges that `check --ends` refuses, each of them by a rule of the model itself
+/// The ends of the ranges that the model itself refuses by one of its rules, which is an answer: every other end holds
+#[track_caller]
 fn refused_ends(model: &str) -> Vec<String> {
-    let told = run("check", model, &["--ends"], &[]);
-    let mut lines = told.text.lines();
+    // one size at a time, as in the reference. Ends that stand together have their own tests
+    let told = run("check", model, &["--ends", "--builds", "0", "--json"], &[]);
+    assert!(told.is_good, "{model}: {}", told.text);
+    let answer: Value = serde_json::from_str(&told.text).expect("one JSON object");
+    let ends = answer["ends"]["alone"].as_array().expect("the ends");
+    let word = |own: &Value| own.as_str().expect("a text").to_owned();
     let mut refused = Vec::new();
-    let mut held = 0;
-    while let Some(line) = lines.next() {
-        held += usize::from(line.starts_with("holds with "));
-        if let Some(end) = line.strip_prefix("refused with ") {
-            let why = lines.next().expect("a reason");
-            assert!(why.starts_with("error[refused]: "), "{model} {end}: {why}");
-            refused.push(end.to_owned());
+    for end in ends {
+        let size = &end["sizes"][0];
+        let size = format!("{}={}", word(&size["name"]), word(&size["value"]));
+        match end["result"].as_str() {
+            Some("holds") => {}
+            Some("model_refuses") => refused.push(size),
+            other => panic!("{model} {size}: {other:?} in {}", told.text),
         }
     }
-    assert!(held > 0, "{model}: {}", told.text);
-    assert_eq!(told.is_good, refused.is_empty(), "{model}: {}", told.text);
+    assert!(ends.len() > refused.len(), "{model}: no end holds");
     refused
 }
 
@@ -189,7 +194,10 @@ fn agrees(set: &str, model: &str, folder: Option<&str>, files: Asked) {
                         other => panic!("{id}: {other}"),
                     };
                     let start = format!("error[{code}]: ");
-                    assert!(told.text.starts_with(&start), "{id}: {}", told.text);
+                    let mut errors = told.text.lines().filter(|line| line.starts_with("error["));
+                    let is_told = errors.next().is_some_and(|line| line.starts_with(&start));
+                    // the first error is the reason, and nothing else is wrong
+                    assert!(is_told && errors.next().is_none(), "{id}: {}", told.text);
                     fs::create_dir_all(&placed).expect("a folder");
                     let told = serde_json::json!({ "refused": code }).to_string();
                     fs::write(placed.join("outcome.json"), told).expect("a file");
@@ -878,5 +886,60 @@ fn faces_are_listed_with_what_a_finder_would_ask_for() {
         "hollow cone, 45deg between axis and side, tip (10mm, 10mm, 1mm), opens along (0, 0, 1), ",
     ] {
         assert!(told.text.contains(words), "{words}: {}", told.text);
+    }
+}
+
+#[test]
+fn the_calibration_plate_agrees_with_the_reference() {
+    agrees("kits", "calibration", None, usual());
+    assert!(refused_ends("calibration").is_empty());
+}
+
+#[test]
+fn every_slot_hole_and_foot_has_the_size_that_its_number_says() {
+    // a bed that the gauge nearly fills, and a first layer that is higher than usual
+    let folder = TempDir::new().expect("a folder");
+    let printer = folder.path().join("small.json");
+    let profile = r#"{
+        "format": "kit-printer", "version": 1,
+        "bed_mm": { "width": 120, "depth": 120, "height": 100 },
+        "first_layer": { "height_mm": 0.3 }
+    }"#;
+    fs::write(&printer, profile).expect("a file");
+    let printer = printer.display().to_string();
+
+    // a hole through 5 mm that opens by 0.6 mm on each side below, for the area of a wide one
+    let opened = |area: &dyn Fn(f64) -> f64, wide: f64| {
+        area(wide) * 4.4 + 0.2 * (area(wide) + 4.0 * area(wide + 0.6) + area(wide + 1.2)) / 2.0
+    };
+    let round = |x: f64| PI / 4.0 * x * x;
+    for rod in [3.0, 5.0, 8.0] {
+        let made = Made::with(
+            "calibration",
+            &["--printer", &printer],
+            &[&format!("rod={rod}mm")],
+        );
+        let volume = |part: &str| made.solid(part).volume().in_mm3();
+        let slots = (0..14).map(|i| opened(&squared, 7.8 + 0.1 * f64::from(i)));
+        let holes = (0..14).map(|i| opened(&round, rod + 0.05 * f64::from(i)));
+        // -10 -5 0 5 ... 55 and 0 5 ... 65 have 123 and 131 strokes of 1.2 x 0.6 x 0.6 mm
+        let strokes = 254.0 * 0.432;
+        let gauge = 88.0 * 66.0 * 5.0 - slots.sum::<f64>() - holes.sum::<f64>() - strokes;
+        // facets leave a little more material around the round holes
+        let more = volume("gauge") - gauge;
+        assert!(more > 0.0 && more < 16.0, "{rod}: {more}");
+        let key = 14.0 * 14.0 * 5.0 + 8.0 * 8.0 * 13.0;
+        assert!((volume("key") - key).abs() < 0.01);
+        // a step as high as the first layer, and the strokes of 0 5 10 15 20 25 30
+        for (i, strokes) in [6.0, 5.0, 8.0, 7.0, 11.0, 10.0, 11.0]
+            .into_iter()
+            .enumerate()
+        {
+            let side = 8.0 - 0.1 * i as f64;
+            let foot = 640.0 - 0.3 * (64.0 - side * side) - strokes * 0.432;
+            let name = format!("foot-{}", 5 * i);
+            let off = volume(&name) - foot;
+            assert!(off.abs() < 0.01, "{rod} {name}: {off}");
+        }
     }
 }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use feruscad::{
-    Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export,
+    Area, Body, Bounds3, Brim, Color, Density, Design, Direction, Dovetails, Exceptions, Export,
     FaceName, Fault, FaultCode, Filament, FilesIn, Fit, Input, InputFile, InputValue, Joint,
     Length, Loop, Mass, Move, Part, Plane, Point2, Point3, Printer, Project, Relief, Requirement,
     Seam, Solid, StepFile, Supports, Verified, degrees, mm, write_obj, write_stl_text,
@@ -858,6 +858,26 @@ fn a_cad_program_gets_every_part_in_its_place_and_copies_once() {
         .sum();
     // the joint has a gap
     assert!(halves < 32_000.0 && halves > 31_000.0, "{halves}");
+}
+
+#[test]
+fn supports_that_are_only_switched_off_settle_nothing() {
+    let part = on_second("two");
+    let off = part.with_supports(Supports::Off);
+    for (part, settles) in [
+        (part.clone(), false),
+        (part.with_most_reach(mm(2.0)).unwrap(), false),
+        (off.clone(), false),
+        (off.with_most_reach(mm(2.0)).unwrap(), true),
+        (off.with_most_overhang(Area::mm2(5.0)).unwrap(), true),
+        (part.with_supports(Supports::Everywhere), true),
+        (part.with_supports(Supports::FromBed), true),
+    ] {
+        let made = verified(design(vec![part.clone()]));
+        let pieces = made.pieces();
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].settles_supports, settles, "{part:?}");
+    }
 }
 
 #[test]

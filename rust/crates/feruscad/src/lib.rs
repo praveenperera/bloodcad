@@ -100,7 +100,7 @@ pub use digest::Digest;
 pub use directions::{DirectionGain, DirectionOptions, PrintDirection, PrintDirections, PrintGoal};
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
-pub use export::{Export, FilesIn};
+pub use export::{Export, FilesIn, ReadyExport};
 pub use extrude::{ExtrudeOptions, LoftCourse, LoftOptions, PunchOptions};
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
@@ -170,7 +170,7 @@ pub use relief::Relief;
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
-pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
+pub use report::{Answer, Limits, Note, Report, Subject, Tally, Verdict};
 pub use require::{FitSide, PartFit, Requirement, RestOptions, Sides};
 pub use shell::{WallWay, Walled};
 pub use sketch::{Pin, Sketch, SketchRule, SolvedSketch};

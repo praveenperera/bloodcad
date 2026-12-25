@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use crate::json::Json;
 use crate::source::{Source, Span};
+use crate::visible::with_codes;
 
 macro_rules! codes {
     ($($(#[$doc:meta])* $name:ident $text:literal)*) => {
@@ -145,12 +146,18 @@ codes! {
     /// A step of the geometry that failed. The report has its own code
     Geometry "geometry"
     // of the command
+    /// An argument that is wrong, missing or not known
+    BadCommand "bad_command"
     /// A name for an exception that no requirement has
     UnknownException "unknown_exception"
     /// A code that does not exist, looked up
     UnknownCode "unknown_code"
+    /// A topic that the guide does not have
+    UnknownTopic "unknown_topic"
     /// The profile of a printer that is none
     BadProfile "bad_printer_profile"
+    /// A file with sizes that is none
+    BadValues "bad_values_file"
     /// A file that cannot be written
     UnwritableFile "unwritable_file"
     /// A mistake in FerusCAD itself
@@ -225,7 +232,7 @@ impl Diagnostic {
 
     /// About an argument of the caller. The place is that of the input, if there is one
     pub fn about(mut self, argument: impl Into<String>) -> Self {
-        self.argument = Some(argument.into());
+        self.argument = Some(with_codes(&argument.into()));
         self
     }
 

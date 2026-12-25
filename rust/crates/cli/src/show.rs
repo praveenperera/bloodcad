@@ -4,15 +4,24 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use feruscad::{Answer as Found, Fault, Limits, PrintedPiece, Report, Solid, Verdict};
-use feruscad_lang::diagnostic::Code;
+use feruscad::{
+    Answer as Found, Fault, FaultCode, Limits, Name, PrintedPiece, Report, Solid, Subject, Verdict,
+};
+use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
 use feruscad_lang::source::Source;
-use feruscad_lang::{InputInfo, hint_of, place_text, without_noise};
-
-use crate::model::{
-    Build, Compared, EdgeBuild, Files, FilesThere, Judged, Misnamed, StepWritten, Written,
+use feruscad_lang::{
+    InputInfo, Limits as RunLimits, hint_of, place_text, said_here, without_noise,
 };
+
+use crate::blame::Blame;
+use crate::list::shell_word;
+use crate::model::{
+    Build, Compared, Done, EndsTried, Files, FilesThere, Judged, Misnamed, Results, StepWritten,
+    Written,
+};
+use crate::printer::Chosen;
+use crate::values::Values;
 use crate::{Answer, End};
 
 /// One JSON object on a line of its own
@@ -47,99 +56,217 @@ pub fn failure_of(code: &str, message: &str, hint: &str, json: bool) -> Answer {
     }
 }
 
+/// What to do about a file from elsewhere that gives no solid. `usual` is for a fault without advice
+pub fn file_hint(fault: &Fault, usual: &str) -> String {
+    // only a build has an option for more time
+    if fault.code == FaultCode::OverBudget {
+        let RunLimits {
+            time, triangles, ..
+        } = RunLimits::default();
+        return format!(
+            "a file gets at most {} s and {triangles} triangles, so take a simpler one",
+            time.as_secs()
+        );
+    }
+    let hints: Vec<String> = fault.hints.iter().map(|own| said_here(own)).collect();
+    if hints.is_empty() {
+        usual.into()
+    } else {
+        hints.join(". ")
+    }
+}
+
 /// What a caller asked for
 #[derive(Clone, Copy)]
 pub enum Command {
     Check,
     Export,
+    Ready,
 }
 
 /// A model with everything that came of it
 pub struct Shown<'a> {
     pub source: &'a Source,
-    pub build: &'a Build,
-    pub edges: &'a [EdgeBuild],
-    pub written: Option<&'a Written>,
+    pub printer: &'a Chosen,
+    /// The file with sizes, if there is one
+    pub values: Option<&'a Values>,
+    pub results: Results<'a>,
     pub command: Command,
-    /// The folder of the files, and what an earlier export left there. Nothing after a new export
-    pub there: Option<(&'a Path, FilesThere)>,
-    pub is_good: bool,
 }
 
 impl Shown<'_> {
     pub fn answer(&self, json: bool, end: End) -> Answer {
-        let text = if json { self.json() } else { self.text() };
+        let text = if json { self.json(end) } else { self.text() };
         Answer { text, end }
     }
 
     fn text(&self) -> String {
         let mut out = String::new();
-        self.build_text(&mut out, self.build);
-        for edge in self.edges {
-            if edge.build.is_good() {
-                let _ = writeln!(out, "holds with {}", edge.size);
-            } else {
-                let _ = writeln!(out, "\nrefused with {}", edge.size);
-                self.build_text(&mut out, &edge.build);
-            }
+        let _ = writeln!(out, "{}", self.printer.text());
+        if let Some(values) = self.values {
+            let variant = match &self.results {
+                Results::One(done) => done.run.variant.as_ref(),
+                Results::NoSizes(_) | Results::Each(_) => None,
+            };
+            let variant =
+                variant.map_or(String::new(), |own| format!(", variant {}", own.as_str()));
+            let _ = writeln!(out, "sizes from {}{variant}", values.path.display());
         }
-        if let Some(written) = self.written {
-            match &written.result {
-                Ok(files) => {
-                    for file in &files.export.files {
-                        let _ = writeln!(out, "wrote {}", file.display());
-                    }
-                    for (file, meaning) in written.left() {
-                        let _ = writeln!(out, "left {}: {meaning}", file.display());
-                    }
-                    for note in &files.export.notes {
-                        let _ = writeln!(out, "note: {note}");
-                    }
-                    if let Some(step) = &files.step {
-                        step_text(&mut out, step);
-                    }
+        match &self.results {
+            Results::One(done) => {
+                self.one_text(&mut out, done, None);
+            }
+            Results::NoSizes(checked) => {
+                for problem in &checked.problems {
+                    let _ = writeln!(out, "{}", problem.render(self.source));
                 }
-                Err(fault) => fault_text(&mut out, fault),
+                let _ = writeln!(out, "{}", refused(&checked.problems));
+            }
+            Results::Each(all) => self.each_text(&mut out, all),
+        }
+        out
+    }
+
+    fn each_text(&self, out: &mut String, all: &[Done<'_>]) {
+        let named = |done: &Done<'_>| {
+            done.run
+                .variant
+                .as_ref()
+                .map_or("", Name::as_str)
+                .to_string()
+        };
+        // a design that holds is not to blame while its files wait for another one
+        let is_held = |own: &&Done<'_>| {
+            !matches!(self.command, Command::Check)
+                && own.build.is_good()
+                && own.ends.is_good()
+                && own.written.is_none()
+                && own.ready.as_ref().is_none_or(|_| own.passes())
+        };
+        let bad: Vec<String> = all
+            .iter()
+            .filter(|own| !own.is_good && !is_held(own))
+            .map(named)
+            .collect();
+        let bad = bad.join(", ");
+        let held = format!("the files of all variants go out together, and {bad} is not ready");
+        for done in all {
+            let _ = writeln!(out, "\nvariant {}", named(done));
+            self.one_text(out, done, Some(&held));
+        }
+        let good = all.iter().filter(|own| own.is_good).count();
+        let _ = if good == all.len() {
+            let warnings = all.iter().map(warnings_of).sum();
+            let warned = with_warnings(warnings);
+            writeln!(out, "\nok: all {good} variants{warned}")
+        } else {
+            let what = match self.command {
+                Command::Check => "hold",
+                Command::Export => "are written",
+                Command::Ready => "are ready",
+            };
+            writeln!(
+                out,
+                "\nrefused: {good} of {} variants {what}. Look at {bad}",
+                all.len()
+            )
+        };
+    }
+
+    /// `held` says why the files of a design that holds are not written
+    fn one_text(&self, out: &mut String, done: &Done<'_>, held: Option<&str>) {
+        self.build_text(out, &done.build);
+        match &done.ends {
+            EndsTried::NotAsked => {}
+            EndsTried::LeftOut => {
+                let _ = writeln!(
+                    out,
+                    "note the ends of the ranges were left out. Before others change the sizes: feruscad check {} --ends",
+                    shell_word(self.source.name())
+                );
+            }
+            EndsTried::Skipped => out.push_str(
+                "the ends of the ranges were not tried, as the sizes as given do not hold\n",
+            ),
+            EndsTried::Tried(ends) => ends.text(out),
+        }
+        if let Some(ready) = &done.ready {
+            ready.text(out);
+        }
+        if let Some(written) = &done.written {
+            match &written.result {
+                Ok(files) => files_text(out, written, files),
+                Err(fault) => fault_text(out, fault),
             }
         }
-        if let Some((folder, there)) = &self.there {
+        if let Some(there) = &done.there {
             // only an export would have written something
             let start = match self.command {
                 Command::Check => "",
-                Command::Export => "nothing was written. ",
+                Command::Export | Command::Ready => "nothing was written. ",
             };
             // what stops an export can also be why nobody can tell, and once is enough
-            let is_told = match (self.written.map(|own| &own.result), there) {
+            let is_told = match (done.written.as_ref().map(|own| &own.result), there) {
                 (Some(Err(fault)), FilesThere::Unknown { why, .. }) => fault.reason == *why,
                 _ => false,
             };
             if !is_told {
-                there_text(&mut out, start, folder, there);
+                there_text(out, start, &done.run.out, there);
             }
         }
-        let _ = writeln!(out, "{}", self.last_line());
-        out
+        let _ = writeln!(out, "{}", self.last_line(done, held));
     }
 
-    fn last_line(&self) -> String {
-        let build = self.build;
+    fn json(&self, end: End) -> String {
+        let (problems, variants) = match &self.results {
+            Results::One(done) => return line(self.one_json(done)),
+            Results::NoSizes(checked) => {
+                let all = checked.problems.iter();
+                (
+                    all.map(|own| own.to_json(self.source)).collect(),
+                    Vec::new(),
+                )
+            }
+            Results::Each(all) => {
+                let variants = all.iter().map(|done| Json::Object(self.one_json(done)));
+                (Vec::new(), variants.collect())
+            }
+        };
+        line(vec![
+            ("ok", Json::Bool(end == End::Done)),
+            ("file", self.source.name().into()),
+            (
+                "values_file",
+                Json::text_or_null(self.values.map(|own| own.path.display().to_string())),
+            ),
+            ("problems", Json::List(problems)),
+            ("variants", Json::List(variants)),
+        ])
+    }
+
+    fn last_line(&self, done: &Done<'_>, held: Option<&str>) -> String {
+        let build = &done.build;
         let problems = &build.outcome.checked.problems;
         let mut times = format!("checked in {}", ms(build.outcome.check_time));
         if !build.outcome.run_time.is_zero() {
             let _ = write!(times, ", built in {}", ms(build.outcome.run_time));
         }
-        if !matches!(build.judged, Judged::NoDesign) {
+        if !matches!(build.judged, Judged::NoDesign | Judged::ModelRefuses(_)) {
             let _ = write!(times, ", verified in {}", ms(build.verify_time));
         }
-        if let Some(written) = self.written {
+        if let Some(written) = &done.written {
             let _ = write!(times, ", written in {}", ms(written.time));
         }
         let what = match &build.judged {
-            _ if self.is_good => "ok".to_string(),
-            Judged::NoDesign => {
-                let errors = problems.iter().filter(|own| own.is_error()).count();
-                format!("refused: {errors} {}", counted(errors, "error", "errors"))
+            _ if done.is_good => {
+                let start = match (done.pass(), &done.ready) {
+                    (Some(pass), Some(ready)) => pass.text(&done.run.out.join(&ready.project)),
+                    _ => "ok".to_string(),
+                };
+                format!("{start}{}", with_warnings(warnings_of(done)))
             }
+            Judged::ModelRefuses(_) => "refused by the model itself".to_string(),
+            Judged::NoDesign => refused(problems),
             Judged::Refused(refused) => {
                 let open = refused.report.open().count();
                 let all = refused.report.answers.len();
@@ -151,16 +278,20 @@ impl Shown<'_> {
                 format!("refused: {count} {words} no requirement")
             }
             Judged::Stopped(_) => "refused: the checks came to no end".to_string(),
-            Judged::Verified(_) => {
-                let bad = self.edges.iter().filter(|own| !own.build.is_good()).count();
-                if bad > 0 {
-                    format!("refused: {bad} of {} edges do not hold", self.edges.len())
-                } else {
-                    "failed: the files are not written".to_string()
+            Judged::Verified(_) => match (&done.ends, held.filter(|_| done.written.is_none())) {
+                (EndsTried::Tried(ends), _) if !ends.is_good() => {
+                    format!("refused: {}", ends.failures())
                 }
-            }
+                _ if done.ready.is_some() && done.pass().is_none() => "see each FAIL above".into(),
+                (_, Some(why)) => format!("held back: {why}"),
+                _ => "failed: the files are not written".to_string(),
+            },
         };
-        format!("{what}, {times}")
+        let start = match self.command {
+            Command::Ready if !done.is_good => "NOT READY: ",
+            _ => "",
+        };
+        format!("{start}{what}, {times}")
     }
 
     fn build_text(&self, out: &mut String, build: &Build) {
@@ -171,12 +302,15 @@ impl Shown<'_> {
         for problem in &build.outcome.checked.problems {
             let _ = writeln!(out, "{}", problem.render(self.source));
         }
+        if let Some(blame) = &build.blame {
+            let _ = writeln!(out, "  {}", blame.text());
+        }
         match &build.judged {
-            Judged::NoDesign => {}
+            Judged::NoDesign | Judged::ModelRefuses(_) => {}
             Judged::Stopped(fault) => fault_text(out, fault),
             Judged::Misnamed(own) => {
                 parts_text(out, &own.design);
-                let _ = writeln!(out, "{}", own.report);
+                report_text(out, &own.report);
                 open_text(out, &own.report);
                 for (message, hint) in misnamed(own) {
                     let code = Code::UnknownException.text();
@@ -186,39 +320,46 @@ impl Shown<'_> {
             Judged::Verified(verified) => {
                 parts_text(out, verified.design());
                 pieces_text(out, verified.design(), verified.pieces());
-                let _ = writeln!(out, "{}", verified.report());
+                report_text(out, verified.report());
             }
             Judged::Refused(refused) => {
                 parts_text(out, &refused.design);
                 pieces_text(out, &refused.design, refused.pieces());
-                let _ = writeln!(out, "{}", refused.report);
+                report_text(out, &refused.report);
                 open_text(out, &refused.report);
             }
         }
     }
 
-    fn json(&self) -> String {
-        let edges = self.edges.iter().map(|edge| {
-            let mut fields = vec![
-                ("size", edge.size.as_str().into()),
-                ("ok", Json::Bool(edge.build.is_good())),
-            ];
-            fields.extend(self.build_json(&edge.build));
-            Json::Object(fields)
-        });
-        let checked = &self.build.outcome.checked;
+    fn one_json(&self, done: &Done<'_>) -> Vec<(&'static str, Json)> {
+        let checked = &done.build.outcome.checked;
         let mut fields = vec![
-            ("ok", Json::Bool(self.is_good)),
+            ("ok", Json::Bool(done.is_good)),
             ("file", self.source.name().into()),
             ("about", checked.about.as_str().into()),
+            ("printer", self.printer.json()),
+            (
+                "values_file",
+                Json::text_or_null(self.values.map(|own| own.path.display().to_string())),
+            ),
+            (
+                "variant",
+                Json::text_or_null(done.run.variant.as_ref().map(Name::as_str)),
+            ),
             (
                 "inputs",
                 Json::List(checked.inputs.iter().map(input_json).collect()),
             ),
         ];
-        fields.extend(self.build_json(self.build));
-        fields.push(("ends", Json::List(edges.collect())));
-        let files = self.written.map(|written| match &written.result {
+        fields.extend(build_json(self.source, &done.build));
+        let blame = done.build.blame.as_ref();
+        fields.push(("blame", blame.map_or(Json::Null, Blame::json)));
+        let ends = match &done.ends {
+            EndsTried::NotAsked | EndsTried::LeftOut | EndsTried::Skipped => Json::Null,
+            EndsTried::Tried(ends) => ends.json(),
+        };
+        fields.push(("ends", ends));
+        let files = done.written.as_ref().map(|written| match &written.result {
             Ok(Files { export, step }) => Json::Object(vec![
                 ("folder", written.folder.display().to_string().into()),
                 (
@@ -255,66 +396,92 @@ impl Shown<'_> {
             Err(fault) => Json::Object(vec![("problem", fault_json(fault))]),
         });
         fields.push(("export", files.unwrap_or(Json::Null)));
-        let there = self.there.as_ref();
-        let there = there.map(|(folder, there)| there_json(folder, there));
+        let there = done.there.as_ref();
+        let there = there.map(|there| there_json(&done.run.out, there));
         fields.push(("files_there", there.unwrap_or(Json::Null)));
-        line(fields)
+        let ready = done.ready.as_ref();
+        // checks that pass are no good without the files that they are about
+        let ready = ready.map(|own| own.json(done.pass().filter(|_| done.is_good)));
+        fields.push(("ready", ready.unwrap_or(Json::Null)));
+        fields
     }
+}
 
-    fn build_json(&self, build: &Build) -> Vec<(&'static str, Json)> {
-        let outcome = &build.outcome;
-        let mut problems: Vec<Json> = outcome
-            .checked
-            .problems
-            .iter()
-            .map(|problem| problem.to_json(self.source))
-            .collect();
-        let log = outcome.log.iter().map(|(span, text)| {
-            Json::Object(vec![
-                ("line", self.source.place(span.start).line.into()),
-                ("text", text.as_str().into()),
-            ])
-        });
-        let none = || Json::List(Vec::new());
-        let (parts, pieces, report) = match &build.judged {
-            Judged::NoDesign => (none(), none(), Json::Null),
-            Judged::Stopped(fault) => {
-                problems.push(fault_json(fault));
-                (none(), none(), Json::Null)
-            }
-            Judged::Misnamed(own) => {
-                problems.extend(misnamed(own).map(|(message, hint)| {
-                    Json::Object(vec![
-                        ("code", Code::UnknownException.text().into()),
-                        ("severity", "error".into()),
-                        ("message", message.into()),
-                        ("hint", hint.into()),
-                    ])
-                }));
-                (parts_json(&own.design), none(), report_json(&own.report))
-            }
-            Judged::Refused(refused) => (
-                parts_json(&refused.design),
-                pieces_json(refused.pieces()),
-                report_json(&refused.report),
-            ),
-            Judged::Verified(verified) => (
-                parts_json(verified.design()),
-                pieces_json(verified.pieces()),
-                report_json(verified.report()),
-            ),
-        };
-        vec![
-            ("problems", Json::List(problems)),
-            ("log", Json::List(log.collect())),
-            ("parts", parts),
-            ("pieces", pieces),
-            ("report", report),
-            ("check_ms", in_ms(outcome.check_time)),
-            ("build_ms", in_ms(outcome.run_time)),
-            ("verify_ms", in_ms(build.verify_time)),
-        ]
+/// How many errors keep a model from being built
+fn refused(problems: &[Diagnostic]) -> String {
+    let errors = problems.iter().filter(|own| own.is_error()).count();
+    format!("refused: {errors} {}", counted(errors, "error", "errors"))
+}
+
+fn files_text(out: &mut String, written: &Written, files: &Files) {
+    for file in &files.export.files {
+        let _ = writeln!(out, "wrote {}", file.display());
     }
+    for (file, meaning) in written.left() {
+        let _ = writeln!(out, "left {}: {meaning}", file.display());
+    }
+    for note in &files.export.notes {
+        let _ = writeln!(out, "note: {note}");
+    }
+    if let Some(step) = &files.step {
+        step_text(out, step);
+    }
+}
+
+/// One build with everything that came of it
+pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
+    let outcome = &build.outcome;
+    let mut problems: Vec<Json> = outcome
+        .checked
+        .problems
+        .iter()
+        .map(|problem| problem.to_json(source))
+        .collect();
+    let log = outcome.log.iter().map(|(span, text)| {
+        Json::Object(vec![
+            ("line", source.place(span.start).line.into()),
+            ("text", text.as_str().into()),
+        ])
+    });
+    let none = || Json::List(Vec::new());
+    let (parts, pieces, report) = match &build.judged {
+        Judged::NoDesign | Judged::ModelRefuses(_) => (none(), none(), Json::Null),
+        Judged::Stopped(fault) => {
+            problems.push(fault_json(fault));
+            (none(), none(), Json::Null)
+        }
+        Judged::Misnamed(own) => {
+            problems.extend(misnamed(own).map(|(message, hint)| {
+                Json::Object(vec![
+                    ("code", Code::UnknownException.text().into()),
+                    ("severity", "error".into()),
+                    ("message", message.into()),
+                    ("hint", hint.into()),
+                ])
+            }));
+            (parts_json(&own.design), none(), report_json(&own.report))
+        }
+        Judged::Refused(refused) => (
+            parts_json(&refused.design),
+            pieces_json(refused.pieces()),
+            report_json(&refused.report),
+        ),
+        Judged::Verified(verified) => (
+            parts_json(verified.design()),
+            pieces_json(verified.pieces()),
+            report_json(verified.report()),
+        ),
+    };
+    vec![
+        ("problems", Json::List(problems)),
+        ("log", Json::List(log.collect())),
+        ("parts", parts),
+        ("pieces", pieces),
+        ("report", report),
+        ("check_ms", in_ms(outcome.check_time)),
+        ("build_ms", in_ms(outcome.run_time)),
+        ("verify_ms", in_ms(build.verify_time)),
+    ]
 }
 
 /// Says what is wrong with the files of an earlier export, and nothing if they are of this design
@@ -421,7 +588,7 @@ fn paths_json(files: &[PathBuf]) -> Json {
     Json::List(files.collect())
 }
 
-fn counted(count: usize, one: &'static str, more: &'static str) -> &'static str {
+pub fn counted(count: usize, one: &'static str, more: &'static str) -> &'static str {
     if count == 1 { one } else { more }
 }
 
@@ -498,33 +665,108 @@ fn misnamed(own: &Misnamed) -> impl Iterator<Item = (String, String)> {
     })
 }
 
-/// What to do about each answer that keeps a design from being printed
+/// Every answer, and how many there are of each kind
+fn report_text(out: &mut String, report: &Report) {
+    let _ = writeln!(out, "{report}\n{}", report.tally());
+}
+
+/// Everything that somebody should look at though nothing is wrong: in the lines of the model, in what its design has to hold, and at the ends of its ranges
+fn warnings_of(done: &Done<'_>) -> usize {
+    let build = &done.build;
+    let problems = build.outcome.checked.problems.iter();
+    let of_model = problems.filter(|own| !own.is_error()).count();
+    let report = match &build.judged {
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Stopped(_) => None,
+        Judged::Misnamed(own) => Some(&own.report),
+        Judged::Refused(own) => Some(&own.report),
+        Judged::Verified(own) => Some(own.report()),
+    };
+    let of_ends = match &done.ends {
+        EndsTried::Tried(ends) => ends.new_warnings(),
+        EndsTried::NotAsked | EndsTried::LeftOut | EndsTried::Skipped => 0,
+    };
+    of_model + report.map_or(0, |own| own.tally().warnings) + of_ends
+}
+
+/// Behind a word that sounds as if nothing was left to do
+fn with_warnings(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => ", with 1 warning".into(),
+        more => format!(", with {more} warnings"),
+    }
+}
+
+/// Only what is wrong with a build
+pub fn trouble_text(source: &Source, build: &Build) -> String {
+    let mut out = String::new();
+    for problem in build
+        .outcome
+        .checked
+        .problems
+        .iter()
+        .filter(|own| own.is_error())
+    {
+        let _ = writeln!(out, "{}", problem.render(source));
+    }
+    match &build.judged {
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Verified(_) => {}
+        Judged::Stopped(fault) => fault_text(&mut out, fault),
+        Judged::Misnamed(own) => open_answers(&mut out, &own.report),
+        Judged::Refused(refused) => open_answers(&mut out, &refused.report),
+    }
+    out
+}
+
+/// The answers that keep a design from being printed, as its report has them
+fn open_answers(out: &mut String, report: &Report) {
+    for answer in report.open() {
+        let _ = writeln!(out, "{} {answer}", answer.verdict.as_str());
+    }
+}
+
+/// What to do about each answer that keeps a design from being printed. Its text stands right above, so nothing of it is told again
 ///
 /// An exception is only for what nothing can tell. A reader who is offered one for a part that fails would take it
 fn open_text(out: &mut String, report: &Report) {
     let mut told: Vec<String> = Vec::new();
     for answer in report.open() {
         let id = answer.id();
-        let hint = match answer.verdict {
-            Verdict::NotSupported => format!(
+        let hint = match (answer.verdict, change(answer.subject)) {
+            (Verdict::NotSupported, _) => format!(
                 "nothing can tell yet whether {id} holds. --except {id} goes on without this answer"
             ),
-            Verdict::NotClear => format!(
-                "change the model so that {id} has more room to its limit: {}",
-                without_noise(&answer.text)
-            ),
-            Verdict::Holds | Verdict::Fails => {
-                format!(
-                    "change the model so that {id} holds: {}",
-                    without_noise(&answer.text)
-                )
+            // without a number, something stopped the check, and its text says what
+            (Verdict::NotClear, _) if answer.measured.is_some() => {
+                format!("{id} is too close to its limit to tell. Give it more room")
             }
+            (Verdict::Fails, Some(change)) => format!("for {id}, {change}"),
+            _ => continue,
         };
         if !told.contains(&hint) {
             let _ = writeln!(out, "hint: {hint}");
             told.push(hint);
         }
     }
+}
+
+/// What helps when this does not hold, where the text of the answer does not say it itself
+fn change(subject: Subject) -> Option<&'static str> {
+    Some(match subject {
+        Subject::Overlap => {
+            "move one of the two, or cut the room for it out of the other with a gap around it"
+        }
+        Subject::Clearance => {
+            "move the faces of one of the two by what is missing to these limits, on each side where they meet"
+        }
+        Subject::Reach => {
+            "put a slope or a wall below what hangs, lay the part another way with `print:`, or ask for `supports: .Everywhere`"
+        }
+        Subject::PlateGap => {
+            "move one of the two on its plate, or leave its place out, and it gets one with room around it"
+        }
+        _ => return None,
+    })
 }
 
 /// What a reader compares with numbers of their own
@@ -573,7 +815,7 @@ fn corner(at: feruscad::Point3) -> String {
     format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
-fn point(at: feruscad::Point3) -> Json {
+pub fn point(at: feruscad::Point3) -> Json {
     Json::List(
         [at.x, at.y, at.z]
             .map(|own| Json::Number(own.in_mm()))
@@ -629,34 +871,38 @@ fn parts_json(design: &feruscad::Design) -> Json {
     Json::List(parts.collect())
 }
 
+/// One answer by itself, without what its report says about it
+pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
+    let limits = own.limits.map(|limits| match limits {
+        Limits::AtLeast(low) => format!("at least {low}"),
+        Limits::AtMost(high) => format!("at most {high}"),
+        Limits::Between(low, high) => format!("{low} to {high}"),
+    });
+    let texts = |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
+    vec![
+        ("id", own.id().into()),
+        ("verdict", own.verdict.as_str().into()),
+        ("is_warning", Json::Bool(own.is_warning)),
+        ("text", own.text.as_str().into()),
+        (
+            "measured",
+            Json::text_or_null(own.measured.map(|own| own.to_string())),
+        ),
+        ("limits", Json::text_or_null(limits)),
+        (
+            "place",
+            Json::text_or_null(own.place.map(|own| own.to_string())),
+        ),
+        ("assumptions", texts(&own.assumptions)),
+    ]
+}
+
 fn report_json(report: &Report) -> Json {
     let answers = report.answers.iter().map(|own| {
-        let limits = own.limits.map(|limits| match limits {
-            Limits::AtLeast(low) => format!("at least {low}"),
-            Limits::AtMost(high) => format!("at most {high}"),
-            Limits::Between(low, high) => format!("{low} to {high}"),
-        });
-        let texts =
-            |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
-        Json::Object(vec![
-            ("id", own.id().into()),
-            ("verdict", own.verdict.as_str().into()),
-            (
-                "excepted",
-                Json::Bool(own.verdict != Verdict::Holds && report.exceptions.contains(&own.id())),
-            ),
-            ("text", own.text.as_str().into()),
-            (
-                "measured",
-                Json::text_or_null(own.measured.map(|own| own.to_string())),
-            ),
-            ("limits", Json::text_or_null(limits)),
-            (
-                "place",
-                Json::text_or_null(own.place.map(|own| own.to_string())),
-            ),
-            ("assumptions", texts(&own.assumptions)),
-        ])
+        let is_excepted = own.verdict != Verdict::Holds && report.exceptions.contains(&own.id());
+        let mut fields = answer_fields(own);
+        fields.push(("excepted", Json::Bool(is_excepted)));
+        Json::Object(fields)
     });
     let notes = report.notes.iter().map(|note| {
         Json::Object(vec![
@@ -667,14 +913,26 @@ fn report_json(report: &Report) -> Json {
             ("text", note.text.as_str().into()),
         ])
     });
+    let tally = report.tally();
+    let counts = [
+        ("holds", tally.holds),
+        ("warnings", tally.warnings),
+        ("excepted", tally.excepted),
+        ("open", tally.open),
+    ];
     Json::Object(vec![
         ("answers", Json::List(answers.collect())),
+        (
+            "counts",
+            Json::Object(counts.map(|(name, count)| (name, count.into())).into()),
+        ),
         ("notes", Json::List(notes.collect())),
         ("digest", report.digest.to_string().into()),
     ])
 }
 
-fn input_json(input: &InputInfo) -> Json {
+/// An input for a program that reads it
+pub fn input_json(input: &InputInfo) -> Json {
     let texts = |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
     let range = |(low, high): &(String, String)| texts(&[low.clone(), high.clone()]);
     Json::Object(vec![
