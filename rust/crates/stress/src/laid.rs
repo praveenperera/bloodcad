@@ -441,7 +441,7 @@ pub fn laid_judge(family: LaidPart, seed: u64) -> LaidVerdict {
             return v;
         }
     };
-    let short = s.better_print_direction(&rules, |area, _| area);
+    let short = s.better_print_direction(&rules, |_, area, _| Ok(Some(area)));
     let (all, short) = match (s.print_directions(&rules), short) {
         (Ok(all), Ok(short)) => (all, short),
         (Err(e), _) | (_, Err(e)) => {

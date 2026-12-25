@@ -105,11 +105,6 @@ motion](PORTED-mechanisms.md), [pictures](PORTED-pictures.md), and [options of p
 | `tree` | `tree.rs` | Changed: the row of boxes parts where its curve goes on to the next large cell, and not always in the middle. Boxes that lie apart come into different nodes, and a search finds the same |
 | `widest_ball` | `ball.rs` | Ported |
 
-The tip of `kit/advice` about a better way up is in `crates/bloodcad/src/tips.rs`, and [docs/directions.md](docs/directions.md)
-shows it. Changed: it is a note of the report and written for the language, as `turn(180deg, around: X)`. A part with more than
-100,000 triangles is told that nobody looked, and a search that fails is told too. Blood takes the contact with a relief into
-account, which no part has here yet.
-
 `budget.rs`, `ids.rs`, `side.rs` and `threads.rs` have no file of their own in Blood. `package.blood` only
 describes the package, which `Cargo.toml` does here.
 

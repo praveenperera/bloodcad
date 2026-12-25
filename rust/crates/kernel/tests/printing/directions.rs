@@ -743,7 +743,7 @@ fn support_of_random_parts_agrees_with_a_direct_computation() {
 /// the same, but for the support that it only estimates
 #[track_caller]
 fn better(s: &Solid, rules: &DirectionRules, share: f64) -> Option<BetterDirection> {
-    let short = s.better_print_direction(rules, |area, _| share * area);
+    let short = s.better_print_direction(rules, |_, area, _| Ok(Some(share * area)));
     let mut short = short.unwrap();
     let all = by(s, rules)
         .with_contact(|w| Some(share * w.contact))
@@ -820,21 +820,22 @@ fn the_short_way_agrees_on_random_parts_with_any_rules() {
 fn a_better_direction_that_nobody_knows_is_never_none() {
     let (table, usual) = (table(), DirectionRules::default());
     for bad in [-1.0, f64::NAN, f64::INFINITY] {
-        let refused = table.better_print_direction(&usual, |_, _| bad);
+        let refused = table.better_print_direction(&usual, |_, _, _| Ok(Some(bad)));
         assert_eq!(refused.unwrap_err().kind, InspectErrorKind::BadNumber);
     }
     let senseless = DirectionRules {
         least_lean: -1.0,
         ..usual.clone()
     };
-    let refused = table.better_print_direction(&senseless, |area, _| area);
+    let refused = table.better_print_direction(&senseless, |_, area, _| Ok(Some(area)));
     assert_eq!(refused.unwrap_err().kind, InspectErrorKind::BadNumber);
     let late = Budget {
         time: Some(Duration::ZERO),
         ..Budget::default()
     };
     let mut inside = None;
-    let ended = late.run(|| inside = Some(table.better_print_direction(&usual, |area, _| area)));
+    let ended = late
+        .run(|| inside = Some(table.better_print_direction(&usual, |_, area, _| Ok(Some(area)))));
     assert_eq!(ended, Err(Limit::Time));
     assert_eq!(
         inside.unwrap().unwrap_err().kind,

@@ -663,7 +663,7 @@ const TASKS: &[Task] = &[
                 ..DirectionRules::default()
             };
             Ok(Box::new(move || {
-                s.better_print_direction(&rules, |area, _| area)?;
+                s.better_print_direction(&rules, |_, area, _| Ok(Some(area)))?;
                 Ok(())
             }))
         },

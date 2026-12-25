@@ -39,6 +39,9 @@ const MOST: f64 = 1.0;
 /// What has to be left of a place in the first layer, in mm. Edges that come closer make no solid
 const LEAST_LEFT: f64 = 0.001;
 
+/// Two areas are the same up to this share, as rounding leaves less
+const SAME_AREA: f64 = 1e-6;
+
 /// Refuses a width that no first layer needs
 pub(crate) fn check_relief(relief: Relief) -> Result<()> {
     match relief {
@@ -84,6 +87,24 @@ impl Step {
     /// step narrower. A slicer cuts a layer through its middle, so the outline there counts, and a
     /// part with bevels or a round bottom loses no more than one with upright walls
     pub(crate) fn tool(self, lying: &Solid) -> Result<Solid> {
+        let (_, kept) = self.outlines(lying)?;
+        self.around(lying, kept)
+    }
+
+    /// The contact in mm² that is left of a part which lies on z = 0 and touches the bed with
+    /// `contact`. Fails where [`tool`](Self::tool) does
+    pub(crate) fn contact_left(self, lying: &Solid, contact: f64) -> Result<f64> {
+        let (outline, kept) = self.outlines(lying)?;
+        // over upright walls the outline is the contact, and a cut would take most of the time
+        if (outline.area() - contact).abs() <= SAME_AREA * contact {
+            return Ok(kept.area());
+        }
+        let left = lying.cut(&self.around(lying, kept)?).step("relief")?;
+        Ok(left.bed_contact())
+    }
+
+    /// The outline of the first layer, and what the relief keeps of it
+    fn outlines(self, lying: &Solid) -> Result<(Drawing, Drawing)> {
         let step = "relief";
         let around = lying.bounds();
         if around.high.z <= self.height {
@@ -94,7 +115,15 @@ impl Step {
                 .measured(Length::mm(around.high.z), Length::mm(self.height))
                 .hint("leave out the relief"));
         }
-        let kept = self.narrowed(&self.outline(lying)?)?;
+        let outline = self.outline(lying)?;
+        let kept = self.narrowed(&outline)?;
+        Ok((outline, kept))
+    }
+
+    /// Everything in the first layer around what it keeps
+    fn around(self, lying: &Solid, kept: Drawing) -> Result<Solid> {
+        let step = "relief";
+        let around = lying.bounds();
         let (size, middle) = (around.size(), around.center());
         // from below the bed, so that only the wall and the top of the step cut the part
         let slab = block(

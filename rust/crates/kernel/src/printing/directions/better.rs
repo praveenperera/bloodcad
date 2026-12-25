@@ -4,11 +4,14 @@ use super::choice::{CLEAR_SAVING, CLEAR_SHARE, SUPPORT_SLACK, good_contact};
 use super::{
     DirectionGain, DirectionRules, Laid, Laying, PrintDirection, PrintDirections, PrintGoal,
 };
-use crate::inspect_error::InspectError;
+use crate::inspect_error::{InspectError, InspectErrorKind};
 use crate::plane::Direction;
 use crate::printing::grid::FEWER_CELLS;
 use crate::solid::Solid;
 use crate::threads::map_all;
+
+/// How much a contact can grow when somebody rounds it, in mm²
+const ROUNDING: f64 = 1e-3;
 
 /// A direction in which a part prints clearly better than it lies now
 #[derive(Clone, Debug, PartialEq)]
@@ -31,25 +34,29 @@ impl Solid {
     /// [`support_volume`](Self::support_volume), about 40 along the part, so close cases can come
     /// out the other way
     ///
-    /// `contact` gets the contact of a direction in mm², and whether it is the present one, and
-    /// gives the one to compare by, as in [`PrintDirections::with_contact`]. Fails like
-    /// [`print_directions`](Self::print_directions), and with `BadNumber` for a contact below zero
-    /// or out of reach
+    /// `contact` says how much of the contact of a direction stays, such as after a step around the
+    /// first layer. It gets the solid as that direction lays it on the bed, the contact in mm², and
+    /// whether it is the present direction, and gives `None` for one that cannot be printed. An
+    /// answer above what it got has no effect on directions that hold on too little. It is only
+    /// asked about others that can still win, as such an answer can take long
+    ///
+    /// Fails like [`print_directions`](Self::print_directions), with `BadNumber` for a contact below
+    /// zero or out of reach, and with `NotFound` without one for the present direction
     pub fn better_print_direction(
         &self,
         rules: &DirectionRules,
-        contact: impl Fn(f64, bool) -> f64 + Sync,
+        contact: impl Fn(&Self, f64, bool) -> Result<Option<f64>, InspectError> + Sync,
     ) -> Result<Option<BetterDirection>, InspectError> {
         let parts = Laying::new(self, rules)?;
-        let laid = |up: Direction, is_present: bool| {
-            let (mut way, there) = parts.laid(up)?;
-            way.contact = good_contact(contact(way.contact, is_present))?;
-            Ok::<_, InspectError>((way, there))
+        let kept = |way: &Laid, there: &Solid, is_present: bool| {
+            let kept = contact(there, way.contact, is_present)?;
+            kept.map(good_contact).transpose()
         };
         let measured =
             |way: &Laid, there: &Solid, most: f64| parts.measured(way, there, FEWER_CELLS, most);
         let volume = parts.near.volume();
-        let (present, lying) = laid(Direction::Z, true)?;
+        let (mut present, lying) = parts.laid(Direction::Z)?;
+        present.contact = kept(&present, &lying, true)?.ok_or(InspectErrorKind::NotFound)?;
         let is_good = present.passes(rules);
         // with a good present direction, its numbers say what the others have to reach
         let judged = if is_good && !present.is_turned() {
@@ -66,13 +73,22 @@ impl Solid {
         };
         let most = judged.as_ref().map_or(f64::INFINITY, |(_, most)| *most);
         let ways = map_all(&parts.near.upward_choices()?[1..], |&up| {
-            let (way, there) = laid(up, false)?;
+            let (way, there) = parts.laid(up)?;
             // what does not pass the first steps cannot win, and the best one has to pass them
-            if way.passes(rules) {
-                measured(&way, &there, most)
-            } else {
-                Ok(None)
+            let could_pass = way.fit.fits()
+                && way.steadiness.stands(rules.least_lean)
+                && way.contact + ROUNDING >= rules.least_contact;
+            if !could_pass {
+                return Ok::<_, InspectError>(None);
             }
+            let Some(mut found) = measured(&way, &there, most)? else {
+                return Ok(None);
+            };
+            let Some(contact) = kept(&way, &there, false)? else {
+                return Ok(None);
+            };
+            found.contact = contact;
+            Ok((contact >= rules.least_contact).then_some(found))
         })?;
         let others: Vec<Option<PrintDirection>> = ways.into_iter().collect::<Result<_, _>>()?;
         let others: Vec<PrintDirection> = others.into_iter().flatten().collect();

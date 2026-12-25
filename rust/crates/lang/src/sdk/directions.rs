@@ -16,26 +16,6 @@ use crate::place::record;
 use crate::source::Span;
 use crate::types::{Choice, Record, Type};
 
-/// The goals in the order of their cases
-const GOALS: [PrintGoal; 5] = [
-    PrintGoal::LeastSupport,
-    PrintGoal::FewestStarts,
-    PrintGoal::AlongLayers,
-    PrintGoal::MostContact,
-    PrintGoal::Lowest,
-];
-
-/// The place of a goal in the list. It does not compile while a goal is missing here
-fn place_of(goal: PrintGoal) -> usize {
-    match goal {
-        PrintGoal::LeastSupport => 0,
-        PrintGoal::FewestStarts => 1,
-        PrintGoal::AlongLayers => 2,
-        PrintGoal::MostContact => 3,
-        PrintGoal::Lowest => 4,
-    }
-}
-
 impl Given for PrintGoal {
     type Held = Variant;
 
@@ -54,8 +34,9 @@ impl Given for PrintGoal {
     }
 
     fn to_held(self, _: &mut Machine, _: Span) -> Flow<Variant> {
+        let tag = Self::ALL.iter().position(|goal| *goal == self);
         Ok(Variant {
-            tag: place_of(self),
+            tag: tag.expect("the list has all goals"),
             fields: kinds::Record::default(),
         })
     }
@@ -63,7 +44,7 @@ impl Given for PrintGoal {
 
 impl Value for PrintGoal {
     fn from_held(held: Variant, _: &mut Machine, _: Span) -> Flow<Self> {
-        Ok(GOALS[held.tag])
+        Ok(Self::ALL[held.tag])
     }
 }
 
@@ -197,10 +178,9 @@ mod tests {
 
     #[test]
     fn each_goal_has_the_place_of_its_case() {
-        for (at, goal) in GOALS.into_iter().enumerate() {
-            assert_eq!(place_of(goal), at);
-            assert_eq!(PrintGoal::PARTS[at].0, format!("{goal:?}"));
+        assert_eq!(PrintGoal::ALL.len(), PrintGoal::PARTS.len());
+        for (goal, (name, _)) in PrintGoal::ALL.iter().zip(PrintGoal::PARTS) {
+            assert_eq!(*name, format!("{goal:?}"));
         }
-        assert_eq!(GOALS.len(), PrintGoal::PARTS.len());
     }
 }

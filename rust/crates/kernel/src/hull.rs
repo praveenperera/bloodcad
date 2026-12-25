@@ -101,15 +101,24 @@ fn without_twins(points: &[V3]) -> Table<PointId, V3> {
     points.iter().copied().filter(is_new).collect()
 }
 
-/// The faces of the smallest convex solid around points in reach, as twice their area along their
-/// outward normals. A flat side can be several of them
-pub(crate) fn hull_turns(points: &[V3]) -> Result<Vec<V3>, HullError> {
+/// A face of a hull
+#[derive(Clone, Copy)]
+pub(crate) struct HullSide {
+    /// One of its corners
+    pub(crate) corner: V3,
+    /// Twice its area along its outward normal
+    pub(crate) turn: V3,
+}
+
+/// The faces of the smallest convex solid around points in reach. A flat side can be several of them
+pub(crate) fn hull_faces(points: &[V3]) -> Result<Vec<HullSide>, HullError> {
     let own = without_twins(points);
-    let turn = |at: [PointId; 3]| {
-        let [a, b, c] = at.map(|i| own[i]);
-        (b - a).cross(c - a)
+    let side = |at: [PointId; 3]| {
+        let [corner, b, c] = at.map(|i| own[i]);
+        let turn = (b - corner).cross(c - corner);
+        HullSide { corner, turn }
     };
-    Ok(hull_triangles(&own)?.into_iter().map(turn).collect())
+    Ok(hull_triangles(&own)?.into_iter().map(side).collect())
 }
 
 id! {

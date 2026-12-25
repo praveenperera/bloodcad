@@ -80,6 +80,7 @@ it. In Rust, `with_print` takes the same turns.
 - The search for a tip has to be quick. It measures support from longer pieces than `print_directions`, so the numbers can
   differ by some percent, and a close case can come out the other way
 - A part with more than 100,000 triangles gets no search, and the note says so. A search that fails is told as well
+- For a part with a `relief`, the contact is what its first layer keeps that way. A way without room for the relief is no tip
 - The pieces of a split part have no `print` of their own and get no tip. A model that allows a place, as with
   `with_most_mid_air`, gets none for it either
 

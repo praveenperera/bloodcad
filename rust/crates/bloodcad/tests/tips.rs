@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bloodcad::{
     Angle, Axis, Budget, Design, Direction, Exceptions, FaultCode, Loop, Move, Note, Part, Point2,
-    Point3, Printer, Report, Solid, Subject, Verdict, degrees, mm,
+    Point3, Printer, Relief, Report, Solid, Subject, Verdict, degrees, mm,
 };
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
@@ -231,6 +231,49 @@ fn a_part_that_fits_across_the_bed_is_told_that_turn_alone() {
     assert_eq!(tip.matches("turn(").count(), 1);
     let (_, is_good) = verified(&printer, vec![part(&long).with_print(print).unwrap()]);
     assert!(is_good);
+}
+
+#[test]
+fn a_tip_counts_the_contact_that_a_relief_leaves() {
+    let printer = Printer::unmeasured();
+    let relieved = |s: &Solid| part(s).with_relief(Relief::By(mm(0.15))).unwrap();
+    // 1.7 x 4.9 mm are left of its largest side, too little as well
+    assert_eq!(told(&printer, relieved(&stick(1.0, 2.0, 5.2))), None);
+    // 9.7 x 1.7 mm are left on the largest side of this one, and 9.7 x 0.7 mm where it stands
+    let strip = relieved(&stick(1.0, 10.0, 2.0));
+    let tip = told(&printer, strip.clone()).unwrap();
+    let (print, gain) = following(&tip);
+    assert_eq!(gain, "has 16.5 mm2 on the bed, instead of 6.8");
+    let (report, _) = verified(&printer, vec![strip.with_print(print).unwrap()]);
+    let mut contact = report
+        .answers
+        .iter()
+        .filter(|a| a.subject == Subject::Contact);
+    let measured = contact.next().unwrap().measured.unwrap().value;
+    assert!((measured - 9.7 * 1.7).abs() < 1e-6, "{measured}");
+}
+
+#[test]
+fn a_way_without_room_for_the_relief_is_no_tip() {
+    let printer = Printer::unmeasured();
+    // a fin of 0.25 mm at the edge of the top would be too narrow for the relief on the bed
+    let fin = block([0.25, 5.0, 4.0], [30.0, 39.0, 30.0]);
+    let narrow = table().join(&fin).unwrap();
+    let on_its_top = "with `print: turn(180deg, around: X)`";
+    let tip = told(&printer, part(&narrow)).unwrap();
+    assert!(tip.starts_with(on_its_top), "{tip}");
+    let relief = Relief::By(mm(0.15));
+    let narrow = part(&narrow).with_relief(relief).unwrap();
+    let turned = narrow
+        .clone()
+        .with_print(turn(degrees(180.0), Direction::X));
+    let (_, is_good) = verified(&printer, vec![turned.unwrap()]);
+    assert!(!is_good);
+    let tip = told(&printer, narrow);
+    assert!(!tip.is_some_and(|t| t.starts_with(on_its_top)));
+    // with room for it, the relief changes nothing
+    let wide = part(&table()).with_relief(relief).unwrap();
+    assert!(told(&printer, wide).unwrap().starts_with(on_its_top));
 }
 
 #[test]

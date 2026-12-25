@@ -18,16 +18,18 @@ pub fn digest_laid(family: LaidPart, seed: u64) -> String {
             ways.chain([format!("{:?}", all.clear_gain())]).collect()
         }
     };
-    out.push(match s.better_print_direction(&rules, |area, _| area) {
-        Err(e) => format!("{:?}", e.kind),
-        Ok(None) => "None".into(),
-        Ok(Some(b)) => format!(
-            "{:?} {} {}",
-            b.gain,
-            digest_way(&b.present),
-            digest_way(&b.best)
-        ),
-    });
+    out.push(
+        match s.better_print_direction(&rules, |_, area, _| Ok(Some(area))) {
+            Err(e) => format!("{:?}", e.kind),
+            Ok(None) => "None".into(),
+            Ok(Some(b)) => format!(
+                "{:?} {} {}",
+                b.gain,
+                digest_way(&b.present),
+                digest_way(&b.best)
+            ),
+        },
+    );
     out.join(" ")
 }
 

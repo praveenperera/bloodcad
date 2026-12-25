@@ -18,6 +18,9 @@ pub(super) const FEWER_CELLS: f64 = 40.0;
 /// faces
 pub(super) const ON_BORDER: f64 = 1e-7;
 
+/// A piece whose box takes up more cells is cut before anybody looks what is below it
+const MOST_CELLS: usize = 64;
+
 /// The steps of a look at what is below or above a place, for the budget
 pub(super) const LOOK: usize = 32;
 
@@ -175,6 +178,8 @@ pub(super) struct SupportGrid<'a> {
     /// No face of a cell is taller than this, so those around a height are found without a look at
     /// the others
     tallest: Table<Cell, f64>,
+    /// No face reaches lower than this
+    lowest: f64,
 }
 
 impl<'a> SupportGrid<'a> {
@@ -204,6 +209,7 @@ impl<'a> SupportGrid<'a> {
             first: vec![0; wide * deep + 1],
             landings: Vec::new(),
             tallest: Table::filled(wide * deep, 0.0),
+            lowest: f64::INFINITY,
         };
         let way = match facing {
             Facing::Up => 1.0,
@@ -227,6 +233,7 @@ impl<'a> SupportGrid<'a> {
             let face = s.triangle(triangle);
             let around = Bounds::of(&face);
             let (low, high) = (around.low.z, around.high.z);
+            g.lowest = g.lowest.min(low);
             tops.push(Landing {
                 triangle,
                 low,
@@ -377,6 +384,10 @@ impl<'a> SupportGrid<'a> {
     /// tell
     fn even_room_below<P: Pace>(&self, p: [V3; 3]) -> Result<Option<f64>, P::End> {
         let around = Bounds::of(&p);
+        let middle = (p[0] + p[1] + p[2]) * (1.0 / 3.0);
+        if self.lowest > around.high.z + ON_BED {
+            return Ok(Some(middle.z));
+        }
         let (low, high) = (
             super::from_above(around.low),
             super::from_above(around.high),
@@ -385,6 +396,11 @@ impl<'a> SupportGrid<'a> {
         let (first, last) = (self.cell_at(low), self.cell_at(high));
         let across = last.row() % self.wide - first.row() % self.wide + 1;
         let up = last.row() / self.wide - first.row() / self.wide + 1;
+        // a long and narrow piece covers few cells of the box around it, and its halves fewer
+        if across * up > MOST_CELLS {
+            P::step(1)?;
+            return Ok(None);
+        }
         // smaller pieces cost less than a longer look
         let mut looks = 2 * across * up;
         let mut only: Option<Triangle> = None;
@@ -408,7 +424,6 @@ impl<'a> SupportGrid<'a> {
             }
             P::step(1)?;
         }
-        let middle = (p[0] + p[1] + p[2]) * (1.0 / 3.0);
         let Some(floor) = only else {
             return Ok(Some(middle.z));
         };

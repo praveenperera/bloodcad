@@ -2,7 +2,7 @@
 
 use bloodcad_kernel::{
     Affine, BedFit, BetterDirection, DirectionGain, DirectionRules, InspectError, ORIGIN,
-    PrintRoom, in_parallel, trig::atan2, v2, v3,
+    PrintRoom, Solid, check_budget, in_parallel, trig::atan2, v2, v3,
 };
 
 use crate::checks::overhang_angle;
@@ -10,6 +10,7 @@ use crate::design::Design;
 use crate::part::Berth;
 use crate::piece::{Piece, PieceSet, undone};
 use crate::printer::Printer;
+use crate::relief::Step;
 use crate::report::{Answer, Note, Subject, Verdict};
 use crate::text::{brief, plain, settled, tidy};
 
@@ -209,12 +210,14 @@ impl Piece {
         let turns_by_itself = !matches!(self.options.berth, Berth::At { .. });
         let is_quarter =
             |fit: BedFit| turns_by_itself && fit == BedFit::FitsTurned { degrees: 90.0 };
+        // a relief narrows another layer once the part lies another way
+        let whole = self.without_step();
         // the part lies as the plates have it
-        let (lying, on_plate) = if is_quarter(self.lying.bed_fit(room, 0.0)?) {
+        let (lying, on_plate) = if is_quarter(whole.bed_fit(room, 0.0)?) {
             let quarter = Affine::turn_z(90.0);
-            (&self.lying.moved(quarter)?, quarter)
+            (&whole.moved(quarter)?, quarter)
         } else {
-            (&*self.lying, Affine::IDENTITY)
+            (whole, Affine::IDENTITY)
         };
         let rules = DirectionRules {
             room,
@@ -224,9 +227,16 @@ impl Piece {
             least_contact: self.options.least_contact.in_mm2(),
             ..DirectionRules::default()
         };
-        // rounded as the check of the contact does it, so that both agree at the limit
-        let own = self.lying.bed_contact();
-        let contact = |area: f64, is_present: bool| settled(if is_present { own } else { area });
+        let step = self.options.relief.and_then(|relief| relief.step(printer));
+        let contact = |there: &Solid, area: f64, is_present: bool| {
+            let left = match step {
+                _ if is_present => Some(self.lying.bed_contact()),
+                Some(step) => contact_left(step, there, area)?,
+                None => Some(area),
+            };
+            // rounded as the check of the contact does it, so that both agree at the limit
+            Ok(left.map(settled))
+        };
         let better = lying.better_print_direction(&rules, contact)?;
         let Some(better) = better else {
             return Ok(None);
@@ -242,7 +252,7 @@ impl Piece {
         let turn = turns
             .iter()
             .fold(Affine::IDENTITY, |all, turn| all.then(turn.map()));
-        let there = self.lying.moved(undone(from_model).then(turn))?;
+        let there = whole.moved(undone(from_model).then(turn))?;
         match there.bed_fit(room, 0.0)? {
             fit @ BedFit::FitsTurned { degrees } => {
                 if !is_quarter(fit) {
@@ -263,14 +273,31 @@ impl Piece {
     }
 }
 
+/// The contact in mm² that a relief leaves of a part that lies on the bed. `None` where a part would
+/// be refused that way, as it has no room for the relief
+fn contact_left(
+    step: Step,
+    lying: &Solid,
+    contact: f64,
+) -> std::result::Result<Option<f64>, InspectError> {
+    let left = step.contact_left(lying, contact).ok();
+    // a step that ended early says nothing about the part
+    check_budget()?;
+    Ok(left)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use bloodcad_kernel::{Budget as KernelBudget, RingOptions, Tolerance, sphere};
+    use bloodcad_kernel::{
+        BoxPosition, Budget as KernelBudget, RingOptions, Tolerance, block as kernel_block, sphere,
+    };
+    use bloodcad_units::Length;
 
     use super::*;
     use crate::part::Part;
+    use crate::relief::Relief;
     use crate::solid::Solid;
 
     /// What a part is told while nothing is left of the budget, or with all the time
@@ -298,6 +325,41 @@ mod tests {
             told(part(), Some(Duration::ZERO)).unwrap(),
             "nobody knows whether another way up is better: the time of the budget is over"
         );
+    }
+
+    #[test]
+    fn a_relief_that_ended_early_says_nothing_about_a_way() {
+        let step = Relief::By(Length::mm(0.2)).step(&Printer::unmeasured());
+        let ball = sphere(20.0, RingOptions::default()).unwrap();
+        let ball = ball.moved(Affine::shift(v3(0.0, 0.0, 20.0))).unwrap();
+        let budget = KernelBudget {
+            time: Some(Duration::ZERO),
+            ..KernelBudget::default()
+        };
+        let mut left = None;
+        let _ = budget.run(|| left = Some(contact_left(step.unwrap(), &ball, ball.bed_contact())));
+        assert!(left.unwrap().is_err());
+        assert!(contact_left(step.unwrap(), &ball, ball.bed_contact()).is_ok());
+    }
+
+    #[test]
+    fn a_relief_leaves_the_same_contact_over_upright_walls_and_bevels() {
+        let step = Relief::By(Length::mm(0.2)).step(&Printer::unmeasured());
+        let block = |w: f64, low: f64, high: f64| {
+            let corner = v3(-w / 2.0, -w / 2.0, low);
+            kernel_block(v3(w, w, high - low), BoxPosition::Corner(corner)).unwrap()
+        };
+        // under the wide block, a foot that is thinner than the first layer
+        let stepped = block(20.0, 0.05, 9.0)
+            .union(&block(10.0, 0.0, 1.0))
+            .unwrap();
+        for (solid, left) in [(block(20.0, 0.0, 9.0), 19.6 * 19.6), (stepped, 100.0)] {
+            let own = step
+                .unwrap()
+                .contact_left(&solid, solid.bed_contact())
+                .unwrap();
+            assert!((own - left).abs() < 1e-6, "{own} and not {left}");
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::budget::{Limit, check_budget, step};
 use crate::error::ShapeErrorKind::Degenerate;
-use crate::hull::{HullError, hull_turns};
+use crate::hull::{HullError, HullSide, hull_faces};
 use crate::inspect_error::{InspectError, InspectErrorKind};
 use crate::order::by_key;
 use crate::plane::Direction;
@@ -23,6 +23,9 @@ const LIKE_WAY: f64 = 1.0 - 1.5e-6;
 /// Faces of the hull within 10 degrees are the facets of one round side, and the largest stands for
 /// them
 const NEAR_WAY: f64 = 0.985;
+
+/// A point this close to a hull changes no way that a side of it looks, in mm
+const ON_HULL: f64 = 1e-9;
 
 /// How many sides are put together from the largest triangles of the hull, or from the largest faces
 const SIDES_ADDED: usize = 256;
@@ -65,6 +68,53 @@ fn put_together(pieces: &[Side]) -> Result<Vec<Side>, Limit> {
     Ok(largest_first(&sides))
 }
 
+/// The faces of the convex hull, but for corners that stick out by less than [`ON_HULL`]
+///
+/// A part has many points inside of its hull or in its flat sides, and those cost the most, as only
+/// exact numbers settle where they lie. So most of them go first, by a hull around a few points
+fn outer_faces(points: &[V3]) -> Result<Vec<HullSide>, HullError> {
+    step(points.len())?;
+    let few = farthest_points(points);
+    let around = match hull_faces(&few) {
+        Err(HullError::Shape(e)) => return Err(e.into()),
+        // the others tell whether all of it is flat
+        Err(_) => return hull_faces(points),
+        Ok(faces) => faces,
+    };
+    let planes: Vec<(V3, f64)> = around
+        .iter()
+        .filter(|face| face.turn.len() > 0.0)
+        .map(|face| (face.turn.unit(), face.turn.unit().dot(face.corner)))
+        .collect();
+    let mut left = few;
+    for &p in points {
+        step(planes.len())?;
+        if planes.iter().any(|&(n, level)| n.dot(p) > level + ON_HULL) {
+            left.push(p);
+        }
+    }
+    hull_faces(&left)
+}
+
+/// The points that lie farthest out along the axes and the ways between them
+fn farthest_points(points: &[V3]) -> Vec<V3> {
+    let steps = [-1.0, 0.0, 1.0];
+    let ways = steps.into_iter().flat_map(|x| {
+        steps
+            .into_iter()
+            .flat_map(move |y| steps.map(|z| v3(x, y, z)))
+    });
+    let farthest = |way: V3| {
+        points
+            .iter()
+            .copied()
+            .max_by(|a, b| way.dot(*a).total_cmp(&way.dot(*b)))
+    };
+    ways.filter(|way| way.len() > 0.0)
+        .filter_map(farthest)
+        .collect()
+}
+
 impl Solid {
     /// The directions to compare, the present one first
     pub(super) fn upward_choices(&self) -> Result<Vec<Direction>, InspectError> {
@@ -101,14 +151,15 @@ impl Solid {
 
     /// The ways that the largest sides of the convex hull look, the largest first
     fn hull_sides(&self) -> Result<Vec<V3>, InspectError> {
-        let turns = hull_turns(self.points().as_slice()).map_err(|e| match e {
+        let faces = outer_faces(self.points().as_slice()).map_err(|e| match e {
             HullError::Shape(e) => InspectError::from(e),
             HullError::Empty | HullError::Flat | HullError::NotConvex => {
                 InspectErrorKind::Shape(Degenerate).into()
             }
         })?;
-        let pieces: Vec<Side> = turns
+        let pieces: Vec<Side> = faces
             .into_iter()
+            .map(|face| face.turn)
             // corners on one straight line make a triangle that looks nowhere
             .filter(|turn| turn.len() > 0.0)
             .map(|turn| Side {
