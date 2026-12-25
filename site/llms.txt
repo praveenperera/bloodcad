@@ -1,0 +1,94 @@
+# FerusCAD
+
+> FerusCAD is parametric CAD for 3D printing, made for coding agents and people alike: a Rust geometry engine, the small typed language `.fcad`, and one command, `feruscad`, that builds a model, checks printability and fits, and only then writes 3MF, STL and optional STEP files for a slicer.
+
+FerusCAD is early software under Apache-2.0. For most parts, read `llms-full.txt` once and look up the rest with `feruscad guide`, `feruscad calls` and `feruscad explain`. Never guess a call.
+
+**Install from source. This works today, with a current stable Rust:**
+
+```sh
+cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli
+```
+
+**Install a release.** The first release is not out yet, so do not run these before https://github.com/praveenperera/feruscad/releases lists one:
+
+```sh
+curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh   # Linux and macOS
+npm i -g feruscad
+cargo install --locked feruscad-cli
+irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1 | iex        # PowerShell
+```
+
+**Install the agent skill:**
+
+```sh
+npx skills add praveenperera/feruscad
+```
+
+**Commands:**
+
+```sh
+feruscad new clip                    # clip.fcad, a box with a lid to start from
+feruscad check part.fcad             # build it and check it. Writes no part
+feruscad check part.fcad width=80mm  # the same in another size
+feruscad check part.fcad --ends      # also with each size at both ends of its range
+feruscad export part.fcad            # check, then write 3MF, STL, pictures and viewer.html to out/part
+feruscad export part.fcad --step part.step   # also a STEP file
+feruscad ready part.fcad             # everything before a print, with OrcaSlicer in Docker
+feruscad guide round edges           # what the docs say about a task
+feruscad calls Solid                 # what makes a Solid, and what works on one
+feruscad explain missing_unit        # what the code of an error means
+feruscad fmt part.fcad               # format in place
+```
+
+Exit codes: 0 all is well, also with warnings; 1 the model is refused; 2 wrong arguments or a file that cannot be read; 3 a mistake in feruscad. `--json` prints one object. Read every line that starts with `warns`, also on exit code 0.
+
+**A whole model:**
+
+```fcad
+//! A plate with two countersunk holes for M4 screws
+
+/// Along x
+input width: Length = 60mm in 40mm..=200mm
+
+fn build() -> Result<Design> {
+    let plate = rounded_rectangle(width, height: 30mm, radius: 4mm)?.extrude(5mm)?
+    let plate = for x in [-width / 2 + 10mm, width / 2 - 10mm] with plate = plate {
+        plate.drill(at: (x, 0mm, 5mm), way: -Z, radius: printer.hole(4.3mm) / 2, head: .Countersink(4.2mm, 90deg))?
+    }
+    design(parts: [part("plate", plate)?])
+}
+```
+
+**Rules of `.fcad`:**
+
+- Sizes need a unit: `30mm`, `90deg`. Round shapes take a `radius`, never a diameter
+- `?` stands behind each step that can fail, which is nearly every step that makes a shape
+- Shapes never change. `let body = body.cut(hole)?` gives a new one, and `for x in xs with body = body { .. }` hands one from round to round
+- Shapes that become one body have to reach into each other, and a cutter has to stick out of the surface, by 1 mm or so
+- `printer.hole(4.3mm)` is the size to model for a hole that is 4.3 mm wide after printing, and `printer.gap(.Sliding)` the room between two parts
+- Model each part where it goes in the finished object, and turn it for the bed with `print:`
+- No check knows whether a part is strong, or whether a hole is where it was wanted. Look at `pictures/overview.png`
+
+## Docs
+
+- [llms-full.txt](https://feruscad.com/llms-full.txt): quick start, recipes, guide for agents, installation and the whole command line reference in one file
+- [Quick start](https://github.com/praveenperera/feruscad/blob/master/rust/docs/quick.md): one page that is enough for most parts
+- [Recipes](https://github.com/praveenperera/feruscad/blob/master/rust/docs/recipes.md): short complete programs for lids, screws, hinges, gears and signs
+- [Guide for coding assistants](https://github.com/praveenperera/feruscad/blob/master/rust/docs/agents.md): how to work with the checks, and what to do before handing a part over
+- [Installation](https://github.com/praveenperera/feruscad/blob/master/rust/docs/install.md): systems, folders, updating and removing
+- [Command line](https://github.com/praveenperera/feruscad/blob/master/rust/docs/command.md): every command, its JSON and its exit codes
+- [Language](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md): the whole of `.fcad`
+- [Limits](https://github.com/praveenperera/feruscad/blob/master/rust/docs/limits.md): what a printer can do, and what no check tells you
+
+## Examples
+
+- [Wall bracket](https://feruscad.com/demos/wall-bracket/model.fcad): L-bracket with a gusset and countersunk M4 holes
+- [Snap enclosure](https://feruscad.com/demos/sensor-enclosure/model.fcad): base with posts for a circuit board and a USB-C opening, and a lid that clicks in
+- [Print-in-place hinge](https://feruscad.com/demos/barrel-hinge/model.fcad): two leaves that print as one part
+- [Spur gears](https://feruscad.com/demos/spur-gears/model.fcad): two involute gears that mesh on the pins of a frame
+
+## Optional
+
+- [Repository](https://github.com/praveenperera/feruscad): source, issues and releases
+- [Proofs](https://github.com/praveenperera/feruscad/tree/master/rust/proofs): what Kani, Verus, Lean and WarpSpec prove, and what stays open
