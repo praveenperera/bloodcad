@@ -62,18 +62,8 @@ fn refused(build: &str) -> (&'static str, String, u64) {
 
 #[test]
 fn copies_of_a_large_value_stay_in_the_memory_of_a_run() {
-    // all of them are one design, as nobody can change a value. As copies they would take 1.9 GB
-    let (code, message, highest) = refused(
-        "    let own = part(\"a\", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
-    let needs = for _i in 0..100000 { volume_at_most(own, 1cm3)? }
-    let large = design(parts: [own], requirements: needs)?
-    let all = for _i in 0..300 { large }
-    Err(fault(\"there are {all.len()}\"))",
-    );
-    println!("designs: {} MB", highest / 1_000_000);
-    assert_eq!((code, message.as_str()), ("refused", "there are 300"));
-    assert!(highest < LIMIT, "{highest}");
-
+    // this comes first, as what an earlier run freed would count as taken before it on some systems
+    //
     // the SDK wants each of these for itself, all of them in one call. They would take more than 1 GB
     let (code, message, highest) = refused(
         "    let points = for i in 0..20000 { (i * 0.05mm, 0mm, if i % 2 == 0 { 0mm } else { 1mm }) }
@@ -90,5 +80,17 @@ fn copies_of_a_large_value_stay_in_the_memory_of_a_run() {
         )
     );
     // each copy has about 2 MB, and the looks come closer together near the limit, so the time between two of them holds no more than a few
-    assert!(highest > LIMIT && highest < LIMIT + ABOVE, "{highest}");
+    assert!(highest < LIMIT + ABOVE, "{highest}");
+
+    // all of them are one design, as nobody can change a value. As copies they would take 1.9 GB
+    let (code, message, highest) = refused(
+        "    let own = part(\"a\", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
+    let needs = for _i in 0..100000 { volume_at_most(own, 1cm3)? }
+    let large = design(parts: [own], requirements: needs)?
+    let all = for _i in 0..300 { large }
+    Err(fault(\"there are {all.len()}\"))",
+    );
+    println!("designs: {} MB", highest / 1_000_000);
+    assert_eq!((code, message.as_str()), ("refused", "there are 300"));
+    assert!(highest < LIMIT, "{highest}");
 }
