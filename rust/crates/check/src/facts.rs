@@ -1,4 +1,4 @@
-//! Measures parts against a list of facts, as docs/facts.md describes them
+//! Measures parts against a list of facts, as FACTS.md describes them
 
 mod asked;
 mod bore;

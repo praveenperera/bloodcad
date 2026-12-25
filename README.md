@@ -101,9 +101,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Legacy Blood reference
+## History
 
-The frozen Blood reference is still in this repository for reference tests (see [docs/agents.md](docs/agents.md)) and on the [legacy-blood](https://github.com/praveenperera/feruscad/tree/legacy-blood) branch.
+FerusCAD began as a set of packages in the Blood language. They are frozen on the [legacy-blood](https://github.com/praveenperera/feruscad/tree/legacy-blood) branch, and [reference/](reference/) keeps the results that this engine is still compared with.
 
 ## License
 

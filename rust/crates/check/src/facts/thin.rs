@@ -1,4 +1,4 @@
-//! The thinnest wall of a part, as docs/facts.md says what a wall is
+//! The thinnest wall of a part, as FACTS.md says what a wall is
 //!
 //! A way through a wall goes straight in from a face, from the edge of a dent or from its deepest corner. The search takes
 //! each face, edge and corner in turn as the start, goes down the tree of the surface to all that may lie across from it,

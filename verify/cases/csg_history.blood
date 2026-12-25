@@ -1,3 +1,0 @@
-namespace cases
-
-fn csg_history() -> Report { Report.new("csg-history") }

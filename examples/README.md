@@ -28,7 +28,3 @@ If `feruscad` is not installed yet, see [rust/docs/install.md](../rust/docs/inst
 | [measure.fcad](measure.fcad) | Inspects an STL file and reports its bounds, volume, and faces |
 
 [rust/models/ladder/](../rust/models/ladder/) has 47 more `.fcad` models, from simple brackets to gearboxes. To write your own, start with [rust/docs/quick.md](../rust/docs/quick.md).
-
-## Frozen Blood reference examples
-
-The subdirectories (`bassinet/`, `bracket/`, `knob/`, `label/`, `measure/`) hold the original Blood programs kept for the reference test suite.

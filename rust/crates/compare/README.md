@@ -54,7 +54,8 @@ What it cannot see:
 ## The kept results of the reference
 
 `rust/reference` has five sets, each with the commit of the reference, the compiler, and for every case what made it, its
-measures or why it is refused, and the checksum of every file:
+measures or why it is refused, and the checksum of every file. `verify/cases` and `docs/ladder.md` are in the code of the reference,
+on the branch `legacy-blood`:
 
 | Set | Cases |
 | --- | --- |

@@ -269,11 +269,11 @@ struct Shape {
 fn the_files_of_the_bassinet_agree_with_what_another_cad_program_measured() {
     let printer = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../verify/bassinet-printer.json"
+        "/tests/samples/bassinet-printer.json"
     );
     let folder = TempDir::new().expect("a folder");
     exported("bassinet", &["--printer", printer], folder.path()).expect("it holds");
-    let recorded = include_str!("../../../../verify/bassinet.json");
+    let recorded = include_str!("samples/bassinet.json");
     let recorded: Recorded = serde_json::from_str(recorded).expect("the recorded shapes");
     assert_eq!(recorded.shapes.len(), 5);
     for shape in recorded.shapes {

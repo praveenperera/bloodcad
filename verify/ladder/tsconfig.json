@@ -1,8 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "noUncheckedIndexedAccess": false,
-    "lib": ["es2024", "esnext.disposable"], "typeRoots": ["../node_modules/@types"]
-  },
-  "include": ["**/*.ts"]
-}

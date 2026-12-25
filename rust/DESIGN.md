@@ -1,8 +1,9 @@
-# FerusCAD in Rust
+# Design
 
 One geometry engine, one typed SDK on top of it, and two ways to write a part: a Rust program, or a model in the
-FerusCAD language that runs without a compiler. Both call the same SDK. The Blood packages in the rest of this
-repository stay as the reference that results are compared with.
+FerusCAD language that runs without a compiler. Both call the same SDK. An
+older engine in the Blood language is the reference that results are compared with. Its kept results are in `reference/`, and its
+code is on the branch `legacy-blood`.
 
 ## Crates
 

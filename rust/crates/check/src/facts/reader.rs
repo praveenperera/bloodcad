@@ -441,7 +441,7 @@ impl Reader {
         let Some(kind) = Kind::named(name) else {
             w.rewind();
             return Err(w.bad(format!(
-                "there is no fact `{name}`. There is {}. docs/facts.md says what to do about a fact that none of them \
+                "there is no fact `{name}`. There is {}. crates/check/FACTS.md says what to do about a fact that none of them \
                  can say",
                 KINDS.map(|k| k.name).join(", ")
             )));

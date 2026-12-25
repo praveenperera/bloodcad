@@ -1,9 +1,0 @@
-/// `channel`: a curved channel that is longer than the bed, cut into pieces
-Package {
-    name: "channel"
-    entry: "channel.main"
-    deps: [
-        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
-        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
-    ]
-}

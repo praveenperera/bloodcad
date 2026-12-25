@@ -1,6 +1,6 @@
-.blood/
-/build/
+/target/
 /out/
-/*.stl
-node_modules/
+/build/
 _scratch/
+node_modules/
+/*.stl

@@ -15,13 +15,11 @@ feruscad-check facts part.stl facts.txt      # does a part have what a list of f
 The exit status is 0 when all is well, 1 when something is wrong or could not be told, and 2 for a wrong command line or when
 no fact was measured. A reader that leaves early, such as `head`, does not change it.
 
-[docs/facts.md](../../../docs/facts.md) describes the lines of a list, and `feruscad-check facts --kinds` prints them all.
-[PORTED.md](PORTED.md) says where this judge and the one written in Blood differ.
+[FACTS.md](FACTS.md) describes the lines of a list, and `feruscad-check facts --kinds` prints them all.
 
 ## What `free` and `stopped` promise
 
-Both judge the whole way and not only some places on it. What docs/facts.md says about 40 to 240 places, between which a
-contact can stay unseen, holds for the judge written in Blood only.
+Both judge the whole way and not only some places on it.
 
 - Parts that touch or slide along each other are free. Two parts overlap where a ball of 0.01 mm fits into both
 - `ok` for `free` means that no ball of 0.02 mm fits into both parts anywhere on the way. With `min`, the gap is kept up to

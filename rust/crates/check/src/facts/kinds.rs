@@ -1,4 +1,4 @@
-//! The table of all kinds of lines, which docs/facts.md shows too
+//! The table of all kinds of lines, which FACTS.md shows too
 
 /// What a line asks
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

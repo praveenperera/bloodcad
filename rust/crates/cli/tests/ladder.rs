@@ -1,4 +1,4 @@
-//! The parts of docs/ladder.md in the language, against the frozen results of the reference
+//! The parts of `models/ladder` in the language, against the frozen results of the reference
 
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
@@ -51,7 +51,7 @@ const COARSE: f64 = 0.02;
 ///
 /// Three things have to hold in its place: every value here that follows from the words of the
 /// request, all else within the usual limits, and the facts of the request in the checker of the
-/// reference, `verify/ladder/check.ts` on the branch `blood-frozen`. That one runs by hand, so the
+/// reference, `verify/ladder/check.ts` on the branch `legacy-blood`. That one runs by hand, so the
 /// entry says when all of them held, and a change of the model asks for a new run
 struct Listed {
     case: &'static str,
