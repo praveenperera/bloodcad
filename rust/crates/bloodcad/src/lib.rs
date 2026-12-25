@@ -150,7 +150,7 @@ pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
 pub use report::{Answer, Limits, Note, Report, Subject, Verdict};
-pub use require::{PartFit, Requirement};
+pub use require::{FitSide, PartFit, Requirement, RestOptions, Sides};
 pub use shell::{WallWay, Walled};
 pub use solid::Solid;
 pub use spring::{

@@ -34,30 +34,43 @@ impl Shared {
         self.0.bounds()
     }
 
-    /// How deep the two parts reach into each other there, against the most that they may
+    /// How deep the two parts reach into each other there, against the least and the most that they
+    /// should
     ///
-    /// What is found is a lower end. That it is no more than the limit is proven on its own
-    pub(super) fn depth(&self, most: f64) -> Result<Depth, ShapeError> {
+    /// What is found is a lower end. That it is no more than the most is proven on its own, and so is
+    /// that it is less than the least
+    pub(super) fn depth(&self, least: f64, most: f64) -> Result<Depth, ShapeError> {
         let ball = self.0.widest_ball(0.0, f64::INFINITY);
         let found = ball.map_or(0.0, |b| 2.0 * b.radius);
+        // in a hole that prints much smaller, a press fit may have no overlap at all
+        let most = most.max(0.0);
         if tidy(found) > most {
             return Ok(Depth::Over { found });
         }
-        let limit = most.max(0.0) / 2.0;
-        Ok(match self.0.ball_over(limit, PressedCorners::LeaveOut)? {
-            BallOver::Nowhere { .. } => Depth::Within {
-                found,
-                corner: None,
-            },
-            BallOver::OnlyInCorners { most, corner, .. } => Depth::Within {
-                found,
-                corner: Some(Corner {
-                    most: 2.0 * most,
-                    place: corner,
-                }),
-            },
-            BallOver::Found(ball) => Depth::Over {
+        let over = |deep: f64| self.0.ball_over(deep / 2.0, PressedCorners::LeaveOut);
+        let corner = match over(most)? {
+            BallOver::Nowhere { .. } => None,
+            BallOver::OnlyInCorners { most, corner, .. } => Some(Corner {
+                most: 2.0 * most,
+                place: corner,
+            }),
+            BallOver::Found(ball) => {
+                return Ok(Depth::Over {
+                    found: 2.0 * ball.radius,
+                });
+            }
+            BallOver::Unclear(place) => return Ok(Depth::Unclear { place }),
+        };
+        if tidy(found) >= least {
+            return Ok(Depth::Within { found, corner });
+        }
+        Ok(match over(least)? {
+            BallOver::Nowhere { .. } | BallOver::OnlyInCorners { .. } => {
+                Depth::Within { found, corner }
+            }
+            BallOver::Found(ball) => Depth::Within {
                 found: 2.0 * ball.radius,
+                corner,
             },
             BallOver::Unclear(place) => Depth::Unclear { place },
         })
@@ -67,7 +80,7 @@ impl Shared {
 /// How deep two pressed parts are in each other in mm, against the most that they may
 pub(super) enum Depth {
     /// Proven to be no more than that, but for a corner that is told on its own. They are at least
-    /// as deep as what was found
+    /// as deep as what was found. When that is less than they should be, no place is deep enough
     Within { found: f64, corner: Option<Corner> },
     /// At least as deep as this, which is more
     Over { found: f64 },

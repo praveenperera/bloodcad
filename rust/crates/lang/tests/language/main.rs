@@ -11,6 +11,7 @@ mod edges;
 mod editing;
 mod exact;
 mod explain;
+mod fits;
 mod format;
 mod free;
 mod free_textures;
