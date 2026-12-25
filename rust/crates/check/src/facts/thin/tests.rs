@@ -14,6 +14,13 @@ fn searched(solids: &[&Solid], most: f64, work: u64) -> Searched {
     thinnest(&Shape::new(solids.to_vec()), most, None, work)
 }
 
+/// A size of which small ones come nearly as often as large ones
+fn size(dice: &mut Dice, least: f64, most: f64) -> f64 {
+    let [low, high] = [least, most].map(|x| x.sqrt().sqrt());
+    let root = dice.between(low, high);
+    (root * root) * (root * root)
+}
+
 /// A ball with a room in it, 0.5 mm below its top and more elsewhere
 fn hollow_ball() -> Solid {
     let mut all = globe(24, 48, Point::new(10.0, 10.0, 10.0));
@@ -158,10 +165,7 @@ fn thin_places_are_inside_of_their_piece() {
     let (mut sharp, mut seen) = (0, 0);
     for _ in 0..20_000 {
         // triangles with a corner of 0.05 to 60 degrees
-        let (long, wide) = (
-            dice.between(0.1, 20.0),
-            10.0_f64.powf(dice.between(-3.0, 0.0)),
-        );
+        let (long, wide) = (dice.between(0.1, 20.0), size(&mut dice, 0.001, 1.0));
         let corner = |x: f64, y: f64| Point::new(x, y, 0.0);
         let other = dice.between(0.2, 1.0) * long;
         let t = Triangle::new(
@@ -175,7 +179,7 @@ fn thin_places_are_inside_of_their_piece() {
         sharp += usize::from(wide < 0.1);
         let plate = Plate::new(&t).unwrap();
         let [x, y] = [0, 1].map(|_| dice.between(-0.8, 0.8));
-        let below = Point::new(0.0, 0.0, -10.0_f64.powf(dice.between(-1.0, 1.5)));
+        let below = Point::new(0.0, 0.0, -size(&mut dice, 0.1, 30.0));
         let slope = Slope::new(&plate, below, -Point::new(x, y, 1.0).unit());
         // also where a way on leads right into the sharp corner
         let on = Point::new(x, y * dice.between(0.0, 0.01), 1.0).unit();
@@ -215,8 +219,8 @@ fn the_air_over_a_shallow_valley_is_no_wall() {
     let mut dice = Dice(5);
     for _ in 0..3000 {
         // the foot of the step, how far it is above the end of the valley, and where the valley leads to
-        let half = 10.0_f64.powf(dice.between(-1.7, -0.5));
-        let deep = 10.0_f64.powf(dice.between(-4.0, -2.5));
+        let half = size(&mut dice, 0.02, 0.3);
+        let deep = size(&mut dice, 0.0001, 0.003);
         let (x, y) = (
             dice.between(-1.5, 1.5) * half,
             dice.between(0.1, 2.0) * half,
@@ -257,7 +261,7 @@ fn the_air_over_a_shallow_valley_is_no_wall() {
         fan(far[0], &[low(far[0]), low(far[1]), far[1]]);
         for (side, is_around_left) in [(0, false), (1, true)] {
             let own = [left, right][side];
-            let mut rim = vec![
+            let mut rim = [
                 [own, 10.0, 0.0],
                 [own, 10.0, 5.0],
                 [own, 0.0, 5.0],
