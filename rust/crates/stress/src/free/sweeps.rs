@@ -1,8 +1,8 @@
 //! Outlines along random paths, whose skins are smooth surfaces
 
 use bloodcad_kernel::{
-    FreeSurface, Plane, PlaneName, Profile, ShapeError, SurfaceSweepError, SurfaceSweepOptions,
-    SweepError, SweepFrame, SweepOptions, SweepSize, SweepStop, Wire,
+    FreeSurface, Plane, PlaneName, Profile, SPECK, ShapeError, SurfaceSweepError,
+    SurfaceSweepOptions, SweepError, SweepFrame, SweepOptions, SweepSize, SweepStop, Wire,
 };
 
 use crate::swept::cases::{changing_case, guided_case, sweep_case};
@@ -12,6 +12,9 @@ const USUAL_BULGE: f64 = 0.1;
 
 /// The cosine of the largest turn of a path that looks smooth
 const SMOOTH: f64 = 1.0 - 1e-9;
+
+/// At how many places the bends of a path are measured
+const BENDS: u32 = 1000;
 
 /// An outline along a path, or several that become each other on the way
 #[derive(Clone, Debug)]
@@ -89,7 +92,11 @@ impl SweepPlan {
     /// a little less in every second seed
     pub fn changing(seed: u64) -> Result<Self, ShapeError> {
         let own = changing_case(seed)?;
-        let bulge = if seed % 2 == 0 { 6.0 } else { USUAL_BULGE };
+        let bulge = if seed.is_multiple_of(2) {
+            6.0
+        } else {
+            USUAL_BULGE
+        };
         Ok(Self {
             label: format!("{} outlines, {:?}", own.stops.len(), own.options),
             stops: own.stops,
@@ -131,12 +138,67 @@ impl SweepPlan {
         })
     }
 
+    /// Whether the outline reaches past the middle of a bend, where its skin folds over
+    pub(super) fn bends_too_tightly(&self) -> bool {
+        let Ok(level) = Plane::named(PlaneName::Xy, 0.0) else {
+            return false;
+        };
+        let reach = self.stops.iter().filter_map(|stop| {
+            let points = stop.profile.loops()[0]
+                .on(level)
+                .points(self.options.tolerance);
+            let far = points.ok()?.into_iter().map(|p| p.len());
+            far.max_by(f64::total_cmp)
+        });
+        let reach = reach.fold(0.0, f64::max);
+        // the turn from one place to the next, compared with the way between them
+        let step = 1.0 / f64::from(BENDS);
+        let radius = |share: f64| {
+            let look = |share| Some((self.path.at(share).ok()?, self.path.tangent(share).ok()?));
+            let ((from, before), (to, after)) = (look(share)?, look(share + step)?);
+            Some((to - from).len() / (after.vector() - before.vector()).len())
+        };
+        (0..BENDS).any(|i| {
+            let share = f64::from(i) * step;
+            let growth = self.growth(share);
+            growth
+                .zip(radius(share))
+                .is_some_and(|(growth, radius)| radius < growth * reach)
+        })
+    }
+
+    /// Whether some place of the path has no guide beside it: all of the guide lies on one side of the
+    /// plane square to the path there, as where a bent path has a copy of itself beside it
+    fn outruns_a_guide(&self) -> bool {
+        let guides: Vec<&Wire> = match &self.options.size {
+            SweepSize::WidthTo(guide) | SweepSize::ReachTo(guide) => vec![guide],
+            SweepSize::Guides(all) => [&all.right, &all.left, &all.top, &all.bottom]
+                .into_iter()
+                .flatten()
+                .collect(),
+            _ => return false,
+        };
+        let looks = |count: u32| (0..=count).map(move |i| f64::from(i) / f64::from(count));
+        looks(50).any(|share| {
+            let (Ok(at), Ok(way)) = (self.path.at(share), self.path.tangent(share)) else {
+                return false;
+            };
+            guides.iter().any(|guide| {
+                let ahead = |s| guide.at(s).map(|p| (p - at).dot(way.vector()));
+                let ahead: Vec<f64> = looks(400).filter_map(|s| ahead(s).ok()).collect();
+                ahead.iter().all(|&far| far > SPECK) || ahead.iter().all(|&far| far < -SPECK)
+            })
+        })
+    }
+
     /// Whether a refusal is one that this path or this frame explains
     pub(super) fn explains(&self, e: SweepError) -> bool {
         match e {
             // a frame other than the steady one can jump, and a sharp corner has no smooth skin
             SweepError::BadPath => {
-                self.path.has_corners() || self.options.frame != SweepFrame::Steady
+                self.path.has_corners()
+                    || self.options.frame != SweepFrame::Steady
+                    || self.outruns_a_guide()
             }
             _ => false,
         }

@@ -110,6 +110,8 @@ struct Odds {
     thickness: f64,
     /// Whether an outline has sharp corners
     has_corners: bool,
+    /// Whether an outline reaches past the middle of a bend of its path, so that its skin folds over
+    is_folded: bool,
     /// Whether the whole surface lies in one plane
     is_flat: bool,
     /// How far a surface may swing past its outlines, in mm
@@ -121,6 +123,7 @@ impl Odds {
         Self {
             thickness: wall.thickness,
             has_corners: false,
+            is_folded: false,
             is_flat: false,
             bulge: 0.1,
         }
@@ -166,6 +169,7 @@ pub fn free_judge(family: Free, seed: u64) -> FreeVerdict {
     };
     let odds = Odds {
         has_corners,
+        is_folded: matches!(&plan, Plan::Sweep(plan) if plan.bends_too_tightly()),
         is_flat: is_flat(&spots),
         ..Odds::none(wall)
     };
@@ -483,7 +487,7 @@ impl FreeVerdict {
             Bulges { by } => by > odds.bulge,
             Pinched | Crosses | Overhang | Overlaps => true,
             // a box with sharp corners has no wall of one thickness
-            Creased => name == "wall" && odds.has_corners,
+            Creased => name == "wall" && (odds.has_corners || odds.is_folded),
             // there is nothing between a flat patch and its loop
             Shape(ShapeErrorKind::Degenerate) => name == "filled" && odds.is_flat,
             NotClosed => name == "filled",
