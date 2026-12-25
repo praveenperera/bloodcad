@@ -203,7 +203,6 @@ dependencies = [
  "bloodcad-trig",
  "bloodcad-units",
  "memory-stats",
- "sha2",
  "tempfile",
 ]
 

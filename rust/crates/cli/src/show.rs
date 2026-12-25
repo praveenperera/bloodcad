@@ -185,12 +185,12 @@ impl Shown<'_> {
             }
             Judged::Verified(verified) => {
                 parts_text(out, verified.design());
-                pieces_text(out, verified.design(), &verified.pieces());
+                pieces_text(out, verified.design(), verified.pieces());
                 let _ = writeln!(out, "{}", verified.report());
             }
             Judged::Refused(refused) => {
                 parts_text(out, &refused.design);
-                pieces_text(out, &refused.design, &refused.pieces());
+                pieces_text(out, &refused.design, refused.pieces());
                 let _ = writeln!(out, "{}", refused.report);
                 open_text(out, &refused.report);
             }
@@ -295,12 +295,12 @@ impl Shown<'_> {
             }
             Judged::Refused(refused) => (
                 parts_json(&refused.design),
-                pieces_json(&refused.pieces()),
+                pieces_json(refused.pieces()),
                 report_json(&refused.report),
             ),
             Judged::Verified(verified) => (
                 parts_json(verified.design()),
-                pieces_json(&verified.pieces()),
+                pieces_json(verified.pieces()),
                 report_json(verified.report()),
             ),
         };

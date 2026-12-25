@@ -45,6 +45,7 @@ mod hull;
 mod implicit;
 mod import;
 mod inexact;
+mod input;
 mod joint;
 mod json;
 mod lap;
@@ -79,6 +80,7 @@ mod text;
 mod thread;
 mod topology;
 mod verify;
+mod walls;
 mod wire;
 
 pub use assembly::{Assembly, Mate, Mated, Seat};
@@ -127,6 +129,7 @@ pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
     StepFile, WrittenStep, write_obj, write_step, write_stl_text,
 };
+pub use input::{Input, InputFile, InputValue};
 pub use joint::{Dovetails, Joint, Pins, Seam};
 pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};
@@ -164,6 +167,7 @@ pub use sweep::{
 pub use thread::{RidgeOptions, ThreadOptions, ThreadSize};
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
+pub use walls::{Thinnest, Wall, Walls};
 pub use wire::Wire;
 
 /// So many millimeters

@@ -103,7 +103,8 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
 everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
 read no other input and no `printer`, also not through a function. For a `Text` the range counts characters. A `Font` or a `File` names a file, seen
-from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds.
+from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds,
+and `report.json` has its SHA-256 beside the other inputs with their units.
 
 ## Values and types
 

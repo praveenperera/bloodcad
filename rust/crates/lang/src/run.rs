@@ -6,8 +6,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bloodcad::{Budget, Design, Printer};
-use sha2::{Digest as _, Sha256};
+use bloodcad::{Budget, Design, Input, InputFile, InputValue, Printer};
 
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
@@ -126,11 +125,11 @@ pub fn run(job: &Job<'_>) -> Outcome {
         };
         let start = Instant::now();
         match sizes(&program, job) {
-            Ok((values, texts)) => {
+            Ok((values, inputs)) => {
                 let (made, unanswered, log) = build(&program, job, values);
                 outcome.log = log;
                 match made {
-                    Ok(design) => outcome.design = Some(design.with_inputs(texts)),
+                    Ok(design) => outcome.design = Some(design.with_inputs(inputs)),
                     Err(problem) => outcome.checked.problems.push(problem),
                 }
                 outcome.checked.problems.extend(unanswered);
@@ -178,8 +177,8 @@ fn checked(program: Option<&Program>, problems: Vec<Diagnostic>) -> Checked {
     }
 }
 
-/// Values for all inputs with the places where they go, and the same as texts for the digest
-type Sizes = (Vec<(Variable, AnyCode)>, Vec<(String, String)>);
+/// Values for all inputs with the places where they go, and the same for the digest and the report
+type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>);
 
 /// The values of all inputs, from the caller or from the model
 fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
@@ -211,7 +210,7 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
         }
     }
     let mut values = Vec::new();
-    let mut texts = Vec::new();
+    let mut inputs = Vec::new();
     for input in &program.inputs {
         let given = job
             .sizes
@@ -221,13 +220,18 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
         let text = given.unwrap_or(&input.default);
         let value = match &input.kind {
             InputKind::File(parse) => file(input, parse, given, job)
-                .map(|(value, digest)| (value, format!("{text} {digest}"))),
+                .map(|(value, held)| (value, InputValue::File(InputFile::new(text, &held)))),
             _ => input.parse(text),
         };
         match value {
             Ok((value, same)) => {
                 values.push((input.variable, value));
-                texts.push((input.name.to_string(), same));
+                let is_default = given.is_none()
+                    || input
+                        .parse(&input.default)
+                        .is_ok_and(|(_, own)| own == same);
+                let own = Input::new(&*input.name, same);
+                inputs.push(if is_default { own.as_default() } else { own });
             }
             Err(problem) => problems.push(match given {
                 Some(given) => problem.about(format!("{}={given}", input.name)),
@@ -236,19 +240,19 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
         }
     }
     if problems.is_empty() {
-        Ok((values, texts))
+        Ok((values, inputs))
     } else {
         Err(problems)
     }
 }
 
-/// Reads what the file of an input holds, and gives the digest of its bytes beside, since the same path can hold other ones later
+/// Reads what the file of an input holds, and gives its bytes beside
 fn file(
     input: &ProgramInput,
     parse: &ParseFile,
     given: Option<&str>,
     job: &Job<'_>,
-) -> Result<(AnyCode, String), Box<Diagnostic>> {
+) -> Result<(AnyCode, Vec<u8>), Box<Diagnostic>> {
     let name = given.map_or(FileName::OfModel(&input.default), FileName::OfCaller);
     let bytes = (job.read)(name).map_err(|error| {
         let (path, from) = match name {
@@ -267,7 +271,6 @@ fn file(
                 .hint(hint),
         )
     })?;
-    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
     let value = parse(&bytes).map_err(|fault| {
         let raised = Raised::new(crate::machine::Cause::Step(fault), input.span);
         let mut problem = raised_problem(&raised);
@@ -277,7 +280,7 @@ fn file(
         );
         Box::new(problem)
     })?;
-    Ok((value, digest))
+    Ok((value, bytes))
 }
 
 type Log = Vec<(Span, String)>;

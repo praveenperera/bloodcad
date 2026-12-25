@@ -2,9 +2,15 @@
 
 use bloodcad::{
     Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, FaceName, Filament,
-    Fit, Joint, Length, Mass, Move, Painted, Part, PartFit, Pins, Plane, Point2, Point3, Printer,
-    Relief, Requirement, Seam, Solid, Supports, Volume, degrees, mm,
+    Fit, Input, InputFile, InputValue, Joint, Length, Mass, Move, Painted, Part, PartFit, Pins,
+    Plane, Point2, Point3, Printer, Relief, Requirement, Seam, Solid, Supports, Volume, degrees,
+    mm,
 };
+
+/// An input as a text that somebody typed
+fn typed(name: &str, text: &str) -> Input {
+    Input::new(name, InputValue::Text(text.into()))
+}
 
 fn block(x: f64) -> Solid {
     Solid::block(mm(x), mm(20.0), mm(10.0), Point3::ORIGIN).unwrap()
@@ -109,9 +115,9 @@ fn different() -> Vec<Design> {
     vec![
         plain(),
         plain().with_name("shelf").unwrap(),
-        plain().with_inputs(vec![("wide".into(), "30mm".into())]),
-        plain().with_inputs(vec![("wide".into(), "31mm".into())]),
-        plain().with_inputs(vec![("wide3".into(), "0mm".into())]),
+        plain().with_inputs(vec![typed("wide", "30mm")]),
+        plain().with_inputs(vec![typed("wide", "31mm")]),
+        plain().with_inputs(vec![typed("wide3", "0mm")]),
         with_base(Part::new("base", &block(30.000_001)).unwrap()),
         with_base(Part::new("foot", &block(30.0)).unwrap()),
         bodies(["one", "two"]),
@@ -270,9 +276,30 @@ fn the_digest_of_a_design_stays_the_same_in_later_versions() {
     ];
     let design = Design::new(&Printer::unmeasured(), vec![bar, foot], fits, rules).unwrap();
     let design = design.with_name("shelf").unwrap();
-    let design = design.with_inputs(vec![("wide".into(), "160mm".into())]);
+    let design = design.with_inputs(vec![typed("wide", "160mm")]);
     assert_eq!(
         design.digest().to_string(),
         "edee0368c04161ec3443b6941937f0dfb3fb4d74ef2eb822c47d656df13a9c70"
     );
+}
+
+#[test]
+fn an_input_of_any_kind_has_the_digest_of_its_text() {
+    let digest = |input: Input| with_base(base()).with_inputs(vec![input]).digest();
+    let scan = |held: &[u8]| InputValue::File(InputFile::new("scan.stl", held));
+    let hash = "scan.stl sha256:911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2";
+    for (value, text) in [
+        (InputValue::Quantity(mm(80.0).into()), "80mm"),
+        (InputValue::Quantity(degrees(12.5).into()), "12.5deg"),
+        (InputValue::Count(12), "12"),
+        (InputValue::Switch(true), "true"),
+        (InputValue::Choice("loose".into()), "loose"),
+        (scan(b"a\nb\n"), hash),
+    ] {
+        let own = Input::new("one", value);
+        assert_eq!(digest(own.clone()), digest(typed("one", text)), "{text}");
+        assert_eq!(digest(own.clone().as_default()), digest(own));
+    }
+    let other = Input::new("one", scan(b"a\nc\n"));
+    assert_ne!(digest(other), digest(typed("one", hash)));
 }

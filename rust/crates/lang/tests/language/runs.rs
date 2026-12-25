@@ -1,6 +1,6 @@
 //! What values come to
 
-use bloodcad::Printer;
+use bloodcad::{Input, InputFile, InputValue, Printer, mm};
 use bloodcad_lang::source::Source;
 use bloodcad_lang::{Job, Limits, run};
 
@@ -731,6 +731,88 @@ let _bad = dbg([first(0mm), second(0mm)])";
     let values = values_of(lines);
     assert_eq!(values[0], "[5mm, 7mm]");
     assert_eq!(values[1].matches("Err(").count(), 2, "{}", values[1]);
+}
+
+#[test]
+fn a_design_knows_its_inputs_with_their_units_and_files() {
+    let text = "//! An example
+
+/// Wide
+input width: Length = 60mm in 20mm..=250mm
+/// How many
+input holes: Int = 4 in 1..=9
+/// Whether
+input lid: Bool = true
+/// Name on the part
+input label: Text = \"tag\" in 1..=10
+/// How two parts meet
+input fit: Fit = .Sliding
+/// A list
+input list: File = \"list.txt\"
+
+fn build() -> Result<Design> {
+    let _ = holes
+    let _ = lid
+    let _ = label
+    let _ = fit
+    let _ = list
+    design(parts: [part(\"block\", box(width, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))?)?])
+}
+";
+    let source = Source::new("example.bcad", text);
+    let made = |sizes: &[(&str, &str)]| {
+        let sizes: Vec<_> = sizes.iter().map(|&(a, b)| (a.into(), b.into())).collect();
+        let outcome = run(&Job {
+            source: &source,
+            sizes: &sizes,
+            printer: Printer::unmeasured(),
+            limits: Limits::default(),
+            read: &|_| Ok(b"a\nb\n".to_vec()),
+        });
+        let problems: Vec<String> = errors(&outcome).iter().map(|e| e.render(&source)).collect();
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+        let design = outcome.design.expect("the model is right");
+        let told = |own: &Input| {
+            (
+                own.name().to_string(),
+                own.value().clone(),
+                own.is_default(),
+            )
+        };
+        design.inputs().iter().map(told).collect::<Vec<_>>()
+    };
+    let wide = |x: f64| InputValue::Quantity(mm(x).into());
+    let own =
+        |name: &str, value: InputValue, is_default: bool| (name.to_string(), value, is_default);
+    let file = |path: &str| InputValue::File(InputFile::new(path, b"a\nb\n"));
+    let usual = [
+        own("width", wide(60.0), true),
+        own("holes", InputValue::Count(4), true),
+        own("lid", InputValue::Switch(true), true),
+        own("label", InputValue::Text("tag".into()), true),
+        own("fit", InputValue::Choice("Sliding".into()), true),
+        own("list", file("list.txt"), true),
+    ];
+    assert_eq!(made(&[]), usual);
+    // the usual value in another unit is still the usual one
+    assert_eq!(made(&[("width", "6cm")]), usual);
+    let chosen = made(&[
+        ("width", "8cm"),
+        ("holes", "5"),
+        ("lid", "no"),
+        ("label", "box"),
+        ("fit", "Loose"),
+        ("list", "own.txt"),
+    ]);
+    let wanted = [
+        own("width", wide(80.0), false),
+        own("holes", InputValue::Count(5), false),
+        own("lid", InputValue::Switch(false), false),
+        own("label", InputValue::Text("box".into()), false),
+        own("fit", InputValue::Choice("Loose".into()), false),
+        own("list", file("own.txt"), false),
+    ];
+    assert_eq!(chosen, wanted);
 }
 
 #[test]

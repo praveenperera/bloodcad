@@ -177,7 +177,7 @@ impl Verified {
         files.push(order.file()?);
         // it lists all others, so it comes last. Pictures follow it, since one that is not written
         // would make it wrong
-        files.push(report::file(self.design(), report, &project, &files)?);
+        files.push(report::file(self, report, &project, &files)?);
         Ok(files)
     }
 
