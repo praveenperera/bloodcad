@@ -136,12 +136,5 @@ pierces the walls of `skins all` at 0.05 to 0.25 of their size: 9 refused, whose
 - Triangles that nobody recorded a surface for, as in a file, are refused with `Unrecorded`. Blood finds their surfaces first. That is
   `shapes*`, which is not ported yet
 
-### Tests of Blood that wait
-
-- A texture on a loft with shaped ends, which waits for `loft_shaped`
-- A rod that follows a wire on a face, which waits for `sweep`
-
 The pipes of `stress textures free-pipe` are a tube around a bend by a formula, as sweeps of free surfaces are not here yet. Both engines get the
 same ones for the comparison.
-
-One test of inlays uses another shape than in Blood, as smooth lofts of profiles are not here yet: the free handle has 40 flat bands instead of 8 smooth ones.

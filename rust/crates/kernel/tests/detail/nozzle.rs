@@ -169,10 +169,11 @@ fn a_grip_loses_the_tips_that_a_round_line_cannot_fill() {
 fn a_grip_whose_flanks_lean_too_much_does_not_hold() {
     let part = upright(18.0, 30.0);
     let on = standing(&part, v3(0.0, -18.0, 15.0));
-    let diagonal = |length, high| GripOptions {
+    let diagonal = |length, end| GripOptions {
         pattern: GripPattern::Diagonal(30.0),
         depth: 1.0,
-        high,
+        low: end,
+        high: end,
         ..GripOptions::new(length)
     };
     // the grooves lean by 30 degrees and rise over 1 mm at the ends, and both add up

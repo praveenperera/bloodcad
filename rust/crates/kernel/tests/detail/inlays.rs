@@ -2,9 +2,10 @@ use std::f64::consts::PI;
 
 use bloodcad_kernel::trig::{hypot, sin_cos_degrees};
 use bloodcad_kernel::{
-    BoxPosition, CornerJoin, Direction, Drawing, Inlay, InlayLip, Loop, MOST_STRETCH, Meeting,
-    Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section, ShapeErrorKind, Solid,
-    Tolerance, V3, block, closest_on_triangle, cylinder, extrude, loft, v2, v3,
+    BoxPosition, CornerJoin, Direction, Drawing, Inlay, InlayLip, LoftCourse, LoftOptions, Loop,
+    MOST_STRETCH, Meeting, Plane, PlaneName, Profile, RectanglePosition, RoundOptions, Section,
+    ShapeErrorKind, Solid, Tolerance, V3, block, closest_on_triangle, cylinder, extrude,
+    loft_shaped, v2, v3,
 };
 
 use super::made::{assert_sound, bar, disk, standing, upright};
@@ -199,15 +200,19 @@ fn a_small_rounding_beside_an_inlay_does_not_get_in_its_way() {
 
 /// A handle with elliptic cuts that is thicker in the middle
 fn handle() -> Solid {
-    let cuts: Vec<Section> = (0..=40)
+    let cuts: Vec<Section> = (0..=8)
         .map(|i| {
-            let z = 2.0 * f64::from(i);
+            let z = 10.0 * f64::from(i);
             let slim = (z - 40.0) * (z - 40.0) / 500.0;
             let outline = Loop::ellipse(17.0 - slim, 13.0 - slim).unwrap();
             Section::at_height(Profile::new(outline).unwrap(), z)
         })
         .collect();
-    loft(&cuts, PLAIN).unwrap()
+    let smooth = LoftOptions {
+        course: LoftCourse::SMOOTH,
+        ..LoftOptions::default()
+    };
+    loft_shaped(&cuts, &smooth).unwrap()
 }
 
 #[test]
