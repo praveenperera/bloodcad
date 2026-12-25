@@ -1,11 +1,12 @@
 import Proofs.Facets
 
 /-!
-Which balls one look at two parts finds, as `corner_spots` in `crates/check/src/overlap.rs` and `Moved::bites` in
-`crates/check/src/facts/meet.rs` try them
+Which balls one look at two parts finds, as `crates/check/src/shared.rs` and `Moved::bites` in `crates/check/src/facts/meet.rs`
+try them
 
-A look tries places along each line in which two faces cross, and below faces. All of this is about exact numbers and about a shared body
-without dents. `third_face_hides` shows that this is not enough: a look can miss a ball of any size
+A look tries stops along each line in which two faces cross, spots below faces, and searches from shared places with `widest_near`.
+All of this is about exact numbers and about a shared body without dents. `third_face_hides` shows that stops along crossing lines
+alone are not enough: a third face can hide every stop from a ball of any size
 -/
 
 namespace Proofs.Look

@@ -233,16 +233,16 @@ theorem free_with_unseen {A B : V3 Rat → Prop} {one two : Shift} {before after
   have := between_looks first second way not_one not_two
   rwa [show (1/180 + (4/225) / 4 : Rat) = 1/100 by decide +kernel] at this
 
-/-- With `STRIDE = 4/225` mm, a smallest gap is kept to within `STRIDE / 2 = 2/225 < 0.01` mm -/
+/-- With `STRIDE = 4/225` mm, a smallest gap is kept to within `STRIDE / 2 = 2/225` mm (less than `0.01` mm) -/
 theorem gap_with_stride {A B : V3 Rat → Prop} {one two : Shift} {before after gap : Rat}
     (first : ∀ p, Near (one.go p) p before) (second : ∀ p, Near (two.go p) p after) (way : before + after ≤ 4/225)
     (keeps_one : ∀ a b, A a → B b → ¬ Near (one.go a) b gap) (keeps_two : ∀ a b, A a → B b → ¬ Near (two.go a) b gap) :
-    ∀ a b, A a → B b → ¬ Near a b (gap - 1/100) := by
-  intro a b ha hb h
-  exact gap_between_looks first second way keeps_one keeps_two a b ha hb (h.wide (by grind))
+    ∀ a b, A a → B b → ¬ Near a b (gap - 2/225) := by
+  have := gap_between_looks first second way keeps_one keeps_two
+  rwa [show (4/225 : Rat) / 2 = 2/225 by decide +kernel] at this
 
-/-- What is known about one look today is less than `free_if_all_is_seen` asks for: a ball of 0.01 mm may go unseen, and in the tests none that
-is wider by a third did. This is what follows from that: none of 0.0234 mm fits between two looks -/
+/-- Historical bound for the older `STRIDE = 0.02` mm when a look only guaranteed balls wider by a third (0.0134 mm):
+none of 0.0234 mm fit between two looks -/
 theorem free_as_measured {A B : V3 Rat → Prop} {one two : Shift} {before after : Rat}
     (first : ∀ p, Near (one.go p) p before) (second : ∀ p, Near (two.go p) p after) (way : before + after ≤ 2/100)
     (not_one : ∀ p, ¬ Fits (fun x => A (one.back x)) B p (67/10000)) (not_two : ∀ p, ¬ Fits (fun x => A (two.back x)) B p (67/10000)) :

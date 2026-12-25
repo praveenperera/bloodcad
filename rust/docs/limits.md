@@ -73,8 +73,9 @@ then stops the export.** For supports, write `supports: .Everywhere`.
 
 ## What the program cannot do
 
-- **Curves are flat pieces.** They stay within 0.01 mm of the true curve, or a little more on a ball or a ring, which curves both ways. So a
-  round part has slightly less volume than the formula says, and no setting makes the pieces finer
+- **Curves are flat pieces.** They stay within 0.01 mm of the true curve on a cylinder or a cone, up to 0.02 mm on a ball or a ring,
+  which curves both ways, and further off at rounded corners. So a round part has slightly less volume than the formula says, and no
+  setting makes the pieces finer
 - **Rounds need room.** `fillet` and `chamfer` refuse a size that does not fit. Choose all edges that meet at a corner in one step, since a
   second round across the first one is often refused
 - **`shell` refuses some shapes.** `any_shell` tries it too, and then builds the wall on a grid. Its `.way` says how far off that is

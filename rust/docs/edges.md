@@ -40,7 +40,7 @@ fn main() -> bloodcad::Result<()> {
 - A round is the surface that a ball leaves which rolls along both faces. An edge that goes on smoothly is one edge, so
   the rim of a hole or the outline of a rounded box needs one place only
 - The facets of a round are within 0.01 mm of that surface along a straight edge and within 0.02 mm along a curved one. At a corner of
-  a box they can be 0.03 mm off, and at the tip of a slim spike 0.2 mm
+  a box they can be 0.03 mm off, and at the tip of a slim spike more than 0.2 mm, with no fixed limit
 - Choose all edges that meet at a corner in one step. Then the ball rounds the corner too, or a smooth patch does where outward and inward
   edges meet. One after the other gives another corner, or none
 - `fillet_each` takes edges with radii of their own. Two of them that meet beside a sharp edge cross in a line. `fillet_varying` changes the

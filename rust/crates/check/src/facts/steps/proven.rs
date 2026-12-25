@@ -436,7 +436,6 @@ fn a_gem_that_is_deep_in_a_plate_is_no_touch() {
 /// and `Look.lean`
 #[test]
 fn a_look_finds_every_ball_of_bite_without_dents() {
-    use crate::shared::ON;
     assert_eq!(PROMISED, 0.02);
     assert!((UNSEEN - 0.01 / 0.9).abs() < 1e-15, "UNSEEN {UNSEEN}");
     assert!(
@@ -468,11 +467,18 @@ fn a_look_finds_every_ball_of_bite_without_dents() {
         let found = look(&solid(&b), &solid(&a), raised);
         assert!(
             matches!(found, Meeting::Overlap(_)),
-            "{a:?} {b:?} up {up}: {found:?}"
+            "dentless pair with bite ball missed: {a:?} {b:?} up {up}: {found:?}"
         );
         seen += 1;
     }
-    // 2. `Tree::leaving` satisfies `way_out` / `exit_exists` on dentless bodies
+}
+
+/// Ties `Tree::leaving` and `Triangle::nearest` separating planes to `Look.lean`
+#[test]
+fn tree_leaving_and_nearest_separate_as_in_the_proofs() {
+    use crate::shared::ON;
+    let mut r = Dice(43);
+    // `Tree::leaving` satisfies `way_out` / `exit_exists` on dentless bodies
     let mut exits = 0;
     while exits < 1_000 {
         let body = wedge(std::array::from_fn(|_| point(&mut r, 10.0)));
@@ -491,14 +497,17 @@ fn a_look_finds_every_ball_of_bite_without_dents() {
         let face = s
             .tree
             .leaving(p, q, ON)
-            .expect("leaving finds a face from inside to outside");
+            .expect("leaving: no face found from inside to outside");
         let n = face.unit_normal().expect("face has area");
         let level = n.dot(face.at[0] - p);
         let steep = n.dot(q - p);
-        assert!(level >= -ON && steep > level + ON, "{level} {steep}");
+        assert!(
+            level >= -ON && steep > level + ON,
+            "leaving: face did not separate inside from outside: {level} {steep}"
+        );
         exits += 1;
     }
-    // 3. `nearest_separates`: the plane through `t.nearest(p)` keeps all of `t` on its far side
+    // `nearest_separates`: the plane through `t.nearest(p)` keeps all of `t` on its far side
     for _ in 0..2_000 {
         let t = Triangle::new(
             [

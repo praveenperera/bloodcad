@@ -34,11 +34,19 @@ fn double_sums_agree_bit_for_bit_with_the_proofs() {
     for (g, wish) in examples("fast ", 200) {
         let (a, b) = (f64::from_bits(g[0]), f64::from_bits(g[1]));
         let got = Double::of(a, b);
-        assert_eq!([canon(got.0), canon(got.1)], [wish[0], wish[1]], "{a} {b}");
+        assert_eq!(
+            [canon(got.0), canon(got.1)],
+            [wish[0], wish[1]],
+            "Double::of mismatch: {a} {b}"
+        );
     }
     for (g, wish) in examples("sum ", 200) {
         let (a, b) = (f64::from_bits(g[0]), f64::from_bits(g[1]));
         let got = Double::sum(a, b);
-        assert_eq!([canon(got.0), canon(got.1)], [wish[0], wish[1]], "{a} {b}");
+        assert_eq!(
+            [canon(got.0), canon(got.1)],
+            [wish[0], wish[1]],
+            "Double::sum mismatch: {a} {b}"
+        );
     }
 }

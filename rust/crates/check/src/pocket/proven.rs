@@ -211,4 +211,27 @@ fn ends_most_behind_and_pivots_hold_as_in_the_proofs() {
         residual_cases > 100,
         "too few residual cases: {residual_cases}"
     );
+    // Near a corner of `ends(far)` (distance ~ 3 * far), the factor of 3 in `most_behind` is needed
+    let far = 10.0;
+    let n = Point::new(1.0, 1.0, 1.0).unit();
+    let middle = n * (-3.0 * far + 1.5);
+    let radius = 0.5;
+    for (e, level) in ends(far) {
+        assert!(
+            e.dot(middle) + radius <= level + 1e-12,
+            "corner test ball escaped ends(far)"
+        );
+    }
+    let corner_normals = [
+        (n + Point::new(0.1, 0.0, 0.0)).unit(),
+        (n + Point::new(0.0, 0.1, 0.0)).unit(),
+        (n + Point::new(0.0, 0.0, 0.1)).unit(),
+        n,
+    ];
+    let corner_planes = corner_normals.map(|way| Plane::<f64>::of((way, way.dot(middle) + radius)));
+    let most = most_behind(corner_planes, far);
+    assert!(
+        radius <= most + 1e-9,
+        "most_behind {most} fell below feasible radius {radius}"
+    );
 }

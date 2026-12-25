@@ -180,8 +180,9 @@ theorem taken_zero {a b c d : V3 Rat} (nz : span a b c d ≠ 0) :
   ⟨taken_sum a b c d ⟨0, 0, 0⟩, taken_makes nz⟩
 
 /-- The four corners of the tetrahedron `ends(far)` lie three times as far out as its faces do.
-`part` stands for `1 / √3`, with `3 * part * part = 1` -/
-theorem ends_bound {part far : Rat} {p : V3 Rat} (h3 : 3 * part * part = 1)
+`part` stands for `1 / √3`, bracketed from above by `1 ≤ 3 * part * part` (since `1 / √3` is irrational, no single rational
+satisfies both sides at once; `ends_bound` and `most_behind_bounds` need the upper bracket, `box_in_ends` needs the lower) -/
+theorem ends_bound {part far : Rat} {p : V3 Rat} (h3 : 1 ≤ 3 * part * part)
     (e1 : (⟨part, part, part⟩ : V3 Rat).dot p ≤ far)
     (e2 : (⟨part, -part, -part⟩ : V3 Rat).dot p ≤ far)
     (e3 : (⟨-part, part, -part⟩ : V3 Rat).dot p ≤ far)
@@ -202,11 +203,15 @@ theorem ends_bound {part far : Rat} {p : V3 Rat} (h3 : 3 * part * part = 1)
   have sz := sq hz1 hz2
   have sum_sq : part * part * (p.x * p.x + p.y * p.y + p.z * p.z) ≤ 3 * (far * far) := by grind
   have mul3 := Rat.mul_le_mul_of_nonneg_left sum_sq (by decide : (0 : Rat) ≤ 3)
+  have p2 : 0 ≤ p.x * p.x + p.y * p.y + p.z * p.z := by
+    have := Proofs.Gap.square p.x; have := Proofs.Gap.square p.y; have := Proofs.Gap.square p.z; grind
+  have lo := Rat.mul_le_mul_of_nonneg_right h3 p2
   grind
 
 /-- **The four planes of `ends(far)` never cut off a ball inside the box around both solids.**
-`p` is any place in `[low, high]`, and `(q, r)` is any ball of radius `r ≥ 0` inside `[low, high]` -/
-theorem box_in_ends {low high p q : V3 Rat} {r far part : Rat} (hp : 0 < part) (h3 : 3 * part * part = 1)
+`p` is any place in `[low, high]`, and `(q, r)` is any ball of radius `r ≥ 0` inside `[low, high]`.
+`part` brackets `1 / √3` from below with `3 * part * part ≤ 1` and `1 ≤ 3 * part` -/
+theorem box_in_ends {low high p q : V3 Rat} {r far part : Rat} (h3 : 3 * part * part ≤ 1) (hp3 : 1 ≤ 3 * part)
     (hr : 0 ≤ r) (hf : 0 ≤ far) (hfar : (high.minus low).dot (high.minus low) ≤ far * far)
     (pl : low.x ≤ p.x ∧ low.y ≤ p.y ∧ low.z ≤ p.z) (ph : p.x ≤ high.x ∧ p.y ≤ high.y ∧ p.z ≤ high.z)
     (ql : low.x + r ≤ q.x ∧ low.y + r ≤ q.y ∧ low.z + r ≤ q.z)
@@ -216,23 +221,18 @@ theorem box_in_ends {low high p q : V3 Rat} {r far part : Rat} (hp : 0 < part) (
   let Lx := high.x - low.x
   let Ly := high.y - low.y
   let Lz := high.z - low.z
+  have hp : 0 ≤ part := by grind
   have bx : sx * (q.x - p.x) ≤ Lx - r := by rcases hsx with rfl | rfl <;> grind
   have by_ : sy * (q.y - p.y) ≤ Ly - r := by rcases hsy with rfl | rfl <;> grind
   have bz : sz * (q.z - p.z) ≤ Lz - r := by rcases hsz with rfl | rfl <;> grind
   have d_le : (⟨sx * part, sy * part, sz * part⟩ : V3 Rat).dot (q.minus p)
       ≤ part * (Lx + Ly + Lz) - 3 * part * r := by
-    have a := Rat.mul_le_mul_of_nonneg_left bx (Rat.le_of_lt hp)
-    have b := Rat.mul_le_mul_of_nonneg_left by_ (Rat.le_of_lt hp)
-    have c := Rat.mul_le_mul_of_nonneg_left bz (Rat.le_of_lt hp)
+    have a := Rat.mul_le_mul_of_nonneg_left bx hp
+    have b := Rat.mul_le_mul_of_nonneg_left by_ hp
+    have c := Rat.mul_le_mul_of_nonneg_left bz hp
     simp only [V3.dot, V3.minus]; grind
-  -- `1 ≤ 3 * part` since `3 * part * part = 1` and `part > 0`
-  have p_ge : 1 ≤ 3 * part := by
-    refine Rat.not_lt.mp fun lt => ?_
-    have a := Rat.mul_lt_mul_of_pos_left lt (show (0 : Rat) < 3 * part by grind)
-    have b : 3 * part * (3 * part) = 3 := by grind
-    grind
   have r_term : r ≤ 3 * part * r := by
-    have := Rat.mul_le_mul_of_nonneg_right p_ge hr; grind
+    have := Rat.mul_le_mul_of_nonneg_right hp3 hr; grind
   -- `part * (Lx + Ly + Lz) ≤ far` by Cauchy-Schwarz
   have cs : part * (Lx + Ly + Lz) ≤ far := by
     have u : (⟨part, part, part⟩ : V3 Rat).dot ⟨part, part, part⟩ ≤ 1 * 1 := by
@@ -245,9 +245,11 @@ theorem box_in_ends {low high p q : V3 Rat} {r far part : Rat} (hp : 0 < part) (
   grind
 
 /-- **`most_behind` is an upper bound on the radius of every ball behind the four planes and `ends(far)`.**
-`rest` is the residual weighted normal `∑ (w_k / all) * s_k.way`, with length at most `restLen` -/
+`w0, w1, w2, w3` are any nonnegative weights with positive sum (as produced by clamping negative weights to zero), and
+`rest` is the residual weighted normal `∑ (w_k / all) * s_k.way`, with length at most `restLen`.
+`part` brackets `1 / √3` from above with `1 ≤ 3 * part * part` -/
 theorem most_behind_bounds {s0 s1 s2 s3 : Plane} {w0 w1 w2 w3 far restLen part : Rat} {p : V3 Rat} {r : Rat}
-    (h3 : 3 * part * part = 1) (hf : 0 ≤ far) (hr : 0 ≤ r)
+    (h3 : 1 ≤ 3 * part * part) (hf : 0 ≤ far) (hr : 0 ≤ r)
     (hw0 : 0 ≤ w0) (hw1 : 0 ≤ w1) (hw2 : 0 ≤ w2) (hw3 : 0 ≤ w3)
     (hall : 0 < w0 + w1 + w2 + w3)
     (hlen0 : 0 ≤ restLen)
@@ -412,7 +414,8 @@ theorem pivot_nonsingular {a b c d next : V3 Rat} {t0 t1 t2 t3 : Rat}
   simp only [span, V3.dot, V3.cross, V3.minus, V3.plus, V3.times]
   grind
 
-/-- The conditions can be met: four planes of a regular tetrahedron around the origin, and one pivot that cuts its radius from 3 to 2 -/
+/-- The conditions can be met: four planes of a regular tetrahedron around the origin, one pivot that cuts its radius from 3 to 2,
+and concrete rational brackets for `ends_bound` / `most_behind_bounds` (`part = 3/5`) and `box_in_ends` (`part = 1/2`) -/
 example :
     let s0 : Plane := ⟨⟨1, 1, 1⟩, 3⟩
     let s1 : Plane := ⟨⟨1, -1, -1⟩, 3⟩
@@ -421,8 +424,10 @@ example :
     let next : Plane := ⟨⟨1, 0, 0⟩, 1⟩
     touching s0 s1 s2 s3 = some (⟨0, 0, 0⟩, 3)
       ∧ taken s0.way s1.way s2.way s3.way ⟨0, 0, 0⟩ = (1/4, 1/4, 1/4, 1/4)
-      ∧ touching next s1 s2 s3 = some (⟨-1, -1, -1⟩, 2) := by
-  refine ⟨?_, ?_, ?_⟩
+      ∧ touching next s1 s2 s3 = some (⟨-1, -1, -1⟩, 2)
+      ∧ (1 : Rat) ≤ 3 * (3/5) * (3/5)
+      ∧ (3 : Rat) * (1/2) * (1/2) ≤ 1 ∧ (1 : Rat) ≤ 3 * (1/2) := by
+  refine ⟨?_, ?_, ?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
   · unfold touching; dsimp only
     rw [ite_eq_right (by decide +kernel)]
     congr 1; ext <;> decide +kernel

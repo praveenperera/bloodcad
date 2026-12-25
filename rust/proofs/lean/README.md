@@ -28,7 +28,7 @@ cargo run -- faults [WORD]  # puts mistakes into a copy, one after the other. A 
 much longer, so `WORD` picks those with it in their name or file. The two proofs of Kani run with
 `cargo kani -p bloodcad-kernel -Z stubbing --harness exact::proofs::settled` in `rust/`, and with all others of [their tool](../code/README.md).
 
-There are 399 written theorems. Lean makes more of its own for each formula, such as one for every case of it. With those it counts 2,826.
+There are 399 written theorems. Lean makes more of its own for each formula, such as one for every case of it. With those it counts 2,825.
 `lean` tells both numbers and looks at all of them.
 
 The proofs contain no `sorry` and no `native_decide`. They rest on `propext`, `Classical.choice` and `Quot.sound`, which belong to Lean, and
@@ -113,16 +113,16 @@ seven spots below faces, and searches from shared places for the largest ball be
 
 | Claim | Function | Tie |
 | --- | --- | --- |
-| Every adjacent pair of the eleven stops is at most `APART` (0.1) of the line apart, so at one stop beside a ball touching both faces there is room for nine tenths of it (`UNSEEN` gives `BITE`) | `STOPS`, `APART`, `Line::of`, `Line::stops` | 2,000 random pairs of triangles |
+| Every adjacent pair of the eleven stops is at most `APART` (0.1) of the line apart, so at one stop beside a ball touching both faces across from the line between its ends (`0 ≤ share ≤ 1`), there is room for nine tenths of it (`UNSEEN` gives `BITE`) | `STOPS`, `APART`, `Line::of`, `Line::stops` | 2,000 random pairs of triangles |
 | Below a face that both parts have, one of the seven spots has room for 0.35 of the ball | `SPOTS` | All places of a grid on the face |
 | **No size of a ball is enough for stops alone when a third face comes in.** One right beside the line hides every stop, however deep the parts are in each other | `Line::stops` | Replayed and repaired via `Search::widest_near` |
 | Two dentless bodies sharing an interior place either have one inside the other, or share a place on two non-parallel faces (`Start.lean`) | `Search::beside` | 600 random dentless pairs at `BITE` |
-| Shifting planes to local coordinates around `p` preserves every half-space; a face leaving a dentless body lies behind `p` and cuts off `middle`; a face reaching into a ball cuts it off; the plane through the nearest point of a triangle separates `p` from the whole triangle | `Search::widest_near`, `Search::is_closed`, `Tree::leaving` | 1,000 random exits through `Tree::leaving`, 2,000 random triangles for `nearest` |
+| Shifting planes to local coordinates around `p` preserves every half-space; for a face a ray leaves a dentless body through, `p` lies behind its plane and `middle` lies beyond it; a face reaching into a ball cuts it off; the plane through the nearest point of a triangle separates `p` from the whole triangle | `Search::widest_near`, `Search::is_closed`, `Tree::leaving` | 1,000 random exits through `Tree::leaving`, 2,000 random triangles for `nearest` |
 | When no ball of radius `r` fits behind planes that enclose the shared body, none fits in the body | `largest_ball`, `Search::widest_near` | The same |
 | `touching` computes the unique ball touching four non-coplanar planes, and `Shares::taken` decomposes any vector (and zero) into four weights summing to one | `touching`, `Shares::of`, `Shares::taken` | 250 `touching` and 500 `taken` exact examples in Lean, compared against both `f64` and `Double` |
-| The four planes of `ends(far)` enclose every ball inside the shared bounding box, and their corners lie `3 * far` from the origin | `ends`, `Search::widest_near` | 2,000 random boxes and balls |
-| `most_behind` bounds the radius of every nonnegative ball behind the four planes and `ends(far)`, and equals the exact radius when all four dual weights are nonnegative | `most_behind`, `Ball::is_sure` | 2,000 random 4-plane sets (both tight dual-feasible and residual cases) |
-| One dual pivot (`leaving`) always has a candidate, preserves nonnegative dual weights summing to one with zero normal sum, keeps the four normals non-coplanar, and reduces the radius by `step * by` | `leaving`, `held` | 2,000 random dual-feasible pivots |
+| The four planes of `ends(far)` enclose every ball inside the shared bounding box (proved for rationals bracketing `1/√3` from below: `3 * part² ≤ 1`, `1 ≤ 3 * part`), and their corners lie at most `3 * far` from the origin (proved for rationals bracketing `1/√3` from above: `1 ≤ 3 * part²`; no single rational satisfies both sides at once) | `ends`, `Search::widest_near` | 2,000 random boxes and balls |
+| For any nonnegative weights with positive sum (as after clamping negative weights to zero), the weighted sum plus `restLen * 3 * far` bounds the radius of every nonnegative ball behind the four planes and `ends(far)` (for `1 ≤ 3 * part²`); the unclamped weighted sum equals `r` when all four dual weights are nonnegative (so clamping changes nothing and the residual is zero) | `most_behind`, `Ball::is_sure` | 2,000 random 4-plane sets plus a corner-of-`ends` residual test |
+| For the first plane leaving (the other three are symmetric by reordering), one exact dual pivot always has a positive-share candidate (`pivot_exists`, ignoring the code's `taken[k] > little` cutoff which can return `None`), preserves nonnegative dual weights summing to one with zero normal sum, keeps the four normals non-coplanar, and reduces the radius by `step * by` | `leaving`, `held` | 2,000 random dual-feasible pivots |
 | Over the IEEE-754 rounding model: `Double::of` (when `|low| ≤ |high|`) and `Double::sum` lose nothing for floats up to 2¹⁰⁰⁰ | `Double::of`, `Double::sum` | 200 examples each, agreeing **bit for bit** with Lean |
 
 **Not proven**: rounding of `f64` and `Double` multiplication, division, and linear algebra inside `pocket.rs` and `shared.rs`; termination of

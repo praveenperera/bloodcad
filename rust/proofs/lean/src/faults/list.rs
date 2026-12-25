@@ -390,17 +390,17 @@ pub(super) const GROUPS: &[Group] = &[
             name: "widest_near gives up when the room is half wider than asked",
             right: "if room < SNUG * self.radius {",
             wrong: "if room < 1.5 * self.radius {",
-            says: "facts/steps/proven.rs",
+            says: "dentless pair with bite ball missed",
         }],
     },
     Group {
         file: "crates/check/src/tree.rs",
-        finder: Finder::Check("a_look_finds_every_ball_of_bite_without_dents"),
+        finder: Finder::Check("tree_leaving_and_nearest_separate_as_in_the_proofs"),
         faults: &[Fault {
             name: "leaving accepts a way that enters instead of leaving",
             right: "let is_through = level >= -on && steep > level + on;",
             wrong: "let is_through = level >= -on && steep < level + on;",
-            says: "facts/steps/proven.rs",
+            says: "leaving: no face found from inside to outside",
         }],
     },
     Group {
@@ -434,8 +434,8 @@ pub(super) const GROUPS: &[Group] = &[
             Fault {
                 name: "most_behind drops the residual corner factor of three",
                 right: "let rest = (dot(rest, rest).near().sqrt() / all.near()) * 3.0 * far;",
-                wrong: "let rest = (dot(rest, rest).near().sqrt() / all.near()) * 0.1 * far;",
-                says: "most_behind",
+                wrong: "let rest = (dot(rest, rest).near().sqrt() / all.near()) * 1.0 * far;",
+                says: "fell below feasible radius",
             },
             Fault {
                 name: "leaving picks the largest ratio instead of the smallest",
@@ -453,13 +453,13 @@ pub(super) const GROUPS: &[Group] = &[
                 name: "Double::of drops the rounding error",
                 right: "Self(sum, low - (sum - high))",
                 wrong: "Self(sum, 0.0)",
-                says: "double/proven.rs",
+                says: "Double::of mismatch",
             },
             Fault {
                 name: "Double::sum drops the first term error",
                 right: "Self(sum, (a - (sum - other)) + (b - other))",
                 wrong: "Self(sum, b - other)",
-                says: "double/proven.rs",
+                says: "Double::sum mismatch",
             },
         ],
     },
