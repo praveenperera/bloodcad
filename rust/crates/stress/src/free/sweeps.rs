@@ -271,6 +271,17 @@ impl SweepPlan {
         }
     }
 
+    /// Whether the path winds through many turns, where holding 0.002 mm can exceed the spot limit
+    fn winds_far(&self) -> bool {
+        let samples = 400u32;
+        let tangents: Vec<_> = (0..=samples)
+            .filter_map(|i| self.path.tangent(f64::from(i) / f64::from(samples)).ok())
+            .map(|t| t.vector())
+            .collect();
+        let turn: f64 = tangents.windows(2).map(|w| (w[1] - w[0]).len()).sum();
+        turn > 6.0 * std::f64::consts::TAU
+    }
+
     /// Whether a refusal is one that this path or this frame explains
     pub(super) fn explains(&self, e: SurfaceSweepError) -> bool {
         match e {
@@ -280,7 +291,7 @@ impl SweepPlan {
             }
             SurfaceSweepError::Sweep(SweepError::TurnsBack { .. }) => self.path.has_corners(),
             SurfaceSweepError::Surface(e) if e.kind == FreeformErrorKind::TooFine => {
-                self.path.length() > LONG || self.can_spin()
+                self.path.length() > LONG || self.winds_far() || self.can_spin()
             }
             _ => false,
         }
