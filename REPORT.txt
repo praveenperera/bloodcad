@@ -1,0 +1,92 @@
+PLAY AND DISPLACEMENT, FIXES AFTER REVIEW
+
+Branch    cloud/play-displacement-r2
+Code      f780a52f06b40514d347abfbf1b8765852228d23
+Reviewed  9eb285180a2032d6096b8e6d84cf32949e342fd4 (cloud/play-displacement)
+
+The review had no High, four Medium and four Low findings. All eight are fixed.
+
+
+FINDINGS
+
+M1  An unknown gap was told as the gap that was asked for
+    PlayEvidence::Sampled::nominal_min_gap is an Option<Length>. It is None where the gap as modeled is only
+    known to be enough. The text and both JSON outputs leave it out then.
+    Test: displacement::tests::a_gap_that_nobody_could_tell_is_never_taken_from_what_was_asked_for
+
+M2  check --json and report.json told evidence differently
+    Both have the same fields and values: shared_mm3 where parts overlap, drive as {value, unit} and left out
+    without one, turn_axis as three numbers. The unit comes from one place, the new Quantity::in_usual_unit.
+    Tests: show::tests::evidence_is_the_same_for_programs_here_and_in_a_report compares both outputs for
+    proven, sampled and colliding parts, still and moving, and
+    a_clearance_with_play_tells_a_program_what_it_rests_on runs the command
+
+M3  A press fit that the drive tears apart was NotClear
+    It is Fails, with the text that Motion::keeps_clear has for it. Such an answer has no evidence, as nothing
+    was looked at. What nobody can tell is still NotClear.
+    Test: a_press_fit_that_the_drive_tears_apart_fails_with_play_as_without
+
+M4  Pairs that may touch were told twice
+    One line tells how deep they may be, and that they are only compared where they are modeled.
+    Test: a_pair_that_may_touch_is_told_once
+
+L1  Gaps below zero, and a play of next to nothing
+    proven_min_gap is never below 0. The contact distance of 0.0001 mm only counts for parts that move against
+    each other. A play up to 1e-9 mm is like none, as poses that differ by that are one. If no pose differs
+    from the model, the reason says so.
+    Tests: what_is_left_of_a_gap_is_never_less_than_nothing, a_play_of_next_to_nothing_is_like_none
+
+L2  Half a turn was dropped from a pose
+    turn_of gives the axis and 180 degrees.
+    Tests: half_a_turn_has_an_axis_too, half_a_turn_of_several_loads_is_told_as_one
+
+L3  The sign of a zero changed digests
+    Loads and gaps have no zero below zero, and neither has the point that the axis of a play goes through.
+    Test: the_sign_of_a_zero_is_no_other_wish
+
+L4  A bound out of reach was a fault, and path error was told as facet error
+    A bound above 1 km counts as too wide, and the extreme poses are looked at. PlayEvidence::Proven has
+    path_error beside shape_error, path_error_mm in both JSON outputs, and the text names paths by themselves.
+    Tests: a_bound_that_is_out_of_reach_leaves_the_poses, a_flat_part_on_a_path_has_no_facets_to_count
+
+The tests for M3, M4, L1, L2, L3 and the bound of L4 ran on the reviewed code and failed there. Those for M1
+and M2 need the new types, so the old behavior was put back for one run, and they failed on it. The path test
+of L4 needs the new field and was only run on the fix.
+
+
+VERIFICATION, on the code commit above
+
+  1. cargo fmt --check                                               clean
+  2. cargo clippy --locked --workspace --all-targets -- -D warnings  clean
+  3. cargo test .. without stress, lang and cli                      3413 passed, 0 failed, 0 ignored
+  4. cargo test .. -p feruscad-cli                                    170 passed, 0 failed, 1 ignored
+  5. cargo test .. -p feruscad-lang                                   331 passed, 1 FAILED, 1 ignored
+  6. the failing test binary of 5 with --test-threads=2               310 passed, 0 failed, 1 ignored
+  7. proofs/language/reference, cargo test                             27 passed, 2 FAILED
+
+12 tests are new.
+
+The failures are not from this change:
+  - In 5 it is broken::every_text_gets_an_answer. It passes alone and in 6. On unmodified origin/master
+    (76c4bb30e) the full binary fails the same test in 2 of 2 runs. The likely cause is that its memory limit
+    counts the whole process, with the other tests beside it. The test was neither changed nor skipped
+  - In 7 they are a_design_judges_the_part_that_it_has and
+    expected_volume_dup_does_not_mask_later_unexpected_dup. Both fail on unmodified origin/master too. No call
+    of the language changed, so its lists are as they were
+
+One earlier run of 5, beside the tests of the command, also failed agreement::on_models_and_docs, as a shape
+ran out of its time on the busy machine. It passed in 5, 6 and by itself.
+
+3, 4 and 5 ran without the right of root to pass over file permissions, as some tests expect a refused write.
+The stress tests did not run.
+
+
+KNOWN LIMITS
+
+  - The test for M1 gives the search for poses a pair whose gap is unknown. A motion that gets there by itself
+    has to use up the whole effort of the kernel, which takes far too long for a test
+  - worst_sampled_gap is the smallest of the gaps that could be told. A pose whose gap is only known to be
+    enough counts in poses_checked and not there, and the documentation of the field says so
+  - A pose that takes a part itself out of reach of 1 km is still a fault
+  - The limits of the first report still hold: no motions in .fcad, pairs in `touching` compared as modeled,
+    and a bound that is wide for long parts with tilt
