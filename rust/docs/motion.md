@@ -49,15 +49,21 @@ fn build() -> Result<Design> {
 
 ## What a motion has to hold
 
+Three calls each give one requirement, which goes into the `requirements` of the design. One that gets lost on the way is an error:
+
 - `keeps_clear(gap)?` asks that all parts that move against each other keep this gap over the whole range. The answer says the smallest gap, or
   which parts meet and where the drive is then: `crank and post meet when the drive is at 25.718deg`
 - `stays_down(held: [base], ways: [way_up("standing", up: Z)], climb: 0.1mm)?` asks that every loose part lies on another one all the way, and
   climbs by no more than that. `ways` names each way up in which the object is used, and `held` the parts that something holds
 - `skips_rest("a reason")?` leaves that out, and puts the reason into the report as a warning. A motion with only `keeps_clear` says nothing
   about how parts rest
-- `with_touching(first, second, deep: 0.02mm)?` lets two parts touch that slide on each other, and `with_joined(first, second)?` has two that
-  something holds together. `first` and `second` are parts or names
-- Each of the three gives one requirement, which goes into the `requirements` of the design. One that gets lost on the way is an error
+
+Two more change the motion itself, before you ask it for any of these:
+
+- `with_touching(first, second, deep: 0.02mm)?` lets two parts touch that slide on each other
+- `with_joined(first, second)?` has two that something holds together
+
+`first` and `second` are parts or names.
 
 ## Whether one part is free
 
@@ -139,3 +145,4 @@ feruscad export box.fcad --viewer-only
 This checks the model as always, and writes only `viewer.html` and `report.json`. It leaves out what takes long: files for a slicer, STL files,
 pictures and the search for thin walls. It takes no part in the places of parts in `part-order.json`, so it is never refused with `order_changed`
 because a part is new or gone. Files of an earlier export stay, and `check` calls them stale until you export again. Do that before you print.
+Those that you changed by hand are `changed`, as no export replaces them.

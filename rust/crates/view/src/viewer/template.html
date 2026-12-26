@@ -762,6 +762,15 @@ __FCAD_STATE__
     return isFinite(lo0) ? [lo0, lo1, lo2, hi0, hi1, hi2] : DATA.assembledBounds;
   }
 
+  // The box that the camera looks at, with all places to which parts go
+  function framedBounds() {
+    return state.mode === "assembled" ? activeCutBounds() : activeBounds();
+  }
+
+  function radiusOf(b) {
+    return Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 || 10;
+  }
+
   // A build plate always lies under its parts
   function upAxis() {
     return state.mode === "plate" ? "z" : state.up;
@@ -799,14 +808,9 @@ __FCAD_STATE__
 
   // Brings all parts into view from where the camera is
   function fitCamera() {
-    var b = state.mode === "assembled" ? activeCutBounds() : activeBounds();
-    var cx = (b[0] + b[3]) * 0.5;
-    var cy = (b[1] + b[4]) * 0.5;
-    var cz = (b[2] + b[5]) * 0.5;
-    var sx = b[3] - b[0], sy = b[4] - b[1], sz = b[5] - b[2];
-    var r = Math.hypot(sx, sy, sz) * 0.5 || 10;
-    state.target = [cx, cy, cz];
-    state.dist = fitDistance(r);
+    var b = framedBounds();
+    state.target = [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
+    state.dist = fitDistance(radiusOf(b));
     state.moved = false;
     state.dirty = true;
   }
@@ -1065,14 +1069,18 @@ __FCAD_STATE__
     changed();
   });
 
+  // What has the focus takes the key first, such as a button. The page itself may have it, which is no element
+  function isIn(target, selector) {
+    return !!(target && target.closest && target.closest(selector));
+  }
+
   window.addEventListener("keydown", function (ev) {
-    if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "BUTTON")) return;
+    if (isIn(ev.target, "input, button, select")) return;
     if (ev.key === "r" || ev.key === "R") {
       resetCamera();
       changed();
     } else if (ev.key === " " && tracks.length > 0 && state.mode === "assembled") {
-      // what has the focus takes the key first, such as a button
-      if (ev.target.closest && ev.target.closest("button, select, .part-row")) return;
+      if (isIn(ev.target, ".part-row")) return;
       ev.preventDefault();
       togglePlay();
     }
@@ -1283,8 +1291,7 @@ __FCAD_STATE__
   }
 
   function clampZoom(dist) {
-    var b = state.mode === "assembled" ? activeCutBounds() : activeBounds();
-    var r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 || 10;
+    var r = radiusOf(framedBounds());
     var maxDist = Math.max(r * 14, fitDistance(r) * 4.5);
     return Math.max(r * 0.2, Math.min(maxDist, dist));
   }
@@ -1645,9 +1652,8 @@ __FCAD_STATE__
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    var b = activeBounds();
     var cutB = activeCutBounds();
-    var r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 0.5 || 10;
+    var r = radiusOf(framedBounds());
     var near = Math.max(state.dist * 0.004, r * 0.001);
     var far = Math.max(state.dist + r * 16, r * 28);
     var proj = mat4Perspective(FOV, w / h, near, far);
