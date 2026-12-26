@@ -217,13 +217,8 @@ fn rigid_groups(all: &mut Registry) {
          parts: List<Part>,
          groups: Option<List<RigidGroup>>,
          place: Option<Move>| {
-            let whole = RigidGroup::new(&name)?.with_parts(&parts.0)?;
-            let groups = groups.into_iter().flat_map(|groups| groups.0);
-            let whole = groups
-                .into_iter()
-                .try_fold(whole, |whole, group| whole.with_group(&group))?;
-            // one without a part is refused here, where it is made
-            whole.parts()?;
+            let groups = groups.map_or_else(Vec::new, |groups| groups.0);
+            let whole = RigidGroup::of(&name, &parts.0, &groups)?;
             match place {
                 Some(place) => whole.with_place(place),
                 None => Ok(whole),

@@ -9,13 +9,15 @@ use feruscad::{Budget, FaultCode, Point3, Solid, mm};
 use feruscad_lang::{calls, hint_of, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
-const NOT_REACHED: [&str; 6] = [
+const NOT_REACHED: [&str; 8] = [
     "solid()",
     "faces_colored",
     "new",
     "with_touching",
     "PartPlay::group_along",
+    "PartPlay::group_around",
     "with_group",
+    "without_group",
 ];
 
 fn sources(folder: &Path, found: &mut Vec<(String, String)>) {

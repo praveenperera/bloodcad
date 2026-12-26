@@ -180,4 +180,15 @@ dbg(all.mated(mates, held: [base])?)",
     assert!(text.contains("error[bad_count]"), "{text}");
     let text = refusal("dbg(rigid_group(\"more\", parts: [pin], groups: [carrier])?)");
     assert!(text.contains("error[name_taken]"), "{text}");
+    // a loose part and a plain assembly are no rigid groups, and the advice is in the words of a model
+    for of in ["base", "\"all\""] {
+        let text = refusal(&format!("dbg(all.rigid_group({of})?)"));
+        assert!(
+            text.contains("error[unknown_part]")
+                && text.contains("`rigid_group`")
+                && text.contains("`groups` of an `assembly`"),
+            "{text}"
+        );
+        assert!(!text.contains("with_rigid_group"), "{text}");
+    }
 }
