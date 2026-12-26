@@ -1,0 +1,95 @@
+RIGID ASSEMBLY GROUPS
+
+SHA to merge: 06c6df29e46827fa3aa6b53612d7a4820c508ca4 (branch cloud/rigid-groups, the commit below this one)
+Base: origin/master 76c4bb30, which was still the newest when this was written, so nothing had to be merged
+
+IN SHORT
+
+Parts that are bound together are a `RigidGroup`. Transforms, mates, motions, plays and clearance checks take it as one body, in Rust. Models
+have the same for transforms, mates, clearance and designs.
+Verification is NOT all green on the machine that ran it: 3 tests fail there. None of them comes from this work, see VERIFICATION
+
+
+ARCHITECTURE
+
+- The kernel marks a node of its `Assembly` tree as rigid (`with_rigid`). The mate solver moves the topmost rigid node above whatever a mate
+  names, with the geometry of the mate carried into its frame. The places of the parts in the group are never written, so nothing drifts
+- Mates that contradict the group fail as `MateFailure::Torn`, in the SDK and in models with the code `torn`. A mate between two parts of
+  one group is fine as long as it already holds. For a conflict the solver tries again with the group taken apart, and says `torn` if only
+  the group is in the way
+- A motion gives every part of a group the same moves and joins all pairs in it. Each part is still proven against everything else
+- A design has its groups in its digest only if it has any. All digests from before are the same
+
+
+API IN RUST
+
+RigidGroup        new, with_part, with_parts, with_group, with_place, moved, name, place, member_names, parts, place_of, to_assembly,
+                  check_clearance, play_along, play_around
+Assembly          with_rigid_group, rigid_group (the group where the mates have put it), check_inter_group_clearance
+Motion            with_group, with_fixed_group. with_assembly takes the rigid groups of an assembly along as a whole
+PartPlay          group_along, group_around, with_group, without_group
+GroupPlay         how far a group goes, and as GroupStop which part of it is stopped, by what and where
+Design            with_rigid_group, rigid_groups
+
+check_clearance lets two parts of one group touch and still refuses an overlap. check_inter_group_clearance does not look at such pairs at all,
+for a pin that is pressed in. Neither is weaker between two groups, or between a group and a loose part
+
+API IN MODELS
+
+rigid_group(name, parts, groups?, place?), move_group(group, by), parts(group), place_of(group, of), assembly(group),
+check_clearance(group, ..), check_inter_group_clearance(assembly, ..), rigid_group(assembly or mated, of), with_rigid_group(design, group).
+`assembly(groups:)` takes rigid groups beside assemblies, and a seat may belong to a group
+
+
+CHANGED BEHAVIOR
+
+Motion::with_assembly used to accept the name of a plain group in `moving` and then moved nothing. It now moves all parts of that group
+
+
+FILES, all below rust/
+
+New       crates/feruscad/src/group.rs
+          crates/feruscad/src/motion/play/group.rs
+          crates/feruscad/tests/rigid_groups.rs
+          crates/cli/tests/rigid_groups.rs
+          docs/assemblies.md
+Changed   crates/kernel/src: assembly.rs, assembly/clearance.rs, assembly/tests.rs, mates.rs, mates/rule.rs, mates/tests.rs
+          crates/feruscad/src: assembly.rs, design.rs, lib.rs, motion.rs, motion/play.rs, motion/rule.rs, require.rs
+          crates/lang/src: kinds.rs, sdk.rs, sdk/assemblies.rs
+          crates/lang/tests/language: together.rs, hints.rs (two names in advice about plays, which models cannot reach yet)
+          crates/cli/tests/pages.rs, docs/mechanisms.md (one link)
+
+New tests: 4 in the kernel, 13 in the SDK, 2 in the language, 2 of the command, and the examples of group.rs and docs/assemblies.md. No test
+that was there before was changed in what it asks for
+
+
+VERIFICATION, on 06c6df29, one after another, with 4 cores and as root
+
+1. cargo fmt --check                                                    passes
+2. cargo clippy --locked --workspace --all-targets -- -D warnings       passes
+3. cargo test, workspace without stress, lang and cli                   3381 passed, 1 failed, 0 ignored
+4. cargo test, lang and cli                                             496 passed, 2 failed, 2 ignored
+
+The three that fail:
+- print::tests::save::a_failed_or_interrupted_save_loses_nothing (SDK) and the_formatter_replaces_a_file_whole_or_not_at_all (cli) take the right
+  to write away from a folder, which does not stop root. The same two binaries pass both tests as a user without privileges
+- broken::every_text_gets_an_answer (lang) gives each text 5 s. Text 425 runs out of that time while the other tests take all cores ("the
+  time of the budget is over"). It is not new: origin/master without this work failed at the same text in 5 of 6 runs of the whole
+  `language` test on the same machine. Alone it passes, with all 3000 texts in 20 s. It is not changed here
+
+The two ignored ones were ignored before: orca_slicer_judges_the_files_that_are_written needs Docker, and
+agreement::dbg_zero_infers_unit_from_neighbor is a known gap of `dbg`
+
+feruscad-stress was compiled and linted, and its tests were not run, as asked
+
+
+KNOWN LIMITS
+
+- `Motion::check_play`, `slides_free` and `stops_at` are named in the request and are not on master. `PartPlay::group_along` and `group_around`
+  with their `Reach`, and `RigidGroup::play_along` and `play_around`, do that work for groups
+- Models have no `Motion` and no `PartPlay` yet, so motions and plays of groups are for Rust only
+- The names in models are `parts(group)` and `move_group`. There is no `group_parts` and no `with_place` beside them
+- RigidGroup::new makes a group without parts, as a builder has to. It is refused as soon as it is used, not when it is made
+- A group that has become an assembly takes no more parts with `Assembly::with`
+- In a design no part is in two groups, and a requirement that moves only some parts of a group is refused
+- docs/roadmap.md still lists rigid assembly groups. It is left alone, since other branches change the same list
