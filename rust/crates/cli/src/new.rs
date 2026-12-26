@@ -1,7 +1,6 @@
 //! A new model that somebody turns into their own
 
-use std::fs::{self, File};
-use std::io::{ErrorKind, Write as _};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use feruscad::{FaultCode, Name};
@@ -9,7 +8,7 @@ use feruscad_lang::diagnostic::Code;
 use feruscad_lang::json::Json;
 
 use crate::args::NewArgs;
-use crate::crash::will_write;
+use crate::file::create;
 use crate::show::{failure, failure_of, line};
 use crate::{Answer, End};
 
@@ -29,7 +28,7 @@ pub fn new(args: &NewArgs) -> Answer {
         return failure_of(FaultCode::BadName.as_str(), &message, hint, args.json);
     };
     let shown = path.display().to_string();
-    if let Err(error) = write(&path) {
+    if let Err(error) = create(&path, STARTER) {
         let (message, hint) = match error.kind() {
             ErrorKind::AlreadyExists => (
                 format!("{shown} is there already, and it stays as it is"),
@@ -68,13 +67,4 @@ fn path_of(name: &Path) -> Option<PathBuf> {
     };
     Name::new(stem.to_str()?).ok()?;
     Some(name.with_extension(ENDING))
-}
-
-/// Writes the model, unless something of this name is there. What stops halfway leaves nothing behind
-fn write(path: &Path) -> std::io::Result<()> {
-    will_write(path, STARTER.as_bytes());
-    let mut file = File::create_new(path)?;
-    file.write_all(STARTER.as_bytes()).inspect_err(|_| {
-        let _ = fs::remove_file(path);
-    })
 }

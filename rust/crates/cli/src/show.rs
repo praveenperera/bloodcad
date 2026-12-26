@@ -12,7 +12,8 @@ use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
 use feruscad_lang::source::Source;
 use feruscad_lang::{
-    InputInfo, InputRule, Limits as RunLimits, hint_of, place_text, said_here, without_noise,
+    InputInfo, InputRule, Limits as RunLimits, Outcome, hint_of, place_text, said_here,
+    without_noise,
 };
 
 use crate::blame::Blame;
@@ -311,16 +312,7 @@ impl Shown<'_> {
     }
 
     fn build_text(&self, out: &mut String, build: &Build) {
-        for (span, text) in &build.outcome.log {
-            let line = self.source.place(span.start).line;
-            let _ = writeln!(out, "dbg {}:{line}: {text}", self.source.name());
-        }
-        for problem in &build.outcome.checked.problems {
-            let _ = writeln!(out, "{}", problem.render(self.source));
-        }
-        for rule in &build.outcome.checked.rules {
-            let _ = writeln!(out, "{rule}");
-        }
+        outcome_text(out, self.source, &build.outcome);
         if let Some(blame) = &build.blame {
             let _ = writeln!(out, "  {}", blame.text());
         }
@@ -456,22 +448,40 @@ fn files_text(out: &mut String, written: &Written, files: &Files) {
     }
 }
 
-/// One build with everything that came of it
-pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
-    let outcome = &build.outcome;
-    let mut problems: Vec<Json> = outcome
-        .checked
-        .problems
-        .iter()
-        .map(|problem| problem.to_json(source))
-        .collect();
-    let broken = outcome.violations.iter().map(|own| own.to_json(source));
+/// What a run of a model says while it builds, and what is wrong with it
+pub fn outcome_text(out: &mut String, source: &Source, outcome: &Outcome) {
+    for (span, text) in &outcome.log {
+        let line = source.place(span.start).line;
+        let _ = writeln!(out, "dbg {}:{line}: {text}", source.name());
+    }
+    for problem in &outcome.checked.problems {
+        let _ = writeln!(out, "{}", problem.render(source));
+    }
+    for rule in &outcome.checked.rules {
+        let _ = writeln!(out, "{rule}");
+    }
+}
+
+pub fn log_json(source: &Source, outcome: &Outcome) -> Json {
     let log = outcome.log.iter().map(|(span, text)| {
         Json::Object(vec![
             ("line", source.place(span.start).line.into()),
             ("text", text.as_str().into()),
         ])
     });
+    Json::List(log.collect())
+}
+
+pub fn problems_json(source: &Source, outcome: &Outcome) -> Vec<Json> {
+    let all = outcome.checked.problems.iter();
+    all.map(|problem| problem.to_json(source)).collect()
+}
+
+/// One build with everything that came of it
+pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
+    let outcome = &build.outcome;
+    let mut problems = problems_json(source, outcome);
+    let broken = outcome.violations.iter().map(|own| own.to_json(source));
     let none = || Json::List(Vec::new());
     let (parts, pieces, report) = match &build.judged {
         Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) => {
@@ -506,7 +516,7 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
     vec![
         ("problems", Json::List(problems)),
         ("broken_rules", Json::List(broken.collect())),
-        ("log", Json::List(log.collect())),
+        ("log", log_json(source, outcome)),
         ("parts", parts),
         ("solid", total_json(build.design())),
         ("pieces", pieces),
@@ -625,7 +635,7 @@ pub fn counted(count: usize, one: &'static str, more: &'static str) -> &'static 
     if count == 1 { one } else { more }
 }
 
-fn ms(time: Duration) -> String {
+pub fn ms(time: Duration) -> String {
     let ms = time.as_secs_f64() * 1e3;
     if ms < 10.0 {
         format!("{ms:.1} ms")
@@ -724,7 +734,7 @@ fn warnings_of(done: &Done<'_>) -> usize {
 }
 
 /// Behind a word that sounds as if nothing was left to do
-fn with_warnings(count: usize) -> String {
+pub fn with_warnings(count: usize) -> String {
     match count {
         0 => String::new(),
         1 => ", with 1 warning".into(),
@@ -848,7 +858,7 @@ fn pieces_text(out: &mut String, design: &feruscad::Design, pieces: &[PrintedPie
 }
 
 /// A place with as many digits as a reader needs. The JSON has all of them
-fn corner(at: feruscad::Point3) -> String {
+pub fn corner(at: feruscad::Point3) -> String {
     format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)
 }
 
@@ -860,7 +870,7 @@ pub fn point(at: feruscad::Point3) -> Json {
     )
 }
 
-fn pieces_json(pieces: &[PrintedPiece]) -> Json {
+pub fn pieces_json(pieces: &[PrintedPiece]) -> Json {
     let pieces = pieces.iter().map(|piece| {
         Json::Object(vec![
             ("name", piece.name.as_str().into()),
@@ -1038,6 +1048,18 @@ fn pose_json(pose: &OffCenterPose) -> Json {
     Json::List(parts.collect())
 }
 
+/// How many answers there are of each kind
+pub fn counts_json(report: &Report) -> Json {
+    let tally = report.tally();
+    let counts = [
+        ("holds", tally.holds),
+        ("warnings", tally.warnings),
+        ("excepted", tally.excepted),
+        ("open", tally.open),
+    ];
+    Json::Object(counts.map(|(name, count)| (name, count.into())).into())
+}
+
 fn report_json(report: &Report) -> Json {
     let answers = report.answers.iter().map(|own| {
         let is_excepted = own.verdict != Verdict::Holds && report.exceptions.contains(&own.id());
@@ -1054,19 +1076,9 @@ fn report_json(report: &Report) -> Json {
             ("text", note.text.as_str().into()),
         ])
     });
-    let tally = report.tally();
-    let counts = [
-        ("holds", tally.holds),
-        ("warnings", tally.warnings),
-        ("excepted", tally.excepted),
-        ("open", tally.open),
-    ];
     Json::Object(vec![
         ("answers", Json::List(answers.collect())),
-        (
-            "counts",
-            Json::Object(counts.map(|(name, count)| (name, count.into())).into()),
-        ),
+        ("counts", counts_json(report)),
         ("notes", Json::List(notes.collect())),
         ("digest", report.digest.to_string().into()),
     ])
@@ -1092,7 +1104,7 @@ pub fn rules_json(source: &Source, rules: &[InputRule]) -> Json {
 }
 
 /// A fault that no line of the model is to blame for
-fn fault_text(out: &mut String, fault: &Fault) {
+pub fn fault_text(out: &mut String, fault: &Fault) {
     let _ = writeln!(
         out,
         "error[{}]: {}: {}",

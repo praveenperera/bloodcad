@@ -262,7 +262,7 @@ mod tests {
         fs::write(&same, "same").unwrap();
         fs::write(&old, "old").unwrap();
         let told = guarded(&model, true, || {
-            put(&new, "new").unwrap();
+            put(&new, b"new").unwrap();
             super::will_write(&same, b"same");
             super::will_write(&old, b"other");
             panic!("in the middle")

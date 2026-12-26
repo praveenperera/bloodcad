@@ -25,7 +25,7 @@ const MODELED: &[(&str, &str, &str)] = &[
     ),
     ("Asked", "cli/src/model.rs", "fn main_build("),
     ("Asked", "cli/src/model.rs", "fn build("),
-    ("Asked", "cli/src/model.rs", "pub fn export("),
+    ("Asked", "cli/src/model.rs", "pub fn export(args:"),
     ("Asked", "lang/src/run.rs", "pub fn run("),
     ("Settled", "lang/src/asks.rs", "pub fn lost("),
     ("Settled", "lang/src/asks.rs", "fn new(all"),

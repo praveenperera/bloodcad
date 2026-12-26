@@ -6,6 +6,7 @@ use feruscad_kernel::{Affine, Bounds, Color, V3, check_budget, v3};
 use serde::Serialize;
 
 use crate::error::SheetError;
+use crate::explode::apart;
 use crate::paint::part_color;
 use crate::part::Part;
 use crate::scene::Bed;
@@ -118,7 +119,9 @@ impl Viewer {
         let mut norm_bytes: Vec<u8> = Vec::new();
 
         let groups = group_parts(&self.parts);
-        let mut assembled_bounds = Bounds::NONE;
+        let part_bounds: Vec<Bounds> = groups.iter().map(PartGroup::assembled_bounds).collect();
+        let assembled_bounds = part_bounds.iter().copied().fold(Bounds::NONE, Bounds::join);
+        let ways = apart(&part_bounds);
         let mut plate_bounds_map: BTreeMap<usize, Bounds> = BTreeMap::new();
         let mut raw_parts: Vec<RawPart> = Vec::with_capacity(groups.len());
 
@@ -131,16 +134,9 @@ impl Viewer {
                 .find_map(|m| m.part.color)
                 .unwrap_or_else(|| part_color(index));
 
-            let mut a_bounds = Bounds::NONE;
-            for member in &group.members {
-                a_bounds = a_bounds.join(transformed_bounds(
-                    &member.part.mesh.points,
-                    member.assembled,
-                ));
-            }
-            assembled_bounds = assembled_bounds.join(a_bounds);
+            let a_bounds = part_bounds[index];
             let size = a_bounds.size();
-            let center = a_bounds.center();
+            let way = ways[index];
 
             let (plate_num, plate_mat) = match first.plate {
                 Some(spot) if spot.plate > 0 => {
@@ -177,7 +173,7 @@ impl Viewer {
                 color: hex_color(base_color),
                 size: [round4(size.x), round4(size.y), round4(size.z)],
                 assembled_bounds: bounds_array(a_bounds),
-                assembled_center: [round4(center.x), round4(center.y), round4(center.z)],
+                explode: [round4(way.x), round4(way.y), round4(way.z)],
                 assembled_mat: affine_to_gl_mat4(first.assembled),
                 plate: plate_num,
                 plate_mat,
@@ -251,6 +247,16 @@ struct PartGroup<'a> {
     name: String,
     owner: Option<String>,
     members: Vec<&'a ViewerPart>,
+}
+
+impl PartGroup<'_> {
+    /// The box around all bodies in the assembled view
+    fn assembled_bounds(&self) -> Bounds {
+        let bodies = self.members.iter();
+        bodies
+            .map(|m| transformed_bounds(&m.part.mesh.points, m.assembled))
+            .fold(Bounds::NONE, Bounds::join)
+    }
 }
 
 /// Groups multi-body parts that share an explicit `Part::owner` and matching placement
@@ -349,7 +355,8 @@ struct RawPart {
     color: String,
     size: [f64; 3],
     assembled_bounds: [f64; 6],
-    assembled_center: [f64; 3],
+    /// How far the part moves when Explode is at its end
+    explode: [f64; 3],
     assembled_mat: [f64; 16],
     plate: Option<usize>,
     plate_mat: Option<[f64; 16]>,
@@ -911,6 +918,92 @@ mod tests {
             (&b"foobar"[..], "Zm9vYmFy"),
         ] {
             assert_eq!(encode_base64(input), want);
+        }
+    }
+
+    /// The part of the script that reads a link, which stands on its own
+    fn hash_script(html: &str) -> &str {
+        let (_, rest) = html.split_once("// <hash-state>").expect("its start");
+        rest.split_once("// </hash-state>").expect("its end").0
+    }
+
+    #[test]
+    fn a_viewer_follows_the_link_that_opens_it_and_each_change_of_it() {
+        let part = ViewerPart::assembled(cube_part("lid", 10.0, v3(0.0, 0.0, 0.0)));
+        let html = Viewer::new("box", vec![part]).render().unwrap();
+        assert!(hash_script(&html).contains("function parseHash(hash)"));
+        for once in [
+            "parseHash(window.location.hash)",
+            "  applyHash();\n",
+            "window.addEventListener(\"hashchange\", applyHash)",
+        ] {
+            assert_eq!(html.matches(once).count(), 1, "{once}");
+        }
+        for view in ["iso", "front", "back", "left", "right", "top", "bottom"] {
+            assert!(html.contains(&format!("    {view}: [")), "{view}");
+        }
+    }
+
+    /// Runs the script itself where Node is there. Without it, the test before this one is all there is
+    #[test]
+    fn a_link_is_read_and_what_is_wrong_in_it_is_left_out() {
+        let nothing = r#"{"known":false,"view":null,"cut":null,"explode":null,"hide":[]}"#;
+        let huge_cut = format!("#cut=z:{}", "9".repeat(400));
+        let cases = [
+            (
+                "#view=front&cut=z:12&explode=0.4&hide=lid",
+                r#"{"known":true,"view":"front","cut":{"axis":2,"at":12},"explode":0.4,"hide":["lid"]}"#,
+            ),
+            (
+                "#cut=X:-1.5mm&hide=lid,base%2Dplate&hide=pin&view=ISO",
+                r#"{"known":true,"view":"iso","cut":{"axis":0,"at":-1.5},"explode":null,"hide":["lid","base-plate","pin"]}"#,
+            ),
+            (
+                "#explode=7",
+                r#"{"known":true,"view":null,"cut":null,"explode":1,"hide":[]}"#,
+            ),
+            (
+                "#hide=part%2Cone,part2",
+                r#"{"known":true,"view":null,"cut":null,"explode":null,"hide":["part,one","part2"]}"#,
+            ),
+            ("#hide=,", nothing),
+            ("#hide=", nothing),
+            (
+                "#hide=lid,%E0%A4%A",
+                r#"{"known":true,"view":null,"cut":null,"explode":null,"hide":["lid"]}"#,
+            ),
+            (huge_cut.as_str(), nothing),
+            // one that is wrong takes nothing from the others
+            (
+                "#view=up&cut=z&explode=lots&color=red&hide=%E0%A4%A&=&&view=top",
+                r#"{"known":true,"view":"top","cut":null,"explode":null,"hide":[]}"#,
+            ),
+            ("", nothing),
+            ("#", nothing),
+            ("#section-3", nothing),
+            ("#view=constructor&__proto__=1", nothing),
+            ("#cut=w:3&cut=z:&cut=z:1e9&cut=z:NaN&explode=-1", nothing),
+        ];
+        let part = ViewerPart::assembled(cube_part("lid", 10.0, v3(0.0, 0.0, 0.0)));
+        let html = Viewer::new("box", vec![part]).render().unwrap();
+        let links: Vec<&str> = cases.iter().map(|(link, _)| *link).collect();
+        let script = format!(
+            "{}\nfor (const link of {}) console.log(JSON.stringify(parseHash(link)));",
+            hash_script(&html),
+            serde_json::to_string(&links).unwrap()
+        );
+        let node = std::process::Command::new("node")
+            .args(["-e", &script])
+            .output();
+        let Ok(output) = node else {
+            eprintln!("there is no Node, so the script did not run");
+            return;
+        };
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(text.lines().count(), cases.len(), "{text}");
+        for ((link, want), got) in cases.iter().zip(text.lines()) {
+            assert_eq!(got, *want, "{link}");
         }
     }
 }

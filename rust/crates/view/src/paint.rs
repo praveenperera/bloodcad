@@ -34,7 +34,8 @@ const PARTS: [Color; 8] = [
     rgb(190, 190, 190),
 ];
 
-pub(crate) fn part_color(i: usize) -> Color {
+/// The color of the part at this place of a list, counted from 0, where nobody chose one
+pub fn part_color(i: usize) -> Color {
     PARTS[i % PARTS.len()]
 }
 

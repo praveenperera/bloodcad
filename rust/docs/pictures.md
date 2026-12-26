@@ -38,6 +38,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+## Links into the viewer
+
+What stands behind a `#` in the address of `viewer.html` says what it shows, so a link can point at a place. It needs no server:
+
+```text
+viewer.html#view=front&cut=z:12&explode=0.4&hide=lid
+```
+
+| Key | Value |
+| --- | --- |
+| `view` | `front`, `back`, `left`, `right`, `top`, `bottom` or `iso` |
+| `cut` | an axis and a place on it in mm, such as `x:0` or `z:12.5`. The half before the viewer goes away |
+| `explode` | from 0 to 1. More counts as 1 |
+| `hide` | names of parts with commas between them. A name with a comma, a `&` or a `%` in it is written as in any address, such as `%2C` |
+
+Each key can be left out, and is then as in a viewer that was just opened. A key or a value that the viewer does not know is ignored, and the
+others still count. The page also follows a change of the address while it is open. Turning the part or moving a slider leaves the address as it is.
+
+## A picture before any check
+
+`feruscad look` draws a model without a browser and without a check, and [command.md](command.md#a-picture-without-a-browser) has its options.
+`Design::look` is the same in Rust:
+
+```rust
+use feruscad::{Design, Direction, Look, LookFrom, Part, Plane, Point3, Printer, Solid, mm};
+
+fn main() -> feruscad::Result<()> {
+    let post = Solid::cylinder(mm(20.0), mm(12.0), Point3::ORIGIN)?;
+    let cap = Solid::cylinder(mm(24.0), mm(4.0), (mm(0.0), mm(0.0), mm(12.5)))?;
+    let parts = vec![Part::new("post", &post)?, Part::new("cap", &cap)?];
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![])?;
+
+    let cut = Plane::facing((mm(0.0), mm(0.0), mm(5.0)), Direction::Z)?;
+    let looked = design.look(&Look {
+        from: LookFrom::Top,
+        cut: Some(cut),
+        explode: 0.0,
+        hide: vec!["cap".into()],
+    })?;
+    assert!(looked.png.starts_with(b"\x89PNG"));
+    assert_eq!(looked.parts[0].name.as_str(), "post");
+    assert_eq!(looked.hidden[0].as_str(), "cap");
+    Ok(())
+}
+```
+
 ## Pictures of files
 
 `feruscad-view` draws finished files as one PNG with several views and a cut through the middle, or writes a self-contained offline 3D

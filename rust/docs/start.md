@@ -20,6 +20,24 @@ cargo install --locked --path crates/cli
 This took more than six minutes on a machine with four cores. It needs up to 6 GB of memory. With less, add `-j 2` to the last line,
 and close other programs. Then `feruscad --version` works in every folder.
 
+## See what comes out
+
+This writes a finished model into the folder `demo`, checks it, and makes all files of an export. On a machine with a screen it also opens
+the 3D viewer in your browser:
+
+```sh
+feruscad demo --to demo
+```
+
+```text
+wrote demo/tube-clamp.fcad, a clamp of two halves for a tube, with 5 sizes to change
+..
+all 24 checks hold. ..
+..
+Change a size with
+  feruscad check demo/tube-clamp.fcad tube=32mm
+```
+
 ## Make a part
 
 Make a folder for your own parts, and save this in it as `bitstand.fcad`:
@@ -71,7 +89,8 @@ was checked and is fine. Read a line that starts with `warns`: the files are wri
 `ok, with 1 warning`.
 
 To begin with another part, `feruscad new clip` writes a box with a lid into `clip.fcad`, for you to change. For a task,
-`feruscad guide round edges` shows what these pages say about it.
+`feruscad guide round edges` shows what these pages say about it. To see the part before you check it, `feruscad look bitstand.fcad` draws
+it from six sides.
 
 `check` writes no part. It is for while you work, and takes less than a second for a part like this one.
 
@@ -190,7 +209,8 @@ for the rod in front of them.
 Each value is the number at the slot or hole, divided by 100. Slot 15 is 0.15 mm. Only `press` may be less than 0.03 mm, and no value may
 be smaller than the one above it. [Printers](printers.md#print-the-calibration-plate) says what the seven small feet are for.
 
-Write what you found into a file `printer.json` beside your models, with the size of your bed. The numbers here are only an example:
+Write what you found into a file `printer.json` beside your models, with the size of your bed. `feruscad init --list` shows printers whose
+bed is known already, and with `--printer` in place of `--list` it writes the file for one of them, without any of the values above. The numbers here are only an example:
 
 ```json printer.json
 {

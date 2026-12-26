@@ -12,7 +12,7 @@ use crate::ink::FINE;
 use crate::layer::{Seen, Spare};
 use crate::scene::Scene;
 use crate::test_support::{Heap, at, ball, circle, is_near, is_paper, is_red};
-use crate::{Cut, Drawing, Pane, Part, Sheet, View};
+use crate::{Cut, Drawing, Pane, Part, Sheet, Side, View};
 
 /// Sides of the round bodies, which stand in for true circles
 const SIDES: usize = 240;
@@ -188,6 +188,7 @@ fn axes(view: View) -> [V3; 3] {
         // both cuts of these tests take away what is in front
         View::Cut(_) => axes(View::Front),
         View::Opened(_) => axes(View::Corner),
+        View::Section(side, _) => axes(side.view()),
     }
 }
 
@@ -220,11 +221,14 @@ fn views() -> Vec<View> {
         View::Under,
         View::Cut(cut),
         View::Opened(cut),
+        // edge on, and from below, where the other half goes
+        Side::Right.section(Cut::z(12.0)),
+        Side::Bottom.section(Cut::z(12.0)),
     ]
 }
 
 fn plane_of(view: View) -> Option<(V3, V3)> {
-    let (View::Cut(c) | View::Opened(c)) = view else {
+    let (View::Cut(c) | View::Opened(c) | View::Section(_, c)) = view else {
         return None;
     };
     Some((c.through(), c.away()))

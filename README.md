@@ -4,7 +4,16 @@
 
 FerusCAD is a parametric CAD tool for 3D printing, built for AI agents. It includes a Rust geometry engine, a typed Rust SDK, and the `.fcad` modeling language. A model declares its parameters and fit rules, and `feruscad` checks that every part is closed, sits on the bed, clears its neighbors, and passes printability checks before writing 3MF or STL files for a slicer.
 
-FerusCAD is early and not ready for release yet. It still has known faults and missing pieces, names may change, and nothing made with it has been printed yet.
+```sh
+# build the command from source with stable Rust (https://rustup.rs)
+cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli
+# the skill for Claude Code, Cursor, Codex and other agents
+npx skills add praveenperera/feruscad --skill feruscad
+# a finished clamp with its checks, STL, 3MF and STEP files, and a 3D viewer
+feruscad demo
+```
+
+FerusCAD ships incrementally as `0.1.0`, `0.2.0`, `0.3.0`, and so on. It is still early, with known faults and missing pieces. Names may change, and nothing made with it has been printed yet.
 
 ## A part in `.fcad`
 
@@ -79,11 +88,30 @@ target/release/feruscad check ../examples/starter.fcad width=80mm
 target/release/feruscad export ../examples/starter.fcad --out out/starter
 ```
 
-`check` builds the parts and reports sizes, volumes, clearances, and printability warnings. `export` writes 3MF and STL files for a slicer, a JSON report, and six-view inspection PNGs (`pictures/overview.png`). Existing `.bcad` models work alongside `.fcad`.
+`feruscad init --printer bambu-p1s` writes a `printer.json` with the bed of your printer beside a first model, and `feruscad init --list` shows the other printers. Fits stay defaults until you measure them with `feruscad calibrate`.
+
+`check` builds the parts and reports sizes, volumes, clearances, and printability warnings. `export` writes 3MF and STL files for a slicer, a JSON report, six-view inspection PNGs (`pictures/overview.png`), and an offline 3D viewer (`viewer.html`). A link such as `viewer.html#view=front&cut=z:12` opens the viewer at a cut. Existing `.bcad` models work alongside `.fcad`.
 
 ## For AI agents
 
-- Start with [rust/docs/agents.md](rust/docs/agents.md) or install the skill in [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md)
+Install the skill with `npx skills add praveenperera/feruscad --skill feruscad`, or in Claude Code as a plugin:
+
+```text
+/plugin marketplace add praveenperera/feruscad
+/plugin install feruscad@feruscad
+```
+
+Without a skill, paste this into `AGENTS.md` or into a rule in `.cursor/rules`:
+
+```md
+- Model parts for 3D printing as `.fcad` files with FerusCAD. Before the first one, run `feruscad guide agents.md`
+- Never guess a call: `feruscad guide <task>`, `feruscad calls <word>` and `feruscad explain <code>` look things up
+- After each change run `feruscad check part.fcad --json`, and fix the model until no problem and no warning is left
+- To see it, run `feruscad look part.fcad --view iso --cut y=0` and open the PNG
+- At the end run `feruscad check part.fcad --ends` and `feruscad export part.fcad`, and say which fits are not measured
+```
+
+- Start with [rust/docs/agents.md](rust/docs/agents.md). The skill is in [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md)
 - Read [rust/docs/quick.md](rust/docs/quick.md) once to write most parts, and copy common patterns from [rust/docs/recipes.md](rust/docs/recipes.md)
 - Look up calls and errors from the CLI with `feruscad calls <word>` and `feruscad explain <code>`
 - Check [rust/docs/limits.md](rust/docs/limits.md) for what automated checks catch and what still needs a human look

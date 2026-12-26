@@ -77,8 +77,13 @@ A tube
 #[test]
 fn sizes_that_break_a_rule_are_refused_before_the_model_runs() {
     let folder = tube("rules-broken");
-    for command in ["check", "export", "ready"] {
-        let (exit, text) = folder.told(&[command, "tube.fcad", "wall=10mm", "--out", "made"]);
+    for (command, out) in [
+        ("check", "made"),
+        ("export", "made"),
+        ("ready", "made"),
+        ("look", "made.png"),
+    ] {
+        let (exit, text) = folder.told(&[command, "tube.fcad", "wall=10mm", "--out", out]);
         assert_eq!(exit, 1, "{text}");
         assert_has(
             &text,
@@ -92,7 +97,7 @@ fn sizes_that_break_a_rule_are_refused_before_the_model_runs() {
         for part in ["the model runs", "built in", "part tube"] {
             assert!(!text.contains(part), "{part:?} in\n{text}");
         }
-        assert!(!folder.0.join("made").exists(), "{command} wrote files");
+        assert!(!folder.0.join(out).exists(), "{command} wrote files");
 
         let (exit, text) =
             folder.told(&[command, "tube.fcad", "wall=10mm", "diameter=5mm", "--json"]);

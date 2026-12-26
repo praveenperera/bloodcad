@@ -14,15 +14,11 @@ pub const FILE: &str = "calibration.fcad";
 pub fn calibrate(args: &CalibrateArgs) -> Answer {
     let export = ExportArgs {
         model: ModelArgs {
-            file: FILE.into(),
             sizes: args.sizes.clone(),
-            values: None,
-            variant: None,
             printer: args.printer.clone(),
-            except: Vec::new(),
             out: args.out.clone(),
             seconds: args.seconds,
-            json: args.json,
+            ..ModelArgs::of(FILE.into(), args.json)
         },
         anew: args.anew,
         step: None,
