@@ -552,14 +552,26 @@ impl Mates {
         Ok(())
     }
 
-    /// The failure as [`MateFailure::Torn`] if the mates of a conflict would hold with one of the two
-    /// rigid nodes in it taken apart. Fails when the budget ends the search for that
+    /// The failure as [`MateFailure::Torn`] if the mates of a conflict would hold with one of the rigid
+    /// nodes that mates pull at taken apart. Fails when the budget ends the search for that
+    ///
+    /// The mate that misses the most is often at the group, so its two sides come first. In a loop all
+    /// mates share the miss, and then the worst one can be far from the group that is in the way
     fn told_apart(&self, failure: MateFailure) -> Result<MateFailure, MateFailure> {
         let MateFailure::Conflict { stays, moves, miss } = &failure else {
             return Ok(failure);
         };
-        let of = |name: &String| self.node(name).ok().and_then(|i| self.nodes[i].rigid);
-        for group in [of(moves), of(stays)].into_iter().flatten() {
+        let near = [moves, stays]
+            .into_iter()
+            .filter_map(|name| self.node(name).ok());
+        let between = self.mates.iter().filter(|m| !self.is_inside(m));
+        let nodes = near.chain(between.flat_map(|m| [m.moves, m.stays]));
+        let mut tried: Vec<NodeId> = Vec::new();
+        for group in nodes.filter_map(|i| self.nodes[i].rigid) {
+            if tried.contains(&group) {
+                continue;
+            }
+            tried.push(group);
             let mut loose = self.clone();
             for node in loose.nodes.iter_mut() {
                 node.rigid = node.rigid.filter(|&own| own != group);

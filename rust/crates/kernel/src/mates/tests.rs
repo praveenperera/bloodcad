@@ -1032,3 +1032,57 @@ fn mates_do_not_pull_a_rigid_node_apart() {
     let solution = two.solve().unwrap();
     assert!(are_close(pose(&solution, "pin").origin, goal("pin"), 1e-6));
 }
+
+/// A bridge and a rigid carriage, whose pin is 4 mm above its plate, beside a base that stays
+fn bridge() -> Assembly {
+    let node = |name: &str| Assembly::new(name).unwrap();
+    let above = Placement::new(Affine::shift(v3(0.0, 0.0, 4.0))).unwrap();
+    let carriage = node("carriage")
+        .with_child(node("plate"))
+        .and_then(|c| c.with_child(node("pin").with_placement(above)))
+        .unwrap()
+        .with_rigid();
+    [node("base"), node("bridge"), carriage]
+        .into_iter()
+        .try_fold(node("root"), Assembly::with_child)
+        .unwrap()
+}
+
+#[test]
+fn a_loop_names_the_rigid_node_that_is_in_its_way_whichever_mate_misses_most() {
+    let tree = bridge();
+    // the bridge is 10 mm up with the pin on it, and the plate 1 mm, so 5 mm are spread over the loop
+    let mates = [
+        ("base", "bridge", lift(10.0)),
+        ("base", "plate", lift(1.0)),
+        ("bridge", "pin", lift(0.0)),
+    ];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let all = order
+            .iter()
+            .map(|&i| mates[i])
+            .try_fold(
+                tree.mates().fix("base").unwrap(),
+                |all, (stays, moves, rule)| all.mate(stays, moves, rule),
+            )
+            .unwrap();
+        assert_eq!(failure(&all), "carriage plate pin", "{order:?}");
+    }
+    // what contradicts itself beside the group stays a conflict of those two
+    let own = mates
+        .into_iter()
+        .chain([("base", "bridge", lift(30.0))])
+        .try_fold(
+            tree.mates().fix("base").unwrap(),
+            |all, (stays, moves, rule)| all.mate(stays, moves, rule),
+        )
+        .unwrap();
+    assert!(matches!(own.solve(), Err(MateFailure::Conflict { .. })));
+}
