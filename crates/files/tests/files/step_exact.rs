@@ -1211,4 +1211,93 @@ fn worm_patch_accuracy_between_flank_samples() {
         }
     }
     assert!(worst > 1e-6, "largest gap {worst}");
+    assert!(worst < 1e-5, "largest involute gap {worst}");
+}
+
+#[test]
+fn tight_ground_coil_keeps_both_rational_halves() {
+    use feruscad_kernel::{
+        CompressionSpec, Hand, SpringEnds, SpringRise, SpringShape, SpringWire, compression_spring,
+    };
+
+    let coil = compression_spring(&CompressionSpec {
+        wire: SpringWire::Round(0.7),
+        coil: 7.3,
+        shape: SpringShape::Even,
+        turns: 12.0,
+        rise: SpringRise::Length(21.5),
+        ends: SpringEnds::ClosedGround,
+        hand: Hand::Right,
+        tolerance: Tolerance::STANDARD,
+    })
+    .unwrap()
+    .solid()
+    .unwrap();
+    let mut tubes = 0;
+    for i in 0..coil.face_count() {
+        if let Some(patch) = coil.smooth_patch(FaceNumber::new(i)) {
+            assert!(patch.spline.is_rational());
+            assert_eq!(patch.spline.u_degree(), 3);
+            tubes += 1;
+        }
+    }
+    assert!(tubes >= 84);
+    let file = check_smooth_roundtrip(&coil, 1e-2);
+    assert!(file.text().matches("RATIONAL_B_SPLINE_SURFACE").count() >= 84);
+    assert_eq!(file.text().matches("=PLANE(").count(), 4);
+}
+
+#[test]
+fn twisted_ruled_loft_keeps_corners_and_bilinear_centers() {
+    use feruscad_kernel::trig::sin_cos;
+    use feruscad_kernel::{Section, loft};
+    use std::f64::consts::TAU;
+
+    let sides = 12;
+    let spans = 8;
+    let vertex = |i: usize, k: usize| {
+        let (s, c) = sin_cos(TAU * i as f64 / sides as f64 + 0.03 * k as f64);
+        let r = if i.is_multiple_of(2) { 5.0 } else { 6.0 };
+        v3(r * c, r * s, k as f64)
+    };
+    let mut sections: Vec<_> = (0..=spans)
+        .map(|k| {
+            let points: Vec<_> = (0..sides)
+                .map(|i| {
+                    let p = vertex(i, k);
+                    v2(p.x, p.y)
+                })
+                .collect();
+            Section::at_height(
+                Profile::new(Loop::polygon(&points).unwrap()).unwrap(),
+                k as f64,
+            )
+        })
+        .collect();
+    for _ in 0..2 {
+        let solid = loft(&sections, Tolerance::STANDARD).unwrap();
+        assert_eq!(solid.face_count(), 2 + sides * spans);
+        let file = check_smooth_roundtrip(&solid, 1e-2);
+        assert_eq!(
+            file.text().matches("B_SPLINE_SURFACE_WITH_KNOTS").count(),
+            sides
+        );
+        for i in 0..sides {
+            let patch = solid.smooth_patch(FaceNumber::new(2 + i)).unwrap();
+            let query = patch.spline.query(patch.outward);
+            for k in 0..spans {
+                let a = vertex(i, k);
+                let b = vertex(i + 1, k);
+                let c = vertex(i, k + 1);
+                let d = vertex(i + 1, k + 1);
+                let center = (a + b + c + d) * 0.25;
+                let outward = (b - a + d - c).cross(c - a + d - b).unit();
+                assert!(query.gap(center).unwrap().way.dot(outward) > 1.0 - 1e-8);
+                for p in [a, b, c, d, (a + b) * 0.5, (a + c) * 0.5, center] {
+                    assert!(query.distance(p) < 1e-8, "side {i}, span {k}, point {p:?}");
+                }
+            }
+        }
+        sections.reverse();
+    }
 }

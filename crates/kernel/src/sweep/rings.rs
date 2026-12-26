@@ -388,6 +388,22 @@ impl Rings {
             let split =
                 at_end || stops[k].is_corner() || turn >= 2.0 * PI / 3.0 || (k - start) >= 24;
             if split {
+                // a short tail would reduce the degree of the fit. Borrow stations from the
+                // preceding chunk only across an artificial seam, keeping both fits cubic
+                if k - start < 3
+                    && !stops[start].is_corner()
+                    && let Some((prev, seam)) = chunks.last_mut()
+                    && k - *prev >= 6
+                {
+                    let extra: f64 = stops[k - 3..=start]
+                        .windows(2)
+                        .map(|w| angle_between(w[0].after, w[1].before))
+                        .sum();
+                    if turn + extra <= 2.0 * PI / 3.0 {
+                        start = k - 3;
+                        *seam = start;
+                    }
+                }
                 chunks.push((start, k));
                 start = k;
                 turn = 0.0;

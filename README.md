@@ -133,6 +133,8 @@ Mechanisms and joints include spur, helical, herringbone, ring, rack, bevel, and
 
 Print checks and inspection test bed contact, first-layer stability, overhangs, thin walls, narrow gaps, split bodies, and clearances, and render six-view annotated PNGs. FerusCAD exports checked 3MF, STL, OBJ, and STEP files and imports STL, OBJ, 3MF, GLB, DXF, and SVG.
 
+[STEP export](docs/step.md) keeps the corners of edge-to-edge ruled lofts and uses spline surfaces for round spring wire and involute worm flanks.
+
 ## Documentation
 
 | To | Read |

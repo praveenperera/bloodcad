@@ -16,7 +16,7 @@ use crate::plane::{Axis, Direction};
 use crate::profile::Profile;
 use crate::solid::Solid;
 use crate::surface::Surface;
-use crate::sweep::{Lofted, Section, extrude_tracked, loft_tracked};
+use crate::sweep::{Lofted, Section, SectionEdges, extrude_tracked, loft_tracked};
 use crate::tolerance::{MOST_POINTS, SPECK, Tolerance};
 use crate::trig::{atan, atan2, cos, hypot, sin, tan};
 use crate::trimmed::SurfaceSpline;
@@ -470,7 +470,7 @@ impl GearGeometry {
                 }
             })
             .collect();
-        let lofted = loft_tracked(&sections, tolerance)?;
+        let lofted = loft_tracked(&sections, SectionEdges::Sampled, tolerance)?;
         let reversed = profile.loops()[0].area() < 0.0;
         let mapped = remap_bands(bands, profile.loops()[0].curves().len(), reversed);
         Ok(tag_helical_teeth(
@@ -836,4 +836,70 @@ fn tag_helical_teeth(
         }
     }
     solid.with_faces(faces)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GearGeometry, GearKind, ToothBand};
+    use crate::faces::{FaceGeometry, FaceNumber, SurfaceAccuracy};
+    use crate::gear::{GearHand, GearSpec, Teeth};
+    use crate::ids::Id;
+    use crate::profile::Profile;
+    use crate::surface::Surface;
+    use crate::tolerance::Tolerance;
+    use crate::vector::v2;
+
+    #[test]
+    fn rejected_wound_flanks_stay_faceted() {
+        let hand = GearHand::Right;
+        let degrees = 20.0;
+        let tolerance = Tolerance::STANDARD;
+        for lean in [
+            Teeth::Helical { degrees, hand },
+            Teeth::Herringbone { degrees, hand },
+        ] {
+            let spec = GearSpec {
+                lean,
+                ..GearSpec::new(12, 1.5)
+            };
+            let gear = GearGeometry::new(spec, GearKind::External).unwrap();
+            let (outline, mut bands) = gear.outline_bands(tolerance).unwrap();
+            let profile = Profile::new(outline).unwrap();
+            // force one band past the error limit while its neighbors still fit
+            let failed = bands
+                .iter_mut()
+                .find_map(|band| {
+                    let ToothBand::Flank {
+                        start,
+                        end,
+                        check_points,
+                        ..
+                    } = band
+                    else {
+                        return None;
+                    };
+                    check_points.push(v2(0.0, 0.0));
+                    Some(*end - *start)
+                })
+                .unwrap();
+            let solid = gear.wound_teeth(&profile, &bands, 4.0, tolerance).unwrap();
+            let mut free = 0;
+            let mut fitted = 0;
+            for i in 0..solid.face_count() {
+                match solid.face_geometry(FaceNumber::new(i)).unwrap() {
+                    FaceGeometry::Plain(Surface::Free) => free += 1,
+                    FaceGeometry::Spline(patch) => {
+                        assert!(matches!(
+                            patch.accuracy,
+                            SurfaceAccuracy::Approximate { .. }
+                        ));
+                        fitted += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert!(fitted > 0);
+            assert!(failed > 0 && free >= failed);
+        }
+    }
 }

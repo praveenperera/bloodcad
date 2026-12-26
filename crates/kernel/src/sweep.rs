@@ -71,6 +71,14 @@ pub struct Section {
     pub place: Affine,
 }
 
+/// Whether straight edges define the ruled wall or sample another surface
+pub(crate) enum SectionEdges {
+    /// The straight segments are part of the drawing
+    Drawn,
+    /// The segments are chords whose source supplies the surface
+    Sampled,
+}
+
 impl Section {
     /// The profile, level, at height `z`
     pub fn at_height(profile: Profile, z: f64) -> Self {
@@ -342,12 +350,13 @@ pub(crate) struct Lofted {
 /// must lie on one side of its neighbors' planes. Fails with `Tangled` when a twist pulls the bands
 /// through each other
 pub fn loft(sections: &[Section], tolerance: Tolerance) -> Result<Solid, ShapeError> {
-    Ok(loft_tracked(sections, tolerance)?.solid)
+    Ok(loft_tracked(sections, SectionEdges::Drawn, tolerance)?.solid)
 }
 
 /// Ruled loft returning both the solid and its `(section_span, loop, curve) -> FaceNumber` map
 pub(crate) fn loft_tracked(
     sections: &[Section],
+    edges: SectionEdges,
     tolerance: Tolerance,
 ) -> Result<Lofted, ShapeError> {
     let Some(first) = sections.first() else {
@@ -362,7 +371,7 @@ pub(crate) fn loft_tracked(
         }
         raise_facets(&mut wanted, &own);
     }
-    loft_with_tracked(sections, &wanted, tolerance)
+    loft_with_tracked(sections, &wanted, edges, tolerance)
 }
 
 /// The same with at least so many facets for each curve, which are no fewer than the tolerance asks for
@@ -372,12 +381,13 @@ pub(crate) fn loft_with(
     wanted: &FacetCounts,
     tolerance: Tolerance,
 ) -> Result<Solid, ShapeError> {
-    Ok(loft_with_tracked(sections, wanted, tolerance)?.solid)
+    Ok(loft_with_tracked(sections, wanted, SectionEdges::Drawn, tolerance)?.solid)
 }
 
 fn loft_with_tracked(
     sections: &[Section],
     wanted: &FacetCounts,
+    edges: SectionEdges,
     tolerance: Tolerance,
 ) -> Result<Lofted, ShapeError> {
     let [first, .., last] = sections else {
@@ -488,6 +498,9 @@ fn loft_with_tracked(
         wall_faces.push(span_faces);
         ring0 += steps;
     }
+    if let SectionEdges::Drawn = edges {
+        soup.ruled_patches(sections, &wall_faces, forward);
+    }
     if !forward {
         soup.flip();
     }
@@ -524,6 +537,7 @@ pub(crate) fn extrude_tracked(
             Section::at_height(profile.clone(), 0.0),
             Section::at_height(profile.clone(), height),
         ],
+        SectionEdges::Drawn,
         tolerance,
     )
 }

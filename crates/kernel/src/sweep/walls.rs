@@ -1,11 +1,15 @@
 //! The exact surfaces that edges sweep
 
-use super::Section;
+use std::sync::Arc;
+
+use super::{Section, Soup};
 use crate::affine::Affine;
 use crate::curve::Curve;
+use crate::faces::{FaceGeometry, FaceNumber, SmoothPatch, SurfaceAccuracy};
 use crate::plane::{Axis, Direction};
 use crate::surface::{Surface, slope_degrees, span_circle};
 use crate::tolerance::{JOIN, LEVEL};
+use crate::trimmed::SurfaceSpline;
 use crate::vector::{ORIGIN, V2, V3, v3};
 
 impl Affine {
@@ -189,5 +193,70 @@ pub(super) fn turned_surface(c: Curve) -> Surface {
             }
         }
         Curve::Bezier { .. } => any,
+    }
+}
+
+impl Soup {
+    /// Each pair of skew lines bounds a bilinear patch. One linear spline can cover
+    /// consecutive spans of the same edge, with a knot at every section
+    pub(super) fn ruled_patches(
+        &mut self,
+        sections: &[Section],
+        walls: &[Vec<Vec<FaceNumber>>],
+        forward: bool,
+    ) {
+        for (l, edges) in walls[0].iter().enumerate() {
+            for e in 0..edges.len() {
+                let curve = |s: &Section| s.profile.loops()[l].curves()[e];
+                let face = |i: usize| walls[i][l][e].index();
+                let mut start = 0;
+                while start < walls.len() {
+                    let mut end = start;
+                    while end < walls.len()
+                        && matches!(
+                            self.runs[face(end)].geometry,
+                            FaceGeometry::Plain(Surface::Free)
+                        )
+                        && curve(&sections[end]).is_line()
+                        && curve(&sections[end + 1]).is_line()
+                    {
+                        end += 1;
+                    }
+                    if end > start {
+                        let rows: Vec<_> = sections[start..=end]
+                            .iter()
+                            .map(|s| {
+                                let line = curve(s);
+                                vec![
+                                    s.place.flat(line.from_point()),
+                                    s.place.flat(line.to_point()),
+                                ]
+                            })
+                            .collect();
+                        let spans = end - start;
+                        let mut knots = vec![0.0];
+                        knots.extend((0..=spans).map(|i| i as f64));
+                        knots.push(spans as f64);
+                        if let Ok(spline) =
+                            SurfaceSpline::new([1, 1], &rows, &knots, &[0.0, 0.0, 1.0, 1.0])
+                        {
+                            // u goes up the loft and v along the outline, opposite to the quad order
+                            let patch = SmoothPatch::new(
+                                Arc::new(spline),
+                                !forward,
+                                SurfaceAccuracy::Exact,
+                            );
+                            for i in start..end {
+                                self.set_run_geometry(
+                                    face(i),
+                                    FaceGeometry::Spline(Box::new(patch.clone())),
+                                );
+                            }
+                        }
+                    }
+                    start = end + 1;
+                }
+            }
+        }
     }
 }

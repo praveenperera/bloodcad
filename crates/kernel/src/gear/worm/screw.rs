@@ -66,28 +66,35 @@ struct FlankFit {
 impl WormThread {
     /// The lower flank runs from root to tip. Reflection and reversal give the upper one
     fn lower_flank(&self) -> FlankFit {
+        // the print mesh can span the whole flank with one chord. A single cubic then
+        // adds material on every turn. Bound its axial error independently to 10 nm,
+        // using the largest fourth derivative (at the root) for all uniform spans
+        let inner = self.half[0].y;
+        let depth = self.half[self.half.len() - 1].y - inner;
+        let mut spans = (self.half.len() - 1) as u32;
+        while spans < 64 && self.flank.error(inner, depth / f64::from(spans)) > 1e-5 {
+            spans *= 2;
+        }
+        let width = depth / f64::from(spans);
+        let point = |r| v3(r, 0.0, -self.flank.at(r));
         let mut knots = vec![0.0; 4];
-        let mut controls = vec![v3(self.half[0].y, 0.0, -self.half[0].x)];
-        let mut error = 0.0_f64;
+        let mut controls = vec![point(inner)];
         let tangent = |r| v3(1.0, 0.0, -self.flank.slope(r));
-        for (i, pair) in self.half.windows(2).enumerate() {
-            let [a, b] = [pair[0], pair[1]];
-            let width = b.y - a.y;
-            error = error.max(self.flank.error(a.y, width));
-            let start = v3(a.y, 0.0, -a.x);
-            let end = v3(b.y, 0.0, -b.x);
+        for i in 0..spans {
+            let a = inner + width * f64::from(i);
+            let b = inner + width * f64::from(i + 1);
             controls.extend([
-                start + tangent(a.y) * (width / 3.0),
-                end - tangent(b.y) * (width / 3.0),
-                end,
+                point(a) + tangent(a) * (width / 3.0),
+                point(b) - tangent(b) * (width / 3.0),
+                point(b),
             ]);
-            knots.extend([(i + 1) as f64 / (self.half.len() - 1) as f64; 3]);
+            knots.extend([f64::from(i + 1) / f64::from(spans); 3]);
         }
         knots.push(1.0);
         FlankFit {
             knots,
             controls,
-            error,
+            error: self.flank.error(inner, width),
         }
     }
 }

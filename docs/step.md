@@ -124,11 +124,16 @@ such copies are one body with several places, under the name of the first. Only 
   axis and can change it. Their edges are lines, circles, ellipses and hyperbolas, and a spline within 0.0000001 mm of both faces
   where two round ones cross
 - **Smooth B-spline surfaces are exported as open `B_SPLINE_SURFACE_WITH_KNOTS`** (or rational NURBS for circular spring wire coils)
-  on compression springs, helical threads, worm screws, spur/internal/helical gear flanks, and smooth lofts (`LoftCourse::Smooth`),
-  while ruled lofts remain ruled. A smooth loft curves along its length and keeps the straight sides and corners of drawn polygons
+  on compression springs, helical threads, worm screws, spur/internal/helical gear flanks, and smooth lofts (`LoftCourse::Smooth`).
+  A smooth loft curves along its length and keeps the straight sides and corners of drawn polygons
+- The kernel's `loft` joins drawn edges in order. For each twisted wall between straight edges, it writes a degree-one
+  B-spline in both directions, with a knot at every section. Flat walls stay planes. The SDK's `Solid::loft` and the
+  language's `loft` do the same for ruled lofts without tips when the outlines match edge by edge. A direct call to
+  the kernel's `loft_shaped` with `LoftCourse::Ruled` keeps the twisted walls as facets
 - For a smooth loft, the fit includes the space between adjacent points on each matched outline. For round spring wire, it
-  includes the space between rings. For screws and helical gears, the error
-  includes the fit to the flank, the turn around the axis and the rise along it. Fitting a spline to a gear tooth keeps
+  includes the space between rings. A short last stretch can share more rings with the preceding stretch to keep the fit cubic.
+  For screws and helical gears, the error includes the fit to the flank, the turn around the axis and the rise along it.
+  A worm can use more intervals from root to tip than the print mesh to follow the involute more closely. Fitting a spline to a gear tooth keeps
   the original facet error bound for tolerance checks. If the bound exceeds the chord tolerance, the affected
   surface uses facets
 - **Other curved faces are flat facets**, within 0.01 mm of the curve: a wall along a general free-form surface without an exact patch,
