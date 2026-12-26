@@ -3,6 +3,7 @@
 mod args;
 mod blame;
 mod calibrate;
+mod certificate;
 mod crash;
 mod ends;
 mod file;

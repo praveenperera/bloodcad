@@ -44,6 +44,7 @@ feruscad-stress -- skins all 1 1000`.
 | look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |
 | look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
 | write a model in Rust | `cargo doc --open -p feruscad`, the pages in `docs/`, and the models in `crates/models` |
+| prove the gaps between parts to somebody else | [docs/certificates.md](docs/certificates.md) |
 | judge a finished file | [crates/check/README.md](crates/check/README.md) |
 | compare the files of two engines | [crates/compare/README.md](crates/compare/README.md) |
 | change the engine, or make a release | [DESIGN.md](DESIGN.md), which says what each crate holds and how a release is made |

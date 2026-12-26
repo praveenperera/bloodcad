@@ -8,8 +8,9 @@ use std::process::ExitCode;
 use std::{fmt, fs::File, io};
 
 use feruscad_check::{
-    Answer, BadFacts, Deviation, Fault, InsideOut, Limits, Mesh, Model, NamedMesh, Point,
-    ReadError, Report, SAME, TooFine, Unchecked, check_parts, fixed, kinds, overlapping, read_file,
+    Answer, BadFacts, CertificateError, Deviation, Fault, InsideOut, Limits, Mesh, Model,
+    NamedMesh, Point, ReadError, Report, SAME, TooFine, Unchecked, check_certificate, check_parts,
+    fixed, kinds, overlapping, read_file,
 };
 use mimalloc::MiMalloc;
 
@@ -20,6 +21,7 @@ const USAGE: &str = "usage: feruscad-check FILE                               is
        feruscad-check A B LIMIT_MM [SPACING_MM]         do two surfaces agree within a limit
        feruscad-check over A B [LIMIT_MM [SPACING_MM]]  the same, after a turn and a move that lay A over B
        feruscad-check parts FOLDER                      the same for a folder with parts.json, and do parts overlap
+       feruscad-check certificate FOLDER FILE.json      does a certificate prove that the parts of a folder are clear of each other
        feruscad-check facts PART FACTS.txt              does a part have what a list of facts says
        feruscad-check facts --kinds                     all kinds of facts, as a table
 Files are STL in either form or 3MF. The exit status is 0 when all is well, 1 when something is wrong, could not be
@@ -41,6 +43,10 @@ enum Command {
         limits: Agreement,
     },
     Parts(PathBuf),
+    Certificate {
+        folder: PathBuf,
+        file: PathBuf,
+    },
     Kinds,
     Facts {
         part: PathBuf,
@@ -116,6 +122,10 @@ impl Command {
         match args.len() {
             1 => Some(Self::File(path(0))),
             2 if word(0) == Some("parts") => Some(Self::Parts(path(1))),
+            3 if word(0) == Some("certificate") => Some(Self::Certificate {
+                folder: path(1),
+                file: path(2),
+            }),
             3..=5 if word(0) == Some("over") => Some(Self::Over {
                 a: path(1),
                 b: path(2),
@@ -161,6 +171,8 @@ const MOST_TEXT: u64 = 16 << 20;
 enum Failure {
     #[error(transparent)]
     Read(#[from] ReadError),
+    #[error(transparent)]
+    Certificate(#[from] CertificateError),
     #[error(transparent)]
     TooFine(#[from] TooFine),
     #[error("{} holds {count} meshes, and only one can be compared", path.display())]
@@ -334,6 +346,21 @@ fn run(command: &Command) -> Result<Said, Failure> {
                 let _ = writeln!(text, "no faults found");
             }
             report.is_sound()
+        }
+        Command::Certificate { folder, file } => {
+            let report = check_certificate(folder, file, &Limits::USUAL)?;
+            for claim in &report.claims {
+                let _ = writeln!(text, "{claim}");
+            }
+            for fault in &report.faults {
+                let _ = writeln!(text, "fault: {fault}");
+            }
+            let [certified, refuted, unsupported, rejected] = report.counts();
+            let _ = writeln!(
+                text,
+                "{certified} certified, {refuted} refuted, {unsupported} unsupported, {rejected} rejected"
+            );
+            report.is_certified()
         }
     };
     Ok(Said { text, is_well })

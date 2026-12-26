@@ -24,6 +24,7 @@ mod answers;
 mod assembly;
 mod bounds;
 mod budget;
+mod certificate;
 mod checks;
 mod coordinates;
 mod design;
@@ -96,6 +97,10 @@ pub use answers::Answers;
 pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
+pub use certificate::{
+    Certificate, CertificateOutcome, CertificateTally, Certificates, Claim, PenetrationWitness,
+    Question, Refutation, Unsupported, UnsupportedReason,
+};
 pub use coordinates::{AssemblyFrame, BedFrame, Frame, FrameMove, PartFrame, PointIn, VectorIn};
 pub use design::Design;
 pub use detail::{

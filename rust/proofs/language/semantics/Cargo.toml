@@ -34,6 +34,8 @@ path = "src/main.rs"
 [[bin]]
 name = "feruscad"
 path = "../../../crates/cli/src/main.rs"
+# The CLI workspace already runs this binary's unit tests.
+test = false
 
 [lints.rust]
 missing_docs = "warn"

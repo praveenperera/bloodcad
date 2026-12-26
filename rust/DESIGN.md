@@ -166,6 +166,9 @@ Inputs (declared sizes with ranges) + Printer
 - This has a cost. For closed triangles, crossings and bodies that overlap in one part, a later run of `feruscad-check` over the
   files repeats code that `verify` has run already. It finds faults of writing and of the files, but not a fault of `check`
   itself. The independent views there are the proof of the kernel and the comparison with the kept results of Blood
+- `Verified::certificates` is asked for and never part of `verify`. Its search is free to take any shortcut, as `check` proves each
+  witness again from the text of the certificate and the bytes of the files, and only what passes there is a `Certificate`. What has
+  no witness is `Unsupported` with its reason and never a pass. [docs/certificates.md](docs/certificates.md) has the proof
 - Bodies may share a film that rounding in the files makes. Whether what they share is thicker somewhere has three answers:
   a ball that fits, none that fits, or not known. What is not known is refused like an overlap
 - The checks are those of the Blood packages with the same limits, in `checks`. They judge the whole design in one go, so one

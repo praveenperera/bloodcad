@@ -18,6 +18,7 @@ use feruscad_lang::json::Json;
 
 use self::orca::{Fill, Orca, PlateTold, Sliced, Trouble};
 use crate::args::ReadyArgs;
+use crate::certificate::Certified;
 use crate::ends::MOST_BUILDS;
 use crate::model::{
     Build, Done, EndsTried, Judged, ReadyFiles, Run, Session, Wanted, Written, make_all, write_all,
@@ -362,6 +363,7 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
                 build,
                 ends,
                 written,
+                certificate: Certified::NotAsked,
                 ready,
                 is_good,
             }

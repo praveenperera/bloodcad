@@ -224,6 +224,10 @@ pub struct CheckArgs {
     /// The most builds of sizes that stand at an end together. Without it, 40
     #[arg(long, value_name = "N", requires = "ends")]
     pub builds: Option<usize>,
+    /// Also write a certificate into this JSON file: proofs for the gaps, the contacts and that no parts overlap, which
+    /// `feruscad-check certificate` proves again from the files of an export. It replaces a file that is there
+    #[arg(long, value_name = "FILE", value_parser = json_file)]
+    pub certificate: Option<PathBuf>,
 }
 
 #[derive(ClapArgs)]
@@ -238,6 +242,10 @@ pub struct ExportArgs {
     /// replaces a file that is there
     #[arg(long, value_name = "FILE", value_parser = step_file)]
     pub step: Option<PathBuf>,
+    /// Also write a certificate into this JSON file: proofs for the gaps, the contacts and that no parts overlap, which
+    /// `feruscad-check certificate` proves again from the files of an export. It replaces a file that is there
+    #[arg(long, value_name = "FILE", value_parser = json_file)]
+    pub certificate: Option<PathBuf>,
 }
 
 #[derive(ClapArgs)]
@@ -269,6 +277,19 @@ fn step_file(text: &str) -> Result<PathBuf, String> {
         Ok(path)
     } else {
         Err("a STEP file ends in .step or .stp".into())
+    }
+}
+
+/// A file for a certificate, with the same care
+fn json_file(text: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(text);
+    if path
+        .extension()
+        .is_some_and(|own| own.eq_ignore_ascii_case("json"))
+    {
+        Ok(path)
+    } else {
+        Err("a certificate ends in .json".into())
     }
 }
 
