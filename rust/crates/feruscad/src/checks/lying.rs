@@ -1,14 +1,13 @@
 //! The checks of one part the way it prints
 
 use feruscad_kernel::{
-    AirStart, ClosedSurface, Growth, Limit, OverhangHold, OverhangPlace, SMALL_OVERHANG, Solid,
+    AirStart, ClosedSurface, Growth, Limit, LongestBridge, OverhangAngle, OverhangHold,
+    OverhangPlace, SMALL_OVERHANG, Solid,
 };
 use feruscad_units::Area;
 
 use super::file::Filed;
-use super::{
-    OVERHANG_DEGREES, Outcome, TOUCH, count, inside, inside_lying, mm, overhang_angle, root,
-};
+use super::{Outcome, TOUCH, count, inside, inside_lying, mm, overhang_angle, root};
 use crate::part::{PartOptions, Supports};
 use crate::printer::Printer;
 use crate::report::{Answer, Limits, Subject};
@@ -38,7 +37,7 @@ impl Filed<'_> {
         answers.push(self.check_bodies(&bodies)?);
         answers.push(self.check_hollows(hollows));
         answers.push(self.check_contact());
-        answers.extend(self.check_standing());
+        answers.extend(self.check_standing(printer));
         self.check_overhang(printer, answers);
         answers.push(self.check_mid_air(printer));
         Ok(())
@@ -147,7 +146,7 @@ impl Filed<'_> {
         let options = &self.piece.options;
         // the solid as it was made, since rounded points could tilt a face over the limit
         let whole = self.piece.without_step();
-        let angle = overhang_angle();
+        let angle = overhang_angle(printer);
         let layer = Some(printer.thin_layer());
         let hanging = settled(whole.overhang(angle));
         // a limit from the design counts all of it
@@ -157,12 +156,12 @@ impl Filed<'_> {
         let needs_help = if is_limited || hanging <= SMALL_OVERHANG {
             Vec::new()
         } else {
-            whole.overhang_in_need(angle, layer)
+            whole.overhang_in_need(angle, layer, longest_bridge(printer))
         };
         let need = needs_help.iter().fold(0.0, |sum, o| sum + o.area);
         let is_small = need <= SMALL_OVERHANG;
         let places = if is_limited || is_small {
-            overhangs(whole)
+            overhangs(whole, angle)
         } else {
             needs_help
                 .into_iter()
@@ -180,7 +179,7 @@ impl Filed<'_> {
             ),
         };
         let prints_alone = !is_limited && hanging > SMALL_OVERHANG && is_small;
-        let Allowance { most, asks } = self.allowance(prints_alone, need);
+        let Allowance { most, asks } = self.allowance(prints_alone, need, printer);
         let is_fine = most.is_none_or(|limit| hanging <= limit);
         let hold = if options.most_reach.is_some() || !is_fine {
             whole.overhang_reach(angle, layer)
@@ -196,7 +195,7 @@ impl Filed<'_> {
             Some(hold) if options.most_reach.is_none() => format!(".{}", told_hold(hold)),
             _ => String::new(),
         };
-        let degrees = plain(OVERHANG_DEGREES);
+        let degrees = plain(settled(angle.degrees()));
         let text = format!("faces down within {degrees} degrees of level{asks}.{shown}{held}");
         answers.push(Answer {
             measured: Some(mm2(hanging)),
@@ -210,7 +209,7 @@ impl Filed<'_> {
     }
 
     /// How much may hang over, and what the part asks for to hold it
-    fn allowance(&self, prints_alone: bool, need: f64) -> Allowance {
+    fn allowance(&self, prints_alone: bool, need: f64, printer: &Printer) -> Allowance {
         let PartOptions {
             most_overhang,
             most_reach,
@@ -241,7 +240,7 @@ impl Filed<'_> {
                 let missed = settled(
                     self.piece
                         .without_step()
-                        .overhang_above_itself(overhang_angle()),
+                        .overhang_above_itself(overhang_angle(printer)),
                 );
                 if missed <= SMALL_OVERHANG {
                     return free("");
@@ -295,7 +294,7 @@ impl Filed<'_> {
         let mut starts = self
             .piece
             .without_step()
-            .air_starts(overhang_angle(), printer.thin_layer());
+            .air_starts(overhang_angle(printer), printer.thin_layer());
         // the others count as an overhang already
         starts.retain(AirStart::is_steep);
         let allowed = options.most_mid_air.unwrap_or(0);
@@ -325,6 +324,13 @@ impl Filed<'_> {
             ..self.answer(outcome, Subject::MidAir, text)
         }
     }
+}
+
+/// The longest bridge of a printer, or what a usual one prints
+fn longest_bridge(printer: &Printer) -> LongestBridge {
+    printer.max_bridge().map_or(LongestBridge::USUAL, |length| {
+        LongestBridge::new(length.in_mm()).expect("the profile keeps its bridge in range")
+    })
 }
 
 /// How much area may hang over in mm², if there is a limit, and what the part asks for to hold it
@@ -378,8 +384,8 @@ fn listed_starts(starts: &[AirStart]) -> String {
 }
 
 /// The places where faces hang that `Solid::overhang` counts, the largest first
-fn overhangs(s: &Solid) -> Vec<OverhangPlace> {
-    let all = s.overhang_places(overhang_angle());
+fn overhangs(s: &Solid, angle: OverhangAngle) -> Vec<OverhangPlace> {
+    let all = s.overhang_places(angle);
     let clear: Vec<_> = all
         .iter()
         .filter(|o| o.area >= SPECK_OF_OVERHANG)

@@ -4,6 +4,7 @@ mod archive;
 mod build;
 mod model;
 mod names;
+mod settings;
 
 use std::collections::HashMap;
 use std::num::NonZeroU8;
@@ -21,6 +22,8 @@ use archive::Archive;
 use build::Build;
 use model::{Model, Reference, Room};
 use names::Names;
+
+pub use settings::{SlicerObject, SlicerPart, read_slicer_objects};
 
 /// Most bytes in a name or path. Every placed mesh has its name, so a long one would fill the
 /// memory

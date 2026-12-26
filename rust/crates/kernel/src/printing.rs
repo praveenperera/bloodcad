@@ -31,6 +31,7 @@ pub use directions::{
 };
 pub use places::{HeldPoint, OverhangPlace, SMALL_OVERHANG};
 pub use reach::OverhangHold;
+pub use unaided::LongestBridge;
 
 /// How far a face may be off the bed and still count as lying on it, in mm
 ///

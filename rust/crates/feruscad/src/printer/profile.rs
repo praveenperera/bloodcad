@@ -3,9 +3,12 @@
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
+use feruscad_units::{Angle, Length};
+
 use super::{
-    BED_RANGE, Fit, HOLE_RANGE, LAYER_RANGE, Printer, RELIEF_RANGE, Setting, gap_range,
-    out_of_order,
+    BED_RANGE, BIAS, BIAS_RANGE, BRIDGE_RANGE, BedEdges, BedMargin, Fit, HOLE_RANGE, LAYER_RANGE,
+    MARGIN, MARGIN_RANGE, Material, NOZZLE_RANGE, OVERHANG_RANGE, Printer, RELIEF_RANGE, Setting,
+    gap_range, out_of_order,
 };
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::Json;
@@ -43,22 +46,59 @@ fn fields(what: &str, value: Json) -> Result<Vec<(String, Json)>> {
     }
 }
 
-/// Takes a number and remembers that it was given
-fn take(name: &str, value: &Json, range: RangeInclusive<f64>) -> Result<Setting> {
-    let Some(mm) = value.as_number() else {
+/// Takes a number that is within its range
+fn number(name: &str, value: &Json, range: RangeInclusive<f64>, unit: &str) -> Result<f64> {
+    let Some(x) = value.as_number() else {
         return Err(refused(format!("{name:?} is not a number")));
     };
-    if !range.contains(&mm) {
+    if !range.contains(&x) {
         let (least, most) = range.into_inner();
         return Err(refused(format!(
-            "{name:?} is {mm}, outside its range from {least} to {most} mm"
+            "{name:?} is {x}, outside its range from {least} to {most} {unit}"
         )));
     }
+    // no value is a zero below zero
+    Ok(x + 0.0)
+}
+
+/// Takes a length and remembers that it was given
+fn take(name: &str, value: &Json, range: RangeInclusive<f64>) -> Result<Setting> {
     Ok(Setting {
-        // no value is a zero below zero
-        mm: mm + 0.0,
+        mm: number(name, value, range, "mm")?,
         is_given: true,
     })
+}
+
+/// One margin for all edges, or an object with those that have one
+fn margin(value: Json) -> Result<BedMargin> {
+    let take = |name: &str, value: &Json| number(name, value, MARGIN_RANGE, "mm").map(Length::mm);
+    let made = if let Json::Object(_) = value {
+        let mut edges = BedEdges {
+            left: Length::ZERO,
+            right: Length::ZERO,
+            front: Length::ZERO,
+            back: Length::ZERO,
+        };
+        for (edge, value) in fields(&format!("{MARGIN:?}"), value)? {
+            let name = format!("{MARGIN}.{edge}");
+            let place = match edge.as_str() {
+                "left" => &mut edges.left,
+                "right" => &mut edges.right,
+                "front" => &mut edges.front,
+                "back" => &mut edges.back,
+                _ => return Err(stray(&name)),
+            };
+            *place = take(&name, &value)?;
+        }
+        BedMargin::edges(edges)
+    } else if value.as_number().is_some() {
+        BedMargin::uniform(take(MARGIN, &value)?)
+    } else {
+        return Err(refused(format!(
+            "{MARGIN:?} is neither a number nor an object with \"left\", \"right\", \"front\" and \"back\""
+        )));
+    };
+    made.map_err(|e| refused(e.reason.clone()))
 }
 
 pub(super) fn read(text: &str) -> Result<Printer> {
@@ -114,6 +154,26 @@ pub(super) fn read(text: &str) -> Result<Printer> {
                     }
                 }
             }
+            MARGIN => printer.margin = Some(margin(value)?),
+            "nozzle_mm" => {
+                printer.nozzle = Some(take(&key, &value, NOZZLE_RANGE)?.length());
+            }
+            "max_overhang_deg" => {
+                let angle = number(&key, &value, OVERHANG_RANGE, "degrees")?;
+                printer.overhang = Some(Angle::degrees(angle));
+            }
+            "max_bridge_mm" => {
+                printer.bridge = Some(take(&key, &value, BRIDGE_RANGE)?.length());
+            }
+            BIAS => {
+                for (material, value) in fields(&format!("{BIAS:?}"), value)? {
+                    let name = format!("{BIAS}.{material}");
+                    let known = Material::ALL.into_iter().find(|m| m.as_str() == material);
+                    let known = known.ok_or_else(|| stray(&name))?;
+                    let by = take(&name, &value, BIAS_RANGE)?.length();
+                    printer.bias[known as usize] = Some(by);
+                }
+            }
             _ => return Err(stray(&key)),
         }
     }
@@ -133,6 +193,11 @@ pub(super) fn read(text: &str) -> Result<Printer> {
     if !has_version {
         return Err(refused("it has no \"version\": 1"));
     }
+    // the bed may come after its margin in the file, so both are known only here
+    let margin = printer.bed_margin();
+    margin
+        .check(printer.bed())
+        .map_err(|e| refused(e.reason.clone()))?;
     Ok(printer)
 }
 

@@ -5,6 +5,7 @@ use super::reach::{HELD_BELOW, HangingPlace, Line, Patch, Rails, halves};
 use super::{LayerHeight, OverhangAngle, from_above};
 use crate::bounds::Bounds;
 use crate::curve::by_place;
+use crate::error::{ShapeError, ShapeErrorKind::BadSize};
 use crate::solid::Solid;
 use crate::trig::sin_cos_degrees;
 use crate::vector::{V2, V3, v2};
@@ -17,8 +18,6 @@ const LEDGE: f64 = 0.6;
 const SHORT_LEDGE: f64 = 1.0;
 /// The longest of those, in mm
 const SHORT: f64 = 10.0;
-/// The longest bridge between two walls of one height, in mm
-const LONGEST_BRIDGE: f64 = 20.0;
 /// The widest hole that lies on its side and prints with a round top, in mm. It is one of 8 mm with
 /// room for a fit
 const ROUND_HOLE: f64 = 8.5;
@@ -34,6 +33,38 @@ const INWARD: f64 = 0.05;
 const BRIDGE_WAYS: u8 = 12;
 /// Walls whose directions differ by less than this, as a sine, count as one
 const ACROSS_ALIKE: f64 = 0.01;
+
+/// How far a printer bridges between two walls of one height without help
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct LongestBridge(f64);
+
+impl LongestBridge {
+    /// What most printers do, which is 20 mm
+    pub const USUAL: Self = Self(20.0);
+
+    /// Fails with `BadSize` unless the length is from 0 to 1000 mm
+    pub fn new(mm: f64) -> Result<Self, ShapeError> {
+        if (0.0..=1000.0).contains(&mm) {
+            Ok(Self(mm))
+        } else {
+            Err(BadSize.into())
+        }
+    }
+
+    /// In mm
+    pub fn mm(self) -> f64 {
+        self.0
+    }
+}
+
+/// The longest bridges in mm that need no help
+#[derive(Clone, Copy)]
+struct Alone {
+    /// Between two ends of one height
+    level: f64,
+    /// Where an end is lower than the middle
+    arch: f64,
+}
 
 /// An edge around a place
 #[derive(Clone, Copy)]
@@ -144,18 +175,16 @@ impl Spans {
     }
 
     /// Whether a spot lies on a bridge, which goes from one wall to another without a gap
-    ///
-    /// `arch` is the longest bridge whose ends are lower than the spot
-    fn carry(&self, p: V3, arch: f64) -> bool {
+    fn carry(&self, p: V3, alone: Alone) -> bool {
         self.ways.iter().any(|strips| {
             let [ahead, behind] = self.next_edges(strips, p);
             if !ahead.holds || !behind.holds || ahead.height.max(behind.height) > p.z + HELD_BELOW {
                 return false;
             }
             let longest = if p.z - ahead.height.min(behind.height) <= LEVEL_ENDS {
-                LONGEST_BRIDGE
+                alone.level
             } else {
-                arch
+                alone.arch
             };
             ahead.away + behind.away <= longest
         })
@@ -195,9 +224,8 @@ impl Spans {
 }
 
 impl HangingPlace {
-    /// Whether each spot is close to a wall or on a bridge. `arch` is the longest bridge whose ends
-    /// are lower than the spot
-    fn prints_alone(&self, arch: f64) -> bool {
+    /// Whether each spot is close to a wall or on a bridge that needs no help
+    fn prints_alone(&self, alone: Alone) -> bool {
         let mut rails = Rails::new(&self.held);
         let spans = Spans::new(self);
         // the spots that reach out farther than any ledge may
@@ -221,7 +249,7 @@ impl HangingPlace {
                 for corner in [q[0], q[1], q[2], middle] {
                     let p = corner + (middle - corner) * INWARD;
                     let away = rails.nearest(p, p.z + HELD_BELOW).unwrap_or(f64::INFINITY);
-                    if away <= LEDGE || spans.carry(p, arch) {
+                    if away <= LEDGE || spans.carry(p, alone) {
                         continue;
                     }
                     if away > SHORT_LEDGE {
@@ -245,19 +273,23 @@ impl Solid {
     ///
     /// A nozzle of 0.4 mm prints these on its own: a ledge that reaches 0.6 mm out from the wall
     /// below it, or 1 mm where that is no longer than 10 mm, as in engraved letters; a level bridge
-    /// of up to 20 mm that both ends hold; and the top of a round hole on its side up to 8 mm wide.
+    /// up to the `longest` one that both ends hold; and the top of a round hole on its side up to 8 mm wide.
     /// Everything else counts, and so does each place that nothing holds, however small. The angle
     /// and the layer are as for [`overhang_reach`](Self::overhang_reach)
     pub fn overhang_in_need(
         &self,
         angle: OverhangAngle,
         layer: Option<LayerHeight>,
+        longest: LongestBridge,
     ) -> Vec<OverhangPlace> {
-        let arch = ROUND_HOLE * sin_cos_degrees(angle.degrees()).0;
+        let alone = Alone {
+            level: longest.mm(),
+            arch: ROUND_HOLE * sin_cos_degrees(angle.degrees()).0,
+        };
         let in_need = self
             .hanging_places(angle, layer)
             .iter()
-            .filter(|p| !p.prints_alone(arch))
+            .filter(|p| !p.prints_alone(alone))
             .map(|p| OverhangPlace {
                 area: p.area,
                 bounds: Bounds::of(p.faces.as_flattened()),

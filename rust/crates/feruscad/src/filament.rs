@@ -9,6 +9,7 @@ use feruscad_strength::Profile;
 
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::printer::Material;
 use crate::text::cut;
 
 /// A color with parts from 0 to 255
@@ -151,6 +152,14 @@ impl Filament {
     /// What it is, such as `White PETG`
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The family that its name says it is of, such as PETG for `White PETG`. None for a name
+    /// without a family that profiles know, or with several of them
+    ///
+    /// A printer may need other gaps for it, as [`Printer::gap_in`](crate::Printer::gap_in) tells
+    pub fn material(&self) -> Option<Material> {
+        Material::in_name(&self.name)
     }
 
     /// Its color

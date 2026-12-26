@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use feruscad::{
-    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Leftovers, Name, ReadyExport,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, LayoutPolicy, Name, ReadyExport,
     Refused, Report, Verified, WrittenStep,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
@@ -214,8 +214,8 @@ impl FilesThere {
 /// The files of an export
 pub struct Written {
     pub folder: PathBuf,
-    /// Whether the caller gave up the places of the export before
-    pub is_anew: bool,
+    /// How it went on from the export before
+    pub layout: LayoutPolicy,
     pub result: Result<Files, Fault>,
     pub time: Duration,
 }
@@ -223,8 +223,8 @@ pub struct Written {
 impl Written {
     /// Files of an earlier export that are still in the folder though the design no longer has them, and what that means
     pub fn left(&self) -> impl Iterator<Item = (PathBuf, &'static str)> {
-        // without `--anew` nothing is taken away, and with it only what nobody touched
-        let meaning = if self.is_anew {
+        // nothing is taken away to preserve a layout, and otherwise only what nobody touched
+        let meaning = if self.layout == LayoutPolicy::Regenerate {
             "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
         } else {
             "it is of an earlier export, and this design no longer has it"
@@ -253,8 +253,8 @@ pub struct StepWritten {
 
 /// What a caller wants beside the files for a slicer
 pub struct Wanted<'a> {
-    /// Give up the places of the export before
-    pub is_anew: bool,
+    /// How to go on from the export before
+    pub layout: LayoutPolicy,
     /// The STEP file to write
     pub step: Option<&'a Path>,
 }
@@ -277,12 +277,7 @@ impl ReadyFiles {
             }),
             None => None,
         };
-        let leftovers = if wanted.is_anew {
-            Leftovers::Remove
-        } else {
-            Leftovers::Keep
-        };
-        let export = verified.ready_export(folder, leftovers)?;
+        let export = verified.ready_export_with(folder, wanted.layout)?;
         Ok(Self {
             export,
             folder: folder.into(),
@@ -385,7 +380,7 @@ impl Session {
     }
 
     fn of(source: Source, wanted: &For<'_>, args: &ModelArgs) -> Result<Self, Answer> {
-        let printer = Chosen::new(args.printer.as_deref(), wanted, args.json)?;
+        let printer = Chosen::new(args.printer.as_deref(), args.bed_margin, wanted, args.json)?;
         let folder = match wanted {
             For::Model(folder) => folder.to_path_buf(),
             // it reads no file
@@ -857,7 +852,7 @@ pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer>
         .map(|run| (run, session.main_build(run)))
         .collect();
     let wanted = Wanted {
-        is_anew: args.anew,
+        layout: args.layout.policy().unwrap_or_default(),
         step: args.step.as_deref(),
     };
     let written = match make_all(&runs, &wanted) {
@@ -918,7 +913,7 @@ pub fn make_all(
             Err(fault) => {
                 let refusal = Written {
                     folder: run.out.clone(),
-                    is_anew: wanted.is_anew,
+                    layout: wanted.layout,
                     result: Err(fault),
                     time: start.elapsed(),
                 };
@@ -942,7 +937,7 @@ pub fn write_all(
         let is_written = result.is_ok();
         *written = Some(Written {
             folder: run.out.clone(),
-            is_anew: wanted.is_anew,
+            layout: wanted.layout,
             result,
             time: made + start.elapsed(),
         });

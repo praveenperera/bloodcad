@@ -297,7 +297,7 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
         .map(|run| (run, session.main_build(run)))
         .collect();
     let wanted = Wanted {
-        is_anew: args.anew,
+        layout: args.layout.policy().unwrap_or_default(),
         step: None,
     };
     let made = make_all(&runs, &wanted);

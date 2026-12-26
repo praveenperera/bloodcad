@@ -10,6 +10,7 @@ use super::material::{Material, filaments};
 use super::mesh::{MOST_DISTANCE, Mesh, Traced, box_of};
 use super::overlap::check_apart;
 use super::pose::Pose;
+use super::tuned::Tuned;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::name::{Name, is_name};
 use crate::text::{cut, short};
@@ -176,6 +177,8 @@ pub(crate) struct Part {
     pub(super) on_plate: Pose,
     pub(super) in_assembly: Pose,
     pub(super) extras: Extras,
+    /// What somebody chose in the slicer, where the design says nothing
+    pub(super) tuned: Tuned,
 }
 
 impl Part {
@@ -199,6 +202,7 @@ impl Part {
             on_plate,
             in_assembly,
             extras,
+            tuned: Tuned::default(),
         };
         let refused = |code, reason: String| Err(Fault::new(code, part.subject(), reason));
         let bodies = &part.bodies;
@@ -231,6 +235,11 @@ impl Part {
             e.about(subject)
         })?;
         Ok(part)
+    }
+
+    /// The same with settings that somebody chose for it in the slicer
+    pub(crate) fn with_tuned(self, tuned: Tuned) -> Self {
+        Self { tuned, ..self }
     }
 
     /// Its name in a message

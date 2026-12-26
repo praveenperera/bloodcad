@@ -26,7 +26,8 @@ use std::fmt::Write as _;
 
 use feruscad_kernel::{
     Affine, Bounds, ChamferSize, Curve, Drawing, EdgeError, EdgeTrouble, Growth, Id, LargestEdge,
-    LayerHeight, NoEdgeRoom, OverhangAngle, OverhangHold, OverhangPlace, ShapeError, Solid, V3, v3,
+    LayerHeight, LongestBridge, NoEdgeRoom, OverhangAngle, OverhangHold, OverhangPlace, ShapeError,
+    Solid, V3, v3,
 };
 
 use crate::answer::Answer;
@@ -366,7 +367,7 @@ pub fn digest_print(s: &Solid, angle: OverhangAngle, layer: LayerHeight) -> Stri
         one(s.overhang_above_itself(angle)),
         one(s.first_layer_area(layer)),
         reach,
-        digest_places(&s.overhang_in_need(angle, Some(layer))),
+        digest_places(&s.overhang_in_need(angle, Some(layer), LongestBridge::USUAL)),
         digest_places(&s.overhang_places(angle)),
         air.done(),
         held.done(),
