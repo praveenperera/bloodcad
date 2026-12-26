@@ -216,12 +216,16 @@ fn a_move_between_frames_keeps_all_sizes() {
     for bad in [
         Move::mirror(ground),
         Move::stretch(2.0, 1.0, 1.0, Point3::ORIGIN),
-        Move::shift(at(2e6, 0.0, 0.0)),
-        Move::shift(at(f64::NAN, 0.0, 0.0)),
     ] {
         let fault = FrameMove::<PartFrame, AssemblyFrame>::new(bad).unwrap_err();
         assert_eq!(fault.code, FaultCode::BadPlace);
-        assert!(!fault.hints.is_empty());
+        assert!(fault.hints[0].contains("mirror or stretch"));
+    }
+    for x in [2e6, f64::NAN, f64::INFINITY] {
+        let bad = Move::shift(at(x, 0.0, 0.0));
+        let fault = FrameMove::<PartFrame, AssemblyFrame>::new(bad).unwrap_err();
+        assert_eq!(fault.code, FaultCode::OutOfReach);
+        assert!(fault.hints[0].contains("1 km"));
     }
 }
 
@@ -255,6 +259,16 @@ fn a_frame_costs_nothing_and_needs_no_abilities() {
     is_plain::<PointIn<Bare>>();
     is_plain::<VectorIn<Bare>>();
     is_plain::<FrameMove<Bare, PartFrame>>();
+
+    // A raw pointer is neither Send nor Sync.
+    struct Raw {
+        _ptr: *const u8,
+    }
+    impl Frame for Raw {}
+    is_plain::<PointIn<Raw>>();
+    is_plain::<VectorIn<Raw>>();
+    is_plain::<FrameMove<Raw, Raw>>();
+
     assert_eq!(size_of::<PointIn<Bare>>(), size_of::<Point3>());
     assert_eq!(size_of::<VectorIn<Bare>>(), size_of::<Point3>());
     assert_eq!(size_of::<FrameMove<Bare, PartFrame>>(), size_of::<Move>());
@@ -265,4 +279,15 @@ fn a_frame_costs_nothing_and_needs_no_abilities() {
     assert_eq!(format!("{v:?}"), "VectorIn<Bare>(1mm, 2.5mm, 0mm)");
     let still = FrameMove::<Bare, PartFrame>::new(Move::NONE).unwrap();
     assert!(format!("{still:?}").starts_with("FrameMove<Bare, PartFrame>("));
+}
+
+#[test]
+fn debug_keeps_the_arguments_of_a_generic_frame() {
+    struct Mount<T>(T);
+    impl<T> Frame for Mount<T> {}
+
+    let point = PointIn::<Mount<PartFrame>>::ORIGIN;
+    let argument = std::any::type_name::<PartFrame>();
+    let expected = format!("PointIn<Mount<{argument}>>(0mm, 0mm, 0mm)");
+    assert_eq!(format!("{point:?}"), expected);
 }

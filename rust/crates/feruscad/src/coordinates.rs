@@ -73,7 +73,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::{Add, Mul, Neg, Sub};
 
-use feruscad_kernel::{Affine, ORIGIN, V3};
+use feruscad_kernel::{Affine, ORIGIN, Placement, PlacementError, V3};
 use feruscad_units::{Area, Length, Typed};
 
 use crate::assembly::Assembly;
@@ -118,10 +118,26 @@ impl Frame for PartFrame {}
 impl Frame for AssemblyFrame {}
 impl Frame for BedFrame {}
 
+// Using each tag as both input and output keeps it invariant without owning it.
+type InvariantPair<A, B> = PhantomData<fn(A, B) -> (A, B)>;
+
 /// A place in the frame `F`
+///
+/// Even shortening a lifetime in the frame would change which points can mix:
+///
+/// ```compile_fail
+/// use feruscad::{Frame, PointIn};
+///
+/// struct Scoped<'a>(&'a ());
+/// impl Frame for Scoped<'_> {}
+///
+/// fn mix<'a: 'b, 'b>(point: PointIn<Scoped<'a>>, take: fn(PointIn<Scoped<'b>>)) {
+///     take(point);
+/// }
+/// ```
 pub struct PointIn<F: Frame> {
     at: V3,
-    frame: PhantomData<fn() -> F>,
+    frame: PhantomData<fn(F) -> F>,
 }
 
 /// The way from one place to another in the frame `F`. It has a length and a direction, and no place
@@ -130,13 +146,13 @@ pub struct PointIn<F: Frame> {
 /// ways, and a length everywhere else
 pub struct VectorIn<F: Frame, Q: Typed = Length> {
     by: V3,
-    frame: PhantomData<fn() -> (F, Q)>,
+    frame: InvariantPair<F, Q>,
 }
 
 /// The way from the frame `A` to the frame `B`. It only turns and moves, so all sizes stay
 pub struct FrameMove<A: Frame, B: Frame> {
     map: Affine,
-    frames: PhantomData<fn() -> (A, B)>,
+    frames: InvariantPair<A, B>,
 }
 
 /// Values that are copied and compared by their numbers. A derive would ask the same of the frame, which
@@ -291,14 +307,20 @@ impl<F: Frame, Q: Typed> Mul<f64> for VectorIn<F, Q> {
 impl<A: Frame, B: Frame> FrameMove<A, B> {
     /// Says that a move leads from `A` to `B`. It may only turn and move, and no farther than 1 km
     pub fn new(by: impl Into<Move>) -> Result<Self> {
-        let by = by.into();
-        if by.is_rigid() {
-            return Ok(Self::of(by.0));
-        }
-        let reason =
-            "the way from one frame to another may only turn and move, and no farther than 1 km";
-        let fault = Fault::new(FaultCode::BadPlace, "frame", reason);
-        Err(fault.hint("mirror or stretch the solid first, with `moved`"))
+        let place = Placement::new(by.into().0).map_err(|e| {
+            let (code, hint) = match e {
+                PlacementError::OutOfReach => (
+                    FaultCode::OutOfReach,
+                    "use finite coordinates within 1 km of the origin on each axis",
+                ),
+                PlacementError::NotRigid => (
+                    FaultCode::BadPlace,
+                    "mirror or stretch the solid first, with `moved`",
+                ),
+            };
+            Fault::new(code, "frame", e.to_string()).hint(hint)
+        })?;
+        Ok(Self::of(place.map()))
     }
 
     const fn of(map: Affine) -> Self {
@@ -360,7 +382,11 @@ impl<B: Frame> FrameMove<PartFrame, B> {
 /// The name of a frame without the modules around it, for a person who debugs
 fn name_of<F: Frame>() -> &'static str {
     let full = type_name::<F>();
-    full.rsplit("::").next().unwrap_or(full)
+    let outer = full.split_once('<').map_or(full, |(name, _)| name);
+    match outer.rfind("::") {
+        Some(index) => &full[index + 2..],
+        None => full,
+    }
 }
 
 impl<F: Frame> fmt::Debug for PointIn<F> {
