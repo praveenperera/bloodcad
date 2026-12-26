@@ -21,7 +21,7 @@ there is.
 | The same without any rounding, and it is not clear only when neither is so | `judge` in `verify.rs` | whole numbers below 2^16 |
 | Limits and densities of a requirement are finite and above zero, or are refused | `Positive::new`, `MaterialDensity::new` | any numbers. That each requirement goes through them is said by its types |
 | A mass is a number and not below zero | `MaterialDensity::new` in `measure.rs`, the product of `Volume` and `Density` in `units/src/kinds.rs` | any density, any finite volume from zero up |
-| A box has room exactly when it reaches over no side of the bed and not above it | `over_the_edge` in `checks/layout.rs` | finite numbers, and a bed with sizes above zero. A box below the bed is not asked about |
+| A box has room exactly when it reaches over no side of the bed and not above it | `over_the_edge` in `checks/layout.rs` | finite numbers, bed dimensions above zero and nonnegative margins. A box below the bed is not asked about |
 | Boxes with a gap between them share no point | `box_gap` in `checks.rs` | finite numbers |
 | The checker calls a surface clean only when every question passed, and faulty whenever something was found | `Report::verdict` in `check/src/report.rs` | all answers, with one fault of each kind |
 | A point is rounded to single precision once, or refused when it is too far away or not a number | `is_in_reach` in `print/mesh.rs`, `point_in_file` in `kernel/src/in_file.rs` | any numbers |
@@ -64,7 +64,7 @@ Any number of boxes, sides, edges or parts that fits the numbers of the code, wh
 | Sides are paired exactly when each edge joins two triangles in opposite directions. Each side leads back from its partner | `weave` in `verus/sides.rs` of `Weaving::of` in `kernel/src/solid.rs` | fewer than 2^32 - 1 sides. The function also refuses fewer than 4 triangles, points out of reach and a budget that is used up, and the model does not. A search through all sides stands for the hash map |
 | Each fan of triangles gets a point of its own at its old place, and the walk around it ends | `part_fans` in `verus/sides.rs` of the function `part_fans` in `solid.rs`, not of `Draft::part_fans` | the same number of sides. Sides are paired. A point that is not marked as loose has one fan, which the callers have to know |
 | Joins through any number of edges lead from each side to one other side, and back | `verus/joins.rs` of `settle_joins` in `kernel/src/clip.rs` | fewer than 2^31 - 1 joins. No seam is joined twice, and both sides of an edge are joined |
-| No part is missing from a layout, each is on its plate once and in order, and an old list of files stays the start of the new one | `verus/lists.rs` of `Way::pack` in `plates/pack.rs`, `Plates::of` in `plates.rs`, `Order::followed_by` in `plates/order.rs` | Which plate a part takes comes from outside. `center`, which only moves parts, is left out. Names are numbers |
+| No part is missing from a layout, each is on its plate once and in order, and an old list of files stays the start of the new one | `verus/lists.rs` of `Way::pack` in `plates/pack.rs`, `Plates::of` in `plates.rs`, `Order::followed_by` in `plates/order.rs` | Which plate a part takes comes from outside. The parts passed to `spread` are in file order. Repacking and slicer settings are outside the model. `center`, which only moves parts, is left out. Names are numbers |
 
 No proof has an `assume`, an `admit` or a trusted function of its own. The assumptions of Kani are those in the tables, and
 two functions are replaced for it: `alloc::fmt::format` gives an empty text, and `from_utf8` takes every text.
@@ -123,7 +123,7 @@ These are evidence and no proofs. All but the last two run with `cargo test`.
 | `each_side_gets_one_partner_…`, `long_chains_of_joins_…` in `kernel/src/clip/tests.rs` | every order of up to 8 seams, and 500 chains with up to 59 edges |
 | three tests in `feruscad/src/plates/order/tests.rs` | 12,000 layouts, 30 designs, 5,000 pairs of orders |
 | `kernel/tests/small.rs` under Miri | two small operations, without undefined behavior. The workspace denies `unsafe`, and has none |
-| `stamps.txt` | the text of 14 functions with that from the last look at their models |
+| `stamps.txt` | the text of 15 functions with that from the last look at their models |
 
 The ties do not cover boxes with fractions, points in one place that only rounding made one, or inputs of a size that no
 test has. When one of the functions changes, a tie fails if its results differ, and `stamps` tells also when they do not.

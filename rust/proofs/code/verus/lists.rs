@@ -1,7 +1,8 @@
 //! Models for Verus of the lists of parts that an export writes
 //!
 //! `fill` and `spread` follow `Way::pack` and `Plates::of` in `crates/feruscad/src/plates`, without
-//! the geometry: which plate a part takes comes from outside. `followed_by` is that of
+//! the geometry: which plate a part takes comes from outside. The indices for `spread`
+//! are in file order, which is the design order for a fresh layout. `followed_by` is that of
 //! `Order` there, with numbers for the names of parts. They are copies and no proofs of the
 //! production code. The tests in `crates/feruscad/src/plates/order/tests.rs` run both and compare every
 //! list

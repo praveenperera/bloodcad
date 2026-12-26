@@ -103,7 +103,7 @@ const FAULTS: [Fault; 32] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "if record.is_mixed && leftovers == Leftovers::Keep {",
+            "if record.is_mixed && leftovers != Leftovers::Remove {",
             "if record.is_mixed && folder.as_os_str().is_empty() {",
         )],
         by: By::Step(""),
@@ -158,8 +158,8 @@ const FAULTS: [Fault; 32] = [
         model: "save",
         file: SAVE,
         edits: &[(
-            "if let Some(now) = old.as_ref().filter(|now| **now != new) {",
-            "if let Some(now) = old.as_ref().filter(|now| **now != new && !file.is_spare()) {",
+            "if let Some(now) = other.filter(|now| !file.may_replace(now)) {",
+            "if let Some(now) = other.filter(|now| !file.may_replace(now) && !file.is_spare()) {",
         )],
         by: By::Test,
         list: "",
@@ -224,8 +224,8 @@ const FAULTS: [Fault; 32] = [
         model: "folder",
         file: ORDER,
         edits: &[(
-            "        all.extend(self.0.iter().skip(all.len()).cloned());\n",
-            "        all.truncate(all.len());\n",
+            "        parts.extend(self.parts.iter().skip(parts.len()).cloned());\n",
+            "",
         )],
         by: By::Step(""),
         list: "remembers-1",
@@ -235,8 +235,8 @@ const FAULTS: [Fault; 32] = [
         model: "folder",
         file: ORDER,
         edits: &[(
-            "if !self.0.iter().zip(&now.0).all(is_same) {",
-            "if !self.0.iter().zip(&now.0).all(is_same) && self.0.is_empty() {",
+            "let is_same = |(a, b): (&Known, &Known)| a.id == b.id && a.plate == b.plate;",
+            "let is_same = |_: (&Known, &Known)| true;",
         )],
         by: By::Step("Export"),
         list: "",

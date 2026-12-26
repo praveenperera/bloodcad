@@ -280,16 +280,14 @@ impl PartOptions {
             return Ok(None);
         }
         let bias = printer.bias_for(bodies.iter().map(Body::filament));
-        let gap = printer.gap_with(self.body_gap, bias);
-        body_gap_limits(name, gap).map(Some)
+        GapLimits::for_gap(printer, self.body_gap, bias, 0.0, GAP_WITHIN)
+            .map(Some)
+            .map_err(|e| body_gap_fault(name, e))
     }
 }
 
-/// What may be measured between pieces that print together. Fails for a gap that pieces which touch
-/// would pass
-fn body_gap_limits(name: &Name, gap: Length) -> Result<GapLimits> {
-    GapLimits::new(gap.in_mm(), 0.0, GAP_WITHIN)
-        .map_err(|e| e.about(format!("part {name}, body gap")))
+fn body_gap_fault(name: &Name, fault: Fault) -> Fault {
+    fault.about(format!("part {name}, body gap"))
 }
 
 impl Digested for PartOptions {
@@ -566,7 +564,8 @@ impl Part {
             }
             Gap::Fit(_) => {}
             Gap::Exact(gap) => {
-                body_gap_limits(self.name(), gap.gap())?;
+                GapLimits::new(gap.gap().in_mm(), 0.0, GAP_WITHIN)
+                    .map_err(|e| body_gap_fault(self.name(), e))?;
             }
         }
         Ok(self.with(|o| o.body_gap = gap))

@@ -201,10 +201,14 @@ impl Cutter {
 
     /// The fault of a joint whose gap is too small
     fn no_gap(&self, fault: &Fault) -> Fault {
-        self.refused(
+        let mut told = self.refused(
             fault.code,
             format!("in seam {}, {}", self.number, fault.reason),
-        )
+        );
+        for hint in &fault.hints {
+            told = told.hint(hint);
+        }
+        told
     }
 
     /// Where a place on the seam lies in the part

@@ -12,7 +12,7 @@ use super::super::Outcome::{Failed, Passed};
 use super::super::fits::{Wanted, judge_overlap};
 use super::super::relation::Relation;
 use super::*;
-use crate::require::FitRule;
+use crate::require::{FitRule, GAP_WITHIN, GapLimits};
 use crate::{Exceptions, Fit, FitSide, RestOptions, Sides};
 
 /// A block and a second one beside it. Below zero, they overlap
@@ -124,6 +124,17 @@ fn no_gap<T: std::fmt::Debug>(made: crate::Result<T>) -> String {
     let fault = made.unwrap_err();
     assert_eq!(fault.code, crate::FaultCode::NoGap);
     fault.to_string()
+}
+
+#[test]
+fn a_zero_gap_without_bias_has_the_usual_clearance_diagnostic() {
+    let fault = GapLimits::new(0.0, 0.0, GAP_WITHIN).unwrap_err();
+    assert_eq!(fault.code, crate::FaultCode::NoGap);
+    assert_eq!(
+        fault.reason,
+        "the gap of 0mm may be off by 0.02mm, so parts that touch would pass"
+    );
+    assert_eq!(fault.hints, ["ask for more than 0.02mm"]);
 }
 
 #[test]

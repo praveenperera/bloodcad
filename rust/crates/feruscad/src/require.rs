@@ -256,17 +256,16 @@ impl GapLimits {
             return Ok(limits);
         }
         let mm = |x: f64| Length::mm(tidy(x));
-        let reason = if gap > 0.0 {
+        let reason = if gap <= 0.0 && allowance < 0.0 && gap > allowance {
+            "the hole allowance of the printer leaves nothing of the gap".into()
+        } else if gap <= 0.0 && bias < 0.0 {
+            "the clearance bias of the printer for the filament leaves nothing of the gap".into()
+        } else {
             format!(
                 "the gap of {} may be off by {}, so parts that touch would pass",
                 mm(gap),
                 mm(within)
             )
-        } else if gap > allowance {
-            "the hole allowance of the printer leaves nothing of the gap".into()
-        } else {
-            // no class and no length has less than nothing by itself
-            "the clearance bias of the printer for the filament leaves nothing of the gap".into()
         };
         let fault = Fault::new(FaultCode::NoGap, "clearance", reason);
         let minimum = (within - bias - allowance).max(0.0);

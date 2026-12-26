@@ -2,7 +2,8 @@
 From the fits and requirements of `design(..)` to the files
 
 `Design::new`, `Design::report`, `Report::open`, `Design::verify` and the command, as far as they decide which answers there are and which of
-them count. What an answer says is up to the checks, which have proofs of their own, so `meets` and `fits` are any functions here
+them count. The model shows the answers before gathering, with fit answers grouped after the other checks. Layout and sided-fit answers can
+be included in `others`. What an answer says is up to the checks, which have proofs of their own, so `meets` and `fits` are any functions here
 -/
 
 namespace Asked
@@ -150,15 +151,14 @@ theorem written_means_answered {meets fit others unknown over exceptions} {d : D
 end
 
 /-- Two answers of one name go together: an exception for one of them lets a design through whose other one fails. The checks give one name to
-two requirements of a kind about one part, so this happens -/
+two requirements of a kind about one part in this example, before checking names or gathering -/
 example : writes (judged false [⟨"volume:lid", true⟩, ⟨"volume:lid", false⟩] ["volume:lid"]) = true := by decide
 
 /-- A design whose only exception is about nothing is not written, also if all of it holds -/
 example : writes (judged false [⟨"volume:lid", true⟩] ["volume:box"]) = false := by decide
 
 /-!
-What the names have to be for `--except`: no two answers of one report share one. The checks of today do not keep to it, as the example above
-says, so what follows is about reports that do
+What the names have to be for `--except`: no two answers of one report share one. `Answers::gather` makes the names unique before `Report::open` looks at them, as modeled below
 -/
 
 /-- Whether each answer has a name of its own -/
@@ -237,7 +237,7 @@ example : ((([⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] : List Answe
 
 /-!
 How the checks can come to one name for each answer: all that several bodies or places say about one question goes into one answer, which
-holds only if all of them do. This is a rule that the code does not have yet
+holds only if all of them do. This models the IDs and verdicts of `Answers::gather`, without the order or text of its answers
 -/
 
 /-- Each name once -/

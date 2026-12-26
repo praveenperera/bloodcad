@@ -94,6 +94,7 @@ They are in the models as `limit_….cfg`, and no fault of the steps:
 - Power cuts. Nothing here is written through to the disk before the next step, so after one the order of the steps
   may be another. The models are about programs that end while the system goes on
 - Folders inside each other, links in the folder, what earlier versions left behind, and a disk that fails without saying so
+- Repacking with saved slicer settings. The export steps model preserving the existing part order and regenerating the export
 - The checks themselves, the bytes of the files, that the digest covers every input of the files, and what a slicer
   makes of them. `Crowded` in `folder` assumes that an answer about the layout can fail; no real design in the tests does that
 - The two halves of a question to a budget are steps of their own, but memory that several threads see is taken as one
