@@ -123,7 +123,7 @@ enum RawRole {
     Reference,
 }
 
-/// How many parts of each role the list has
+/// How many parts of each role the design has, or the project if no design is known
 #[derive(Serialize, Deserialize)]
 struct RawCounts {
     printed: usize,
@@ -212,6 +212,11 @@ impl Project {
     /// The bodies of a part with several ones are in `parts/<part>.<body>.stl`. Fails with
     /// [`FaultCode::TooLarge`] when [`Project::read`] would refuse the files for their size
     pub fn parts_files(&self) -> Result<Vec<File>> {
+        self.parts_files_with_printed_count(self.parts().count())
+    }
+
+    /// Writes a design's manifest with one count per printed part, including split parts
+    pub(crate) fn parts_files_with_printed_count(&self, printed: usize) -> Result<Vec<File>> {
         let subject = format!("project \"{}\"", self.name());
         let mut room = Room(MOST_ALL_TRIANGLES);
         let (mut files, mut finished) = (Vec::new(), Vec::new());
@@ -255,7 +260,7 @@ impl Project {
                 depth: self.bed.depth,
             },
             part_counts: Some(RawCounts {
-                printed: self.parts().count(),
+                printed,
                 reference: self.references().len(),
             }),
             parts,

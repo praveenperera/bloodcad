@@ -258,6 +258,45 @@ fn build() -> Result<Design> {{\n    let early = [volume_at_most(block(8mm)?, 9c
 }
 
 #[test]
+fn design_role_faults_agree_with_the_product() {
+    // The product agreement suite also runs these same edge cases through both evaluators.
+    let cases = edges::all();
+    for (name, code, call) in [
+        (
+            "all-reference design",
+            "bad_count",
+            "design(parts: [bought])",
+        ),
+        (
+            "seat between printed parts",
+            "bad_options",
+            "design(parts: [base, top], fits: [seats(base, top)?])",
+        ),
+    ] {
+        let case = &cases.iter().find(|own| own.name == name).unwrap().case;
+        let told = on_large_stack(|| ask(case, &Host::new()));
+        let start = case.text.find(call).unwrap();
+        let error = Problem {
+            error: true,
+            code: code.into(),
+            start,
+            end: start + call.len(),
+            size: None,
+            message: String::new(),
+        };
+        let product = Answer {
+            problems: vec![error],
+            ..Answer::default()
+        };
+        assert_eq!(compare(case, &told, &product), None, "{name}");
+        assert_eq!(
+            told.answer.first_error().map(|e| e.code.as_str()),
+            Some(code)
+        );
+    }
+}
+
+#[test]
 fn a_seat_for_a_reference_part_is_tracked_as_a_requirement() {
     let program = |selected: usize| {
         format!(

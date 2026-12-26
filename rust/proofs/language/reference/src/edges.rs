@@ -870,7 +870,7 @@ enum E { A(a: Result<Int>, b: Int) } @@ match E.A(a: Ok(1), b: 2) { .A(a, b) => 
 "#;
 
 /// Whole files
-const FILES: [(&str, &str); 14] = [
+const FILES: [(&str, &str); 16] = [
     ("nothing", ""),
     ("only spaces", "  \n\n"),
     ("only a text", "//! About\n"),
@@ -891,6 +891,27 @@ const FILES: [(&str, &str); 14] = [
     (
         "a fault",
         "fn build() -> Result<Design> { Err(fault(\"no {1 + 1}\")) }\n",
+    ),
+    (
+        "all-reference design",
+        r#"//! An assembly with nothing to print
+fn build() -> Result<Design> {
+    let solid = box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 0mm))?
+    let bought = reference("bought", solid)?
+    design(parts: [bought])
+}
+"#,
+    ),
+    (
+        "seat between printed parts",
+        r#"//! A seat needs a reference part
+fn build() -> Result<Design> {
+    let solid = box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 0mm))?
+    let base = part("base", solid)?
+    let top = part("top", solid.moved((0mm, 0mm, 10mm))?)?
+    design(parts: [base, top], fits: [seats(base, top)?])
+}
+"#,
     ),
     (
         "two builds",

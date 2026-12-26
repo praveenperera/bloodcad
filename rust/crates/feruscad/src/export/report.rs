@@ -97,8 +97,8 @@ struct RawFilament<'a> {
 }
 
 #[derive(Serialize)]
-struct RawCounts {
-    printed: usize,
+pub(super) struct RawCounts {
+    pub(super) printed: usize,
     reference: usize,
 }
 
@@ -237,6 +237,7 @@ pub(super) fn file(
     report: &Report,
     project: &Project,
     others: &[File],
+    part_counts: RawCounts,
 ) -> Result<File> {
     let design = verified.design();
     let raw = RawReport {
@@ -248,7 +249,7 @@ pub(super) fn file(
         inputs: design.inputs().iter().map(input).collect(),
         printer: printer(design.printer()),
         filaments: filaments(project),
-        part_counts: counts(design.parts()),
+        part_counts,
         parts: parts(project, verified)?,
         answers: report
             .answers
@@ -320,7 +321,7 @@ fn filaments(project: &Project) -> Vec<RawFilament<'_>> {
     .collect()
 }
 
-fn counts(parts: &[Part]) -> RawCounts {
+pub(super) fn counts(parts: &[Part]) -> RawCounts {
     let reference = parts.iter().filter(|p| p.is_reference()).count();
     RawCounts {
         printed: parts.len() - reference,

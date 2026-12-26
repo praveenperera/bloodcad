@@ -231,11 +231,12 @@ impl Verified {
     fn files_on(&self, plates: &Plates, order: &Order, report: &Report) -> Result<Vec<File>> {
         let project = self.project(plates)?;
         let mut files = project.threemf_files()?;
-        files.extend(project.parts_files()?);
+        let counts = report::counts(self.design().parts());
+        files.extend(project.parts_files_with_printed_count(counts.printed)?);
         files.push(order.file()?);
         // it lists all others, so it comes last. Pictures follow it, since one that is not written
         // would make it wrong
-        files.push(report::file(self, report, &project, &files)?);
+        files.push(report::file(self, report, &project, &files, counts)?);
         Ok(files)
     }
 

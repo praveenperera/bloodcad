@@ -1150,13 +1150,22 @@ fn counts(ty: &Ty) -> bool {
 
 /// Whether two parts have the same name
 fn has_same_name(own: &Thing, other: &Thing) -> bool {
-    matches!((own, other), (Thing::Part(own, _), Thing::Part(other, _)) if own == other)
+    matches!((own, other), (Thing::Part { name: own, .. }, Thing::Part { name: other, .. }) if own == other)
 }
 
 /// Whether two parts have the same name and size
 fn is_like(own: &Thing, other: &Thing) -> bool {
     match (own, other) {
-        (Thing::Part(own, size), Thing::Part(other, of)) => own == other && size == of,
+        (
+            Thing::Part {
+                name: own, size, ..
+            },
+            Thing::Part {
+                name: other,
+                size: of,
+                ..
+            },
+        ) => own == other && size == of,
         _ => false,
     }
 }

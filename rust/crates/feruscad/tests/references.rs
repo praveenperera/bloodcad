@@ -609,6 +609,31 @@ fn a_design_prints_something() {
 }
 
 #[test]
+fn an_export_counts_a_split_design_part_once() {
+    let solid = block([80.0, 60.0, 40.0], Point3::ORIGIN);
+    let pins = feruscad::Pins {
+        count: 1,
+        ..Default::default()
+    };
+    let seams = Seam::evenly(&solid, Direction::X, 2, feruscad::Joint::Pins(pins)).unwrap();
+    let beam = Part::split("beam", &solid, seams).unwrap();
+    let hardware = block([10.0, 10.0, 10.0], at(0.0, 50.0, 0.0));
+    let bought = Part::reference("hardware", &hardware).unwrap();
+    let made = verified(vec![beam, bought], vec![]);
+    let folder = TempDir::new().unwrap();
+    let out = folder.path();
+    made.export(out).unwrap();
+
+    for name in ["beam-1", "beam-2", "beam-pin-1"] {
+        assert!(out.join(format!("parts/{name}.stl")).is_file(), "{name}");
+    }
+    let list = read_json(&out.join("parts.json"));
+    let told = read_json(&out.join("report.json"));
+    assert_eq!(list["part_counts"], told["part_counts"]);
+    assert_eq!(list["part_counts"], json!({"printed": 1, "reference": 1}));
+}
+
+#[test]
 fn hardware_is_in_the_files_of_the_finished_object_and_in_none_to_print() {
     let gold = Color::rgb(212, 175, 55);
     let bought = motor().with_color(gold).unwrap();
