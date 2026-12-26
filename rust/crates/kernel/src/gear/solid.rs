@@ -40,21 +40,27 @@ pub fn external_gear(
     thickness: f64,
     options: ExternalGearOptions,
 ) -> Result<Gear, GearError> {
-    let geometry = GearGeometry::new(spec, GearKind::External)?;
-    positive(thickness, GearError::BadThickness)?;
-    let bore = options
-        .bore
-        .map(|d| positive(d, GearError::BadBore).map(|d| d / 2.0))
-        .transpose()?;
-    if bore.is_some_and(|radius| radius >= geometry.root) {
-        return Err(GearError::BoreTooLarge {
-            most: 2.0 * geometry.root,
-        });
-    }
+    let geometry = external_geometry(spec, thickness, options.bore)?;
+    let bore = options.bore.map(|d| d / 2.0);
     Ok(Gear {
         solid: geometry.wound(thickness, bore, options.tolerance)?,
         geometry,
     })
+}
+
+/// The circles of a gear with teeth that point out, once its thickness and its bore fit too
+pub(super) fn external_geometry(
+    spec: GearSpec,
+    thickness: f64,
+    bore: Option<f64>,
+) -> Result<GearGeometry, GearError> {
+    let geometry = GearGeometry::new(spec, GearKind::External)?;
+    positive(thickness, GearError::BadThickness)?;
+    let most = 2.0 * geometry.root;
+    match bore.map(|d| positive(d, GearError::BadBore)).transpose()? {
+        Some(diameter) if diameter >= most => Err(GearError::BoreTooLarge { most }),
+        _ => Ok(geometry),
+    }
 }
 
 /// A ring with teeth that point in

@@ -312,6 +312,53 @@ fn a_throated_wheel_wraps_around_the_worm() {
 }
 
 #[test]
+fn a_wheel_with_narrow_tips_gets_a_throat_too() {
+    // at 30 degrees with this much play the tips are narrower than a quarter of a module
+    let plain = WormSpec {
+        pressure_angle: 30.0,
+        flank_thinning: 0.12,
+        ..worm()
+    };
+    let throated = WormSpec {
+        throated: true,
+        ..plain
+    };
+    let (plain, throated) = (worm_drive(plain).unwrap(), worm_drive(throated).unwrap());
+    let g = plain.wheel;
+    let involute = |angle: f64| tan(angle) - angle;
+    let roll = acos(g.base_radius() / g.tip_radius());
+    let half = g.half_tooth_angle() + involute(g.pressure_angle()) - involute(roll);
+    let land = 2.0 * g.tip_radius() * half;
+    assert!(land > 0.0 && land < 0.25 * 1.5, "{land}");
+    // the teeth stay as tall as they are, and only the throat is cut from them
+    let (plain, wheel) = (&plain.drive.first, &throated.drive.first);
+    assert!(is_sound(wheel) && wheel.shell_count() == 1);
+    assert_near(wheel.bounds().high.x, plain.bounds().high.x, 0.05);
+    assert!(wheel.volume() <= plain.volume() + 1e-6);
+    throated.drive.check(0.1).unwrap();
+}
+
+#[test]
+fn a_throat_goes_with_no_play_and_with_a_thick_wheel() {
+    // the wheel is thicker than the throat is wide, and there is no gap between the flanks
+    for (thinning, thick) in [(0.0, 5.0), (0.1, 14.0), (0.0, 14.0)] {
+        let drive = worm_drive(WormSpec {
+            throated: true,
+            flank_thinning: thinning,
+            wheel_thickness: thick,
+            ..worm()
+        })
+        .unwrap()
+        .drive;
+        assert!(is_sound(&drive.first) && drive.first.shell_count() == 1);
+        let worm = drive.second.moved(drive.place.map()).unwrap();
+        let shared = drive.first.intersect(&worm).map_or(0.0, |own| own.volume());
+        // facets of flanks that touch may share a little
+        assert!(shared < 0.5, "{thinning} {thick}: {shared}");
+    }
+}
+
+#[test]
 fn a_worm_prints_in_two_halves_without_support() {
     let w = worm_drive(WormSpec {
         starts: 2,

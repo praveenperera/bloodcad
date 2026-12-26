@@ -5,10 +5,11 @@ mod screw;
 use std::f64::consts::PI;
 
 use super::{
-    ExternalGearOptions, GearDrive, GearError, GearGeometry, GearHand, GearSpec, Teeth, ToothPlane,
-    external_gear, positive, refuse_thicker,
+    GearDrive, GearError, GearGeometry, GearHand, GearSpec, Teeth, ToothPlane, external_geometry,
+    positive, refuse_thicker,
 };
 use crate::affine::Affine;
+use crate::error::ShapeError;
 use crate::joint::{JOINT_EIGHTH, JOINT_FACET, JOINT_SLANT, lathe};
 use crate::motion::PartMove;
 use crate::path::Loop;
@@ -146,25 +147,18 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
     }
     let lead_angle = asin(sine);
     let degrees = lead_angle * 180.0 / PI;
-    let wheel = external_gear(
-        GearSpec {
-            plane: spec.plane,
-            pressure_angle: spec.pressure_angle,
-            clearance: spec.clearance,
-            flank_thinning: spec.flank_thinning,
-            lean: Teeth::Helical {
-                degrees,
-                hand: spec.hand,
-            },
-            ..GearSpec::new(spec.wheel_teeth, m)
+    let teeth = GearSpec {
+        plane: spec.plane,
+        pressure_angle: spec.pressure_angle,
+        clearance: spec.clearance,
+        flank_thinning: spec.flank_thinning,
+        lean: Teeth::Helical {
+            degrees,
+            hand: spec.hand,
         },
-        spec.wheel_thickness,
-        ExternalGearOptions {
-            bore: spec.wheel_bore,
-            tolerance: spec.tolerance,
-        },
-    )?;
-    let g = wheel.geometry;
+        ..GearSpec::new(spec.wheel_teeth, m)
+    };
+    let g = external_geometry(teeth, spec.wheel_thickness, spec.wheel_bore)?;
 
     // from one thread to the next along the worm, which is also from tooth to tooth around the wheel
     let pitch = match spec.plane {
@@ -194,7 +188,7 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
     let wheel_solid = if spec.throated {
         spec.throat(&g, distance)?
     } else {
-        wheel.solid
+        spec.wheel(&g)?
     };
     let hand = match spec.hand {
         GearHand::Right => 1.0,
@@ -235,6 +229,12 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
 }
 
 impl WormSpec {
+    /// The wheel with teeth of this geometry
+    fn wheel(&self, g: &GearGeometry) -> Result<Solid, ShapeError> {
+        let bore = self.wheel_bore.map(|d| d / 2.0);
+        g.wound(self.wheel_thickness, bore, self.tolerance)
+    }
+
     /// The wheel with taller teeth, less a ring around the threads of the worm. The tips are where
     /// they were at half the thickness, and rise with the worm to both faces
     fn throat(&self, g: &GearGeometry, distance: f64) -> Result<Solid, GearError> {
@@ -246,12 +246,7 @@ impl WormSpec {
         }
         let half = self.wheel_thickness / 2.0;
         let rise = (tube * tube - half * half).max(0.0).sqrt();
-        let tall = g.reaching(distance - rise, LEAST_LAND * m)?;
-        let blank = tall.wound(
-            self.wheel_thickness,
-            self.wheel_bore.map(|d| d / 2.0),
-            self.tolerance,
-        )?;
+        let blank = self.wheel(&g.reaching(distance - rise, LEAST_LAND * m))?;
         let around = torus(
             distance,
             tube,

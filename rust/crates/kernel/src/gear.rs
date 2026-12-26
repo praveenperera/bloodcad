@@ -32,6 +32,7 @@ pub use planetary::{
     validate_planetary,
 };
 pub use rack::{Rack, RackSpec, gear_rack, mesh_rack};
+use solid::external_geometry;
 pub use solid::{ExternalGearOptions, Gear, InternalGearOptions, external_gear, internal_gear};
 pub use worm::{WormDrive, WormSizes, WormSpec, worm_drive};
 
@@ -357,22 +358,21 @@ impl GearGeometry {
     }
 
     /// The same external gear with teeth that reach to a radius, or as far as they stay `land` wide at
-    /// their tips
-    fn reaching(self, radius: f64, land: f64) -> Result<Self, GearError> {
+    /// their tips. They never get shorter, also when they are narrower than that already
+    fn reaching(self, radius: f64, land: f64) -> Self {
         let is_wide = |tip: f64| 2.0 * tip * self.half_angle(acos(self.base / tip)) >= land;
-        if !is_wide(self.tip) {
-            return Err(GearError::PointedTooth);
-        }
-        let tip = if is_wide(radius) {
-            radius.max(self.tip)
+        let tip = if radius <= self.tip || !is_wide(self.tip) {
+            self.tip
+        } else if is_wide(radius) {
+            radius
         } else {
             turning_point(self.tip, radius, is_wide)
         };
-        Ok(Self {
+        Self {
             tip,
             flank_end: acos(self.base / tip),
             ..self
-        })
+        }
     }
 
     /// Half the angle of a tooth where the involute has rolled this far
