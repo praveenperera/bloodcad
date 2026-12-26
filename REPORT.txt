@@ -1,0 +1,38 @@
+Range check review follow-up
+
+Base commit  e4e83405180daf42b8f7b145dc817929a290b674
+Code commit  e44657e753a73f5ea669558679f6697fd1f45214
+
+Fixes
+
+- Keep the first unresolved division in each binding. A finite divisor
+  whose interval excludes zero permits normal sampling when the
+  numerator cannot be bounded. Unknown, zero-containing, and non-finite
+  divisors stay open, as do failed divisions with two bounded operands.
+- Raise the CLI region limit to at least four times an explicit
+  --builds value, with saturating arithmetic.
+
+Regression tests
+
+- A conditional height divided by 2 samples eight regions successfully.
+- The division chain reports width / divisor as the open guard.
+- A range with 2,049 discrete cases completes all 2,049 builds.
+- All three tests reproduced their respective findings on the base code.
+
+Verification
+
+Ran with stable Rust 1.101.0, CARGO_INCREMENTAL=0, and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+- PASS cargo fmt --check
+- PASS cargo clippy --locked --workspace --all-targets -- -D warnings
+- PASS cargo test --locked -p feruscad-lang -p feruscad-cli \
+       --no-fail-fast -- --test-threads=2
+       507 passed, 2 ignored, 0 failed.
+- FAIL cargo run --locked --bin semantics -- stamps
+       from rust/proofs/language/semantics
+       The base and code commits both exited 1 with the same two stale
+       stamps out of 55, for cli/src/model.rs build and lang/src/run.rs run.
+- PASS cargo test --locked --no-fail-fast
+       from rust/proofs/language/units
+       16 passed, 0 failed.
