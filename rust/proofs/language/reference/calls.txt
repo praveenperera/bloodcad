@@ -695,6 +695,8 @@ clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, wit
 fit_of(first: PartItem, second: PartItem, class: Fit, pulled: Point3) -> Result<PartFit>
 press(first: PartItem, second: PartItem, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit>
 rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit>
+slide_clearance(moving: Part, still: Part, along: Direction, from: Length, to: Length, gap: Length) -> Result<Requirement>
+turn_clearance(moving: Part, still: Part, around: Axis, from: Angle, to: Angle, gap: Length) -> Result<Requirement>
 volume_at_most(part: Part, limit: Volume) -> Result<Requirement>
 volume_at_least(part: Part, limit: Volume) -> Result<Requirement>
 mass_at_most(part: Part, limit: Mass, density: Density) -> Result<Requirement>

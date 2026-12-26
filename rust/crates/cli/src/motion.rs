@@ -43,6 +43,8 @@ impl Certifications {
         match &self.0 {
             Ok(results) => Json::List(results.iter().map(result_json).collect()),
             Err(limit) => Json::List(vec![Json::Object(vec![
+                ("parts", Json::List(Vec::new())),
+                ("gap_mm", Json::Null),
                 ("status", "not_clear".into()),
                 ("reason", limit.to_string().into()),
             ])]),
@@ -167,4 +169,23 @@ fn certificate_json(c: &Certificate) -> Json {
         ),
         ("pairs", Json::List(pairs.collect())),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn budget_limit_json_keeps_the_result_fields() {
+        let result = Certifications(Err(Limit::Time)).json();
+        assert_eq!(
+            result,
+            Json::List(vec![Json::Object(vec![
+                ("parts", Json::List(Vec::new())),
+                ("gap_mm", Json::Null),
+                ("status", "not_clear".into()),
+                ("reason", "the time of the budget is over".into()),
+            ])])
+        );
+    }
 }

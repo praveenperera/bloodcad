@@ -415,6 +415,51 @@ fn the_sdk_returns_a_checkable_clearance_certificate() {
 }
 
 #[test]
+fn a_split_part_with_an_internal_press_fit_can_be_certified() {
+    use feruscad::motion_certificate::{Options, Outcome, verify};
+    use feruscad::{Design, Fit, Joint, PartFit, Pins, Plane, Printer, Seam};
+
+    let solid = block([60.0, 40.0, 20.0], Point3::ORIGIN);
+    let pins = Pins {
+        gap: Fit::Press.into(),
+        ..Pins::default()
+    };
+    let cut = Plane::facing(Point3::ORIGIN, Direction::X).unwrap();
+    let arm = Part::split(
+        "arm",
+        &solid,
+        vec![Seam::new(cut, Joint::Pins(pins)).unwrap()],
+    )
+    .unwrap();
+    let guide = Part::new("guide", &block([2.0; 3], at(5.0, 26.0, 0.0))).unwrap();
+    let fit = PartFit::press(arm.pin(1).unwrap(), arm.piece(1).unwrap()).unwrap();
+    assert_eq!(fit.parts(), [arm.name(), arm.name()]);
+    let clearance = Motion::new(mm(0.0), mm(10.0))
+        .unwrap()
+        .with_part(&arm, &[Pushed::along(Direction::X)])
+        .unwrap()
+        .with_part(&guide, &[])
+        .unwrap()
+        .keeps_clear(mm(3.0))
+        .unwrap();
+    let design = Design::new(
+        &Printer::unmeasured(),
+        vec![arm, guide],
+        vec![fit],
+        vec![clearance],
+    )
+    .unwrap();
+    let results = design.certify_motion(Options::default());
+    let [result] = results.as_slice() else {
+        panic!("expected one motion result");
+    };
+    let Outcome::Holds(certificate) = &result.outcome else {
+        panic!("expected a clearance certificate, got {:?}", result.outcome);
+    };
+    assert!(verify(certificate));
+}
+
+#[test]
 fn sampled_paths_are_outside_sdk_certification() {
     use feruscad::motion_certificate::{Options, Outcome, Unsupported};
 

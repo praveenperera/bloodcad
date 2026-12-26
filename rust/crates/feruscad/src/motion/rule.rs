@@ -492,9 +492,11 @@ impl MotionRule {
             Asked::StaysDown { .. } => (None, Outcome::Unsupported(Unsupported::Claim)),
             Asked::KeepsClear { gap } => {
                 let pressed = fits.iter().filter(|fit| fit.is_press()).any(|fit| {
-                    fit.parts()
-                        .iter()
-                        .all(|name| parts.iter().any(|part| part == name.as_str()))
+                    let [a, b] = fit.parts();
+                    a != b
+                        && [a, b]
+                            .iter()
+                            .all(|name| parts.iter().any(|part| part == name.as_str()))
                 });
                 let outcome = if pressed {
                     Outcome::Unsupported(Unsupported::Contact)

@@ -29,7 +29,7 @@ field of a certified entry using `serde_json` with its `float_roundtrip` feature
 | Positive clearance | The distance between the convex hulls of the listed facet vertices is at least the requested gap in mm |
 | Zero clearance | The convex hulls are strictly separated throughout |
 | Compound moves on one part, sampled paths or substituted bent shapes | Unsupported |
-| Contact permissions, joined parts, press fits, rest and climb | Unsupported |
+| Contact permissions, joined parts, press fits between distinct parts, rest and climb | Unsupported |
 | Parts with interleaved convex hulls, including many pins in bores and nested bodies | The plane search can end without a proof even when the faceted bodies are clear |
 | Exact curved surfaces, deformation, physical tolerances or exported file identity | Outside the claim |
 

@@ -258,6 +258,60 @@ fn build() -> Result<Design> {{\n    let early = [volume_at_most(block(8mm)?, 9c
 }
 
 #[test]
+fn motion_clearance_replacements_keep_the_moving_and_still_roles() {
+    for (call, drive) in [
+        ("slide_clearance", "along: X, from: 0mm, to: 10mm"),
+        ("turn_clearance", "around: Z, from: 0deg, to: 10deg"),
+    ] {
+        let model = |moving, still| {
+            format!(
+                r#"//! A moving arm and its guide
+fn build() -> Result<Design> {{
+    let early = part("arm", box(width: 2mm, depth: 2mm, height: 2mm, center: (0mm, 0mm, 1mm))?)?
+    let arm = part("arm", box(width: 4mm, depth: 2mm, height: 2mm, center: (0mm, 0mm, 1mm))?)?
+    let guide = part("guide", box(width: 2mm, depth: 2mm, height: 2mm, center: (0mm, 8mm, 1mm))?)?
+    let old = [{call}(moving: early, still: guide, {drive}, gap: 1mm)?]
+    let new = [{call}(moving: {moving}, still: {still}, {drive}, gap: 1mm)?]
+    let all = [old, new]
+    design(parts: [guide, arm], requirements: all[1])
+}}
+"#
+            )
+        };
+
+        let told = run(&model("arm", "guide"));
+        assert_eq!(told.answer.first_error(), None, "{call}");
+        assert!(told.answer.made, "{call}");
+        assert_eq!(told.asked, [("motion:guide+arm".into(), Verdict::Open)]);
+
+        let swapped = model("guide", "arm");
+        let told = run(&swapped);
+        let error = told.answer.first_error().expect("the old motion is lost");
+        assert_eq!(error.code, "lost_requirement");
+        assert_eq!(
+            &swapped[error.start..error.end],
+            format!("{call}(moving: early, still: guide, {drive}, gap: 1mm)")
+        );
+    }
+}
+
+#[test]
+fn slide_and_turn_clearance_for_the_same_parts_share_a_report_answer() {
+    let told = run(r#"//! Two ways to move the same arm
+fn build() -> Result<Design> {
+    let arm = part("arm", box(width: 4mm, depth: 2mm, height: 2mm, center: (0mm, 0mm, 1mm))?)?
+    let guide = part("guide", box(width: 2mm, depth: 2mm, height: 2mm, center: (0mm, 8mm, 1mm))?)?
+    let slide = slide_clearance(moving: arm, still: guide, along: X, from: 0mm, to: 10mm, gap: 1mm)?
+    let turn = turn_clearance(moving: arm, still: guide, around: Z, from: 0deg, to: 10deg, gap: 1mm)?
+    design(parts: [arm, guide], requirements: [slide, turn])
+}
+"#);
+    assert_eq!(told.answer.first_error(), None);
+    assert!(told.answer.made);
+    assert_eq!(told.asked, [("motion:arm+guide".into(), Verdict::Open)]);
+}
+
+#[test]
 fn a_design_judges_the_part_that_it_has() {
     let verdict = |last: u32, early: u32| {
         let part = |name: &str, size: u32| {

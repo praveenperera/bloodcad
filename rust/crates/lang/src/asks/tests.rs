@@ -4,7 +4,8 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use feruscad::{
-    Clearance, Design, Length, Part, PartFit, Point3, Printer, Requirement, Solid, Volume,
+    Clearance, Design, Direction, Follow, Length, Motion, Part, PartFit, Point3, Printer, Pushed,
+    Requirement, Solid, Volume, degrees,
 };
 
 use super::{About, Known, Pace, Sort};
@@ -117,4 +118,64 @@ fn names_that_differ_in_a_dash_do_not_share_a_place() {
     }
     // one for each part, and one for each pair of two parts
     assert_eq!(keys.len(), 4 + 12);
+}
+
+#[test]
+fn a_replacement_motion_requirement_keeps_the_roles_of_its_parts() {
+    let early = cube("arm", 1.0);
+    let arm = cube("arm", 0.0);
+    let guide = cube("guide", 5.0);
+    let slide = |moving: &Part, still: &Part| {
+        Motion::new(mm(0.0), mm(10.0))
+            .unwrap()
+            .with_part(moving, &[Pushed::along(Direction::X)])
+            .unwrap()
+            .with_part(still, &[])
+            .unwrap()
+            .keeps_clear(mm(1.0))
+            .unwrap()
+    };
+    let turn = |moving: &Part, still: &Part| {
+        Motion::new(degrees(0.0), degrees(10.0))
+            .unwrap()
+            .with_part(moving, &[Follow::around(Direction::Z)])
+            .unwrap()
+            .with_part(still, &[])
+            .unwrap()
+            .keeps_clear(mm(1.0))
+            .unwrap()
+    };
+    type ClearanceRequirement = fn(&Part, &Part) -> Requirement;
+    let motions: [(Sort, ClearanceRequirement); 2] =
+        [(Sort::SlideClearance, slide), (Sort::TurnClearance, turn)];
+    let earlier_span = Span { start: 10, end: 20 };
+    for (sort, clearance) in motions {
+        for (moving, still, expected) in [
+            (&arm, &guide, None),
+            (
+                &guide,
+                &arm,
+                Some((ErrorCode::LostRequirement, earlier_span)),
+            ),
+        ] {
+            let mut machine = machine(Duration::from_secs(60));
+            let earlier = About::new(clearance(&early, &guide), sort, [&early, &guide]);
+            assert!(earlier.to_held(&mut machine, earlier_span).is_ok());
+            let requirement = clearance(moving, still);
+            let replacement = About::new(requirement.clone(), sort, [moving, still]);
+            assert!(replacement.to_held(&mut machine, Span::default()).is_ok());
+            let design = Design::new(
+                &Printer::unmeasured(),
+                vec![arm.clone(), guide.clone()],
+                Vec::new(),
+                vec![requirement],
+            )
+            .unwrap();
+            let asks = std::mem::take(&mut machine.asks);
+            let Ok(lost) = asks.lost(&design, &mut machine, BUILD) else {
+                panic!("there is time");
+            };
+            assert_eq!(lost.map(|problem| (problem.code, problem.span)), expected);
+        }
+    }
 }

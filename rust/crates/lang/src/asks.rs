@@ -191,8 +191,11 @@ impl Made {
     /// What it is about, whatever its limit is and whatever shape the parts had
     fn about(&self) -> (Sort, Vec<&Name>) {
         let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
-        // which one lies on the other matters, and a gap is the same from both sides
-        if self.sort != Sort::RestsOn {
+        // resting and motion give the two parts different roles
+        if !matches!(
+            self.sort,
+            Sort::RestsOn | Sort::SlideClearance | Sort::TurnClearance
+        ) {
             names.sort();
         }
         (self.sort, names)
