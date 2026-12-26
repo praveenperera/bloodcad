@@ -1,5 +1,6 @@
 //! The models of the page about the language and of the repository have no problems, and are formatted
 
+use feruscad::{Exceptions, Subject};
 use feruscad_lang::source::Source;
 use feruscad_lang::{check_only, format};
 
@@ -32,6 +33,43 @@ fn the_page_shows_a_right_model() {
         let source = Source::new("language.md", model);
         let outcome = run_with(&source, &[]);
         assert!(outcome.design.is_some(), "{:#?}", errors(&outcome));
+    }
+}
+
+#[test]
+fn the_page_about_tolerances_shows_models_that_hold() {
+    let page = include_str!("../../../../docs/tolerance.md");
+    let models: Vec<&str> = page
+        .split("```fcad\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().expect("its end"))
+        .collect();
+    assert_eq!(models.len(), 3);
+    for model in models {
+        let source = Source::new("tolerance.md", model);
+        assert_eq!(format(&source).as_deref(), Ok(model));
+        let outcome = run_with(&source, &[]);
+        let told: Vec<String> = outcome
+            .checked
+            .problems
+            .iter()
+            .map(|own| own.render(&source))
+            .collect();
+        assert!(told.is_empty(), "{}", told.join("\n"));
+        let design = outcome.design.expect("a design");
+        let verified = design
+            .verify(&Exceptions::none())
+            .unwrap_or_else(|refused| panic!("{refused}"));
+        let mut stacks = verified
+            .report()
+            .answers
+            .iter()
+            .filter(|own| own.subject == Subject::ToleranceStack);
+        assert!(
+            stacks
+                .next()
+                .is_some_and(|own| own.text.starts_with("[PROVEN]"))
+        );
     }
 }
 

@@ -55,6 +55,11 @@ impl Contributor {
         })
     }
 
+    /// Its name
+    pub fn name(&self) -> &Name {
+        &self.name
+    }
+
     /// Names the part that it is about, which the design then has to have
     #[must_use]
     pub fn of(self, part: &Part) -> Self {

@@ -48,7 +48,7 @@ struct RawShare<'a> {
     part: Option<&'a str>,
     tolerance: &'a str,
     /// `design`, `measured` or `default`
-    from: &'static str,
+    origin: &'static str,
     /// The value of the printer that it was made from
     setting: Option<&'static str>,
     least_mm: f64,
@@ -114,7 +114,7 @@ fn share(own: &StackShare) -> RawShare<'_> {
         name: own.name.as_str(),
         part: own.part.as_ref().map(Name::as_str),
         tolerance: &own.tolerance,
-        from: own.origin.as_str(),
+        origin: own.origin.as_str(),
         setting: own.origin.setting(),
         least_mm: tidy(own.least.in_mm()),
         most_mm: tidy(own.most.in_mm()),

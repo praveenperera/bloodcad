@@ -1,5 +1,7 @@
 //! Results as text for people and as JSON for programs, with the same content
 
+mod stack;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -765,6 +767,9 @@ fn change(subject: Subject) -> Option<&'static str> {
         Subject::PlateGap => {
             "move one of the two on its plate, or leave its place out, and it gets one with room around it"
         }
+        Subject::ToleranceStack => {
+            "move the two apart, or make the tolerance with the largest part of the range tighter"
+        }
         _ => return None,
     })
 }
@@ -879,7 +884,7 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
         Limits::Between(low, high) => format!("{low} to {high}"),
     });
     let texts = |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
-    vec![
+    let mut fields = vec![
         ("id", own.id().into()),
         ("verdict", own.verdict.as_str().into()),
         ("is_warning", Json::Bool(own.is_warning)),
@@ -894,7 +899,11 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
             Json::text_or_null(own.place.map(|own| own.to_string())),
         ),
         ("assumptions", texts(&own.assumptions)),
-    ]
+    ];
+    if let Some(stack) = &own.stack {
+        fields.push(("tolerance_stack", stack::json(stack)));
+    }
+    fields
 }
 
 fn report_json(report: &Report) -> Json {

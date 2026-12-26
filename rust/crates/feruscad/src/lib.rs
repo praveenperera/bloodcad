@@ -310,5 +310,9 @@ struct PrintersGuide;
 struct EditingGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/tolerance.md")]
+struct ToleranceGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/sketches.md")]
 struct SketchesGuide;

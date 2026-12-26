@@ -22,9 +22,6 @@ use crate::place::{Axis, Direction};
 use crate::printer::Printer;
 use crate::text::{point_text, way_text};
 
-/// How many combinations between the ends are tried without a wish of the design
-const SAMPLES: usize = 64;
-
 /// The most that a design can ask for
 const MOST_SAMPLES: usize = 10_000;
 
@@ -100,6 +97,9 @@ impl Which {
 }
 
 impl GeometricStack {
+    /// How many combinations between the ends a stack tries unless it says otherwise
+    pub const SAMPLES: usize = 64;
+
     fn new(
         name: &str,
         [first, second]: [&Part; 2],
@@ -121,7 +121,7 @@ impl GeometricStack {
             measure,
             limits,
             tolerances: Vec::new(),
-            samples: SAMPLES,
+            samples: Self::SAMPLES,
             seed: 0,
         })
     }

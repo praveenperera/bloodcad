@@ -5,15 +5,16 @@
 use std::rc::Rc;
 
 use feruscad::{
-    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
-    FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
+    Axis, BoreEnd, BoreStep, BoundMethod, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape,
+    Fault, FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
     GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, Hand, HoleEnd, Inlaid, InnerFacing,
     InnerSurface, Lapped, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults, Move,
-    OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
-    ReliefPrint, RepairReport, Repaired, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin,
-    Solid, SpringEnds, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured,
-    ThinParts, ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled,
-    WholeSkin,
+    NotProvenReason, OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintEffect,
+    PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired, RoundLetters, RoundRoom,
+    ScaleSource, ShaftFlat, Skin, Solid, SpringEnds, StackEvidence, StackReport, StackShare,
+    Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured, ThinParts,
+    ToleranceOrigin, ToothPlane, ToothStress, TrainStress, Undercut, Verdict, WallSide, WallWay,
+    Walled, WholeSkin,
 };
 use feruscad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -213,6 +214,32 @@ impl Given for String {
     }
 }
 
+/// A name that the SDK has a fixed list of
+impl Given for &'static str {
+    type Held = Text;
+
+    fn ty() -> Type {
+        Type::Text
+    }
+
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Text> {
+        Text::new(machine, self, span)
+    }
+}
+
+/// Why a stack is not proven, in words
+impl Given for NotProvenReason {
+    type Held = Text;
+
+    fn ty() -> Type {
+        Type::Text
+    }
+
+    fn to_held(self, machine: &mut Machine, span: Span) -> Flow<Text> {
+        Text::new(machine, &self.to_string(), span)
+    }
+}
+
 impl Value for String {
     fn from_held(held: Text, machine: &mut Machine, span: Span) -> Flow<Self> {
         held.read(machine, span).map(Self::from)
@@ -347,6 +374,8 @@ closed! {
     Undercut [Refused, Allowed];
     PrintedFace [Up, Upright];
     Fit [Press, Snug, Sliding, Loose];
+    PrintEffect [Outline, Layers, Hole, FirstLayer];
+    BoundMethod [IntervalSum, TriangleInequality, SeparatingPlane];
     TextAlign [Left, Center, Right];
     RoundLetters [AsDrawn, Level];
 }
@@ -419,6 +448,18 @@ open_enums! {
             Torus(axis: Axis, ring: Length, tube: Length, hollow: bool) [Surface::Torus { axis, ring, tube, hollow }];
         "a curve that is turned around an axis, such as the side of a vase" Turned(axis: Axis) [Surface::Turned { axis }];
         "any other shape" Free() [Surface::Free];
+    }
+    StackEvidence {
+        "no combination of the tolerances gives a length outside of these two" Proven(worst_min: Length, worst_max: Length, method: BoundMethod) [StackEvidence::Proven { worst_min, worst_max, method, .. }];
+        "the least and the most of the combinations that were tried. Others may give less or more"
+            Sampled(observed_min: Length, observed_max: Length, corners_checked: usize, random_samples: usize, rss_sigma: Length, rss_3sigma: Length)
+            [StackEvidence::Sampled { observed_min, observed_max, corners_checked, random_samples, rss_sigma, rss_3sigma, .. }];
+        "nothing is known" NotProven(reason: NotProvenReason) [StackEvidence::NotProven { reason, .. }];
+    }
+    ToleranceOrigin {
+        "the model gives it" Design() [ToleranceOrigin::Design];
+        "somebody measured this value of the printer" Measured(setting: &'static str) [ToleranceOrigin::Measured { setting }];
+        "nobody has measured this value of the printer, so it is a default" Default(setting: &'static str) [ToleranceOrigin::Default { setting }];
     }
     WallWay {
         "from the faces of the part, like all exact steps" Exact() [WallWay::Exact];
@@ -500,6 +541,27 @@ macro_rules! open_structs {
 }
 
 open_structs! {
+    StackReport {
+        "the name of the stack" name: String = |own: &Self| own.name().to_string();
+        "it is proven that no combination breaks a limit. Combinations that were only tried never make it true" holds: bool = |own: &Self| own.verdict() == Verdict::Holds;
+        "what that rests on" evidence: StackEvidence = |own: &Self| own.evidence();
+        "the length as modeled" nominal: Option<Length> = |own: &Self| own.nominal();
+        "no combination gives less. `None` if nothing is proven" worst_min: Option<Length> = |own: &Self| own.bound().map(|b| b.min);
+        "no combination gives more. `None` if nothing is proven" worst_max: Option<Length> = |own: &Self| own.bound().map(|b| b.max);
+        "three standard deviations, an estimate that proves nothing" rss_3sigma: Option<Length> = |own: &Self| own.statistics().map(|s| s.three_sigma);
+        "what each tolerance adds" contributors: List<StackShare> = |own: &Self| List(own.shares().to_vec());
+        "all of it in words, as a report has it" told: String = |own: &Self| own.to_string();
+    }
+    StackShare {
+        "the name of the tolerance" name: String = |own: &Self| own.name.to_string();
+        "the part that it is about" part: Option<String> = |own: &Self| own.part.as_ref().map(ToString::to_string);
+        "the tolerance in words" tolerance: String = |own: &Self| own.tolerance.clone();
+        "where its number comes from" origin: ToleranceOrigin = |own: &Self| own.origin;
+        "the most that it takes from the length, zero or below" least: Length = |own: &Self| own.least;
+        "the most that it adds" most: Length = |own: &Self| own.most;
+        "its part of the whole worst range, from 0 to 1" share: f64 = |own: &Self| own.share;
+        "its part of the variance, from 0 to 1" variance_share: f64 = |own: &Self| own.variance_share;
+    }
     GearMesh {
         "where the second gear goes while the first stays, with a tooth in a space" place: Move = |own: &Self| own.place;
         "between both axes" center_distance: Length = |own: &Self| own.center_distance;

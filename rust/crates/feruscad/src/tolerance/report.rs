@@ -165,7 +165,6 @@ impl Digested for StackLimits {
 
 /// How a bound was proven
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum BoundMethod {
     /// The ends of every tolerance were added up, each step rounded outward
     IntervalSum,
@@ -311,7 +310,6 @@ pub struct StackShare {
 
 /// The value of one tolerance in one combination
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
 pub enum ToleranceValue {
     /// A size is off by this much
     Size(Length),
@@ -704,6 +702,13 @@ impl StackReport {
             ..Answer::new(Subject::ToleranceStack, self.verdict(), self.text())
         }
         .with_stack(self)
+    }
+}
+
+/// What the report of a design says about it
+impl fmt::Display for StackReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text())
     }
 }
 

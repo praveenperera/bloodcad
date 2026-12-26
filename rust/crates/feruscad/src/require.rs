@@ -920,7 +920,8 @@ impl Requirement {
         }
     }
 
-    pub(crate) fn stack(&self) -> Option<&ToleranceStack> {
+    /// The tolerance stack that it asks for, if it is one
+    pub fn stack(&self) -> Option<&ToleranceStack> {
         match &self.0 {
             Asked::Stack(stack) => Some(stack),
             Asked::Part(_) | Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,

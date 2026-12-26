@@ -139,7 +139,6 @@ impl PartTolerance {
 
 /// What a printer does to a size
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum PrintEffect {
     /// A wall lies beside its place, across the bed. It counts once for each wall
     Outline,
@@ -168,7 +167,6 @@ impl PrintEffect {
 
 /// Where the number of a tolerance comes from
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ToleranceOrigin {
     /// The design gives it
     Design,
@@ -482,7 +480,13 @@ impl fmt::Display for StackTolerance {
                 ),
             },
             Self::Printer(own) => {
-                write!(f, "{} of the printer ({})", own.offset, own.effect.as_str())
+                let from = match own.origin {
+                    ToleranceOrigin::Design => "",
+                    ToleranceOrigin::Measured { .. } => ", measured",
+                    ToleranceOrigin::Default { .. } => ", a default that nobody measured",
+                };
+                let (offset, effect) = (own.offset, own.effect.as_str());
+                write!(f, "{offset} of the printer ({effect}{from})")
             }
         }
     }

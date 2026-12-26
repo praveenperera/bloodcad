@@ -87,5 +87,6 @@ loose, or the widest too tight, the printer needs a look first: too much or too 
   tighter one before it
 - Make a profile for each printer, nozzle and material. PETG comes out differently from PLA
 - Correct each thing in one place, the slicer or the model. The profile holds what comes out with the corrections of the slicer at 0
+- `printer_tolerance` makes [tolerances](tolerance.md#what-the-printer-does) from these values, and the report says which of them nobody measured
 - The defaults are round numbers from the ranges that others publish, and those differ from printer to printer
 - **Nobody has printed this plate yet.** Its sizes are checked, but the way to read it is not

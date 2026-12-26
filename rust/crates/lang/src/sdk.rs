@@ -22,6 +22,7 @@ mod springs;
 mod surfaces;
 mod sweeps;
 mod textures;
+mod tolerance;
 mod walls;
 
 use std::rc::Rc;
@@ -51,6 +52,7 @@ pub use imports::File;
 pub use springs::SpringTip;
 pub use sweeps::Section;
 pub use textures::{CutGrip, LaidTexture, Reach};
+pub use tolerance::{Chain, Limits, Link, Loose, Stack, Tolerance};
 
 /// The room between two walls: a class of the printer, or a length that a step still has to check
 #[derive(Clone, Copy, Debug)]
@@ -1885,6 +1887,7 @@ fn designs(all: &mut Registry) {
     );
 
     fits::register(all);
+    tolerance::register(all);
     all.function(
         "volume_at_most",
         "the part has at most this much material",
