@@ -84,6 +84,6 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
 
 Declare explicit bounds on the dimensions you want to vary and put hard requirements in the model,
 such as `least_width`, a `clearance` fit, and `most_overhang`. Run
-`feruscad optimize part.fcad --goal mass --orientations --json`. Use the `best` index to read the winning
+`feruscad optimize ledge.fcad --goal mass --orientations --evaluations 8 --json`. Use the `best` index to read the winning
 entry in `evaluations`, then use `replay` to repeat its verification. Check the objective basis,
 printer defaults, warnings, and stop reason before using the result. See [Optimize a design](command.md#optimize-a-design).
