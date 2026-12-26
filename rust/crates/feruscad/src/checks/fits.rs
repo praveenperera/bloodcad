@@ -230,16 +230,25 @@ pub(super) fn check<'a>(
         .filter(|press| press.wanted.may_overlap())
         .collect();
     let sunk = check_overlaps(filed, &pressed, answers);
-    let allowed = pressed.iter().filter_map(|press| {
+    let mut allowed: Vec<MayOverlap> = Vec::new();
+    for press in &pressed {
         let items = press.fit.sides().map(FitSide::item);
         let is_there = |item: &PartItem| filed.iter().any(|f| f.piece.item == *item);
-        let own = sunk.iter().find(|(fit, _)| std::ptr::eq(*fit, press.fit));
-        items.into_iter().all(is_there).then(|| MayOverlap {
-            parts: items.map(PartItem::name),
-            most: Length::mm(press.wanted.deepest(own.map(|(_, sunk)| sunk))),
-        })
-    });
-    let allowed = allowed.collect();
+        if !items.into_iter().all(is_there) {
+            continue;
+        }
+        let own = sunk.iter().find(|(pair, _, _)| same_pair(*pair, items));
+        let parts = items.map(PartItem::name);
+        let most = Length::mm(press.wanted.deepest(own.map(|(_, _, depth)| depth)));
+        if let Some(overlap) = allowed
+            .iter_mut()
+            .find(|overlap| same_pair(overlap.parts.each_ref(), parts.each_ref()))
+        {
+            overlap.most = overlap.most.min(most);
+        } else {
+            allowed.push(MayOverlap { parts, most });
+        }
+    }
     let fits: Vec<&PartFit> = fits.collect();
     let told = in_parallel(&fits, |fit| {
         let subject = fit.subject();
@@ -253,10 +262,18 @@ pub(super) fn check<'a>(
             return both.told(rests.unwrap_or_else(|e| cannot_compare(subject, parts, e)));
         }
         let found = match Wanted::of(fit, printer) {
-            Ok(Some(wanted)) => match sunk.iter().find(|(f, _)| std::ptr::eq(*f, *fit)) {
-                Some((_, sunk)) if wanted.pull == ORIGIN => wanted.judge_press(parts, a, b, sunk),
-                _ => wanted.measure(parts, a, b),
-            },
+            Ok(Some(wanted)) => {
+                let items = fit.sides().map(FitSide::item);
+                let measured = sunk.iter().find(|(pair, limits, _)| {
+                    same_pair(*pair, items) && *limits == wanted.depth_limits()
+                });
+                match measured {
+                    Some((_, _, depth)) if wanted.is_press && wanted.pull == ORIGIN => {
+                        wanted.judge_press(parts, a, b, depth)
+                    }
+                    _ => wanted.measure(parts, a, b),
+                }
+            }
             Ok(None) => Ok(unclear(subject, &parts, "it asks for no gap".into())),
             Err(fault) => {
                 return super::about(
@@ -286,13 +303,20 @@ struct Press<'f> {
     wanted: Wanted,
 }
 
+fn same_pair<T: Eq>(one: [&T; 2], [a, b]: [&T; 2]) -> bool {
+    one == [a, b] || one == [b, a]
+}
+
+/// A depth proof for the two items, made against these limits in mm
+type PairDepth<'a> = ([&'a PartItem; 2], [f64; 2], Sunk);
+
 /// Requires that no two parts of the finished object share material. Gives how deep pressed ones are
 /// in each other, as their fits ask for the same and it takes the most time
 fn check_overlaps<'f>(
-    filed: &[Filed<'_>],
-    pressed: &[Press<'f>],
+    filed: &[Filed<'f>],
+    pressed: &[Press<'_>],
     answers: &mut Vec<Answer>,
-) -> Vec<(&'f PartFit, Sunk)> {
+) -> Vec<PairDepth<'f>> {
     let boxes: Vec<_> = filed.iter().map(|f| f.placed.bounds()).collect();
     let pairs = (0..filed.len()).flat_map(|i| (i + 1..filed.len()).map(move |j| (i, j)));
     let close: Vec<(usize, usize)> = pairs
@@ -301,19 +325,25 @@ fn check_overlaps<'f>(
     let found = in_parallel(&close, |&(i, j)| {
         let (mut a, mut b) = (&filed[i], &filed[j]);
         let items = [&a.piece.item, &b.piece.item];
-        let turned = [items[1], items[0]];
         let parts = [&a.piece.name, &b.piece.name];
-        let press = pressed.iter().find(|p| {
-            let sides = p.fit.sides().map(FitSide::item);
-            sides == items || sides == turned
-        });
+        let press = pressed
+            .iter()
+            .filter(|p| same_pair(p.fit.sides().map(FitSide::item), items))
+            // Use the smallest allowed depth for the assembled pair.
+            .min_by(|a, b| b.wanted.least.total_cmp(&a.wanted.least));
         // in the order of the fit, so that both measure the same
         if press.is_some_and(|p| p.fit.sides().map(FitSide::item) != items) {
             (a, b) = (b, a);
         }
+        let wanted = press.map(|p| &p.wanted);
         Relation::of(&a.placed, &b.placed)
-            .and_then(|r| judge_overlap(&r, press.map(|p| &p.wanted), parts))
-            .map(|(fault, sunk)| (fault, press.map(|p| p.fit).zip(sunk)))
+            .and_then(|r| judge_overlap(&r, wanted, parts))
+            .map(|(fault, sunk)| {
+                let measured = wanted
+                    .zip(sunk)
+                    .map(|(w, depth)| (items, w.depth_limits(), depth));
+                (fault, measured)
+            })
             .unwrap_or_else(|e| (Some(cannot_compare(Subject::Overlap, parts, e)), None))
     });
     let (faults, sunk): (Vec<_>, Vec<_>) = found.into_iter().unzip();

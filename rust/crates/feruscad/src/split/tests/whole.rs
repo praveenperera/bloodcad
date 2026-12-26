@@ -93,6 +93,34 @@ fn every_kind_of_pin_passes_every_check() {
 }
 
 #[test]
+fn a_pinned_seam_and_explicit_press_share_one_export_allowance() {
+    let printer = Printer::unmeasured()
+        .with_gap(Fit::Press, mm(-0.05))
+        .unwrap();
+    let joint = Joint::Pins(Pins {
+        fixed: true,
+        gap: Fit::Press.into(),
+        ..pins(8.0, 10.0)
+    });
+    let whole = centered(400.0, 60.0, 40.0, ORIGIN);
+    let beam = lying("beam", &whole, vec![seam(ORIGIN, X, joint)], 1000.0);
+    let [back, front] = [1, 2].map(|number| beam.piece(number).unwrap());
+    // The explicit fit names the pieces in reverse and allows a wider overlap.
+    let explicit = crate::PartFit::press_by(&front, &back, mm(0.055)).unwrap();
+    let design = Design::new(&printer, vec![beam], vec![explicit], vec![]).unwrap();
+    let verified = design
+        .verify(&Exceptions::none())
+        .unwrap_or_else(|refused| panic!("{refused}"));
+    let folder = tempfile::tempdir().unwrap();
+    verified.export(folder.path()).unwrap();
+    let list = std::fs::read_to_string(folder.path().join("parts.json")).unwrap();
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let overlaps = list["overlaps"].as_array().unwrap();
+    assert_eq!(overlaps.len(), 1, "{overlaps:?}");
+    assert_eq!(overlaps[0]["at_most_mm"], serde_json::json!(0.07));
+}
+
+#[test]
 fn quarters_of_a_slab_lie_on_a_plate_each_with_their_pins_beside() {
     let tails = Dovetails {
         depth: mm(5.0),

@@ -496,6 +496,28 @@ fn what_bodies_of_hardware_share_counts_once() {
 }
 
 #[test]
+fn hardware_size_is_checked_as_modeled() {
+    let twins = twins()
+        .with_place(Move::turn(degrees(90.0), Direction::Z))
+        .unwrap();
+    let ask = |width: f64| {
+        let rule = Requirement::fits_in(&twins, at(width, 10.0, 10.0)).unwrap();
+        let made = Design::new(
+            &Printer::unmeasured(),
+            vec![housing(), twins.clone()],
+            vec![],
+            vec![rule],
+        );
+        let told = report(made.unwrap());
+        let found = of(&told, Subject::Size);
+        assert_eq!(found.len(), 1, "{told}");
+        (found[0].verdict, found[0].measured)
+    };
+    assert_eq!(ask(15.0).0, Verdict::Holds);
+    assert_eq!(ask(14.0), (Verdict::Fails, Some(mm(15.0).into())));
+}
+
+#[test]
 fn the_volume_of_many_bodies_is_rounded_once() {
     // files hold this side as it is, and a report rounds 0.00000028 mm³ of such a body away
     let side = 1.0 + 1.0 / 2048.0;

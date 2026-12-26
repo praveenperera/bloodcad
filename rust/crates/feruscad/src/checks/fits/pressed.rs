@@ -60,14 +60,20 @@ impl Wanted {
         self.is_press && self.least < 0.0
     }
 
+    /// The minimum and maximum depth of the press fit in mm
+    pub(super) fn depth_limits(&self) -> [f64; 2] {
+        [tidy(-self.most), tidy(-self.least)]
+    }
+
     /// How deep pressed parts are in each other
     pub(super) fn sunk(&self, relation: &Relation) -> Result<Sunk, ShapeError> {
+        let [least, most] = self.depth_limits();
         Ok(match relation {
             Relation::Apart { gap } => Sunk::Not { gap: *gap },
             Relation::Touch => Sunk::Not { gap: 0.0 },
             Relation::Share(shared) => Sunk::In {
                 space: shared.bounds(),
-                depth: shared.depth(tidy(-self.most), tidy(-self.least))?,
+                depth: shared.depth(least, most)?,
             },
             Relation::Unknown(e) => Sunk::Unknown(super::no_overlap(e)),
         })

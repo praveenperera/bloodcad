@@ -13,7 +13,11 @@ use crate::core::home;
 const MODELED: &[(&str, &str, &str)] = &[
     ("Asked", "feruscad/src/design.rs", "pub fn new("),
     ("Asked", "feruscad/src/verify.rs", "pub fn verify("),
-    ("Asked", "feruscad/src/verify.rs", "fn report(&self, set"),
+    (
+        "Asked",
+        "feruscad/src/verify.rs",
+        "fn report(\n        &self,",
+    ),
     ("Asked", "feruscad/src/verify.rs", "fn not_judged("),
     ("Asked", "feruscad/src/report.rs", "pub fn id("),
     ("Asked", "feruscad/src/report.rs", "pub fn open("),

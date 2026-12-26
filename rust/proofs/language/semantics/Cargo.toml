@@ -23,11 +23,6 @@ tempfile = "3"
 name = "semantics"
 path = "src/main.rs"
 
-# the real command, so that a case can go all the way from the text to the files
-[[bin]]
-name = "feruscad"
-path = "../../../crates/cli/src/main.rs"
-
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "deny"

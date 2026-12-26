@@ -212,7 +212,7 @@ impl Design {
             answers.extend(r.moving_answers(&self.parts, &self.fits));
             answers.extend(r.rule().and_then(|rule| {
                 let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
-                Some(meets(part, rule, set.taken_by_relief(part)))
+                Some(meets(part, rule, set))
             }));
         }
         let missing = self.printer.defaults();
@@ -247,25 +247,42 @@ fn not_judged(set: &PieceSet, limit: Limit) -> Answer {
 
 /// The volume of the facets of a part as modeled. The bodies of one that nobody prints may be in each
 /// other, and what they share counts once
-fn volume_of(part: &Part) -> Result<Volume> {
+fn volume_of(part: &Part, set: &PieceSet) -> Result<Volume> {
     Ok(match part.role() {
         PartRole::Printed => part.bodies().iter().map(|b| b.solid().volume()).sum(),
-        PartRole::Reference => Volume::mm3(part.whole()?.volume()),
+        PartRole::Reference => {
+            let placed = set
+                .references
+                .iter()
+                .find(|one| &one.piece.name == part.name());
+            let volume = match placed {
+                Some(one) => one.piece.placed.volume(),
+                None => part.whole()?.volume(),
+            };
+            Volume::mm3(volume)
+        }
     })
 }
 
-/// Whether a part meets a requirement. `taken` is what the relief of its first layer takes away, if
-/// somebody knows
-fn meets(part: &Part, r: &PartRule, taken: Option<Volume>) -> Answer {
+/// Whether a part meets a requirement
+fn meets(part: &Part, r: &PartRule, set: &PieceSet) -> Answer {
     let bodies = part.bodies();
     let untold = |fault: Fault| Answer {
         parts: vec![part.name().clone()],
         ..Answer::new(r.subject(), Verdict::NotClear, fault.to_string())
     };
-    let modeled = match volume_of(part) {
+    if let Rule::FitsIn(room) = r.rule {
+        let made = bounds_of(&bodies, Move::NONE).map(|b| {
+            let range = SizeRange::of(&bodies, Move::NONE);
+            fits_in(part, b.size(), range, room.map(Positive::get))
+        });
+        return made.unwrap_or_else(untold);
+    }
+    let modeled = match volume_of(part, set) {
         Ok(volume) => volume,
         Err(fault) => return untold(fault),
     };
+    let taken = set.taken_by_relief(part);
     let volume = modeled - taken.unwrap_or(Volume::ZERO);
     let error = volume_error(&bodies);
     // facets can hold less than a round shape or, around a hole, more, so the answer is about the
@@ -314,13 +331,7 @@ fn meets(part: &Part, r: &PartRule, taken: Option<Volume>) -> Answer {
                 assumptions,
             )
         }
-        Rule::FitsIn(room) => {
-            let made = bounds_of(&bodies, Move::NONE).map(|b| {
-                let range = SizeRange::of(&bodies, Move::NONE);
-                fits_in(part, b.size(), range, room.map(Positive::get))
-            });
-            return made.unwrap_or_else(untold);
-        }
+        Rule::FitsIn(_) => unreachable!("size is checked before measuring volume"),
     };
     let verdict = match taken {
         Some(taken) => {

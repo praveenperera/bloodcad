@@ -431,7 +431,7 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 _ => return None,
             },
             "named" => Made::Value(values.first().filter(|_| thing(0).is_some())?.clone()),
-            "part" => {
+            "part" | "reference" => {
                 let (Value::Text(name, _), Thing::Solid(own)) = (values.first()?, thing(1)?) else {
                     return None;
                 };
@@ -445,7 +445,7 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 }
                 Made::Value(Value::Thing(Rc::new(Thing::Part(name.to_string(), *own))))
             }
-            "clearance" | "fit_of" | "press" | "rests_on" => {
+            "clearance" | "fit_of" | "press" | "seats" | "rests_on" => {
                 let ask = ask(name, values, 2)?;
                 Made::Hoped(Value::Thing(Rc::new(Thing::Fit(ask))))
             }
