@@ -1,8 +1,8 @@
 //! Tolerances of parts and printers, and what they add up to
 
 use feruscad::{
-    Angle, Axis, Contributor, Direction, Fault, FaultCode, Fit, GeometricStack, Length,
-    ManufacturingTolerance, Part, PartTolerance, PrintEffect, Printer, Requirement, Result,
+    Angle, Axis, BoundMethod, Contributor, Direction, Fault, FaultCode, Fit, GeometricStack,
+    Length, ManufacturingTolerance, Part, PartTolerance, PrintEffect, Printer, Requirement, Result,
     StackEvidence, StackLimits, StackReport, StackShare, StackTolerance, ToleranceChain,
     ToleranceOrigin, ToleranceStack,
 };
@@ -132,10 +132,32 @@ pub(super) fn register(all: &mut Registry) {
     all.open::<StackEvidence>();
     all.open::<StackShare>();
     all.open::<ToleranceOrigin>();
+    methods(all);
     tolerances(all);
     limits(all);
     chains(all);
     solids(all);
+}
+
+fn methods(all: &mut Registry) {
+    all.case::<BoundMethod, _, _>(
+        "IntervalSum",
+        "the ends of every tolerance were added up",
+        [],
+        || BoundMethod::IntervalSum,
+    );
+    all.case::<BoundMethod, _, _>(
+        "TriangleInequality",
+        "no distance changes by more than the points of both parts move",
+        [],
+        || BoundMethod::TriangleInequality,
+    );
+    all.case::<BoundMethod, _, _>(
+        "SeparatingPlane",
+        "a plane keeps the parts apart, and only what moves toward it counts",
+        [],
+        || BoundMethod::SeparatingPlane,
+    );
 }
 
 fn tolerances(all: &mut Registry) {
@@ -188,6 +210,27 @@ fn tolerances(all: &mut Registry) {
         ["angle", "!around"],
         |angle: Angle, around: Axis| Tolerance::of_part(PartTolerance::angular(around, angle)),
     );
+    all.case::<PrintEffect, _, _>(
+        "Outline",
+        "a wall lies beside its place, across the bed",
+        [],
+        || PrintEffect::Outline,
+    );
+    all.case::<PrintEffect, _, _>(
+        "Layers",
+        "a height is off, along the way it prints",
+        [],
+        || PrintEffect::Layers,
+    );
+    all.case::<PrintEffect, _, _>("Hole", "a round hole comes out narrower", [], || {
+        PrintEffect::Hole
+    });
+    all.case::<PrintEffect, _, _>(
+        "FirstLayer",
+        "the first layer spreads over its outline",
+        [],
+        || PrintEffect::FirstLayer,
+    );
     all.function(
         "printer_tolerance",
         "how far the printer puts a size off, from its profile. The report says which numbers nobody measured",
@@ -208,7 +251,6 @@ fn tolerances(all: &mut Registry) {
 }
 
 fn limits(all: &mut Registry) {
-    all.widening(|fit: Fit| Limits(Ok(fit.into())));
     all.case::<Limits, _, _>(
         "AtLeast",
         "never less than this",
@@ -226,6 +268,12 @@ fn limits(all: &mut Registry) {
         "never less than the first and never more than the second",
         ["least", "most"],
         |least: Length, most: Length| Limits(StackLimits::between(least, most)),
+    );
+    all.case::<Limits, _, _>(
+        "Fit",
+        "the gap stays in a class of fit, as the printer has it: closer to its gap than to that of the next class",
+        ["class"],
+        |class: Fit| Limits(Ok(class.into())),
     );
 }
 
@@ -306,7 +354,7 @@ fn solids(all: &mut Registry) {
     );
     all.function(
         "clearance_stack",
-        "the gap between two parts over all of their `tolerances`, where they are closest. A class such as `.Sliding` as its limits asks that the gap stays in that class. `samples` and `seed` pick the combinations to try where a proof is not possible",
+        "the gap between two parts over all of their `tolerances`, where they are closest. `.Fit(.Sliding)` as its limits asks that the gap stays in that class. `samples` and `seed` pick the combinations to try where a proof is not possible",
         [
             "name",
             "first",

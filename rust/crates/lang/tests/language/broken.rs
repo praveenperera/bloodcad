@@ -220,7 +220,8 @@ fn outcome_of(source: &Source) -> Outcome {
             letters: 100_000,
             triangles: 20_000,
             memory: 1_000_000_000,
-            time: Duration::from_secs(5),
+            // a run is compared with a second one, so neither may end early when other tests keep the machine busy
+            time: Duration::from_secs(60),
         },
         read: &|_| Err(std::io::ErrorKind::NotFound.into()),
     })

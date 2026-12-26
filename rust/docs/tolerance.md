@@ -33,6 +33,7 @@ holds tolerance-stack:tray+lid/lid-gap: 0.15mm (should be at least 0.1mm) [PROVE
 
 A stack that fails names the combination, as in `it is 0 mm with lid-size = +0.2 mm, tray-layers = +0.1 mm`. After `[SAMPLED]` the text has both
 the range that was tried and the wider one that is proven. More room or a tighter tolerance closes the distance between the two.
+A proven gap that starts below zero, as in `-0.126 mm`, means that the parts may touch, and by how much the room falls short.
 
 The estimate in the text (RSS, 3 sigma) takes each tolerance as independent, centered in its range and six standard deviations wide. It
 shows what is usual, and no verdict comes from it.
@@ -65,7 +66,7 @@ fn build() -> Result<Design> {
 
 | Call | What it measures |
 | --- | --- |
-| `clearance_stack` | The gap where the two are closest. A class such as `.Sliding` as its limits asks that it stays in that class |
+| `clearance_stack` | The gap where the two are closest. The limits `.Fit(.Sliding)` ask that it stays in that class, closer to its gap than to that of the next class |
 | `coaxial_stack` | How far the axis of a round face of the second part gets from the axis of the first |
 | `step_stack` | How much farther the second part reaches along a direction, as between two tops |
 
@@ -84,7 +85,7 @@ The proof takes the gap as modeled and takes away the most that both parts can m
 facets hide of a curve. For flat walls that is exact. Two shifts of a round peg each count in full, though no single combination
 uses both that way, so a round fit can be `[SAMPLED]` with a little room left. One `.Position` in place of two shifts often proves it.
 
-## What the printer does
+## Tolerances from the printer profile
 
 `printer_tolerance` reads the [profile of the printer](printers.md). It has no numbers of its own:
 

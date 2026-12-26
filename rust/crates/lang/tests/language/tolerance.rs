@@ -88,10 +88,11 @@ fn a_design_judges_chains_and_solids() {
     let found = answers(
         "let gap = clearance_stack(\"lid-gap\", tray, lid, .AtLeast(0.1mm), tolerances: [part_tolerance(\"lid-size\", lid, 0.1mm)])?
 let far = clearance_stack(\"lid-far\", tray, lid, .AtLeast(0.25mm), tolerances: [part_tolerance(\"lid-size\", lid, 0.1mm)])?
+let class = clearance_stack(\"lid-class\", tray, lid, .Fit(.Loose), tolerances: [part_tolerance(\"lid-size\", lid, 0.1mm)])?
 let step = step_stack(\"top\", tray, lid, .Between(least: 10mm, most: 10.6mm), along: Z, tolerances: [part_tolerance(\"lid-up\", lid, .Shifted(along: Z, plus: 0.1mm, minus: 0.1mm))])?
 let chain = tolerance_chain(\"sum\", [tolerance_contributor(\"tray\", 10mm, 0.1mm, of: tray, along: Z, times: 2)?], along: Z)?
 design(parts: [tray, lid], requirements: [
-    tolerance_stack(gap), tolerance_stack(far), tolerance_stack(step), tolerance_stack(chain, .AtMost(20.2mm))?,
+    tolerance_stack(gap), tolerance_stack(far), tolerance_stack(class), tolerance_stack(step), tolerance_stack(chain, .AtMost(20.2mm))?,
 ])",
     );
     let told: Vec<(String, Verdict)> = found.iter().map(|own| (own.id(), own.verdict)).collect();
@@ -101,6 +102,7 @@ design(parts: [tray, lid], requirements: [
         [
             (id("tray+lid/lid-gap"), Verdict::Holds),
             (id("tray+lid/lid-far"), Verdict::Fails),
+            (id("tray+lid/lid-class"), Verdict::Fails),
             (id("tray+lid/top"), Verdict::Holds),
             (id("tray/sum"), Verdict::Holds),
         ]

@@ -768,7 +768,7 @@ fn change(subject: Subject) -> Option<&'static str> {
             "move one of the two on its plate, or leave its place out, and it gets one with room around it"
         }
         Subject::ToleranceStack => {
-            "move the two apart, or make the tolerance with the largest part of the range tighter"
+            "model the length farther from the limit that it breaks, or make the tolerance with the largest part of the range tighter"
         }
         _ => return None,
     })
