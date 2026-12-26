@@ -91,6 +91,7 @@ impl HexNut {
     /// What to cut from a part for the nut: a hexagon with a gap on each side, from the ground to a
     /// height
     pub fn pocket(self, gap: Length, height: Length) -> Result<Solid> {
+        let gap = not_below_zero("gap around a hex nut", gap)?;
         hexagon(self.across_flats() + gap * 2.0, Length::ZERO, height)
     }
 }

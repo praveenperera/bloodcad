@@ -134,6 +134,11 @@ dbg(standard_spring(outer: 6mm, wire: 0.6mm, length: 30mm, turns: 12)?.needs_gui
     );
     assert_caught("", "ball_bearing(\"1234\")", "NotFound");
     assert_caught("", "heat_set_insert(.M10)", "OutOfRange");
+    assert_caught(
+        "",
+        "nut(.M4).pocket(gap: -0.1mm, height: 4mm)",
+        "OutOfRange",
+    );
 }
 
 #[test]

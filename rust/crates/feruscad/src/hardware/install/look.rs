@@ -513,17 +513,36 @@ impl<'a> Look<'a> {
     fn cone(&self) -> Found {
         let part = self.under_head();
         let deep = -self.neck;
+        let samples = 64;
+        let step = deep / f64::from(samples);
+        let levels = || (0..samples).map(|k| -step * (f64::from(k) + 0.5));
+        // Only the seat can let the head stand out. Other parts must clear the cone as placed.
+        for other in self.parts.iter().filter(|own| own.name != part.name) {
+            for height in levels() {
+                let radius = self.head + height;
+                for way in ways(AROUND) {
+                    if let Some(wall) = wall_of(&other.lines, way, height)
+                        && wall.from < radius - GAP_WITHIN
+                    {
+                        let text = format!(
+                            "{} leaves less room for the countersunk head. Make room for the cone there",
+                            other.name
+                        );
+                        return Found::least(2.0 * wall.from, 2.0 * radius, text)
+                            .at(beside(way, wall.from, height));
+                    }
+                }
+            }
+        }
         // how far the cone has to rise to have room at a place, which is negative where it has some
         let rise = |way: V2, height: f64| {
             let wall = wall_of(&part.lines, way, height)?;
             Some(self.head + height - wall.from)
         };
-        let step = deep / 64.0;
         let mut highest: Option<(f64, V2, f64)> = None;
         let mut near = Vec::new();
         for way in ways(AROUND) {
-            for k in 0..64 {
-                let height = -step * (f64::from(k) + 0.5);
+            for height in levels() {
                 if let Some(up) = rise(way, height) {
                     near.push(up);
                     if highest.is_none_or(|(most, ..)| up > most) {
@@ -591,7 +610,7 @@ impl<'a> Look<'a> {
             };
         }
         // a cone with another angle touches along an edge only
-        let rows = 64.0 * AROUND as f64;
+        let rows = f64::from(samples) * AROUND as f64;
         let is_on = |own: &&f64| up - **own <= OFF_CONE * deep;
         let touching = near.iter().filter(is_on).count() as f64 / rows;
         if touching < 0.35 {
@@ -630,14 +649,22 @@ impl<'a> Look<'a> {
     /// Whether the screw goes freely through all parts that it clamps
     fn hole(&self) -> Option<Found> {
         let mut worst: Option<(f64, V3, &Name)> = None;
-        let through = self.clamped().map(|part| (part, self.tip));
-        // a nut holds behind the last part, which is clamped too
+        let through = self
+            .clamped()
+            .map(|part| (part, part.layers_in(self.tip, self.neck)));
+        let last = self.last();
+        // The last part is also clamped ahead of the nut or a recessed insert.
         let behind = match self.install.medium {
-            Medium::Nut { grip, .. } => Some((self.last(), -grip.in_mm())),
+            Medium::Nut { grip, .. } if -grip.in_mm() < self.neck => {
+                Some((last, last.layers_in(-grip.in_mm(), self.neck)))
+            }
+            Medium::HeatSetInsert { grip, .. } => {
+                let layers = last.layers_in(-grip.in_mm(), self.neck);
+                (!layers.is_empty()).then_some((last, layers))
+            }
             _ => None,
         };
-        for (part, low) in through.chain(behind.filter(|(_, low)| *low < self.neck)) {
-            let mut layers = part.layers_in(low, self.neck);
+        for (part, mut layers) in through.chain(behind) {
             // a lid that is no thicker than a countersunk head has only the wall around that
             if layers.is_empty() && self.is_cone && part.name == self.under_head().name {
                 layers = part.layers_in(self.neck, self.top);
@@ -901,9 +928,8 @@ impl<'a> Look<'a> {
         found
     }
 
-    /// The highest place above the tip where a part has material beside the axis that the core of the
-    /// screw does not get past, such as a hole that is much too narrow
-    fn jam(&self) -> Option<(f64, V3, &'a Name)> {
+    /// The highest material beside the axis in the screw's path or within its required tip room
+    fn jam(&self, low: f64) -> Option<(f64, V3, &'a Name)> {
         // a tip is sloped, so it is a little thinner than the core
         let core = self.screw - CORE * self.pitch;
         let mut found: Option<(f64, V3, &Name)> = None;
@@ -911,12 +937,15 @@ impl<'a> Look<'a> {
             for radius in [0.4 * core, 0.8 * core] {
                 for way in ways(AROUND / 4) {
                     let all = part.lines.upright(way * radius);
-                    let own = all.iter().rev();
-                    let own = own.filter_map(|own| own.within(self.tip, self.neck));
-                    for own in own.filter(|own| own.length() > SKIN).take(1) {
-                        if found.is_none_or(|(highest, ..)| own.to > highest) {
-                            found = Some((own.to, beside(way, radius, own.to), part.name));
-                        }
+                    let own = all
+                        .iter()
+                        .rev()
+                        .filter_map(|own| own.within(low, self.neck))
+                        .find(|own| own.from < self.tip || own.length() > SKIN);
+                    if let Some(own) = own
+                        && found.is_none_or(|(highest, ..)| own.to > highest)
+                    {
+                        found = Some((own.to, beside(way, radius, own.to), part.name));
                     }
                 }
             }
@@ -928,19 +957,24 @@ impl<'a> Look<'a> {
     fn end(&self) -> Found {
         let rules = &self.install.rules;
         let least = rules.tip_room.map_or(self.pitch, Length::in_mm);
-        let end = self.end_of_hole();
-        if let Some((height, at, name)) = self.jam()
-            && end.is_none_or(|(end, ..)| height > end + SKIN)
+        let mut end = self
+            .end_of_hole()
+            .map(|(end, _, name)| (end, v3(0.0, 0.0, end), name));
+        if let Some((height, at, name)) = self.jam(self.tip - least)
+            && end.is_none_or(|(end, ..)| height > end)
         {
-            let text = format!(
-                "are left between its tip and {name}, so it stops before it clamps. The hole gets too narrow for the screw {} below where the screw is measured from. Make it wider there, or take a shorter screw",
-                mm(-height)
-            );
-            return Found::least(self.tip - height, least, text).at(at);
+            if height > self.tip {
+                let text = format!(
+                    "are left between its tip and {name}, so it stops before it clamps. The hole gets too narrow for the screw {} below where the screw is measured from. Make it wider there, or take a shorter screw",
+                    mm(-height)
+                );
+                return Found::least(self.tip - height, least, text).at(at);
+            }
+            end = Some((height, at, name));
         }
         match end {
             None => Found::says(true, "nothing is in the way of its tip".into()),
-            Some((end, _, name)) => {
+            Some((end, at, name)) => {
                 let left = self.tip - end;
                 let text = if left >= least - GAP_WITHIN {
                     format!("are left between its tip and {name}")
@@ -950,7 +984,7 @@ impl<'a> Look<'a> {
                         mm(-end)
                     )
                 };
-                Found::least(left, least, text).at(v3(0.0, 0.0, end))
+                Found::least(left, least, text).at(at)
             }
         }
     }
@@ -1087,6 +1121,9 @@ impl<'a> Look<'a> {
                 let outer = insert.diameter().in_mm() / 2.0;
                 let found = self.thinnest(&last.lines, &[zone], [outer, outer], own.in_mm());
                 add(found, last.name, "insert");
+                let layers = last.layers_in(high, self.neck);
+                let found = self.thinnest(&last.lines, &layers, [0.0, near], least);
+                add(found, last.name, "hole");
             }
             // the nut pulls on the face below it, and its pocket carries nothing
             Medium::Nut { grip, .. } => {
