@@ -4,7 +4,7 @@ use super::rings::Rings;
 use crate::clip::Seam;
 use crate::faces::{END_FACE, START_FACE};
 use crate::ids::{Id, PointId};
-use crate::tolerance::SPECK;
+use crate::tolerance::{JOIN, SPECK};
 use crate::vector::{V2, v2};
 
 #[test]
@@ -136,6 +136,70 @@ fn a_moved_border_must_not_cross_another_border() {
     assert!(!borders.move_from(&points, &pieces).unwrap());
     let (pieces, mut clear) = drawing(&at[..7], &next, &[[0, 3]], 0.1);
     assert!(clear.move_from(&points, &pieces).unwrap());
+}
+
+#[test]
+fn a_moved_border_cannot_bypass_a_corner_on_a_sloping_rim() {
+    let at = [
+        v2(0.0, 0.0),
+        v2(5.0, 5.0 - JOIN * 0.5),
+        v2(10.0, 10.0),
+        v2(0.0, 10.0),
+        v2(-1e-5, 0.0),
+    ];
+    let (pieces, mut borders) = drawing(&at, &[1, 2, 3, 4, 0], &[[4, 2]], SPECK);
+    assert!(!borders.is_empty());
+    assert!(
+        !borders
+            .move_from(&[PointId::new(4)].into(), &pieces)
+            .unwrap()
+    );
+}
+
+#[test]
+fn a_moved_border_must_stay_inside_the_rim() {
+    for next in [[1, 2, 3, 4, 5, 0], [5, 0, 1, 2, 3, 4]] {
+        // the new midpoint is at (-5e-6, 5), on either side of the bend
+        for (bend, inside) in [(-3e-6, false), (-7e-6, true)] {
+            let at = [
+                v2(0.0, 0.0),
+                v2(10.0, 0.0),
+                v2(10.0, 10.0),
+                v2(0.0, 10.0),
+                v2(bend, 5.0),
+                v2(-1e-5, 0.0),
+            ];
+            let (mut pieces, mut borders) = drawing(&at, &next, &[[0, 3]], SPECK);
+            assert!(!borders.is_empty());
+            borders.add_to(&mut pieces);
+            reconnect(at.len(), &mut pieces);
+            let moved = borders
+                .move_from(&[PointId::new(0)].into(), &pieces)
+                .unwrap();
+            assert_eq!(moved, inside);
+        }
+    }
+}
+
+#[test]
+fn a_moved_border_cannot_restore_a_removed_notch() {
+    let at = [
+        v2(0.0, 0.0),
+        v2(10.0, 0.0),
+        v2(10.0, 10.0),
+        v2(0.0, 10.0),
+        v2(3e-6, 1e-5),
+    ];
+    let (mut pieces, mut borders) = drawing(&at, &[1, 2, 3, 4, 0], &[[0, 2]], SPECK);
+    assert!(!borders.is_empty());
+    // the left side runs straight again after the notch at 4 goes away
+    pieces.pop();
+    pieces[3].next = 0;
+    assert!(
+        !borders
+            .move_from(&[PointId::new(0)].into(), &pieces)
+            .unwrap()
+    );
 }
 
 #[test]

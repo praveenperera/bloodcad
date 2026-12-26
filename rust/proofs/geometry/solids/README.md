@@ -81,8 +81,10 @@ of its own (`one_fan_each`). After every edit of the tie each point has one fan 
 
 ## What is tested
 
-The kernel tests check that a flat patch keeps a crossing shared by two sides and that a border move adds no crossing.
-When a patch is filled again with borders, folds higher than the current speck need repair. If a thinner fold remains,
+The kernel tests check that a flat patch keeps a crossing shared by two sides. A moved border must end on the current rim
+and stay inside it for either winding direction. It cannot cross another border, skip a corner along a straight side or
+duplicate a rim edge of zero length. When a patch is filled again with borders, folds higher than the current speck need
+repair. This includes triangles perpendicular to the patch on either face. If a thinner fold remains,
 the total triangle area must decrease. The closed island test in `tests/flush_names.rs` checks the name and area on each
 side of the border after the step disappears.
 

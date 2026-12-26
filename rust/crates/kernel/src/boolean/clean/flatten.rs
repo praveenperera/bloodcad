@@ -105,7 +105,9 @@ impl Overlap {
         let n = (b - a).cross(c - a);
         let area = n.len();
         self.area += area;
-        if (n.dot(normal) > 0.0) == is_up || area <= speck * speck {
+        let facing = n.dot(normal);
+        let agrees = if is_up { facing > 0.0 } else { facing < 0.0 };
+        if agrees || area <= speck * speck {
             return;
         }
         let long = (b - a).len().max((c - b).len()).max((a - c).len());
@@ -812,6 +814,18 @@ mod tests {
             0.1,
         );
         filling
+    }
+
+    #[test]
+    fn a_perpendicular_triangle_needs_repair_on_either_side() {
+        let corners = [0, 1, 2].map(PointId::new);
+        let points = corners.into();
+        let triangle = [v3(0.0, 0.0, -0.1), v3(10.0, 0.0, -0.1), v3(5.0, 0.0, 0.1)];
+        for is_up in [true, false] {
+            let mut filling = Overlap::default();
+            filling.record(corners, triangle, v3(0.0, 0.0, 1.0), is_up, 0.1);
+            assert_eq!(filling.border_fit(2.0), BorderFit::Repair(&points));
+        }
     }
 
     #[test]

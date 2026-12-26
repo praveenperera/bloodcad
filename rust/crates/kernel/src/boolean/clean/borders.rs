@@ -10,7 +10,8 @@ use crate::budget::{Limit, step};
 use crate::clip::Seam;
 use crate::faces::FaceNumber;
 use crate::ids::{PointId, Side, Table};
-use crate::region::segments_meet;
+use crate::region::{passes_right, segment_gap, segments_meet};
+use crate::tolerance::JOIN;
 
 /// A straight piece of a border
 struct Span {
@@ -25,6 +26,25 @@ impl Span {
     fn len(&self) -> f64 {
         (self.ends[1].at - self.ends[0].at).len()
     }
+
+    /// A short side can lead to a notch that went away with another border. The new end must
+    /// still be on the rim, and the rim must still go around the span once in the same direction
+    fn fits_rim(&self, [to, far]: [Corner; 2], pieces: &[Piece]) -> bool {
+        let middle = (to.at + far.at) * 0.5;
+        let mut on_rim = false;
+        let mut winding = 0;
+        for p in pieces.iter().take_while(|p| p.strand == Strand::Rim) {
+            let next = pieces[p.next];
+            if conflicts([to, far], [p.corner(), next.corner()]) {
+                return false;
+            }
+            on_rim |= p.spot == to.spot;
+            if passes_right(p.at, next.at, middle) {
+                winding += if next.at.y > p.at.y { 1 } else { -1 };
+            }
+        }
+        on_rim && winding == if self.is_up { 1 } else { -1 }
+    }
 }
 
 /// Only a common endpoint is allowed. At that point the two edges may continue in opposite
@@ -38,8 +58,13 @@ fn conflicts([a, b]: [Corner; 2], [c, d]: [Corner; 2]) -> bool {
         } else {
             continue;
         };
+        if far.spot == other.spot {
+            return true;
+        }
         let (u, v) = (far.at - end.at, other.at - end.at);
-        return u.cross(v) == 0.0 && u.dot(v) > 0.0;
+        return u.dot(v) > 0.0
+            && (segment_gap(far.at, end.at, other.at) <= JOIN
+                || segment_gap(other.at, end.at, far.at) <= JOIN);
     }
     segments_meet(a.at, b.at, c.at, d.at)
 }
@@ -269,17 +294,15 @@ impl Borders {
                     continue;
                 }
                 step(pieces.len())?;
-                let others = self
+                let mut others = self
                     .spans
                     .iter()
                     .enumerate()
                     .filter(|&(j, _)| j != i)
                     .map(|(_, s)| s.ends);
-                let rim = pieces
-                    .iter()
-                    .take_while(|p| p.strand == Strand::Rim)
-                    .map(|p| [p.corner(), pieces[p.next].corner()]);
-                if others.chain(rim).any(|edge| conflicts([to, far], edge)) {
+                if others.any(|edge| conflicts([to, far], edge))
+                    || !span.fits_rim([to, far], pieces)
+                {
                     continue;
                 }
                 self.spans[i].ends[end] = to;
@@ -326,5 +349,22 @@ impl Borders {
             }
         }
         self.keep(stays);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Corner, PointId, Spot, conflicts};
+    use crate::ids::Id;
+    use crate::vector::v2;
+
+    #[test]
+    fn a_border_cannot_duplicate_a_rim_edge_of_zero_length() {
+        let [a, b] = [0, 1].map(|i| Corner {
+            at: v2(1.0, 2.0),
+            vertex: PointId::new(i),
+            spot: Spot::new(i),
+        });
+        assert!(conflicts([a, b], [b, a]));
     }
 }
