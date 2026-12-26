@@ -66,10 +66,17 @@ struct Filling {
     weave: Weave,
     /// Those of each part, in order
     triangles: Vec<Range<usize>>,
-    /// Whether some of them look the wrong way
-    has_turned: bool,
+    /// The corners of those that look the wrong way
+    turned: HashSet<PointId>,
     /// Twice the area
     area: f64,
+}
+
+impl Filling {
+    /// Whether the triangles overlap as much as others with this area did
+    fn overlaps_like(&self, area: f64) -> bool {
+        !self.turned.is_empty() && self.area >= area * (1.0 - 1e-9)
+    }
 }
 
 /// The sides of a patch that border on other triangles
@@ -188,6 +195,11 @@ impl Workshop<'_> {
         (b - a).cross(c - a)
     }
 
+    /// Twice the area of all triangles of a patch
+    fn area_of(&self, patch: &Patch<'_>) -> f64 {
+        (patch.members.iter()).fold(0.0, |sum, &t| sum + self.area_vector(t).len())
+    }
+
     /// The square of the longest side of a triangle
     fn reach2(&self, t: Triangle) -> f64 {
         let [a, b, c] = self.places(t);
@@ -234,7 +246,7 @@ impl Workshop<'_> {
     ///
     /// The borders between the faces of the patch stay where they were, so that no triangle covers
     /// two of them. Only where they are so tangled that a triangle would turn over, the outline goes
-    /// alone
+    /// without them
     fn refill(&mut self, patch: &Patch<'_>) -> Result<bool, Limit> {
         let Some(rim) = self.rim_of(patch) else {
             return Ok(false);
@@ -375,8 +387,7 @@ impl Workshop<'_> {
         reconnect(outline.spots, &mut pieces);
         let parts = Rings::new(&pieces)?.by_way();
         let filling = self.filling(&pieces, &parts, normal)?;
-        let old_area = (patch.members.iter()).fold(0.0, |sum, &t| sum + self.area_vector(t).len());
-        if filling.has_turned && filling.area >= old_area * (1.0 - 1e-9) {
+        if filling.overlaps_like(self.area_of(patch)) {
             return Ok(None);
         }
         let named = if let Some(face) = old.only() {
@@ -435,9 +446,6 @@ impl Workshop<'_> {
             reconnect(outline.spots, &mut pieces);
             let parts = Rings::new(&pieces)?.by_part(self.speck)?;
             let filling = self.filling(&pieces, &parts, normal)?;
-            if filling.has_turned {
-                return Ok(None);
-            }
             let new: Vec<[V2; 3]> = (filling.weave.corners.iter())
                 .map(|t| t.map(|p| self.points[p].without_axis_of(normal)))
                 .collect();
@@ -445,8 +453,13 @@ impl Workshop<'_> {
             for range in &filling.triangles {
                 faces.push(old.of_largest(&new[range.clone()])?);
             }
-            if borders.drop_needless(&pieces, &parts, &faces, self.speck) {
+            let overlaps = filling.overlaps_like(self.area_of(patch));
+            let is_needless = borders.drop_needless(&pieces, &parts, &faces, self.speck);
+            if overlaps && borders.drop_at(&filling.turned) || is_needless {
                 continue;
+            }
+            if overlaps {
+                return Ok(None);
             }
             let wanted = (filling.triangles.iter().zip(faces))
                 .flat_map(|(range, face)| repeat_n(face, range.len()));
@@ -513,7 +526,7 @@ impl Workshop<'_> {
                 ..Weave::default()
             },
             triangles: Vec::with_capacity(parts.len()),
-            has_turned: false,
+            turned: HashSet::new(),
             area: 0.0,
         };
         let mut clipper = Clipper::new();
@@ -541,8 +554,9 @@ impl Workshop<'_> {
                 let [a, b, c] = t.map(|p| self.points[p]);
                 let n = (b - a).cross(c - a);
                 made.area += n.len();
-                made.has_turned |=
-                    (n.dot(normal) > 0.0) != part.is_up && n.len() > self.speck * self.speck;
+                if (n.dot(normal) > 0.0) != part.is_up && n.len() > self.speck * self.speck {
+                    made.turned.extend(t);
+                }
             }
             made.triangles.push(from..made.weave.corners.len());
         }

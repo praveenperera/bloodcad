@@ -9,7 +9,7 @@ use super::rings::{Part, Passing};
 use crate::budget::Limit;
 use crate::clip::Seam;
 use crate::faces::FaceNumber;
-use crate::ids::{Side, Table};
+use crate::ids::{PointId, Side, Table};
 
 /// A straight piece of a border
 struct Span {
@@ -186,6 +186,15 @@ impl Borders {
         }
         let count = self.spans.len();
         self.keep(stays);
+        self.drop_loose();
+        self.spans.len() < count
+    }
+
+    /// Drops the borders that end at one of these points. Returns whether there was any
+    pub(super) fn drop_at(&mut self, points: &HashSet<PointId>) -> bool {
+        let count = self.spans.len();
+        self.spans
+            .retain(|s| !s.ends.iter().any(|c| points.contains(&c.vertex)));
         self.drop_loose();
         self.spans.len() < count
     }
