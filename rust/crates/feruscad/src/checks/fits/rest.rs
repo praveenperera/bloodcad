@@ -5,7 +5,7 @@ use feruscad_kernel::{ShapeError, Slide, SlideError};
 use super::super::{Outcome, mm, unclear};
 use super::bodies::Both;
 use super::slid;
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject};
 use crate::require::RestOptions;
 use crate::text::{place_text, plain, settled, way_text};
 
@@ -53,6 +53,11 @@ pub(super) fn check(both: &Both<'_>, options: RestOptions) -> Result<Answer, Sha
         measured: gone.map(mm),
         limits: Some(Limits::AtMost(options.within.into())),
         place: place.map(Into::into),
-        ..outcome.answer(Subject::RestsOn, &parts, format!("{towards}{text}"))
+        ..outcome.answer(
+            Basis::Bounded,
+            Subject::RestsOn,
+            &parts,
+            format!("{towards}{text}"),
+        )
     })
 }

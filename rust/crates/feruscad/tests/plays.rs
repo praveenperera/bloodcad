@@ -1,5 +1,7 @@
 //! How far the parts of a design should go, and what holds them
 
+use feruscad::Basis;
+
 use feruscad::{
     Answer, Axis, Design, Direction, Exceptions, FaultCode, Follow, Length, Limits, Motion, Move,
     Part, PartFit, PartPlay, Point3, Pressure, Printer, Pushed, Reach, Requirement,
@@ -92,7 +94,7 @@ fn a_drawer_is_locked_by_its_pin_and_comes_out_without_it() {
         ],
     );
     assert_eq!(found.len(), 6);
-    let holds = Verdict::Holds;
+    let holds = Verdict::Holds(Basis::Bounded);
     assert_text(
         &found[0],
         holds,
@@ -157,7 +159,10 @@ fn a_part_that_goes_too_far_or_does_not_come_out_fails_with_what_stops_it() {
             slide(Direction::X, Reach::Free, &[case, pin]),
         ],
     );
-    let (holds, fails) = (Verdict::Holds, Verdict::Fails);
+    let (holds, fails) = (
+        Verdict::Holds(Basis::Bounded),
+        Verdict::Fails(Basis::Bounded),
+    );
     let come_free = "toward -x, until it meets pin. It should come free";
     assert_text(&found[0], fails, Some(mm(0.2)), come_free);
     assert_text(
@@ -180,9 +185,24 @@ fn a_part_that_goes_too_far_or_does_not_come_out_fails_with_what_stops_it() {
         "toward -x, and then it is free",
     );
     let nothing = "where no other part could stop it";
-    assert_text(&found[4], fails, None, &format!("toward +x, {nothing}"));
-    assert_text(&found[5], fails, None, &format!("toward -x, {nothing}"));
-    assert_text(&found[6], holds, None, &format!("toward +x, {nothing}"));
+    assert_text(
+        &found[4],
+        Verdict::Fails(Basis::Proof),
+        None,
+        &format!("toward +x, {nothing}"),
+    );
+    assert_text(
+        &found[5],
+        Verdict::Fails(Basis::Proof),
+        None,
+        &format!("toward -x, {nothing}"),
+    );
+    assert_text(
+        &found[6],
+        Verdict::Holds(Basis::Proof),
+        None,
+        &format!("toward +x, {nothing}"),
+    );
     assert_eq!(found.len(), 7);
 }
 
@@ -210,7 +230,7 @@ fn a_leaf_turns_until_it_meets_the_other_one() {
     let met = 180.0 - 2.0 * feruscad_kernel::trig::atan2(2.0, 0.5).to_degrees();
     let went = found[0].measured.unwrap().value;
     assert!((went - met).abs() < 0.2, "{went} and not {met}");
-    assert_eq!(found[0].verdict, Verdict::Fails);
+    assert_eq!(found[0].verdict, Verdict::Fails(Basis::Bounded));
     assert!(
         found[0]
             .text
@@ -219,7 +239,7 @@ fn a_leaf_turns_until_it_meets_the_other_one() {
         found[0].text
     );
     assert!(found[1].text.ends_with("It should come free"));
-    assert_eq!(found[2].verdict, Verdict::Holds);
+    assert_eq!(found[2].verdict, Verdict::Holds(Basis::Bounded));
     assert!(found[3].text.starts_with("clockwise around -y"));
 }
 
@@ -289,11 +309,11 @@ fn a_pressed_pin_holds_its_block_and_moves_with_it() {
         let found = answers(&parts, press(), rules, Subject::Play);
         assert_text(
             &found[0],
-            Verdict::Fails,
+            Verdict::Fails(Basis::Proof),
             Some(mm(0.0)),
             "toward +z, until it meets pin. It should come free. The two are pressed together, so name the other one too if it goes along",
         );
-        assert!(found.len() == 3 && found[1..].iter().all(|a| a.verdict == Verdict::Holds));
+        assert!(found.len() == 3 && found[1..].iter().all(|a| a.verdict.is_holds()));
 
         // in a motion they are one, so the overlap is in nobody's way, and they cannot part
         let moves = |other: &[Pushed]| {
@@ -306,7 +326,7 @@ fn a_pressed_pin_holds_its_block_and_moves_with_it() {
             answers(&parts, press(), rules, Subject::Motion).remove(0)
         };
         let alike = moves(&[Pushed::along(Direction::X)]);
-        assert_eq!(alike.verdict, Verdict::Holds, "{alike}");
+        assert_eq!(alike.verdict, Verdict::Holds(Basis::Bounded), "{alike}");
         assert_eq!(alike.measured, Some(mm(10.0).into()));
         assert!(
             alike
@@ -315,7 +335,7 @@ fn a_pressed_pin_holds_its_block_and_moves_with_it() {
                 .any(|a| a == "block and pin hold together, and are not compared")
         );
         let torn = moves(&[]);
-        assert_eq!(torn.verdict, Verdict::Fails);
+        assert_eq!(torn.verdict, Verdict::Fails(Basis::Exhaustive));
         assert!(
             torn.text
                 .contains("the parts are joined, and yet they move against each other")
@@ -345,7 +365,7 @@ fn each_way_up_gets_an_answer_and_skipping_them_a_warning() {
     let found = answers(&parts, vec![], vec![rule], Subject::Rest);
     assert_eq!(found.len(), 3);
     for (a, name) in found.iter().zip(["standing", "on its side"]) {
-        assert_eq!(a.verdict, Verdict::Holds, "{a}");
+        assert_eq!(a.verdict, Verdict::Holds(Basis::Bounded), "{a}");
         assert!(
             a.text
                 .starts_with(&format!("from 0mm to 30mm, {name}, slider climbs"))
@@ -356,7 +376,7 @@ fn each_way_up_gets_an_answer_and_skipping_them_a_warning() {
         );
     }
     // the frame is open there
-    assert_eq!(found[2].verdict, Verdict::Fails);
+    assert_eq!(found[2].verdict, Verdict::Fails(Basis::Sampled));
     assert!(
         found[2].text.contains("on end, nothing is under slider"),
         "{}",
@@ -381,7 +401,7 @@ fn each_way_up_gets_an_answer_and_skipping_them_a_warning() {
 
     let rule = m.skips_rest("a spring holds the slider").unwrap();
     let found = answers(&parts, vec![], vec![rule], Subject::Rest);
-    assert!(found.len() == 1 && found[0].is_warning && found[0].verdict == Verdict::Holds);
+    assert!(found.len() == 1 && found[0].is_warning && found[0].verdict == Verdict::Skipped);
     assert!(
         found[0]
             .text
@@ -412,11 +432,11 @@ fn a_part_may_bend_for_one_motion_and_nothing_else_may_change() {
             .unwrap()
     };
     let at_rest = judged(slides().with_part(&part, &[]).unwrap());
-    assert_eq!(at_rest.verdict, Verdict::Fails);
+    assert_eq!(at_rest.verdict, Verdict::Fails(Basis::Bounded));
     let bent = judged(slides().with_bent(&part, &shape(20.0), &[]).unwrap());
     assert_eq!(
         (bent.verdict, bent.measured),
-        (Verdict::Holds, Some(mm(7.0).into()))
+        (Verdict::Holds(Basis::Bounded), Some(mm(7.0).into()))
     );
     assert!(
         bent.assumptions
@@ -463,7 +483,11 @@ fn a_part_may_bend_for_one_motion_and_nothing_else_may_change() {
     let m_shifted = slides().with_bent(&shifted, &shape(20.0), &[]).unwrap();
     let rules_shifted = vec![m_shifted.keeps_clear(mm(1.0)).unwrap()];
     let placed_bent = answers(&[shifted, slider], vec![], rules_shifted, Subject::Motion).remove(0);
-    assert_eq!(placed_bent.verdict, Verdict::Holds, "{placed_bent}");
+    assert_eq!(
+        placed_bent.verdict,
+        Verdict::Holds(Basis::Bounded),
+        "{placed_bent}"
+    );
 }
 
 #[test]
@@ -528,7 +552,12 @@ fn stays_down_refuses_when_joins_or_press_fits_hold_every_part() {
         Subject::Rest,
     );
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].verdict, Verdict::Holds, "{}", found[0]);
+    assert_eq!(
+        found[0].verdict,
+        Verdict::Holds(Basis::Bounded),
+        "{}",
+        found[0]
+    );
 }
 
 #[test]
@@ -558,7 +587,7 @@ fn a_design_tells_what_it_takes_to_open_its_latch() {
     let [a] = &found[..] else { panic!("{found:?}") };
     assert_eq!(
         (a.id().as_str(), a.verdict),
-        ("latch:front", Verdict::Holds)
+        ("latch:front", Verdict::Holds(Basis::Proof))
     );
     // the beam takes 1.21674 N at the end of its tab, 2.19949 N at its nose, and 25.4615 N from below
     assert!((latch.tab_force.in_newtons() - 1.21674).abs() < 1e-4);
@@ -620,6 +649,6 @@ fn a_turning_part_takes_its_pressed_pin_along() {
     let fits = vec![PartFit::press(block, pin).unwrap()];
     let a = answers(&parts, fits, rules, Subject::Motion).remove(0);
     // the corner of the block goes out by 14.142 mm, and the post begins at 18
-    assert_eq!(a.verdict, Verdict::Holds, "{a}");
+    assert_eq!(a.verdict, Verdict::Holds(Basis::Bounded), "{a}");
     assert!((a.measured.unwrap().value - 3.858).abs() < 0.02, "{a}");
 }

@@ -1,5 +1,7 @@
 //! Proofs that Kani checks about the verdicts on sizes, volumes and masses
 
+use crate::report::Basis;
+
 use std::fmt::Arguments;
 
 use feruscad_units::{Density, Length, Mass, Positive, Typed, Volume};
@@ -29,20 +31,20 @@ fn a_size_holds_when_all_three_axes_surely_fit() {
         kani::cover!(sure[0] > 1.0 && axis == 2);
         return;
     }
-    assert_eq!(found == Verdict::Fails, is_over(sure));
+    assert_eq!(found == Verdict::Fails(Basis::Bounded), is_over(sure));
     assert_eq!(
-        found == Verdict::Holds,
+        found == Verdict::Holds(Basis::Bounded),
         !is_over(sure) && !is_over(possible)
     );
     // and it names the axis that is the worst
-    let of = if found == Verdict::Fails {
+    let of = if found == Verdict::Fails(Basis::Bounded) {
         sure
     } else {
         possible
     };
     assert!(of.iter().all(|&x| x <= of[axis]));
-    kani::cover!(found == Verdict::Fails);
-    kani::cover!(found == Verdict::Holds);
+    kani::cover!(found == Verdict::Fails(Basis::Bounded));
+    kani::cover!(found == Verdict::Holds(Basis::Bounded));
     kani::cover!(found == Verdict::NotClear && axis == 1);
 }
 
@@ -112,14 +114,14 @@ fn a_verdict_is_about_all_that_a_value_may_be() {
     let verdict = judge(found, error, limit, is_most);
     let (least, most) = (found - error, found + error);
     match (verdict, is_most) {
-        (Verdict::Holds, true) => assert!(most <= limit),
-        (Verdict::Holds, false) => assert!(least >= limit),
-        (Verdict::Fails, true) => assert!(least > limit),
-        (Verdict::Fails, false) => assert!(most < limit),
+        (Verdict::Holds(_), true) => assert!(most <= limit),
+        (Verdict::Holds(_), false) => assert!(least >= limit),
+        (Verdict::Fails(_), true) => assert!(least > limit),
+        (Verdict::Fails(_), false) => assert!(most < limit),
         _ => {}
     }
-    kani::cover!(verdict == Verdict::Holds && is_most && error > 0.0);
-    kani::cover!(verdict == Verdict::Fails && !is_most && error > 0.0);
+    kani::cover!(verdict == Verdict::Holds(Basis::Bounded) && is_most && error > 0.0);
+    kani::cover!(verdict == Verdict::Fails(Basis::Bounded) && !is_most && error > 0.0);
     kani::cover!(verdict == Verdict::NotClear && error > 0.0);
 }
 
@@ -140,14 +142,14 @@ fn a_verdict_on_whole_numbers_is_the_exact_one() {
         limit - found
     };
     let wanted = if over + error <= 0 {
-        Verdict::Holds
+        Verdict::Holds(Basis::Bounded)
     } else if over - error > 0 {
-        Verdict::Fails
+        Verdict::Fails(Basis::Bounded)
     } else {
         Verdict::NotClear
     };
     assert_eq!(verdict, wanted);
     kani::cover!(over + error == 0 && error > 0);
     kani::cover!(over == error && error > 0);
-    kani::cover!(verdict == Verdict::Fails && !is_most && error > 0);
+    kani::cover!(verdict == Verdict::Fails(Basis::Bounded) && !is_most && error > 0);
 }

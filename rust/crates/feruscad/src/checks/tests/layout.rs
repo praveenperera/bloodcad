@@ -1,5 +1,7 @@
 //! Parts on one plate
 
+use crate::report::Basis;
+
 use feruscad_kernel::{Affine, ORIGIN, v2, v3};
 
 use super::super::Outcome::{Failed, Passed, Warned};
@@ -118,6 +120,7 @@ fn the_layout_that_the_design_gets_leaves_room() {
     let gaps = of(Subject::PlateGap, all.clone());
     assert_eq!(gaps.len(), 1);
     assert_is(&gaps[0], Subject::PlateGap, Passed, 5.0);
+    assert!(gaps[0].holds_with(crate::Evidence::Bounded));
     assert_eq!(found(all), []);
 
     // also for brims of every width
@@ -158,7 +161,7 @@ fn a_design_without_a_layout_still_has_its_parts_looked_at() {
     }
     assert_says(&beds[0], "The part is 10 x 150 x 10 mm, and the bed");
     let plates = of(Subject::Plates, all);
-    assert_eq!(plates[0].verdict, Verdict::Fails);
+    assert_eq!(plates[0].verdict, Verdict::Fails(Basis::Exhaustive));
 }
 
 /// Two angles whose arms reach beside each other, so that their boxes overlap
@@ -215,7 +218,7 @@ fn parts_that_overlap_are_told_beside_others_that_only_stand_too_close() {
     let told = on_one_plate(all.to_vec(), &[-60.0, -46.0, 50.0, 57.0]);
     let failed: Vec<String> = of(Subject::PlateGap, told)
         .iter()
-        .filter(|a| a.verdict == Verdict::Fails)
+        .filter(|a| matches!(a.verdict, Verdict::Fails(_)))
         .map(Answer::id)
         .collect();
     assert_eq!(failed, ["plate-gap:c+d"]);

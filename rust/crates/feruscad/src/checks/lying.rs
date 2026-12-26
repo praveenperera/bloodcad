@@ -11,7 +11,7 @@ use super::{
 };
 use crate::part::{PartOptions, Supports};
 use crate::printer::Printer;
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject};
 use crate::text::{brief, place_text, plain, point_text, settled};
 
 /// More places than this are only counted
@@ -44,8 +44,8 @@ impl Filed<'_> {
         Ok(())
     }
 
-    fn answer(&self, outcome: Outcome, subject: Subject, text: String) -> Answer {
-        outcome.answer(subject, &[&self.piece.name], text)
+    fn answer(&self, outcome: Outcome, basis: Basis, subject: Subject, text: String) -> Answer {
+        outcome.answer(basis, subject, &[&self.piece.name], text)
     }
 
     fn check_bodies(&self, bodies: &[ClosedSurface]) -> Result<Answer, Limit> {
@@ -87,7 +87,7 @@ impl Filed<'_> {
             measured: Some(count(found)),
             limits: Some(Limits::Between(count(wanted), count(wanted))),
             place: Some(smallest.bounds.center().into()),
-            ..self.answer(outcome, Subject::Bodies, text)
+            ..self.answer(outcome, Basis::Exhaustive, Subject::Bodies, text)
         })
     }
 
@@ -117,7 +117,7 @@ impl Filed<'_> {
             measured: Some(count(hollows.len())),
             limits: Some(Limits::AtMost(count(0))),
             place: hollows.first().map(|h| h.bounds.center().into()),
-            ..self.answer(outcome, Subject::Hollows, text)
+            ..self.answer(outcome, Basis::Exhaustive, Subject::Hollows, text)
         }
     }
 
@@ -139,7 +139,7 @@ impl Filed<'_> {
         Answer {
             measured: Some(mm2(contact)),
             limits: Some(Limits::AtLeast(least.into())),
-            ..self.answer(outcome, Subject::Contact, text)
+            ..self.answer(outcome, Basis::Exhaustive, Subject::Contact, text)
         }
     }
 
@@ -198,11 +198,18 @@ impl Filed<'_> {
         };
         let degrees = plain(OVERHANG_DEGREES);
         let text = format!("faces down within {degrees} degrees of level{asks}.{shown}{held}");
+        let basis = if !is_limited
+            && (hanging > SMALL_OVERHANG || options.supports == Some(Supports::FromBed))
+        {
+            Basis::Sampled
+        } else {
+            Basis::Exhaustive
+        };
         answers.push(Answer {
             measured: Some(mm2(hanging)),
             limits: most.map(|m| Limits::AtMost(mm2(m))),
             place: places.first().map(|p| p.bounds.center().into()),
-            ..self.answer(outcome, Subject::Overhang, text)
+            ..self.answer(outcome, basis, Subject::Overhang, text)
         });
         if let Some(limit) = options.most_reach {
             answers.push(self.check_reach(hold, limit.in_mm()));
@@ -286,7 +293,7 @@ impl Filed<'_> {
             measured: far.map(mm),
             limits: Some(Limits::AtMost(mm(limit))),
             place: place.map(Into::into),
-            ..self.answer(outcome, Subject::Reach, text)
+            ..self.answer(outcome, Basis::Sampled, Subject::Reach, text)
         }
     }
 
@@ -322,7 +329,7 @@ impl Filed<'_> {
             measured: Some(count(starts.len())),
             limits: Some(Limits::AtMost(count(allowed))),
             place: starts.first().map(|a| a.bounds.center().into()),
-            ..self.answer(outcome, Subject::MidAir, text)
+            ..self.answer(outcome, Basis::Sampled, Subject::MidAir, text)
         }
     }
 }

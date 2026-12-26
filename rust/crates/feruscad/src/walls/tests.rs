@@ -1,3 +1,4 @@
+use crate::report::Basis;
 use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -97,7 +98,10 @@ fn a_wall_that_the_cuts_of_the_width_check_miss_is_found() {
         .iter()
         .find(|a| a.subject == Subject::BodyWidth);
     let width = width.unwrap();
-    assert_eq!((width.verdict, width.is_warning), (Verdict::Holds, false));
+    assert_eq!(
+        (width.verdict, width.is_warning),
+        (Verdict::Holds(Basis::Sampled), false)
+    );
     let wall = measured(pieces[0].walls()).wall.unwrap();
     // facets of both balls are off by up to 0.01 mm
     assert!(

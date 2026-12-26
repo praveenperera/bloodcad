@@ -12,7 +12,7 @@ use crate::piece::{Piece, PieceSet};
 use crate::place::Move;
 use crate::point::Point3;
 use crate::printer::Printer;
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::require::{FitRule, GAP_WITHIN, GapLimits, PartFit, Sides};
 
 use super::pins::{Pin, PinTool};
@@ -39,8 +39,12 @@ struct Finish<'a> {
     gaps: f64,
 }
 
-fn holds(it: bool) -> Verdict {
-    if it { Verdict::Holds } else { Verdict::Fails }
+fn holds(it: bool, basis: Basis) -> Verdict {
+    if it {
+        Verdict::Holds(basis)
+    } else {
+        Verdict::Fails(basis)
+    }
 }
 
 /// A volume as reports show it
@@ -113,7 +117,7 @@ impl Whole<'_> {
             )),
             ..Answer::new(
                 Subject::Fill,
-                holds((out.left - out.gaps).abs() <= slack),
+                holds((out.left - out.gaps).abs() <= slack, Basis::Exhaustive),
                 text,
             )
         });
@@ -241,7 +245,7 @@ impl Finish<'_> {
                 place: Some(place),
                 ..Answer::new(
                     Subject::Clearance,
-                    holds(is_open),
+                    holds(is_open, Basis::Bounded),
                     "gap around the tail in its slot".into(),
                 )
             });
@@ -254,9 +258,10 @@ impl Finish<'_> {
                 measured: Some(settled(met)),
                 limits: Some(Limits::AtMost(Volume::mm3(MOST_IN_THE_WAY).into())),
                 place: Some(place),
+                assumptions: vec!["it compares the swept tail profile with each piece in the way, with 0.01 mm of clearance".into()],
                 ..Answer::new(
                     Subject::Slide,
-                    holds(met <= MOST_IN_THE_WAY),
+                    holds(met <= MOST_IN_THE_WAY, Basis::Exhaustive),
                     "in the way of the tail when it slides in. Turn `slide` around, or use pins"
                         .into(),
                 )

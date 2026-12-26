@@ -1,5 +1,7 @@
 //! What checks make of parts that a grid rounded
 
+use feruscad::Basis;
+
 use feruscad::{
     Answer, Blend, Density, Design, Direction, Exceptions, Length, Mass, Part, Point3, Printer,
     Requirement, Sampling, Solid, Subject, Verdict, Volume, mm,
@@ -35,11 +37,11 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
     assert!((size.x - mm(20.0)).abs() < mm(0.05));
     let room = |width: f64| Requirement::fits_in(&part, (mm(width), mm(30.0), mm(30.0))).unwrap();
     for (width, expected) in [
-        (18.0, Verdict::Fails),
+        (18.0, Verdict::Fails(Basis::Bounded)),
         (19.0, Verdict::NotClear),
         (20.5, Verdict::NotClear),
         (21.5, Verdict::NotClear),
-        (22.0, Verdict::Holds),
+        (22.0, Verdict::Holds(Basis::Bounded)),
     ] {
         let found = answer(
             &Printer::unmeasured(),
@@ -55,14 +57,30 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
     let most = |v: f64| Requirement::volume_at_most(&part, Volume::mm3(v)).unwrap();
     let least = |v: f64| Requirement::volume_at_least(&part, Volume::mm3(v)).unwrap();
     for (about, what, expected) in [
-        (Subject::VolumeAtMost, most(5_000.0), Verdict::Fails),
+        (
+            Subject::VolumeAtMost,
+            most(5_000.0),
+            Verdict::Fails(Basis::Bounded),
+        ),
         (Subject::VolumeAtMost, most(7_000.0), Verdict::NotClear),
         (Subject::VolumeAtMost, most(9_000.0), Verdict::NotClear),
-        (Subject::VolumeAtMost, most(10_500.0), Verdict::Holds),
-        (Subject::VolumeAtLeast, least(5_000.0), Verdict::Holds),
+        (
+            Subject::VolumeAtMost,
+            most(10_500.0),
+            Verdict::Holds(Basis::Bounded),
+        ),
+        (
+            Subject::VolumeAtLeast,
+            least(5_000.0),
+            Verdict::Holds(Basis::Bounded),
+        ),
         (Subject::VolumeAtLeast, least(7_000.0), Verdict::NotClear),
         (Subject::VolumeAtLeast, least(9_000.0), Verdict::NotClear),
-        (Subject::VolumeAtLeast, least(10_500.0), Verdict::Fails),
+        (
+            Subject::VolumeAtLeast,
+            least(10_500.0),
+            Verdict::Fails(Basis::Bounded),
+        ),
     ] {
         assert_eq!(verdict(&part, what, about), expected);
     }
@@ -76,7 +94,7 @@ fn a_limit_within_the_error_of_a_grid_is_not_clear() {
     );
     assert_eq!(
         verdict(&part, heavy(10.5), Subject::MassAtMost),
-        Verdict::Holds
+        Verdict::Holds(Basis::Bounded)
     );
 }
 
@@ -99,22 +117,22 @@ fn a_volume_is_that_of_the_facets_and_not_of_the_round_shape() {
             (
                 Subject::VolumeAtLeast,
                 Requirement::volume_at_least(part, volume - speck).unwrap(),
-                Verdict::Holds,
+                Verdict::Holds(Basis::Bounded),
             ),
             (
                 Subject::VolumeAtLeast,
                 Requirement::volume_at_least(part, volume + speck).unwrap(),
-                Verdict::Fails,
+                Verdict::Fails(Basis::Bounded),
             ),
             (
                 Subject::VolumeAtMost,
                 Requirement::volume_at_most(part, volume - speck).unwrap(),
-                Verdict::Fails,
+                Verdict::Fails(Basis::Bounded),
             ),
             (
                 Subject::VolumeAtMost,
                 Requirement::volume_at_most(part, volume + speck).unwrap(),
-                Verdict::Holds,
+                Verdict::Holds(Basis::Bounded),
             ),
         ] {
             let found = answer(&Printer::unmeasured(), part, vec![what], about);
@@ -133,7 +151,10 @@ fn only_the_faces_of_a_grid_blur_a_size() {
     let part = Part::new("both", &plate.join(&rough()).unwrap()).unwrap();
     let limits = (mm(40.0), mm(30.0), mm(30.0));
     let along_plate = Requirement::fits_in(&part, limits).unwrap();
-    assert_eq!(verdict(&part, along_plate, Subject::Size), Verdict::Holds);
+    assert_eq!(
+        verdict(&part, along_plate, Subject::Size),
+        Verdict::Holds(Basis::Bounded)
+    );
     let along_box = Requirement::fits_in(&part, (mm(40.0), mm(20.0), mm(30.0))).unwrap();
     assert_eq!(verdict(&part, along_box, Subject::Size), Verdict::NotClear);
 }
@@ -147,9 +168,9 @@ fn a_part_that_may_be_larger_than_the_bed_is_not_clear() {
         let part = Part::new("tall", &s.unwrap()).unwrap();
         answer(&Printer::unmeasured(), &part, vec![], Subject::Bed).verdict
     };
-    assert_eq!(tall(bed.height - mm(4.0)), Verdict::Holds);
+    assert_eq!(tall(bed.height - mm(4.0)), Verdict::Holds(Basis::Bounded));
     assert_eq!(tall(bed.height - mm(1.0)), Verdict::NotClear);
-    assert_eq!(tall(bed.height + mm(4.0)), Verdict::Fails);
+    assert_eq!(tall(bed.height + mm(4.0)), Verdict::Fails(Basis::Bounded));
     let up = Solid::cylinder(mm(3.0), bed.height, Point3::ORIGIN).unwrap();
     assert!(
         up.find_face(&feruscad::faces().facing(Direction::Z))
@@ -157,7 +178,7 @@ fn a_part_that_may_be_larger_than_the_bed_is_not_clear() {
     );
     let part = Part::new("exact", &up).unwrap();
     let found = answer(&Printer::unmeasured(), &part, vec![], Subject::Bed);
-    assert_eq!(found.verdict, Verdict::Holds);
+    assert_eq!(found.verdict, Verdict::Holds(Basis::Bounded));
 }
 
 #[test]
@@ -173,7 +194,7 @@ fn a_post_with_a_blend_has_nothing_that_keeps_it_from_printing() {
         Err(refused) => refused.report,
     };
     for a in &report.answers {
-        assert_eq!(a.verdict, Verdict::Holds, "{}", a.text);
+        assert!(a.verdict.is_holds(), "{a}");
     }
     for subject in [Subject::Crossing, Subject::Overhang, Subject::MidAir] {
         assert!(report.answers.iter().any(|a| a.subject == subject));

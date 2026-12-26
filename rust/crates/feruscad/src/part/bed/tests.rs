@@ -11,7 +11,6 @@ use crate::piece::PieceSet;
 use crate::place::{Direction, Move, Plane};
 use crate::printer::Printer;
 use crate::relief::Relief;
-use crate::report::Verdict;
 use crate::solid::Solid;
 use crate::{Color, Design, Filament, Point3, mm};
 
@@ -289,7 +288,7 @@ fn a_piece_that_cannot_lie_on_the_face_fails_the_split() {
     let solid = block("beam", [80.0, 20.0, 10.0], Point3::ORIGIN);
     let made = pieces(beam(&solid).with_bed(&face("beam").side(1, 4)).unwrap());
     assert!(made.pieces.is_empty());
-    assert!(!made.answers.iter().all(|a| a.verdict == Verdict::Holds));
+    assert!(!made.answers.iter().all(|a| a.verdict.is_holds()));
     let told = format!("{:?}", made.answers);
     assert!(told.contains("no face for the bed: "), "{told}");
 

@@ -5,13 +5,13 @@ use feruscad_kernel::{Affine, Bounds, ShapeError, Solid, v3};
 use super::file::{Filed, FiledSet};
 use super::relation::Relation;
 use super::{Outcome, TOUCH, box_gap, mm, unclear};
-use crate::fault::Fault;
+use crate::fault::{Fault, FaultCode};
 use crate::inexact::Reach;
 use crate::name::Name;
 use crate::part::{Brim, PartOptions, Supports};
 use crate::plates::{Laid, Spot};
 use crate::printer::Bed;
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::text::{plain, settled, size_text};
 
 /// Parts on a plate closer than this may stick together, in mm
@@ -59,13 +59,22 @@ pub(crate) fn check_layout<'l>(
     }
     let word = if count == 1 { "plate" } else { "plates" };
     let text = format!("the parts take {count} {word}");
-    answers.push(Answer::new(Subject::Plates, Verdict::Holds, text));
+    answers.push(Answer::new(
+        Subject::Plates,
+        Verdict::Holds(Basis::Exhaustive),
+        text,
+    ));
     answers
 }
 
 /// The answers without a layout. Each part is looked at as if it lay in the middle of the bed
 pub(crate) fn check_without_layout(filed: &FiledSet<'_>, why: &Fault, bed: Bed) -> Vec<Answer> {
-    let refused = Answer::new(Subject::Plates, Verdict::Fails, why.to_string());
+    let verdict = if why.code == FaultCode::OverBudget {
+        Verdict::NotClear
+    } else {
+        Verdict::Fails(Basis::Exhaustive)
+    };
+    let refused = Answer::new(Subject::Plates, verdict, why.to_string());
     let alone = filed.all().iter().map(|f| f.check_alone(bed));
     alone.chain([refused]).collect()
 }
@@ -131,7 +140,7 @@ impl Filed<'_> {
         );
         let parts = [&self.piece.name];
         let answer = if over > TOUCH {
-            Outcome::Failed.answer(Subject::Bed, &parts, text)
+            Outcome::Failed.answer(Basis::Bounded, Subject::Bed, &parts, text)
         } else if over_at_most > TOUCH {
             let farther = settled(over_at_most);
             unclear(
@@ -142,7 +151,7 @@ impl Filed<'_> {
                 ),
             )
         } else {
-            Outcome::Passed.answer(Subject::Bed, &parts, text)
+            Outcome::Passed.answer(Basis::Bounded, Subject::Bed, &parts, text)
         };
         Answer {
             measured: Some(mm(settled(over.max(0.0)))),
@@ -328,7 +337,7 @@ fn check_plate(plate: usize, all: &[OnPlate<'_>], answers: &mut Vec<Answer>) {
     answers.push(Answer {
         measured: Some(mm(settled(gap))),
         limits: Some(Limits::AtLeast(mm(need.gap()))),
-        ..outcome.answer(Subject::PlateGap, &parts, text)
+        ..outcome.answer(Basis::Bounded, Subject::PlateGap, &parts, text)
     });
 }
 

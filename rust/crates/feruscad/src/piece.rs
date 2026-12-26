@@ -17,7 +17,7 @@ use crate::part::{Body, Brim, Part, PartOptions, Supports, check_bed};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
-use crate::report::{Answer, Subject, Verdict};
+use crate::report::{Answer, Basis, Subject, Verdict};
 use crate::require::PartFit;
 use crate::text::{plain, size_text};
 use crate::walls::{WALL_TIME, Walls};
@@ -505,7 +505,15 @@ impl Design {
                         Some(FaultPlace::Space(at)) => Some(at),
                         Some(FaultPlace::Drawing(_)) | None => None,
                     },
-                    ..Answer::new(Subject::Pieces, Verdict::Fails, fault.to_string())
+                    ..Answer::new(
+                        Subject::Pieces,
+                        if fault.code == FaultCode::OverBudget {
+                            Verdict::NotClear
+                        } else {
+                            Verdict::Fails(Basis::Exhaustive)
+                        },
+                        fault.to_string(),
+                    )
                 }],
                 ..PieceSet::default()
             })

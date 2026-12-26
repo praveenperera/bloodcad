@@ -1,5 +1,7 @@
 //! What a model can do with the SDK, and what is refused
 
+use feruscad::{Basis, Evidence};
+
 use feruscad::{
     Area, Body, Clearance, Color, Density, Design, Direction, Dovetails, Drawing, Exceptions,
     FaultCode, FaultPlace, Filament, Fit, Font, Input, InputValue, Joint, Length, Loop, Mass, Move,
@@ -110,7 +112,10 @@ fn a_model_goes_all_the_way_to_a_report() {
     };
     assert_eq!(
         (found(Subject::Closed, "lid"), found(Subject::Bed, "base")),
-        (Verdict::Holds, Verdict::Holds)
+        (
+            Verdict::Holds(Basis::Exhaustive),
+            Verdict::Holds(Basis::Bounded)
+        )
     );
     // 8064 mm³ at 1.24 g/cm³ are 9.999 g
     assert_eq!(
@@ -118,7 +123,10 @@ fn a_model_goes_all_the_way_to_a_report() {
             found(Subject::MassAtMost, "lid"),
             found(Subject::Size, "base")
         ),
-        (Verdict::Holds, Verdict::Fails)
+        (
+            Verdict::Holds(Basis::Bounded),
+            Verdict::Fails(Basis::Bounded)
+        )
     );
     // the lid is in the middle of the base
     assert_eq!(
@@ -126,7 +134,10 @@ fn a_model_goes_all_the_way_to_a_report() {
             found(Subject::Overlap, "base"),
             found(Subject::Clearance, "base")
         ),
-        (Verdict::Fails, Verdict::Fails)
+        (
+            Verdict::Fails(Basis::Bounded),
+            Verdict::Fails(Basis::Bounded)
+        )
     );
 
     let open = ["overlap:base+lid", "clearance:base+lid/0,0,2", "size:base"];
@@ -678,4 +689,62 @@ fn a_named_exception_has_to_be_about_something_and_one_for_many_sizes_may_be_abo
         .unwrap_err();
     assert!(refused.unknown.is_empty() && refused.report.open().count() > 0);
     assert!(noted(&refused.report));
+}
+
+#[test]
+fn a_report_distinguishes_mesh_checks_bounds_and_probes() {
+    let lower = Part::new("lower", &block(20.0, 20.0, 4.0))
+        .unwrap()
+        .with_most_reach(mm(3.0))
+        .unwrap();
+    let upper = Part::new("upper", &block(10.0, 10.0, 4.0))
+        .unwrap()
+        .with_place(Move::shift((mm(0.0), mm(0.0), mm(4.3))))
+        .unwrap();
+    let fit = PartFit::clearance(&lower, &upper, Clearance::new(mm(0.3)).unwrap()).unwrap();
+    let verified = Design::new(
+        &Printer::unmeasured(),
+        vec![lower, upper],
+        vec![fit],
+        vec![],
+    )
+    .unwrap()
+    .verify(&Exceptions::none())
+    .unwrap();
+    let report = verified.report();
+    for (subject, wanted) in [
+        (Subject::Closed, Evidence::Exhaustive),
+        (Subject::Crossing, Evidence::Exhaustive),
+        (Subject::Hollows, Evidence::Exhaustive),
+        (Subject::Bodies, Evidence::Exhaustive),
+        (Subject::Contact, Evidence::Exhaustive),
+        (Subject::Foot, Evidence::Exhaustive),
+        (Subject::Plates, Evidence::Exhaustive),
+        (Subject::Bed, Evidence::Bounded),
+        (Subject::Overlap, Evidence::Bounded),
+        (Subject::Clearance, Evidence::Bounded),
+        (Subject::Overhang, Evidence::Exhaustive),
+        (Subject::Reach, Evidence::Sampled),
+        (Subject::MidAir, Evidence::Sampled),
+        (Subject::BodyWidth, Evidence::Sampled),
+    ] {
+        let answer = report
+            .answers
+            .iter()
+            .find(|a| a.subject == subject)
+            .unwrap_or_else(|| panic!("missing {} in {report}", subject.as_str()));
+        assert_eq!(answer.evidence(), wanted, "{answer}");
+        assert!(!answer.is_proven(), "{answer}");
+        assert_eq!(
+            answer.holds_with(Evidence::Bounded),
+            wanted != Evidence::Sampled,
+            "{answer}"
+        );
+    }
+    let default = report
+        .notes
+        .iter()
+        .find(|note| note.text.contains("nobody has measured"))
+        .unwrap();
+    assert_eq!(default.evidence(), Evidence::None);
 }

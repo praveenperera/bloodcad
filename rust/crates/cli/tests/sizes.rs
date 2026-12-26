@@ -119,7 +119,7 @@ fn a_warning_is_marked_and_counted_apart_from_what_holds() {
             .as_array()
             .expect("answers")
             .clone();
-        let sum: u64 = ["holds", "warnings", "excepted", "open"]
+        let sum: u64 = ["holds", "warnings", "skipped", "excepted", "open"]
             .iter()
             .map(|own| told["report"]["counts"][own].as_u64().expect("a count"))
             .sum();
@@ -967,4 +967,49 @@ fn the_size_that_breaks_a_model_is_named() {
     let answer: Value = serde_json::from_str(&text).expect("one JSON object");
     assert_eq!(answer["ok"], false);
     assert_eq!(answer["blame"], Value::Null);
+}
+
+#[test]
+fn check_reports_evidence_in_text_and_deterministic_json() {
+    let folder = Folder::new("evidence", &[("thin.fcad", THIN)]);
+    let check = || {
+        let (exit, text) = folder.told(&["check", "thin.fcad", "--ends", "--json"]);
+        assert_eq!(exit, 0, "{text}");
+        text
+    };
+    let stable = |text: &str| {
+        text.lines()
+            .filter(|line| {
+                !["check_ms", "build_ms", "verify_ms"]
+                    .iter()
+                    .any(|key| line.trim_start().starts_with(&format!("\"{key}\":")))
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let first = check();
+    assert_eq!(stable(&first), stable(&check()));
+    let json = parsed(&first);
+    let answers = json["report"]["answers"].as_array().unwrap();
+    for (id, evidence) in [
+        ("closed:wall", "exhaustive"),
+        ("bed:wall", "bounded"),
+        ("body-width:wall", "sampled"),
+    ] {
+        let answer = answers.iter().find(|a| a["id"] == id).unwrap();
+        assert_eq!(answer["evidence"], evidence, "{answer}");
+    }
+    assert_eq!(json["report"]["notes"][0]["evidence"], "none");
+    assert_eq!(json["ends"]["evidence"], "sampled");
+    assert_eq!(json["ends"]["alone"][0]["evidence"], "sampled");
+    let (_, text) = folder.told(&["check", "thin.fcad"]);
+    assert_has(
+        &text,
+        &[
+            "[evidence: exhaustive]",
+            "[evidence: bounded]",
+            "[evidence: sampled]",
+            "[evidence: none]",
+        ],
+    );
 }

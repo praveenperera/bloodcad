@@ -16,7 +16,7 @@ use super::{Outcome, box_gap, inside, mm, unclear};
 use crate::fault::Result;
 use crate::name::Name;
 use crate::printer::{Fit, Gap, Printer};
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::require::{FitRule, PartFit, SLIDE_ERROR};
 use crate::text::{plain, point_text, tidy};
 
@@ -110,7 +110,12 @@ impl Wanted {
         Answer {
             measured: Some(mm(gap)),
             limits: Some(Limits::Between(mm(self.least), mm(self.most))),
-            ..outcome.answer(Subject::Clearance, &parts, format!("{}{more}", self.told()))
+            ..outcome.answer(
+                Basis::Bounded,
+                Subject::Clearance,
+                &parts,
+                format!("{}{more}", self.told()),
+            )
         }
     }
 
@@ -228,7 +233,7 @@ pub(super) fn check<'a>(
             Ok(None) => Ok(unclear(subject, &parts, "it asks for no gap".into())),
             Err(fault) => {
                 return super::about(
-                    Answer::new(subject, Verdict::Fails, fault.reason.clone()),
+                    Answer::new(subject, Verdict::NotClear, fault.reason.clone()),
                     &parts,
                 );
             }
@@ -294,7 +299,7 @@ fn check_overlaps<'f>(
         answers.push(Answer {
             measured: Some(Volume::ZERO.into()),
             limits: Some(Limits::AtMost(Volume::ZERO.into())),
-            ..Outcome::Passed.answer(Subject::Overlap, &parts, text)
+            ..Outcome::Passed.answer(Basis::Bounded, Subject::Overlap, &parts, text)
         });
     }
     sunk.into_iter().flatten().collect()

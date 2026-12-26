@@ -8,6 +8,7 @@ use feruscad_kernel::{self as kernel, Limit, Span, Taper};
 use feruscad_units::Length;
 
 use crate::point::Point3;
+use crate::report::Evidence;
 use crate::text::{place_text, plain, settled};
 
 /// How long the optional wall summary may spend on one piece before leaving it unknown
@@ -51,6 +52,15 @@ fn middle(span: &Span) -> Point3 {
 }
 
 impl Walls {
+    /// The completed search covers all wall candidates of the modeled solid.
+    /// An interrupted search provides no evidence.
+    pub const fn evidence(&self) -> Evidence {
+        match self {
+            Self::Measured(_) => Evidence::Exhaustive,
+            Self::NotKnown(_) => Evidence::None,
+        }
+    }
+
     /// Looks through all walls under an inner time limit while still honoring any active outer
     /// budget's deadline or stop signal. Inner expiry never trips the outer budget
     pub(crate) fn of_within(lying: &kernel::Solid, time: Duration) -> Result<Self, Limit> {

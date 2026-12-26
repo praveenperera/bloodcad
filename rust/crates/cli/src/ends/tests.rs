@@ -85,7 +85,7 @@ fn clashing(size: &dyn Fn(&str) -> i32) -> Outcome {
     } else if size("wall") == 3 && size("slot") == 1 {
         refused("there is no room for the slot")
     } else if ["rib", "wall", "slot"].iter().all(|own| size(own) == 3) {
-        Outcome::Fails
+        Outcome::Fails { has_finding: true }
     } else {
         Outcome::Holds
     }
@@ -200,7 +200,7 @@ fn every_combination_is_only_all_when_all_were_built() {
 fn no_failure_hides_behind_a_refusal() {
     let rule = |size: &dyn Fn(&str) -> i32| match ["a", "b", "c"].map(size) {
         [1, 1, 1] => refused("too small together"),
-        [1, 1, _] => Outcome::Fails,
+        [1, 1, _] => Outcome::Fails { has_finding: true },
         _ => Outcome::Holds,
     };
     // in the first of these no build is left after the first reduction
@@ -235,7 +235,7 @@ fn a_pair_that_is_refused_for_a_new_reason_is_told() {
 #[test]
 fn what_fails_alone_is_a_failure_and_stays_out_of_the_pairs() {
     let rule = |size: &dyn Fn(&str) -> i32| match size("a") {
-        3 => Outcome::Fails,
+        3 => Outcome::Fails { has_finding: true },
         _ => Outcome::Holds,
     };
     let (ends, builds) = tried(&["a", "b"].map(number), 40, rule);
@@ -261,7 +261,7 @@ fn every_failure_that_was_built_is_told() {
             match mixed {
                 0..4 => {
                     *failures.borrow_mut() += 1;
-                    Outcome::Fails
+                    Outcome::Fails { has_finding: true }
                 }
                 4..10 => refused("they do not go together"),
                 _ => Outcome::Holds,

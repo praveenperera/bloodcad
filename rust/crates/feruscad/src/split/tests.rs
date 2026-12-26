@@ -1,3 +1,4 @@
+use crate::report::Basis;
 mod whole;
 
 use std::f64::consts::PI;
@@ -58,7 +59,12 @@ fn split(name: &str, solid: kernel::Solid, seams: Vec<Seam>) -> PieceSet {
 /// object as the joints want them
 fn assert_joined(a: &PieceSet) {
     for answer in &a.answers {
-        assert_eq!(answer.verdict, Verdict::Holds, "{answer:?}");
+        let basis = match answer.subject {
+            Subject::Clearance => Basis::Bounded,
+            Subject::Fill | Subject::Slide => Basis::Exhaustive,
+            subject => panic!("unexpected split answer {subject:?}"),
+        };
+        assert_eq!(answer.verdict, Verdict::Holds(basis), "{answer:?}");
     }
     assert_eq!(count(a, Subject::Fill), 1);
     let printer = Printer::unmeasured();
@@ -592,7 +598,7 @@ fn a_part_that_cannot_be_cut_leaves_no_pieces_and_says_why() {
     assert_eq!(names(&a), "good");
     assert_eq!(a.answers.len(), 1);
     assert_eq!(a.answers[0].id(), "pieces:bad");
-    assert_eq!(a.answers[0].verdict, Verdict::Fails);
+    assert_eq!(a.answers[0].verdict, Verdict::Fails(Basis::Exhaustive));
 }
 
 #[test]

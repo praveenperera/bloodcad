@@ -6,7 +6,7 @@ use super::super::{Outcome, inside, mm, unclear};
 use super::Wanted;
 use crate::checks::relation::{Depth, Relation};
 use crate::name::Name;
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject};
 use crate::require::GapLimits;
 use crate::text::{point_text, tidy};
 
@@ -118,7 +118,7 @@ pub(super) fn too_deep(sunk: &Sunk, wanted: &Wanted, parts: [&Name; 2]) -> Optio
     Some(Answer {
         measured: Some(mm(deep)),
         limits,
-        ..Outcome::Failed.answer(Subject::Overlap, &parts, text.into())
+        ..Outcome::Failed.answer(Basis::Bounded, Subject::Overlap, &parts, text.into())
     })
 }
 
@@ -157,7 +157,7 @@ mod tests {
             })
         };
         let answer = wanted.measure(parts, &back, &front).unwrap();
-        assert_eq!(answer.verdict, Verdict::Fails);
+        assert_eq!(answer.verdict, Verdict::Fails(Basis::Bounded));
         assert_eq!(answer.measured, Some(mm(0.5)));
     }
 }

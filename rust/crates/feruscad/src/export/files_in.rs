@@ -60,8 +60,10 @@ impl RawOrigin {
         let origin = read_limited(path, MOST_BYTES).and_then(|bytes| {
             let found: Self = serde_json::from_slice(&bytes)
                 .map_err(|e| refused(format!("it is no report: {e}")))?;
-            if (found.format != FORMAT && found.format != LEGACY_FORMAT) || found.version != VERSION
-            {
+            if !matches!(
+                (found.format.as_str(), found.version),
+                (FORMAT, 1 | VERSION) | (LEGACY_FORMAT, 1)
+            ) {
                 let reason = "another program or another version of this one wrote it";
                 return Err(refused(reason.into()));
             }

@@ -1,3 +1,4 @@
+use crate::report::Basis;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -62,7 +63,13 @@ fn a_layout_for_a_folder_with_files_is_checked_before_anything_is_written() {
     let report = report.unwrap();
     let beds = report.answers.iter().filter(|a| a.subject == Subject::Bed);
     let verdicts: Vec<Verdict> = beds.map(|a| a.verdict).collect();
-    assert_eq!(verdicts, [Verdict::Holds, Verdict::Fails]);
+    assert_eq!(
+        verdicts,
+        [
+            Verdict::Holds(Basis::Bounded),
+            Verdict::Fails(Basis::Bounded)
+        ]
+    );
 }
 
 #[test]

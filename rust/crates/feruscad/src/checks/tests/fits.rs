@@ -1,5 +1,7 @@
 //! How parts of the finished object sit against each other
 
+use crate::report::Basis;
+
 use std::time::Duration;
 
 use feruscad_kernel::{
@@ -358,7 +360,7 @@ fn a_press_fit_in_a_round_hole_fails_when_the_model_has_the_overlap_of_the_print
             .map(|a| (a.subject, a.verdict))
             .collect::<Vec<_>>()
     };
-    let fails = |subject| (subject, Verdict::Fails);
+    let fails = |subject| (subject, Verdict::Fails(Basis::Bounded));
     assert_eq!(judge(4.1), []);
     // too loose, too tight, touching on every side, and as tight as a hole that prints true would need
     assert_eq!(judge(4.2), [fails(Subject::Clearance)]);
@@ -935,7 +937,10 @@ fn a_piece_or_a_pin_that_is_not_there_never_holds() {
         ),
     ] {
         let own = told(&long, item.unwrap());
-        assert_eq!((own.verdict, number(&own)), (Verdict::Fails, None));
+        assert_eq!(
+            (own.verdict, number(&own)),
+            (Verdict::Fails(Basis::Exhaustive), None)
+        );
         assert_says(&own, text);
         assert_eq!(own.id(), format!("rests-on:block+{name}"));
     }
@@ -1009,7 +1014,10 @@ fn an_exception_for_a_missing_piece_leaves_its_answer_a_failing_one() {
     assert_eq!(report.exceptions, ids);
     for id in ids {
         let own = report.answers.iter().find(|a| a.id() == id).unwrap();
-        assert_eq!((own.verdict, own.measured), (Verdict::Fails, None));
+        assert_eq!(
+            (own.verdict, own.measured),
+            (Verdict::Fails(Basis::Exhaustive), None)
+        );
         assert!(
             report
                 .to_string()
@@ -1292,6 +1300,7 @@ fn a_clearance_tells_the_gap_on_each_side() {
     );
     for side in &even {
         assert_is(side, Subject::SideGap, Passed, 0.2);
+        assert_eq!(side.evidence(), crate::Evidence::Bounded);
         assert_eq!((least(side), most(side)), (Some(0.18), Some(0.22)));
     }
     // 0.05 mm to one side, which the closest place alone would only call too narrow
@@ -1497,7 +1506,9 @@ fn a_part_may_meet_one_body_of_another_one() {
         let all = answers_with(&Printer::unmeasured(), parts, vec![fit]);
         of(Subject::RestsOn, all).remove(0)
     };
-    assert_is(&told(&right), Subject::RestsOn, Passed, 0.0);
+    let right = told(&right);
+    assert_is(&right, Subject::RestsOn, Passed, 0.0);
+    assert_eq!(right.evidence(), crate::Evidence::Bounded);
     // the other leaf does not hold it, though the hinge does
     let other = told(&left);
     assert_eq!((outcome(&other), number(&other)), (Some(Failed), None));
@@ -1578,6 +1589,8 @@ fn a_point_names_a_body_only_where_the_numbers_of_a_file_cannot_move_it_out() {
         let told = of(subject, all.clone());
         assert_eq!(told.len(), 1);
         assert_eq!(told[0].verdict, Verdict::NotClear);
+        assert_eq!(told[0].evidence(), crate::Evidence::None);
+        assert!(!told[0].holds_with(crate::Evidence::Sampled));
         assert_says(
             &told[0],
             "0 bodies of far have the point (65536.0015, 5, 1) in them",

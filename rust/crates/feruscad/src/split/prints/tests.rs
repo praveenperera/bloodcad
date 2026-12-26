@@ -1,5 +1,7 @@
 //! Turns of single pieces, beside the common one
 
+use crate::report::Basis;
+
 use feruscad_units::Angle;
 
 use crate::fault::FaultCode;
@@ -37,7 +39,7 @@ fn cut(part: &Part) -> PieceSet {
 
 fn assert_heights(part: &Part, wanted: &[f64]) {
     let made = cut(part);
-    let failed = made.answers.iter().find(|a| a.verdict != Verdict::Holds);
+    let failed = made.answers.iter().find(|a| a.verdict.is_open());
     assert!(failed.is_none(), "{failed:?}");
     let heights = made.pieces.iter().map(|p| p.lying.bounds().size().z);
     let heights: Vec<f64> = heights.collect();
@@ -110,7 +112,7 @@ fn turns_that_would_do_nothing_or_change_the_shape_are_refused() {
     };
     assert_eq!(
         (answer.subject, answer.verdict),
-        (Subject::Pieces, Verdict::Fails)
+        (Subject::Pieces, Verdict::Fails(Basis::Exhaustive))
     );
     let told = "it has turns for 3 pieces, and its seams give 2, so some would do nothing";
     assert!(answer.text.contains(told), "{}", answer.text);

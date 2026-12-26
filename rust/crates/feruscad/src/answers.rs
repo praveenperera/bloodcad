@@ -77,7 +77,10 @@ fn as_one(mut found: Vec<Answer>) -> Option<Answer> {
     let limits = worst.limits;
     let mut told = vec![beside(&worst, limits)];
     for other in found {
-        if other.verdict != Verdict::Holds || other.is_warning {
+        if let (Verdict::Holds(own), Verdict::Holds(beside)) = (worst.verdict, other.verdict) {
+            worst.verdict = Verdict::Holds(own.min(beside));
+        }
+        if other.verdict.is_open() || other.is_warning {
             let text = beside(&other, limits);
             if !told.contains(&text) {
                 worst.text = format!("{}. Also, {text}", worst.text.trim_end_matches('.'));
@@ -97,11 +100,12 @@ fn as_one(mut found: Vec<Answer>) -> Option<Answer> {
 /// Which of two answers to one question is worse, as the greater one
 fn badness(a: &Answer, b: &Answer) -> Ordering {
     let rank = |a: &Answer| match (a.verdict, a.is_warning) {
-        (Verdict::Fails, _) => 4,
+        (Verdict::Fails(_), _) => 4,
         (Verdict::NotClear, _) => 3,
         (Verdict::NotSupported, _) => 2,
-        (Verdict::Holds, true) => 1,
-        (Verdict::Holds, false) => 0,
+        (Verdict::Holds(_), true) => 1,
+        (Verdict::Holds(_), false) => 0,
+        (Verdict::Skipped, _) => -1,
     };
     rank(a)
         .cmp(&rank(b))

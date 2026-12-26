@@ -10,7 +10,7 @@ use super::bodies::Both;
 use super::{Wanted, cannot_compare, slid};
 use crate::checks::file::Filed;
 use crate::printer::Printer;
-use crate::report::{Answer, Detail, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
 use crate::require::{FitRule, PartFit, Sides};
 use crate::text::{place_text, plain, point_text, settled, way_text};
 
@@ -80,7 +80,7 @@ impl<'a> Asked<'a> {
         let both = Both::of(filed, fit, Subject::SideGap)?;
         let parts = both.parts;
         let fails = |why| {
-            let answer = Answer::new(Subject::SideGap, Verdict::Fails, why);
+            let answer = Answer::new(Subject::SideGap, Verdict::NotClear, why);
             Box::new(about(answer, &parts))
         };
         let wanted = Wanted::of(fit, printer).map_err(|fault| fails(fault.reason.clone()))?;
@@ -136,7 +136,10 @@ impl<'a> Asked<'a> {
             let text = format!(
                 "{towards}, it meets no more than 0.02 mm of {first}, so there is no gap on that side{pulled}"
             );
-            return self.within_limits(way, Outcome::Failed.answer(Subject::SideGap, &parts, text));
+            return self.within_limits(
+                way,
+                Outcome::Failed.answer(Basis::Bounded, Subject::SideGap, &parts, text),
+            );
         };
         let gap = slid(play.travel);
         let is_good = (self.wanted.least..=self.wanted.most).contains(&gap);
@@ -150,7 +153,10 @@ impl<'a> Asked<'a> {
         Answer {
             measured: Some(mm(gap)),
             place: Some(stop.place.into()),
-            ..self.within_limits(way, outcome.answer(Subject::SideGap, &parts, text))
+            ..self.within_limits(
+                way,
+                outcome.answer(Basis::Bounded, Subject::SideGap, &parts, text),
+            )
         }
     }
 

@@ -1,5 +1,7 @@
 //! Tips of a report about parts that print better another way up
 
+use feruscad::{Basis, Evidence};
+
 use std::time::Duration;
 
 use feruscad::{
@@ -191,7 +193,7 @@ fn a_design_that_fails_still_fails_beside_a_tip() {
     assert!(!is_good);
     assert_eq!(tips(&report).len(), 1);
     let bed = report.answers.iter().find(|a| a.subject == Subject::Bed);
-    assert_eq!(bed.unwrap().verdict, Verdict::Fails);
+    assert_eq!(bed.unwrap().verdict, Verdict::Fails(Basis::Bounded));
 }
 
 #[test]
@@ -215,7 +217,11 @@ fn a_part_that_only_just_fits_stays_on_the_bed() {
     let again = part(&model).with_print(following(&tip).0).unwrap();
     let (report, _) = verified(&printer, vec![again]);
     let bed = report.answers.iter().find(|a| a.subject == Subject::Bed);
-    assert_eq!(bed.unwrap().verdict, Verdict::Holds, "{report}");
+    assert_eq!(
+        bed.unwrap().verdict,
+        Verdict::Holds(Basis::Bounded),
+        "{report}"
+    );
     let mut overhang = report.answers.iter();
     assert!(!overhang.any(|a| a.subject == Subject::Overhang && a.is_warning));
 }
@@ -402,6 +408,10 @@ fn a_check_whose_time_is_over_gives_no_report_and_no_tip() {
         (only.subject, only.verdict),
         (Subject::Bodies, Verdict::NotClear)
     );
+    assert_eq!(only.evidence(), Evidence::None);
+    assert!(!only.verdict.is_holds());
+    assert!(!only.holds_with(Evidence::Sampled));
+    assert!(!only.is_proven());
 }
 
 #[test]

@@ -7,7 +7,7 @@ mod warnings;
 
 use std::fmt::Write as _;
 
-use feruscad::Answer as Found;
+use feruscad::{Answer as Found, Evidence};
 use feruscad_lang::InputInfo;
 use feruscad_lang::diagnostic::Diagnostic;
 use feruscad_lang::json::Json;
@@ -29,15 +29,18 @@ pub enum Outcome {
     Holds,
     /// The model says by an `ensure` or a fault of its own that these sizes do not go together. That is an answer and no failure
     ModelRefuses(Box<Diagnostic>),
-    /// Anything else: a step gave no shape, an answer does not hold, nobody can tell, or a limit was reached
-    Fails,
+    /// A build or report refused the check.
+    Fails {
+        /// A report answer established a failure at these sizes.
+        has_finding: bool,
+    },
 }
 
 /// One build at some ends, without its solids
 pub struct EndBuild {
     pub moved: Moved,
     pub outcome: Outcome,
-    /// All answers that hold with a warning, or nothing if there was no design to judge
+    /// All warnings, or nothing if there was no design to judge
     pub warnings: Option<Vec<Found>>,
     /// What is wrong, for a person
     pub trouble: String,
@@ -46,8 +49,18 @@ pub struct EndBuild {
 }
 
 impl EndBuild {
+    /// A decided result at these sizes is a sample of the input space.
+    fn evidence(&self) -> Evidence {
+        match self.outcome {
+            Outcome::Holds | Outcome::ModelRefuses(_) | Outcome::Fails { has_finding: true } => {
+                Evidence::Sampled
+            }
+            Outcome::Fails { has_finding: false } => Evidence::None,
+        }
+    }
+
     fn fails(&self) -> bool {
-        matches!(self.outcome, Outcome::Fails)
+        matches!(self.outcome, Outcome::Fails { .. })
     }
 
     fn is_refused(&self) -> bool {
@@ -67,7 +80,8 @@ impl EndBuild {
     fn is_same_trouble(&self, other: &Self) -> bool {
         matches!(
             (&self.outcome, &other.outcome),
-            (Outcome::Fails, Outcome::Fails) | (Outcome::ModelRefuses(_), Outcome::ModelRefuses(_))
+            (Outcome::Fails { .. }, Outcome::Fails { .. })
+                | (Outcome::ModelRefuses(_), Outcome::ModelRefuses(_))
         )
     }
 
@@ -88,7 +102,7 @@ impl EndBuild {
             Outcome::ModelRefuses(why) => {
                 let _ = writeln!(out, "the model refuses it with {sizes}: {}", why.message);
             }
-            Outcome::Fails => {
+            Outcome::Fails { .. } => {
                 let _ = writeln!(out, "\nfails with {sizes}\n{}", self.trouble);
             }
         }
@@ -98,7 +112,7 @@ impl EndBuild {
         let result = match self.outcome {
             Outcome::Holds => "holds",
             Outcome::ModelRefuses(_) => "model_refuses",
-            Outcome::Fails => "fails",
+            Outcome::Fails { .. } => "fails",
         };
         let sizes = self.moved.iter().map(|(name, value)| {
             Json::Object(vec![
@@ -109,6 +123,7 @@ impl EndBuild {
         let mut fields = vec![
             ("sizes", Json::List(sizes.collect())),
             ("result", result.into()),
+            ("evidence", self.evidence().as_str().into()),
         ];
         fields.extend(self.json.iter().cloned());
         Json::Object(fields)
@@ -170,7 +185,7 @@ pub fn try_ends(
             let refusal = match &own.outcome {
                 Outcome::Holds => Some(None),
                 Outcome::ModelRefuses(why) => Some(Some(why.message.clone())),
-                Outcome::Fails => None,
+                Outcome::Fails { .. } => None,
             };
             ends.extend(refusal.map(|refusal| LeverEnd {
                 value,
@@ -214,6 +229,19 @@ fn ends_of(input: &InputInfo, stands: &[(String, String)]) -> Vec<(String, Optio
 }
 
 impl Ends {
+    fn evidence(&self) -> Evidence {
+        // Each input in the combined search has already been sampled alone.
+        if self
+            .alone
+            .iter()
+            .any(|build| build.evidence() == Evidence::Sampled)
+        {
+            Evidence::Sampled
+        } else {
+            Evidence::None
+        }
+    }
+
     pub fn is_good(&self) -> bool {
         !self
             .alone
@@ -253,6 +281,7 @@ impl Ends {
             one.text(out);
         }
         let _ = writeln!(out, "{}", counts(&self.alone, "end", "ends"));
+        let _ = writeln!(out, "range ends [evidence: {}]", self.evidence().as_str());
         for one in &self.together.sets {
             one.text(out);
         }
@@ -264,6 +293,7 @@ impl Ends {
         let builds = |all: &[EndBuild]| Json::List(all.iter().map(EndBuild::to_json).collect());
         let own = &self.together;
         Json::Object(vec![
+            ("evidence", self.evidence().as_str().into()),
             ("alone", builds(&self.alone)),
             (
                 "together",

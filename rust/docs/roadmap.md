@@ -30,12 +30,13 @@ What the [language](language.md) may get after the first release. Nothing here w
   is made. Functions could then ask for it by its type
 - **Tests inside of a model.** Sizes to try and what has to come out, beside the model and run by one command. A test asks for volumes, places,
   gaps and refusals, never for numbers of faces
-- **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a
-  number, samples, or nothing. An answer from samples can never pass for a proof, and an unknown never for a yes
 - **Geometry certificates for stationary checks.** An opt-in mode that produces an independently checkable certificate for supported clearance
   and contact claims, returning an explicit unsupported result outside that set so standard checks stay fast
 - **Frames.** A point belongs to the frame of its part or its assembly, and points of two frames do not mix without a move between them. That is
   the mistake that units cannot find
+
+Reports now name the [kind of evidence](command.md#what-a-check-answers) for each answer. The Rust SDK can require a proof or a
+minimum evidence level. The planned geometry certificates would make supported claims independently checkable.
 
 ## Later
 

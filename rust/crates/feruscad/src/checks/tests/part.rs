@@ -386,6 +386,9 @@ fn surfaces_that_fold_or_touch_are_found_in_the_triangles_of_the_file() {
     assert_says(&all[0], "joins 4 triangles in place of 2");
     assert_is(&all[1], Subject::BodyGap, Failed, 0.0);
     assert_is(&all[2], Subject::FirstLayer, Warned, 0.0);
+    for answer in &all[1..=2] {
+        assert_eq!(answer.evidence(), crate::Evidence::Bounded);
+    }
 }
 
 #[test]
@@ -410,7 +413,7 @@ fn a_ceiling_without_thickness_is_refused_and_a_thin_one_is_not() {
         );
         let shape = Mesh::new(points.copied().collect(), triangles).unwrap();
         let all = answers(vec![thing(&shape.to_solid().unwrap())]);
-        let failed: Vec<&Answer> = all.iter().filter(|a| a.verdict != Verdict::Holds).collect();
+        let failed: Vec<&Answer> = all.iter().filter(|a| a.verdict.is_open()).collect();
         if top < 10.0 {
             assert!(failed.is_empty(), "{failed:#?}");
             continue;
