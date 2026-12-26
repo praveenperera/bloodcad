@@ -73,8 +73,8 @@ struct Placed<'a> {
 /// What a step ran into
 struct Blocked<'a> {
     by: &'a Name,
-    /// How far the part still has to go, in mm
-    left: f64,
+    /// Where the drive is then, in mm and not rounded. It is at 0 where the part is in its place
+    at: f64,
     place: kernel::V3,
 }
 
@@ -222,7 +222,7 @@ impl AssemblyOrder {
                 Ok(None) => {}
                 Ok(Some(hit)) => {
                     return Answer {
-                        measured: Some(Length::mm(hit.left).into()),
+                        measured: Some(Length::mm(tidy(rough(-hit.at))).into()),
                         place: Some(hit.place.into()),
                         ..Answer::new(
                             Subject::AssemblyOrder,
@@ -320,11 +320,13 @@ impl InsertStep {
         let name = coming.name.as_str();
         let mut first: Option<Blocked<'_>> = None;
         for other in there {
-            // a later pair only matters where it is in the way sooner
-            let until = first.as_ref().map_or(to, |f| -f.left);
-            if until <= from {
+            // a later pair only matters where it is in the way sooner. That can show up to `HEAD_ON` after the first
+            // contact of the pair before it, as a sink counts from the contact that began it
+            let known = first.as_ref().map(|f| f.at);
+            if known.is_some_and(|at| at <= from) {
                 break;
             }
+            let until = known.map_or(to, |at| to.min(at + HEAD_ON));
             let by = other.name.as_str();
             let sweep = Sweep::new(from, until)?
                 .with_part(name, Arc::clone(&coming.solid), &[slide])?
@@ -334,9 +336,14 @@ impl InsertStep {
             } else {
                 DEEP
             };
-            let Some(sink) = sweep.sinks(name, by, deep)? else {
-                continue;
+            let sink = match sweep.sinks(name, by, deep) {
+                // up to there it is clear, and the step ends before that
+                Err(MotionError::Unproven { value, .. }) if known.is_some_and(|at| at <= value) => {
+                    continue;
+                }
+                sink => sink?,
             };
+            let Some(sink) = sink else { continue };
             // the sink shows a little after the contact that begins it
             let contact = sweep
                 .collisions()
@@ -345,11 +352,13 @@ impl InsertStep {
             let hit = contact
                 .filter(|c| (0.0..=HEAD_ON).contains(&(sink.value - c.value)))
                 .unwrap_or(sink);
-            first = Some(Blocked {
-                by: other.name,
-                left: tidy(rough(-hit.value)),
-                place: hit.place,
-            });
+            if known.is_none_or(|at| hit.value < at) {
+                first = Some(Blocked {
+                    by: other.name,
+                    at: hit.value,
+                    place: hit.place,
+                });
+            }
         }
         Ok(first)
     }
@@ -359,7 +368,9 @@ impl InsertStep {
 fn depth_in_place(one: &kernel::Solid, other: &kernel::Solid) -> f64 {
     let shared = one.intersect(other).ok();
     let ball = shared.and_then(|s| s.widest_ball_within(f64::INFINITY));
-    ball.map_or(DEEP, |b| DEEP.max(2.0 * b.radius * PRESSED))
+    ball.map_or(DEEP, |b| {
+        (2.0 * b.radius * PRESSED).clamp(DEEP, kernel::REACH)
+    })
 }
 
 fn bad(code: FaultCode, name: &Name, reason: &str) -> Fault {
@@ -387,5 +398,21 @@ impl Digested for AssemblyOrder {
 impl From<AssemblyOrder> for Requirement {
     fn from(order: AssemblyOrder) -> Self {
         Self::of_order(order)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_pressed_at_the_size_of_the_world_go_no_deeper_than_the_engine_takes() {
+        let cube = |side: f64| {
+            let size = kernel::v3(side, side, side);
+            kernel::block(size, kernel::BoxPosition::Center(kernel::v3(0.0, 0.0, 0.0))).unwrap()
+        };
+        let deep = |side| depth_in_place(&cube(side), &cube(side));
+        assert!((deep(10.0) - 10.0 * PRESSED).abs() < 1.5);
+        assert_eq!(deep(1.8 * kernel::REACH), kernel::REACH);
     }
 }

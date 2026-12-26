@@ -119,6 +119,43 @@ fn the_part_that_is_met_first_is_the_one_named() {
     }
 }
 
+/// The part that a block meets on its way down onto two posts with these heights, whichever of the posts the
+/// order names first. The block starts `distance` over its place, where its bottom is at 0
+fn first_met(heights: [f64; 2], distance: f64) -> [Answer; 2] {
+    let post = |x: f64, top: f64| span((x, x + 4.0), (0.0, 4.0), (0.0, top));
+    let parts = [
+        part("one", &post(0.0, heights[0])),
+        part("two", &post(10.0, heights[1])),
+        part("block", &span((0.0, 14.0), (0.0, 4.0), (0.0, 5.0))),
+    ];
+    let [one, two, block] = &parts;
+    [[one, two], [two, one]].map(|base| answer(&parts, &base, vec![step(block, DOWN, distance)]))
+}
+
+#[test]
+fn a_blocker_that_is_sooner_by_less_than_the_answer_shows_is_the_one_named() {
+    // a contact shows only once the parts are 0.02 mm deep in each other, so each difference here is smaller than
+    // that, and the first ones smaller than the thousandth to which an answer tells the way that is left
+    for more in [0.0003, 0.0004, 0.001, 0.005, 0.015] {
+        for found in first_met([10.0 + more, 10.0], 30.0) {
+            assert_eq!(found.verdict, Verdict::Fails, "{found}");
+            assert!(found.text.contains("meets one that far"), "{more}: {found}");
+        }
+        for found in first_met([10.0004 - more, 10.0004], 30.0) {
+            assert!(found.text.contains("meets two that far"), "{more}: {found}");
+        }
+    }
+}
+
+#[test]
+fn a_blocker_right_at_the_start_is_the_one_named() {
+    // the way that is left to the later one rounds up to the whole way
+    for found in first_met([9.9996, 10.0], 10.0) {
+        assert_eq!(found.measured, Some(mm(10.0).into()), "{found}");
+        assert!(found.text.contains("meets two that far"), "{found}");
+    }
+}
+
 #[test]
 fn a_start_that_is_still_inside_is_a_warning() {
     let parts = enclosure();
