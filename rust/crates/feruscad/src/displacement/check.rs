@@ -427,7 +427,7 @@ impl<'a> Scene<'a> {
     }
 
     /// Two parts of the scene in a pose, as a motion of their own
-    fn motion(
+    pub(super) fn motion(
         &self,
         drive: DriveRange,
         pair: [usize; 2],

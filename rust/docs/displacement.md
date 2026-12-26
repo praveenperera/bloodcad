@@ -13,7 +13,7 @@ input worn: Length = 0.1mm in 0mm..=0.4mm
 
 fn build() -> Result<Design> {
     let hole = cylinder(radius: 4mm, height: 20mm, at: (0mm, 0mm, -10mm))?
-    let plate = part("plate", block(30mm, 30mm, 6mm)?.cut(hole)?)?
+    let plate = part("plate", box(width: 30mm, depth: 30mm, height: 6mm, center: (0mm, 0mm, 0mm))?.cut(hole)?)?
     let shaft = part("shaft", cylinder(radius: 3.5mm, height: 20mm, at: (0mm, 0mm, -10mm))?)?
 
     // it shifts in its bearing, and what it drives pulls it to the right

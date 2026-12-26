@@ -6,8 +6,6 @@ What the [language](language.md) may get after the first release. Nothing here w
 
 - **Manufacturing tolerance stack analysis.** Check clearance, alignment and fit across combinations of part and manufacturing tolerances,
   clearly distinguishing sampled combinations from proven bounds
-- **Mechanical play and displacement verification.** Check motion and clearance with bearing play, shaft clearance and load-induced
-  displacement, including off-center positions
 - **Standard hardware and fastener checks.** Verified standard hardware variants (fasteners, motors, bearings, springs) with head geometry,
   countersink depth, thread engagement, minimum surrounding material and tool-access clearance for screws and hex keys, alongside thread
   flank-clearance helpers, bore and feature size summaries (`check --features`) and optional throated worm wheels
@@ -20,8 +18,8 @@ What the [language](language.md) may get after the first release. Nothing here w
   from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
   staying excluded from printability checks, plate layout, printable files and the printed overview limit
 - **Motion and assembly playback in `.fcad` and `viewer.html`.** Expose the engine's `Motion` and `PartPlay` checks directly in `.fcad`,
-  covering continuous travel ranges and ordered piece-by-piece `assembly_order` insertion checks, and emit declarative play/scrub and
-  step-explode tracks in `viewer.html`
+  with the [play and displacement](displacement.md) of moving parts, covering continuous travel ranges and ordered piece-by-piece
+  `assembly_order` insertion checks, and emit declarative play/scrub and step-explode tracks in `viewer.html`
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
 - **Rules between inputs.** Today each input has a range of its own, and `ensure` refuses sizes that do not go together once the model runs. A rule

@@ -1,11 +1,14 @@
 //! The bounds on which every proof rests, against many places inside of the play
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 use feruscad_kernel::{Affine, Axis as Line, PartMove, PartPath, PartTrack, V3, v3};
 use feruscad_units::{Angle, Length};
 
-use super::offset::{lean, swing, turn_of, unit};
+use super::check::{DriveRange, Scene};
+use super::envelope::PlayEnvelope;
+use super::offset::{Offset, lean, swing, turn_of, unit};
 use super::reach::{farthest, place_at, swept_lever};
 use super::source::{BearingPlay, LoadDisplacement, PlaySource, ShaftClearance};
 use crate::place::{Axis, Direction};
@@ -187,6 +190,60 @@ fn the_longest_lever_over_a_range_is_never_too_short() {
             // a lever that is much too long would refuse what holds
             let [most, needed] = [bound, seen].map(|lever| source.most_shift(lever));
             assert!(most <= needed * 1.05, "{source}: {bound} > {seen}");
+        }
+    }
+}
+
+#[test]
+fn a_motion_with_play_has_each_part_where_its_pose_says() {
+    let solid = Arc::new(
+        feruscad_kernel::block(
+            v3(8.0, 3.0, 5.0),
+            feruscad_kernel::BoxPosition::Center(v3(6.0, 1.0, -2.0)),
+        )
+        .unwrap(),
+    );
+    let around = Line {
+        through: v3(1.0, 2.0, 0.0),
+        direction: slanted().direction.0,
+    };
+    let turns = PartMove::Turn { around, ratio: 2.0 };
+    let slides = PartMove::Slide {
+        along: feruscad_kernel::Direction::Y,
+        ratio: 0.3,
+    };
+    let ends = [0.0, 50.0];
+    let path = PartPath::new(ends[0], ends[1], solid.bounds(), |x| {
+        Affine::turn(x, around)
+    })
+    .unwrap();
+    let drive = DriveRange {
+        ends,
+        counted: |x| Length::mm(x).into(),
+    };
+    let play = [PlayEnvelope::new("one", sources()).unwrap()];
+    let parts = vec![
+        ("one", &solid, PartTrack::Moves(vec![turns, slides])),
+        ("other", &solid, PartTrack::Path(path)),
+    ];
+    let scene = Scene::new(parts, Some(drive), Vec::new(), &play).unwrap();
+    let off = |at: f64, tilt: f64| {
+        Affine::turn(tilt, slanted().into()).then(Affine::shift(v3(at, 0.1, -0.2)))
+    };
+    let offset = Offset {
+        before: off(0.3, 2.0),
+        after: off(-0.4, -3.0),
+    };
+    let made = scene.motion(drive, [0, 1], [offset; 2]).unwrap();
+    for value in [0.0, 12.5, 31.0, 50.0] {
+        let there = scene.solids([0, 1], [offset; 2], Some(value)).unwrap();
+        for (part, there) in made.parts().zip(&there) {
+            let place = place_at(part.track, value).unwrap();
+            for (p, q) in part.solid.points().iter().zip(there.points()) {
+                // a path is followed to within 0.004 mm
+                let off = place.point(*p).distance_to(*q);
+                assert!(off < 0.005, "{} at {value}: {off}", part.name);
+            }
         }
     }
 }

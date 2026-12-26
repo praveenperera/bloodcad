@@ -152,6 +152,9 @@ impl PlayEnvelope {
     /// This is a proven bound for everything that the envelope allows, and not only for its extreme
     /// places. The part turns by its tilt around the pivot, which moves its farthest corner by twice its
     /// distance from there times the sine of half of the tilt
+    ///
+    /// The box is where the part is modeled. A check over a [`Motion`](crate::Motion) follows the part
+    /// along its way, where it can get farther from an axis that stays in the world
     pub fn max_point_shift(&self, solid: Bounds3) -> Length {
         let corners = corners(solid);
         let most = self.in_order().fold(0.0, |total, s| {

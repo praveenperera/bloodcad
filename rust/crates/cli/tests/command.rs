@@ -1035,6 +1035,52 @@ fn a_split_part_says_what_it_prints_as() {
     assert_has(&json, &[block]);
 }
 
+/// Two blocks with 0.4 mm between them, one of which a bearing lets go to each side
+const LOOSE: &str = r#"//! Two blocks
+
+/// How far the bearing lets the second one go
+input worn: Length = 0.1mm in 0mm..=1mm
+
+fn build() -> Result<Design> {
+    let block = box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let frame = part("frame", block)?
+    let slide = part("slide", block.moved((10.4mm, 0mm, 0mm))?)?
+    let loose = play_of([slide], [Z.bearing_play(radial: worn)?])?
+    let clear = [frame, slide].keeps_clear_with_play(least: 0.2mm, play: [loose])?
+    design(parts: [frame, slide], requirements: [clear])
+}
+"#;
+
+#[test]
+fn a_clearance_with_play_tells_a_program_what_it_rests_on() {
+    let folder = Folder::new("loose", &[("loose.fcad", LOOSE)]);
+    let evidence = |size: &str| {
+        let (_, json) = folder.told(&["check", "loose.fcad", size, "--json"]);
+        let answer: Value = serde_json::from_str(&json).expect("one JSON object");
+        let mut all = answer["answers"].as_array().expect("answers").iter();
+        let own = all.find(|own| own.get("evidence").is_some());
+        let own = own.expect("an answer with evidence");
+        (own["verdict"].clone(), own["evidence"].clone())
+    };
+    let (verdict, proven) = evidence("worn=0.1mm");
+    assert_eq!(verdict, "holds");
+    assert_eq!(
+        (&proven["kind"], &proven["is_proven"]),
+        (&"proven".into(), &true.into())
+    );
+    assert_eq!(proven["proven_min_gap_mm"], 0.3);
+
+    let (verdict, clash) = evidence("worn=0.5mm");
+    assert_eq!(verdict, "fails");
+    assert_eq!(
+        (&clash["kind"], &clash["is_proven"]),
+        (&"collides".into(), &false.into())
+    );
+    let pose = &clash["pose"][0];
+    assert_eq!(pose["part"], "slide");
+    assert!((pose["shift_mm"][0].as_f64().expect("a number") + 0.5).abs() < 1e-9);
+}
+
 #[test]
 fn a_wrong_argument_is_told_in_json_too() {
     let folder = Folder::new("misused", &[("block.fcad", BLOCK)]);

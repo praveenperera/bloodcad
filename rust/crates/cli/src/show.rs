@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use feruscad::{
-    Answer as Found, Fault, FaultCode, Limits, Name, PrintedPiece, Report, Solid, Subject, Verdict,
+    Answer as Found, Fault, FaultCode, Length, Limits, Name, OffCenterPose, PlayEvidence,
+    PrintedPiece, Report, Solid, Subject, Verdict,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
@@ -879,7 +880,7 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
         Limits::Between(low, high) => format!("{low} to {high}"),
     });
     let texts = |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
-    vec![
+    let mut fields = vec![
         ("id", own.id().into()),
         ("verdict", own.verdict.as_str().into()),
         ("is_warning", Json::Bool(own.is_warning)),
@@ -894,7 +895,92 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
             Json::text_or_null(own.place.map(|own| own.to_string())),
         ),
         ("assumptions", texts(&own.assumptions)),
-    ]
+    ];
+    if let Some(evidence) = &own.evidence {
+        fields.push(("evidence", evidence_json(evidence)));
+    }
+    fields
+}
+
+/// How sure a clearance with play is, under the names that `report.json` has for it
+fn evidence_json(own: &PlayEvidence) -> Json {
+    let mm = |length: &Length| Json::Number((length.in_mm() * 1e6).round() / 1e6 + 0.0);
+    let between =
+        |a: &String, b: &String| Json::List([a, b].map(|name| Json::from(name.as_str())).into());
+    let mut fields: Vec<(&'static str, Json)> = vec![
+        ("kind", own.kind().into()),
+        ("is_proven", Json::Bool(own.verdict() == Verdict::Holds)),
+    ];
+    match own {
+        PlayEvidence::Proven {
+            first,
+            second,
+            nominal_min_gap,
+            max_displacement_margin,
+            shape_error,
+            proven_min_gap,
+            ..
+        } => fields.extend([
+            ("between", between(first, second)),
+            ("nominal_min_gap_mm", mm(nominal_min_gap)),
+            ("max_displacement_margin_mm", mm(max_displacement_margin)),
+            ("shape_error_mm", mm(shape_error)),
+            ("proven_min_gap_mm", mm(proven_min_gap)),
+        ]),
+        PlayEvidence::Sampled {
+            first,
+            second,
+            nominal_min_gap,
+            worst_sampled_gap,
+            poses_checked,
+            worst_pose,
+            at_drive,
+            ..
+        } => fields.extend([
+            ("between", between(first, second)),
+            ("nominal_min_gap_mm", mm(nominal_min_gap)),
+            ("worst_gap_mm", mm(worst_sampled_gap)),
+            ("poses_checked", (*poses_checked).into()),
+            (
+                "drive",
+                Json::text_or_null(at_drive.map(|at| at.to_string())),
+            ),
+            ("pose", pose_json(worst_pose)),
+        ]),
+        PlayEvidence::Collides {
+            first,
+            second,
+            at_drive,
+            off_center_pose,
+            penetration_or_gap,
+            ..
+        } => fields.extend([
+            ("between", between(first, second)),
+            ("worst_gap_mm", mm(penetration_or_gap)),
+            (
+                "drive",
+                Json::text_or_null(at_drive.map(|at| at.to_string())),
+            ),
+            ("pose", pose_json(off_center_pose)),
+        ]),
+        PlayEvidence::NotProven { reason, .. } => fields.push(("reason", reason.as_str().into())),
+        _ => {}
+    }
+    Json::Object(fields)
+}
+
+/// The parts that are not where they are modeled
+fn pose_json(pose: &OffCenterPose) -> Json {
+    let parts = pose.parts.iter().map(|own| {
+        let axis = own.turn_axis.map(|way| way.to_string());
+        Json::Object(vec![
+            ("part", own.part.as_str().into()),
+            ("shift_mm", point(own.shift)),
+            ("turn_axis", Json::text_or_null(axis)),
+            ("turn_degrees", Json::Number(own.turn.in_degrees())),
+        ])
+    });
+    Json::List(parts.collect())
 }
 
 fn report_json(report: &Report) -> Json {

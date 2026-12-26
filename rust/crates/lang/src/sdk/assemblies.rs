@@ -15,6 +15,18 @@ pub struct Member(String);
 #[derive(Clone, Debug)]
 pub struct MemberPair([Member; 2]);
 
+impl Member {
+    pub(super) fn name(&self) -> &str {
+        &self.0
+    }
+}
+
+impl MemberPair {
+    pub(super) fn names(&self) -> [&str; 2] {
+        self.0.each_ref().map(Member::name)
+    }
+}
+
 impl Describe for Member {
     fn describe(&self) -> String {
         format!("Member({:?})", self.0)
@@ -117,7 +129,7 @@ fn groups(all: &mut Registry) {
             let touching = touching.map_or(Vec::new(), |pairs| pairs.0);
             let pairs: Vec<[&str; 2]> = touching
                 .iter()
-                .map(|MemberPair([first, second])| [first.0.as_str(), second.0.as_str()])
+                .map(MemberPair::names)
                 .collect();
             assembly.check_clearance(least, &pairs)
         },
