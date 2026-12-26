@@ -1,0 +1,48 @@
+Motion certificate review fixes
+
+Base commit  bdaed65e8f52900713041bc40d2b45df0efff2fa
+Code commit  3056b7ceeffe4fb199bd9e16443587d7c233fdae
+
+Fixes
+
+- Allow a split part with an internal press fit to receive a motion
+  clearance certificate against a stationary guide. Press fits between
+  distinct parts remain outside the certificate's contact coverage.
+- Preserve moving and stationary roles for slide and turn clearance
+  when checking whether a requirement on an earlier shape was lost.
+- Add both clearance calls to the reference evaluator, including their
+  argument names and shared report IDs for motions on the same parts.
+- Include an empty parts array and a null gap_mm on budget-limit
+  certificate entries.
+
+The proof lockfiles now record the kernel's existing Serde dependency.
+The semantics stamp refresh covers Made::about and the previously stale
+Session::build stamp for the base branch's opt-in certification step.
+
+Requested verification
+
+Rust 1.101.0, with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+- PASS  cargo fmt --check
+- PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+- PASS  cargo test --locked -p feruscad-kernel -p feruscad \
+          -p feruscad-lang -p feruscad-cli --no-fail-fast \
+          -- --test-threads=2
+        3,258 passed, zero failed, 2 ignored, including doctests.
+- PASS  From proofs/language/semantics,
+        cargo run --locked --bin semantics -- stamps
+        0 of 55 functions have changed.
+- PASS  From proofs/language/units, cargo test --locked --no-fail-fast
+        16 passed, zero failed.
+
+Reference verification
+
+- The production and reference evaluators agreed on all five motion
+  models, including swapped roles and a design with both motions.
+- The two signatures and their required names matched the product.
+- Standalone reference tests finished with 29 passed and two existing
+  volume-report failures. Both new motion tests passed. The same two
+  failures were reproduced on the base commit.
+  - a_design_judges_the_part_that_it_has
+  - expected_volume_dup_does_not_mask_later_unexpected_dup
