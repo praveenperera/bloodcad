@@ -1,0 +1,192 @@
+//! The bounds on which every proof rests, against many places inside of the play
+
+use std::f64::consts::PI;
+
+use feruscad_kernel::{Affine, Axis as Line, PartMove, PartPath, PartTrack, V3, v3};
+use feruscad_units::{Angle, Length};
+
+use super::offset::{lean, swing, turn_of, unit};
+use super::reach::{farthest, place_at, swept_lever};
+use super::source::{BearingPlay, LoadDisplacement, PlaySource, ShaftClearance};
+use crate::place::{Axis, Direction};
+use crate::point::Point3;
+
+fn mm(x: f64) -> Length {
+    Length::mm(x)
+}
+
+fn degrees(x: f64) -> Angle {
+    Angle::degrees(x)
+}
+
+/// An axis that is along no axis of the world and does not go through its origin
+fn slanted() -> Axis {
+    Axis {
+        through: Point3::new(mm(3.0), mm(-4.0), mm(5.0)),
+        direction: Direction::toward((mm(1.0), mm(2.0), mm(-0.5))).unwrap(),
+    }
+}
+
+fn sources() -> Vec<PlaySource> {
+    let bearing = BearingPlay::new(slanted(), mm(0.3))
+        .and_then(|b| b.with_axial(mm(0.2)))
+        .and_then(|b| b.with_tilt(degrees(3.0)))
+        .unwrap();
+    let shaft = ShaftClearance::radial_gap(slanted(), mm(0.25)).unwrap();
+    let least = (mm(-0.1), mm(0.0), mm(-0.4));
+    let load = LoadDisplacement::between(least, (mm(0.3), mm(0.2), mm(0.0))).unwrap();
+    let turned = load
+        .with_turn(slanted(), degrees(-1.0), degrees(2.5))
+        .unwrap();
+    let sags = LoadDisplacement::toward((mm(0.1), mm(0.0), mm(-0.5))).unwrap();
+    vec![
+        bearing.into(),
+        shaft.into(),
+        shaft.over(mm(8.0)).unwrap().into(),
+        shaft.with_tilt(degrees(2.0)).unwrap().into(),
+        load.into(),
+        turned.into(),
+        sags.into(),
+    ]
+}
+
+/// The corners of a box, which are the farthest points of what it holds
+fn corners() -> Vec<V3> {
+    let ends = [v3(-20.0, -3.0, -6.0), v3(15.0, 9.0, 30.0)];
+    (0..8usize)
+        .map(|k| v3(ends[k & 1].x, ends[(k >> 1) & 1].y, ends[(k >> 2) & 1].z))
+        .collect()
+}
+
+/// Evenly spread directions
+fn ways() -> impl Iterator<Item = V3> {
+    (0..200).map(|k| {
+        let z = 1.0 - (f64::from(k) + 0.5) / 100.0;
+        let (s, c) = feruscad_kernel::trig::sin_cos(f64::from(k) * 2.4);
+        let wide = (1.0 - z * z).sqrt();
+        v3(wide * c, wide * s, z)
+    })
+}
+
+#[test]
+fn no_place_of_a_play_moves_a_point_by_more_than_its_bound() {
+    for source in sources() {
+        let most = |p: V3| source.most_shift(source.lever(p));
+        let mut nearest = 0.0f64;
+        for p in corners() {
+            let aimed = ways().map(|way| source.toward(p, way));
+            for pose in aimed.chain(source.extremes()) {
+                let shift = (pose.point(p) - p).len();
+                assert!(shift <= most(p) + 1e-9, "{source}: {shift} > {}", most(p));
+                nearest = nearest.max(shift / most(p));
+            }
+        }
+        // a bound that no place comes near would refuse what holds
+        assert!(nearest > 0.75, "{source}: {nearest}");
+    }
+}
+
+#[test]
+fn a_part_that_is_aimed_somewhere_gets_farther_than_in_any_single_extreme() {
+    for source in sources() {
+        for p in corners() {
+            for way in ways().step_by(7) {
+                let far = |pose: Affine| (pose.point(p) - p).dot(way);
+                let aimed = far(source.toward(p, way));
+                let single = source.extremes().into_iter().map(far).fold(0.0, f64::max);
+                // aim is taken to the first order, and a tilt of 3 degrees bends the way a little
+                assert!(aimed >= single - 0.06, "{source}: {aimed} < {single}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shaft_in_its_bore_never_leaves_it_at_either_end() {
+    let shaft = ShaftClearance::radial_gap(slanted(), mm(0.25))
+        .and_then(|s| s.over(mm(8.0)))
+        .unwrap();
+    let axis = slanted();
+    let along: V3 = axis.direction.0.vector();
+    let source = PlaySource::from(shaft);
+    for way in ways() {
+        for p in corners() {
+            let pose = source.toward(p, way);
+            let [low, high] = [-1.0, 1.0].map(|side| {
+                // where the axis of the shaft goes through the end of the bore
+                let through = pose.point(axis.through.into());
+                let leans = pose.vector(along);
+                let end = V3::from(axis.through) + along * (4.0 * side);
+                let at = through + leans * ((end - through).dot(along) / leans.dot(along));
+                (at - end).len()
+            });
+            assert!(low <= 0.25 + 1e-9 && high <= 0.25 + 1e-9, "{low} {high}");
+        }
+    }
+    assert!((shaft.tilt().in_degrees() - 3.576_334).abs() < 1e-6);
+}
+
+#[test]
+fn a_lean_goes_to_the_side_that_it_was_asked_for() {
+    let axis = Axis::from(Direction::Z);
+    let tip = lean(axis, v3(1.0, 0.0, 0.0), 2.0).point(v3(0.0, 0.0, 10.0));
+    assert!(
+        tip.x > 0.34 && tip.y.abs() < 1e-12 && tip.z < 10.0,
+        "{tip:?}"
+    );
+    assert!((tip - v3(0.0, 0.0, 10.0)).len() - swing(10.0, 2.0) < 1e-12);
+    let (way, degrees) = turn_of(lean(axis, v3(1.0, 0.0, 0.0), 2.0)).unwrap();
+    assert!((way.vector() - v3(0.0, 1.0, 0.0)).len() < 1e-9 && (degrees - 2.0).abs() < 1e-9);
+    assert!(turn_of(Affine::shift(v3(1.0, 2.0, 3.0))).is_none());
+    assert_eq!(unit(v3(0.0, 0.0, 1e-15)), v3(0.0, 0.0, 0.0));
+}
+
+#[test]
+fn the_longest_lever_over_a_range_is_never_too_short() {
+    let around = Line {
+        through: v3(10.0, 0.0, 0.0),
+        direction: feruscad_kernel::Direction::Z,
+    };
+    let turns = PartMove::Turn { around, ratio: 3.0 };
+    let slides = PartMove::Slide {
+        along: feruscad_kernel::Direction::X,
+        ratio: 0.2,
+    };
+    let range = [-30.0, 200.0];
+    let place = |value: f64| {
+        let turn = Affine::turn(value * 1.5, around);
+        turn.then(Affine::shift(v3(
+            0.0,
+            10.0 * feruscad_kernel::trig::sin(value * PI / 90.0),
+            0.0,
+        )))
+    };
+    let bounds = feruscad_kernel::block(
+        v3(35.0, 12.0, 36.0),
+        feruscad_kernel::BoxPosition::Center(v3(-2.5, 3.0, 12.0)),
+    )
+    .unwrap()
+    .bounds();
+    let path = PartPath::new(range[0], range[1], bounds, place).unwrap();
+    let tracks = [
+        PartTrack::Moves(vec![turns, slides]),
+        PartTrack::Moves(vec![slides, turns]),
+        PartTrack::Path(path),
+    ];
+    let points = corners();
+    for source in sources() {
+        for track in &tracks {
+            let bound = swept_lever(&source, &points, track, Some(range)).unwrap();
+            let mut seen = 0.0f64;
+            for k in 0..=5000 {
+                let value = range[0] + (range[1] - range[0]) * f64::from(k) / 5000.0;
+                let at = place_at(track, value).unwrap();
+                seen = seen.max(farthest(&points, |p| source.lever(at.point(p))));
+            }
+            assert!(bound >= seen - 1e-9, "{source}: {bound} < {seen}");
+            // a lever that is much too long would refuse what holds
+            let [most, needed] = [bound, seen].map(|lever| source.most_shift(lever));
+            assert!(most <= needed * 1.05, "{source}: {bound} > {seen}");
+        }
+    }
+}

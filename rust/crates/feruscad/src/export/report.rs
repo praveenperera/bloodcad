@@ -1,9 +1,10 @@
 //! The report of a design as a file, for programs that look at a folder later
 
 use feruscad_kernel as kernel;
-use feruscad_units::{Quantity, Unit};
+use feruscad_units::{Length, Quantity, Unit};
 use serde::Serialize;
 
+use crate::displacement::{OffCenterPose, PartOffset, PlayEvidence};
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::input::{Input, InputValue};
 use crate::json::pretty;
@@ -13,7 +14,7 @@ use crate::piece::{PrintedPiece, measure_walls};
 use crate::point::Point3;
 use crate::print::{File, Listed, Project};
 use crate::printer::Printer;
-use crate::report::{Answer, Limits, Note, Report};
+use crate::report::{Answer, Limits, Note, Report, Verdict};
 use crate::text::{settled, tidy};
 use crate::verify::Verified;
 use crate::walls::Walls;
@@ -159,6 +160,51 @@ struct RawAnswer<'a> {
     place_mm: Option<[f64; 3]>,
     text: &'a str,
     assumptions: &'a [String],
+    /// Only for a clearance with play
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<RawEvidence<'a>>,
+}
+
+/// How sure a clearance with play is. What does not go with its kind is left out
+#[derive(Serialize, Default)]
+struct RawEvidence<'a> {
+    kind: &'static str,
+    /// Whether it holds for every place, and not only for those that were looked at
+    is_proven: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'a str>,
+    /// The two parts that it is about
+    #[serde(skip_serializing_if = "Option::is_none")]
+    between: Option<[&'a str; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nominal_min_gap_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_displacement_margin_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shape_error_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proven_min_gap_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worst_gap_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared_mm3: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poses_checked: Option<usize>,
+    /// Where the drive is then, for parts that move
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drive: Option<RawQuantity>,
+    /// The parts that are not where they are modeled then. An empty list is the model itself
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pose: Option<Vec<RawOffset<'a>>>,
+}
+
+#[derive(Serialize)]
+struct RawOffset<'a> {
+    part: &'a str,
+    /// How far the middle of its box is off
+    shift_mm: [f64; 3],
+    turn_axis: Option<[f64; 3]>,
+    turn_degrees: f64,
 }
 
 #[derive(Serialize)]
@@ -370,6 +416,86 @@ fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
         place_mm: a.place.map(|p| [p.x, p.y, p.z].map(|x| tidy(x.in_mm()))),
         text: &a.text,
         assumptions: &a.assumptions,
+        evidence: a.evidence.as_ref().map(evidence),
+    }
+}
+
+fn evidence(e: &PlayEvidence) -> RawEvidence<'_> {
+    let mm = |length: Length| Some(tidy(length.in_mm()));
+    let raw = RawEvidence {
+        kind: e.kind(),
+        is_proven: e.verdict() == Verdict::Holds,
+        ..RawEvidence::default()
+    };
+    match e {
+        PlayEvidence::Proven {
+            first,
+            second,
+            nominal_min_gap,
+            max_displacement_margin,
+            shape_error,
+            proven_min_gap,
+        } => RawEvidence {
+            between: Some([first, second]),
+            nominal_min_gap_mm: mm(*nominal_min_gap),
+            max_displacement_margin_mm: mm(*max_displacement_margin),
+            shape_error_mm: mm(*shape_error),
+            proven_min_gap_mm: mm(*proven_min_gap),
+            ..raw
+        },
+        PlayEvidence::Sampled {
+            first,
+            second,
+            nominal_min_gap,
+            worst_sampled_gap,
+            poses_checked,
+            worst_pose,
+            at_drive,
+            place: _,
+        } => RawEvidence {
+            between: Some([first, second]),
+            nominal_min_gap_mm: mm(*nominal_min_gap),
+            worst_gap_mm: mm(*worst_sampled_gap),
+            poses_checked: Some(*poses_checked),
+            drive: at_drive.map(Into::into),
+            pose: Some(offsets(worst_pose)),
+            ..raw
+        },
+        PlayEvidence::Collides {
+            first,
+            second,
+            at_drive,
+            off_center_pose,
+            penetration_or_gap,
+            shared,
+            place: _,
+        } => RawEvidence {
+            between: Some([first, second]),
+            worst_gap_mm: mm(*penetration_or_gap),
+            shared_mm3: shared.map(|both| tidy(both.in_mm3())),
+            drive: at_drive.map(Into::into),
+            pose: Some(offsets(off_center_pose)),
+            ..raw
+        },
+        PlayEvidence::NotProven { reason } => RawEvidence {
+            reason: Some(reason),
+            ..raw
+        },
+    }
+}
+
+fn offsets(pose: &OffCenterPose) -> Vec<RawOffset<'_>> {
+    pose.parts.iter().map(offset).collect()
+}
+
+fn offset(own: &PartOffset) -> RawOffset<'_> {
+    RawOffset {
+        part: &own.part,
+        shift_mm: [own.shift.x, own.shift.y, own.shift.z].map(|x| tidy(x.in_mm())),
+        turn_axis: own
+            .turn_axis
+            .map(|way| [way.x(), way.y(), way.z()].map(tidy)),
+        turn_degrees: tidy(own.turn.in_degrees()),
     }
 }
 
