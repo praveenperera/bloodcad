@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn the_files_of_the_page_are_read() {
-        let page = include_str!("../../../docs/command.md");
+        let page = include_str!(concat!(env!("FERUSCAD_RUST_DIR"), "/docs/command.md"));
         let examples = page.split("```json\n").skip(1);
         let examples = examples.map(|own| own.split("```").next().unwrap_or_default());
         let all: Vec<Parsed> = examples

@@ -1,7 +1,5 @@
 //! How parts of the finished object sit against each other
 
-use crate::report::Basis;
-
 use std::time::Duration;
 
 use feruscad_kernel::{
@@ -14,6 +12,7 @@ use super::super::Outcome::{Failed, Passed};
 use super::super::fits::{Wanted, judge_overlap};
 use super::super::relation::Relation;
 use super::*;
+use crate::report::Basis;
 use crate::require::{FitRule, GAP_WITHIN, GapLimits};
 use crate::{Exceptions, Fit, FitSide, RestOptions, Sides};
 

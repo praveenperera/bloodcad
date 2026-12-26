@@ -14,7 +14,7 @@ use super::file::Filed;
 use super::{Outcome, TOUCH, mm, unclear};
 use crate::part::Body;
 use crate::printer::{Printer, USUAL_NOZZLE};
-use crate::report::{Answer, Basis, Detail, Limits, Subject};
+use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
 use crate::text::{place_text, settled};
 use beside::beside_text;
 

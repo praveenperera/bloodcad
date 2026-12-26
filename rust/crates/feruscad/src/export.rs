@@ -301,7 +301,11 @@ impl Verified {
     pub fn ready_preview(&self, folder: &Path) -> Result<ReadyExport> {
         let lock = Lock::of(folder)?;
         let plates = self.plates.clone()?;
-        let report = report::preview(self, self.report(), &self.project(&plates)?)?;
+        let report = report::preview(
+            self,
+            self.report(),
+            &self.project(&plates, &Order::default())?,
+        )?;
         let files = vec![self.viewer_page(&plates)?, report];
         lock.check(&files, Leftovers::Keep)?;
         Ok(ReadyExport {

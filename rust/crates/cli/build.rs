@@ -1,4 +1,4 @@
-//! Takes the pages of the guide, two models and the notices of others into the program, so that no list of them has to be kept by hand
+//! Takes the pages of the guide, models and the notices of others into the program, so that no list of them has to be kept by hand
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -26,7 +26,11 @@ fn main() {
     code.push_str("]\n");
     fs::write(out.join("pages.rs"), code).expect("Cargo gives a folder to write into");
 
-    for (variable, name) in [("STARTER", "starter"), ("CALIBRATION", "calibration")] {
+    for (variable, name) in [
+        ("STARTER", "starter"),
+        ("CALIBRATION", "calibration"),
+        ("DEMO", "tube-clamp"),
+    ] {
         let model = root.join(format!("models/{name}.fcad"));
         println!("cargo::rerun-if-changed={}", model.display());
         println!("cargo::rustc-env={variable}={}", model.display());
@@ -52,12 +56,16 @@ fn main() {
 /// makes no links on Windows as a rule, so nothing goes through them but `cargo package`
 fn root() -> PathBuf {
     let own = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it"));
-    let docs = own.join("docs");
-    if docs.is_dir() && !docs.is_symlink() {
-        own
-    } else {
-        own.join("../..")
-    }
+    // the semantics suite builds the same command from its own manifest
+    own.ancestors()
+        .find(|dir| {
+            let docs = dir.join("docs");
+            !docs.is_symlink()
+                && docs.join("command.md").is_file()
+                && dir.join("models/starter.fcad").is_file()
+        })
+        .expect("the command needs the guide and models")
+        .to_path_buf()
 }
 
 /// A path as a text of Rust

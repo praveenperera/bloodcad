@@ -157,7 +157,7 @@ impl Plates {
         if packed.plates > MOST_PLATES {
             let count = packed.plates;
             let reason =
-                format!("its parts need {count} plates, and a project has up to {MOST_PLATES}");
+                format!("the layout uses {count} plates, and a project has up to {MOST_PLATES}");
             return Err(Fault::new(FaultCode::TooLarge, "design", reason));
         }
         if let Some(&crowded) = packed.crowded.first() {

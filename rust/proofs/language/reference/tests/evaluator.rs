@@ -386,6 +386,35 @@ fn build() -> Result<Design> {
 }
 
 #[test]
+fn a_motion_needs_one_design_part_and_the_same_solid_for_each_matching_name() {
+    let check = |parts: &str| {
+        run(&format!(
+            r#"//! A guide outside the design
+fn build() -> Result<Design> {{
+    let arm = part("arm", box(width: 4mm, depth: 2mm, height: 2mm, center: (0mm, 0mm, 1mm))?)?
+    let guide = part("guide", box(width: 2mm, depth: 2mm, height: 2mm, center: (0mm, 8mm, 1mm))?)?
+    let slide = slide_clearance(moving: arm, still: guide, along: X, from: 0mm, to: 10mm, gap: 1mm)?
+    design(parts: [{parts}], requirements: [slide])
+}}
+"#
+        ))
+    };
+    let valid = check("arm");
+    assert!(valid.answer.made, "{:?}", valid.answer.problems);
+    assert_eq!(valid.asked, [("motion:arm".into(), Verdict::Open)]);
+    for (name, expected) in [("arm", "wrong_solid"), ("base", "unknown_part")] {
+        let other = format!(
+            r#"part("{name}", box(width: 8mm, depth: 2mm, height: 2mm, center: (0mm, 0mm, 1mm))?)?"#
+        );
+        let told = check(&other);
+        assert_eq!(
+            told.answer.first_error().map(|error| error.code.as_str()),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
 fn a_design_judges_the_part_that_it_has() {
     let verdict = |last: u32, early: u32| {
         let part = |name: &str, size: u32| {

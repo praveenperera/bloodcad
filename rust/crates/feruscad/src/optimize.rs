@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use feruscad_kernel::{Budget, Limit};
 use serde::Serialize;
 
-use crate::{Design, Exceptions, Report, Subject, Verdict, Verified};
+use crate::{Basis, Design, Exceptions, Report, Subject, Verdict, Verified};
 pub use metric::{
     Estimate, Estimator, Material, Metric, MetricBasis, Objective, Slice, SlicerCheck,
 };
@@ -152,11 +152,8 @@ impl Evaluation {
     pub fn is_feasible(&self) -> bool {
         self.report
             .as_ref()
-            .is_some_and(|r| r.answers.iter().all(|a| a.verdict == Verdict::Holds))
-            && self
-                .checks
-                .iter()
-                .all(|check| check.verdict == Verdict::Holds)
+            .is_some_and(|r| r.answers.iter().all(|a| a.verdict.is_holds()))
+            && self.checks.iter().all(|check| check.verdict.is_holds())
     }
 
     fn score(&self) -> Option<f64> {
@@ -400,7 +397,7 @@ fn judge(
     if let Err(fault) = evaluation.candidate.orientation.apply(&mut design) {
         evaluation.checks.push(Check {
             name: "print_orientation".into(),
-            verdict: Verdict::Fails,
+            verdict: Verdict::Fails(Basis::Exhaustive),
             detail: fault.to_string(),
         });
         return;
@@ -412,7 +409,7 @@ fn judge(
                 .report
                 .answers
                 .iter()
-                .all(|a| a.subject != Subject::Pieces || a.verdict == Verdict::Holds)
+                .all(|a| a.subject != Subject::Pieces || a.verdict.is_holds())
                 && !(slicer.is_some() && options.objective.uses_slicer())
                 && !(options.objective == Objective::PrintTime && estimator.is_some())
             {

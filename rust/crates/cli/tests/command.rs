@@ -1061,9 +1061,9 @@ fn a_clearance_with_play_tells_a_program_what_it_rests_on() {
             .as_array()
             .expect("answers")
             .iter();
-        let own = all.find(|own| own.get("evidence").is_some());
+        let own = all.find(|own| own.get("play_evidence").is_some());
         let own = own.expect("an answer with evidence");
-        (own["verdict"].clone(), own["evidence"].clone())
+        (own["verdict"].clone(), own["play_evidence"].clone())
     };
     let (verdict, proven) = evidence("worn=0.1mm");
     assert_eq!(verdict, "holds");

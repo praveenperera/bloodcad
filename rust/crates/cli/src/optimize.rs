@@ -28,7 +28,12 @@ pub fn optimize(args: &OptimizeArgs) -> Answer {
         Err(answer) => return answer,
     };
     let folder = args.file.parent().unwrap_or(Path::new(""));
-    let printer = match Chosen::new(args.printer.as_deref(), &For::Model(folder), args.json) {
+    let printer = match Chosen::new(
+        args.printer.as_deref(),
+        None,
+        &For::Model(folder),
+        args.json,
+    ) {
         Ok(printer) => printer,
         Err(answer) => return answer,
     };
@@ -244,7 +249,7 @@ fn answer(args: &OptimizeArgs, printer: &Chosen, result: &SearchResult) -> Answe
         let mut caveats = BTreeSet::new();
         for evaluation in &result.evaluations {
             for check in &evaluation.checks {
-                if check.verdict != Verdict::Holds {
+                if !check.verdict.is_holds() {
                     caveats.insert((
                         check.verdict.as_str(),
                         check.name.clone(),

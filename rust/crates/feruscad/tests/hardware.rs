@@ -1,11 +1,11 @@
 //! Standard hardware has the sizes of its tables, and a design with it holds only when all fits
 
 use feruscad::{
-    BallBearing, Design, Direction, DriveTool, Exceptions, Fastener, FastenerInstall, FastenerKind,
-    FastenerRules, FaultCode, HeatSetInsert, HexNut, HoleFit, HoleOptions, Length, Medium,
-    MetricSize, Move, NemaFrame, NemaMotor, Part, Point3, Printer, Report, Requirement, Solid,
-    SpringInstall, StandardSpring, Subject, ThreadOptions, ThreadSize, Verdict, Washer, degrees,
-    mm, thread_flank_clearance,
+    BallBearing, Basis, Design, Direction, DriveTool, Exceptions, Fastener, FastenerInstall,
+    FastenerKind, FastenerRules, FaultCode, HeatSetInsert, HexNut, HoleFit, HoleOptions, Length,
+    Medium, MetricSize, Move, NemaFrame, NemaMotor, Part, Point3, Printer, Report, Requirement,
+    Solid, SpringInstall, StandardSpring, Subject, ThreadOptions, ThreadSize, Verdict, Washer,
+    degrees, mm, thread_flank_clearance,
 };
 use feruscad_kernel::Interference;
 
@@ -65,7 +65,7 @@ fn assert_holds(report: &Report) {
         .collect();
     assert!(!own.is_empty());
     for answer in own {
-        assert_eq!(answer.verdict, Verdict::Holds, "{answer}");
+        assert_eq!(answer.verdict, Verdict::Holds(Basis::Sampled), "{answer}");
     }
 }
 
@@ -74,9 +74,9 @@ fn assert_fails(report: &Report, wanted: &[&str]) {
     let failing: Vec<String> = report
         .answers
         .iter()
-        .filter(|own| own.verdict != Verdict::Holds)
+        .filter(|own| !own.verdict.is_holds())
         .map(|own| {
-            assert_eq!(own.verdict, Verdict::Fails, "{own}");
+            assert_eq!(own.verdict, Verdict::Fails(Basis::Sampled), "{own}");
             let id = own.id();
             match own.subject {
                 Subject::Fastener => id.rsplit('/').next().unwrap().into(),
@@ -427,7 +427,7 @@ fn a_countersink_of_another_angle_does_not_carry_the_head() {
     let (parts, install) = joint.with_holes(&lid, parts[1].bodies()[0].solid());
     let found = report(&parts, vec![install.into()]);
     let (verdict, text) = told(&found, Subject::Fastener, "/head");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("90 degrees"), "{text}");
 }
 
@@ -465,11 +465,14 @@ fn a_base_under_a_thin_lid_has_to_clear_the_head_cone() {
         told(&found, Subject::Fastener, "/head")
     };
     let (verdict, text) = head(&base);
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("second"), "{text}");
     // Extend the cone into the base while keeping the pilot bore for the thread.
     let cone = Solid::cone(mm(0.0), mm(4.48), mm(4.48), at(0.0, 0.0, -2.48)).unwrap();
-    assert_eq!(head(&base.cut(&cone).unwrap()).0, Verdict::Holds);
+    assert_eq!(
+        head(&base.cut(&cone).unwrap()).0,
+        Verdict::Holds(Basis::Sampled)
+    );
 }
 
 #[test]
@@ -483,16 +486,16 @@ fn a_counterbore_is_wide_and_deep_enough() {
         told(&found, Subject::Fastener, "/head")
     };
     let (verdict, text) = head(&bored(&through, 6.5, 3.0, 7.0));
-    assert_eq!(verdict, Verdict::Holds, "{text}");
+    assert_eq!(verdict, Verdict::Holds(Basis::Sampled), "{text}");
     let (verdict, text) = head(&bored(&through, 5.2, 3.0, 7.0));
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("Make the counterbore wider"), "{text}");
 
     // 2 mm deep, so the head of 3 mm stands out by 1 mm
     let shallow = slab(20.0, 0.0, 5.0);
     let shallow = bored(&bored(&shallow, 3.4, -1.0, 6.0), 6.5, 3.0, 6.0);
     let (verdict, text) = head(&shallow);
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(
         text.contains("/head: 2mm (should be at least 3mm)"),
         "{text}"
@@ -500,7 +503,7 @@ fn a_counterbore_is_wide_and_deep_enough() {
 
     // a hole as wide as the head carries nothing
     let (verdict, text) = head(&bored(&joint.lid, 6.0, -1.0, 7.0));
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("to rest on"), "{text}");
 }
 
@@ -599,15 +602,15 @@ fn a_screw_may_not_meet_the_end_of_its_hole() {
             "/tip",
         )
     };
-    assert_eq!(tip(11.0).0, Verdict::Holds);
+    assert_eq!(tip(11.0).0, Verdict::Holds(Basis::Sampled));
     let (verdict, text) = tip(10.2);
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(
         text.contains("/tip: 0.2mm (should be at least 0.7mm)"),
         "{text}"
     );
     let (verdict, text) = tip(8.0);
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("/tip: -2mm"), "{text}");
 }
 
@@ -629,7 +632,9 @@ fn a_pointed_blind_hole_needs_tip_room_off_axis() {
     let found = tip(-11.0);
     assert_fails(&found, &["tip"]);
     assert_measured(&found, "/tip", 0.26, 0.03);
-    assert_holds(&tip(-11.6));
+    let passing = tip(-11.6);
+    assert_holds(&passing);
+    assert_measured(&passing, "/tip", 0.86, 0.03);
 }
 
 #[test]
@@ -645,9 +650,25 @@ fn a_vent_in_a_blind_floor_does_not_give_the_tip_room() {
 }
 
 #[test]
+fn a_thin_ring_between_the_radii_of_a_clearance_hole_is_measured() {
+    let joint = Joint::new(FastenerKind::SocketHeadCap, MetricSize::M4, 16.0);
+    let base = joint.made().0[1].bodies()[0].solid().clone();
+    let ring = Solid::cylinder(mm(2.44), mm(6.0), Point3::ORIGIN).unwrap();
+    let lid = bored(&ring, 4.3, -1.0, 7.0);
+    let (parts, install) = joint.with_holes(&lid, &base);
+    let found = report(&parts, vec![install.into()]);
+    let (verdict, text) = told(&found, Subject::Fastener, "/wall");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
+    assert_measured(&found, "/wall", 0.29, 0.02);
+}
+
+#[test]
 fn a_thin_wall_around_a_hole_does_not_hold() {
     // the insert is 4.6 mm wide, and the boss leaves 0.5 mm around it
-    for (boss, wanted) in [(5.6, Verdict::Fails), (7.8, Verdict::Holds)] {
+    for (boss, wanted) in [
+        (5.6, Verdict::Fails(Basis::Sampled)),
+        (7.8, Verdict::Holds(Basis::Sampled)),
+    ] {
         let insert = HeatSetInsert::new(MetricSize::M3).unwrap();
         let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M3, mm(12.0)).unwrap();
         let lid = bored(&slab(20.0, 0.0, 4.0), 3.4, -1.0, 5.0);
@@ -668,7 +689,7 @@ fn a_thin_wall_around_a_hole_does_not_hold() {
         let found = report(&parts, vec![install.unwrap().into()]);
         let (verdict, text) = told(&found, Subject::Fastener, "/wall");
         assert_eq!(verdict, wanted, "{text}");
-        if wanted == Verdict::Holds {
+        if wanted == Verdict::Holds(Basis::Sampled) {
             assert_holds(&found);
         } else {
             assert!(text.contains("/wall: 0.49"), "{text}");
@@ -684,7 +705,7 @@ fn a_counterbore_close_to_a_side_leaves_a_paper_wall() {
     joint.lid = slab(9.0, 0.0, 6.0);
     let found = joint.report();
     let (verdict, text) = told(&found, Subject::Fastener, "/wall");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("/wall: 0.50"), "{text}");
     assert!(text.contains("around the counterbore in lid"), "{text}");
     joint.rules.wall = Some(mm(0.4));
@@ -701,7 +722,7 @@ fn a_thread_that_is_open_to_a_side_has_no_wall() {
     let (parts, install) = joint.with_holes(parts[0].bodies()[0].solid(), &base);
     let found = report(&parts, vec![install.into()]);
     let (verdict, text) = told(&found, Subject::Fastener, "/wall");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("/wall: 0mm"), "{text}");
     assert!(text.contains("around the thread in base"), "{text}");
 }
@@ -712,7 +733,7 @@ fn a_thin_floor_does_not_carry_a_head_or_close_a_hole() {
     joint.lid = slab(20.0, 1.0, 6.0);
     let found = joint.report();
     let (verdict, text) = told(&found, Subject::Fastener, "/floor");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(
         text.contains("/floor: 1mm (should be at least 1.6mm)"),
         "{text}"
@@ -724,7 +745,7 @@ fn a_thin_floor_does_not_carry_a_head_or_close_a_hole() {
     joint.base = slab(20.0, -15.8, 0.0);
     let found = joint.report();
     let (verdict, text) = told(&found, Subject::Fastener, "/floor");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("of base below its hole"), "{text}");
 }
 
@@ -744,7 +765,7 @@ fn a_blocked_key_names_the_part_and_the_place() {
         .iter()
         .find(|own| own.subject == Subject::ToolAccess)
         .unwrap();
-    assert_eq!(answer.verdict, Verdict::Fails);
+    assert_eq!(answer.verdict, Verdict::Fails(Basis::Sampled));
     assert!(answer.text.contains("bracket blocks the tool"), "{answer}");
     assert_eq!(answer.id(), "tool-access:lid/0,0,2/-z");
     let place = answer.place.unwrap();
@@ -794,12 +815,12 @@ fn a_nut_needs_room_and_a_face_to_pull_on() {
     assert!(text.contains("/hole: 4.4"), "{text}");
     let narrow = made(&cylinder(6.6, 0.0, 5.0), 8.0);
     let (verdict, text) = told(&narrow, Subject::Fastener, "/thread");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("leaves for the nut"), "{text}");
     // the nut hangs 0.5 mm below its face
     let loose = made(&pocket, 8.5);
     let (verdict, text) = told(&loose, Subject::Fastener, "/thread");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("to pull on"), "{text}");
 }
 
@@ -909,7 +930,7 @@ fn a_slender_spring_needs_a_guide() {
         )
     };
     let (verdict, text) = look(&base, spring);
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(
         text.contains("buckles") && text.contains("5.56 times"),
         "{text}"
@@ -917,17 +938,20 @@ fn a_slender_spring_needs_a_guide() {
     // a short stub leaves too much of it free
     assert_eq!(
         look(&base.join(&post(5.0)).unwrap(), spring).0,
-        Verdict::Fails
+        Verdict::Fails(Basis::Sampled)
     );
     assert_eq!(
         look(&base.join(&post(20.0)).unwrap(), spring).0,
-        Verdict::Holds
+        Verdict::Holds(Basis::Sampled)
     );
-    assert_eq!(look(&base.join(&tube).unwrap(), spring).0, Verdict::Holds);
+    assert_eq!(
+        look(&base.join(&tube).unwrap(), spring).0,
+        Verdict::Holds(Basis::Sampled)
+    );
     // at most 4 times as long as it is wide
     let short = StandardSpring::new(mm(6.0), mm(0.6), mm(21.6), 8.0).unwrap();
     assert!(!short.needs_guide());
-    assert_eq!(look(&base, short).0, Verdict::Holds);
+    assert_eq!(look(&base, short).0, Verdict::Holds(Basis::Sampled));
 
     assert!(StandardSpring::new(mm(6.0), mm(3.0), mm(30.0), 4.0).is_err());
     // it is shorter than its coils
@@ -1024,7 +1048,7 @@ fn material_in_the_room_of_a_coil_is_no_guide() {
         ),
     ] {
         let (verdict, text) = spring_told(&[part("base", &own)]);
-        assert_eq!(verdict, Verdict::Fails, "{what}: {text}");
+        assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{what}: {text}");
         assert!(text.contains("base is in it"), "{what}: {text}");
     }
     for (what, own) in [
@@ -1036,7 +1060,7 @@ fn material_in_the_room_of_a_coil_is_no_guide() {
         ("a channel", bored(&block, 6.2, 0.0, 41.0)),
     ] {
         let (verdict, text) = spring_told(&[part("base", &own)]);
-        assert_eq!(verdict, Verdict::Holds, "{what}: {text}");
+        assert_eq!(verdict, Verdict::Holds(Basis::Sampled), "{what}: {text}");
     }
 }
 
@@ -1051,15 +1075,15 @@ fn a_cover_may_hold_a_spring_shorter_but_guides_nothing() {
         ])
     };
     let (verdict, text) = with_cover(15.0, 20.0);
-    assert_eq!(verdict, Verdict::Holds, "{text}");
+    assert_eq!(verdict, Verdict::Holds(Basis::Sampled), "{text}");
     assert!(text.contains("held at 20mm"), "{text}");
     // 18 of 20 mm have no guide, which is 27 of the 30 mm that the spring has
     let (verdict, text) = with_cover(2.0, 20.0);
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("/+z: 27mm"), "{text}");
     // the coils touch at 8.4 mm
     let (verdict, text) = with_cover(2.0, 8.0);
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("cover is in it"), "{text}");
 }
 
@@ -1072,9 +1096,9 @@ fn a_spring_that_the_design_has_does_not_block_itself() {
     ];
     let install = SpringInstall::new(spring, Point3::ORIGIN, Direction::Z, &parts[0]);
     let look = |own: SpringInstall| told(&report(&parts, vec![own.into()]), Subject::Spring, "/+z");
-    assert_eq!(look(install.clone()).0, Verdict::Fails);
+    assert_eq!(look(install.clone()).0, Verdict::Fails(Basis::Sampled));
     let own = install.clone().without(&[&parts[1]]).unwrap();
-    assert_eq!(look(own.clone()).0, Verdict::Holds);
+    assert_eq!(look(own.clone()).0, Verdict::Holds(Basis::Sampled));
     // the part that it stands on counts, and no part is named twice
     assert!(install.without(&[&parts[0]]).is_err());
     assert!(own.without(&[&parts[1]]).is_err());
@@ -1116,7 +1140,11 @@ fn a_hole_too_narrow_for_the_core_of_a_screw_holds_no_thread() {
         for diameter in [1.0, 1.6, 5.0, 6.2] {
             let found = fixed(screw, 6.0, &[&lid, &base(diameter)], medium);
             let (verdict, text) = told(&found, Subject::Fastener, "/thread");
-            assert_eq!(verdict, Verdict::Fails, "{diameter}: {text}");
+            assert_eq!(
+                verdict,
+                Verdict::Fails(Basis::Sampled),
+                "{diameter}: {text}"
+            );
             assert!(
                 text.contains("the core of the screw does not get through"),
                 "{text}"
@@ -1131,7 +1159,7 @@ fn a_hole_too_narrow_for_the_core_of_a_screw_holds_no_thread() {
     // it stops at the pinhole too, whatever holds its thread
     let found = fixed(screw, 6.0, &[&lid, &base(1.0)], Medium::Plastic);
     let (verdict, text) = told(&found, Subject::Fastener, "/tip");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     let insert = HeatSetInsert::new(MetricSize::M8).unwrap();
     let base = base(1.0).cut(&insert.hole(mm(0.0)).unwrap()).unwrap();
     let grip = mm(6.0);
@@ -1142,7 +1170,7 @@ fn a_hole_too_narrow_for_the_core_of_a_screw_holds_no_thread() {
         Medium::HeatSetInsert { insert, grip },
     );
     let (verdict, text) = told(&found, Subject::Fastener, "/tip");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(
         text.contains("gets too narrow for the screw 18.7mm below"),
         "{text}"
@@ -1173,7 +1201,7 @@ fn the_wide_counterbore_of_a_small_bolt_is_measured() {
             // half a millimeter too shallow
             let found = made(30.0, high - 0.5);
             let (verdict, text) = told(&found, Subject::Fastener, "/head");
-            assert_eq!(verdict, Verdict::Fails, "{text}");
+            assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
             assert!(text.contains("stands 0.5mm out of lid"), "{text}");
             assert_measured(&found, "/head", high - 0.5, 1e-6);
             // 0.4 mm are left beside the counterbore
@@ -1197,7 +1225,7 @@ fn thin_parts_are_measured_where_they_are() {
         let lid = lid.cut(&hole.moved(at(0.0, 0.0, thick)).unwrap()).unwrap();
         let found = fixed(screw, thick, &[&lid, &base], Medium::Plastic);
         let (verdict, text) = told(&found, Subject::Fastener, "/hole");
-        assert_eq!(verdict, Verdict::Holds, "{thick}: {text}");
+        assert_eq!(verdict, Verdict::Holds(Basis::Sampled), "{thick}: {text}");
         assert_measured(&found, "/hole", 4.5, 0.1);
     }
 
@@ -1351,7 +1379,7 @@ fn a_countersink_has_ninety_degrees_at_any_size() {
             let lid = bored(&lid, clear, -1.0, 11.0);
             let found = fixed(screw, 10.0, &[&lid, &base], Medium::Plastic);
             let (verdict, text) = told(&found, Subject::Fastener, "/head");
-            let is_right = verdict == Verdict::Holds;
+            let is_right = verdict == Verdict::Holds(Basis::Sampled);
             assert_eq!(is_right, angle == 90.0, "{size} at {angle}: {text}");
         }
     }
@@ -1375,7 +1403,7 @@ fn a_deep_countersink_has_a_mouth() {
             Medium::Metal,
         );
         let (verdict, text) = told(&found, Subject::Fastener, "/head");
-        assert_eq!(verdict, Verdict::Holds, "{text}");
+        assert_eq!(verdict, Verdict::Holds(Basis::Sampled), "{text}");
         // facets take a little of the 8.96 mm that the tool has
         assert!(text.contains("and 8.9"), "{text}");
     }
@@ -1386,7 +1414,7 @@ fn a_deep_countersink_has_a_mouth() {
     let base = bored(&joint.base, 3.3, -12.0, 1.0);
     let found = fixed(joint.screw, 8.0, &[&lid, &base], Medium::Metal);
     let (verdict, text) = told(&found, Subject::Fastener, "/head");
-    assert_eq!(verdict, Verdict::Holds, "{text}");
+    assert_eq!(verdict, Verdict::Holds(Basis::Sampled), "{text}");
     assert!(
         text.contains("and 9.1") || text.contains("and 9.2"),
         "{text}"
@@ -1406,11 +1434,11 @@ fn a_countersink_that_breaks_through_leaves_no_floor() {
     // the cone goes 5.7 mm deep at the edge of its hole
     let found = floor(5.0);
     let (verdict, text) = told(&found, Subject::Fastener, "/floor");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert_measured(&found, "/floor", 0.0, 0.45);
     let found = floor(6.7);
     let (verdict, text) = told(&found, Subject::Fastener, "/floor");
-    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert_measured(&found, "/floor", 1.0, 0.3);
     assert_holds(&floor(7.5));
 }

@@ -1,14 +1,12 @@
 //! Proofs that Kani checks about the verdicts on sizes, volumes and masses
 
-use crate::report::Basis;
-
 use std::fmt::Arguments;
 
 use feruscad_units::{Density, Length, Mass, Positive, Typed, Volume};
 
 use super::{judge, judge_sides};
 use crate::measure::MaterialDensity;
-use crate::report::Verdict;
+use crate::report::{Basis, Verdict};
 
 fn no_text(_: Arguments<'_>) -> String {
     String::new()

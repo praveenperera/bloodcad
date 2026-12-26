@@ -540,7 +540,9 @@ fn brims_and_supports_keep_off_the_margins_too() {
         let part = part(name, 100.0, 40.0).with_brim(Brim::Width(mm(8.0)));
         part.unwrap()
     };
-    let supported = part("c", 100.0, 40.0).with_supports(Supports::Everywhere);
+    let supported = part("c", 100.0, 40.0)
+        .with_supports(Supports::Everywhere)
+        .unwrap();
     let pieces = pieces(vec![brim("a"), brim("b"), supported]);
     let plates = Plates::of(&pieces, area, &Order::default()).unwrap();
     for plate in 1..=plates.iter().len() {

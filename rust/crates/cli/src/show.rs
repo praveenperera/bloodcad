@@ -825,7 +825,9 @@ pub fn trouble_text(source: &Source, build: &Build) -> String {
         Judged::Misnamed(own) => open_answers(&mut out, &own.report),
         Judged::Refused(refused) => open_answers(&mut out, &refused.report),
     }
-    if let Some(motion) = &build.motion_certificates {
+    if !build.motion_holds()
+        && let Some(motion) = &build.motion_certificates
+    {
         motion.text(&mut out);
     }
     out
@@ -1030,7 +1032,7 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
         ("assumptions", texts(&own.assumptions)),
     ];
     if let Some(evidence) = &own.evidence {
-        fields.push(("evidence", evidence_json(evidence)));
+        fields.push(("play_evidence", evidence_json(evidence)));
     }
     fields
 }
@@ -1048,7 +1050,7 @@ fn evidence_json(own: &PlayEvidence) -> Json {
         |a: &String, b: &String| Json::List([a, b].map(|name| Json::from(name.as_str())).into());
     let mut fields: Vec<(&'static str, Json)> = vec![
         ("kind", own.kind().into()),
-        ("is_proven", Json::Bool(own.verdict() == Verdict::Holds)),
+        ("is_proven", Json::Bool(own.verdict().is_proven())),
     ];
     let mut tell = |name, value: Option<Json>| fields.extend(value.map(|value| (name, value)));
     match own {
@@ -1274,7 +1276,7 @@ mod tests {
         let text = fs::read_to_string(folder.path().join("report.json")).expect("a report");
         let report: Value = serde_json::from_str(&text).expect("JSON");
         let answers = report["answers"].as_array().expect("answers");
-        let written = answers.iter().find_map(|a| a.get("evidence")).cloned();
+        let written = answers.iter().find_map(|a| a.get("play_evidence")).cloned();
         (own.expect("evidence"), written.expect("evidence"))
     }
 

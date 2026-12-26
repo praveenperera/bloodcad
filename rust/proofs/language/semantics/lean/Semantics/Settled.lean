@@ -77,10 +77,10 @@ theorem made_means_answered {meets fit others unknown over exceptions} {r : Run 
     (hw : writes (judged over (report name about meets fit others unknown r.design) exceptions)) :
     (∀ own ∈ r.needs, hasNames key called r.design own.parts → own.left = true
       ∨ ∃ a ∈ r.design.needs, needCall a = needCall own.ask ∧ (hasAll key r.design own.parts = true → a = own.ask)
-        ∧ ∃ p ∈ r.design.parts, name p = about a ∧ ((meets p a).holds ∨ (meets p a).id ∈ exceptions))
+        ∧ ∃ p ∈ r.design.parts, name p = about a ∧ ((meets p a).closed ∨ (meets p a).id ∈ exceptions))
     ∧ (∀ own ∈ r.fits, hasNames key called r.design own.parts → own.left = true
       ∨ ∃ a ∈ r.design.fits, fitCall a = fitCall own.ask ∧ (hasAll key r.design own.parts = true → a = own.ask)
-        ∧ ((fit a).holds ∨ (fit a).id ∈ exceptions)) := by
+        ∧ ((fit a).closed ∨ (fit a).id ∈ exceptions)) := by
   obtain ⟨_, needs, fits, _⟩ := written_means_answered h hover hw
   simp only [settled, Bool.and_eq_true, List.all_eq_true] at hs
   constructor
@@ -182,7 +182,7 @@ theorem made_means_answered_or_named [DecidableEq Fit] [DecidableEq Need] [Decid
     (hw : writes (judged over (report name about meets fit others unknown design) exceptions)) :
     ∀ k own, (after false steps [])[k]? = some own → hasNames key called design own.parts → .pass k .named ∈ steps
       ∨ ∃ a ∈ design.needs, needCall a = needCall own.ask ∧ (hasAll key design own.parts = true → a = own.ask)
-        ∧ ∃ p ∈ design.parts, name p = about a ∧ ((meets p a).holds ∨ (meets p a).id ∈ exceptions) := by
+        ∧ ∃ p ∈ design.parts, name p = about a ∧ ((meets p a).closed ∨ (meets p a).id ∈ exceptions) := by
   intro k own hk hp
   rcases (made_means_answered hs h hover hw).1 own (List.mem_of_getElem? hk) hp with hl | hin
   · rcases left_means_named hk hl with ⟨was, hw, _⟩ | hin

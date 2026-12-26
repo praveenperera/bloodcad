@@ -3,7 +3,7 @@
 use feruscad::{
     BallBearing, Direction, DriveTool, Fastener, FastenerKind, HeatSetInsert, HexNut, HoleFit,
     HoleOptions, MetricSize, NemaFrame, NemaMotor, Point3, StandardSpring, Subject, ThreadOptions,
-    ThreadSize, Verdict, Washer, WormOptions, mm,
+    ThreadSize, Washer, WormOptions, mm,
 };
 use feruscad_lang::diagnostic::Code;
 use feruscad_lang::source::Source;
@@ -214,7 +214,7 @@ fn open(sizes: &[&str]) -> Vec<String> {
         .iter()
         .filter(|own| about.contains(&own.subject));
     assert_eq!(own.clone().count(), 7);
-    own.filter(|own| own.verdict != Verdict::Holds)
+    own.filter(|own| !own.verdict.is_holds())
         .map(|own| own.id())
         .collect()
 }
@@ -341,7 +341,7 @@ fn build() -> Result<Design> {
             .iter()
             .find(|own| own.subject == Subject::Spring);
         assert_eq!(
-            own.expect("an answer").verdict == Verdict::Holds,
+            own.expect("an answer").verdict.is_holds(),
             holds,
             "{report}"
         );

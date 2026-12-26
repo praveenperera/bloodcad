@@ -217,7 +217,7 @@ fn the_material_of_a_split_part_changes_the_gap_of_its_joints() {
             _ => lying("beam", &beam(), seams, 600.0),
         };
         let part = if is_petg {
-            part.with_filament(&petg)
+            part.with_filament(&petg).unwrap()
         } else {
             part
         };

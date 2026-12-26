@@ -94,7 +94,7 @@ impl RigidGroup {
 
     /// The same with a part, bound where [`Part::with_place`] has it
     pub fn with_part(mut self, part: &Part) -> Result<Self> {
-        let place = placement_of(part.options().place, part.name().as_str())?;
+        let place = placement_of(part.place(), part.name().as_str())?;
         self.check_free(&[Placed {
             name: part.name(),
             place,

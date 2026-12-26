@@ -21,7 +21,7 @@
     }
 
     function numberOf(text) {
-      return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : null;
+      return Number.isFinite(Number(text)) && /^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : null;
     }
 
     var LOOKS = ["iso", "front", "back", "left", "right", "top", "bottom"];
@@ -31,11 +31,13 @@
       hash.replace(/^#/, "").split("&").forEach(function (pair) {
         var cut = pair.indexOf("=");
         if (cut < 0) return;
-        var key = pair.slice(0, cut), text = pair.slice(cut + 1);
+        var key = decoded(pair.slice(0, cut)).toLowerCase(), text = pair.slice(cut + 1);
         if (key === "hide" || key === "ghost") {
-          out[key] = namesOf(text);
+          var names = namesOf(text);
+          if (names.length) out[key] = (out[key] || []).concat(names);
         } else if (key === "view") {
           namesOf(text).forEach(function (own) {
+            own = own.trim().toLowerCase();
             var plate = /^plate(?:-(\d+))?$/.exec(own);
             if (own === "assembled") out.mode = "assembled";
             else if (plate) {
@@ -44,9 +46,15 @@
             } else if (LOOKS.indexOf(own) >= 0) out.look = own;
           });
         } else if (key === "cut") {
-          var parts = /^([+-]?)([xyz])(?::(.+))?$/.exec(decoded(text));
+          var parts = /^([+-]?)([xyz])(?::(.+))?$/.exec(decoded(text).trim().toLowerCase());
           if (!parts) return;
-          var share = parts[3] === undefined ? 50 : numberOf(parts[3]);
+          // unsigned cuts in old links are coordinates in millimeters
+          if (!parts[1] && parts[3] && !parts[3].endsWith("%")) {
+            var position = numberOf(parts[3].replace(/mm$/, ""));
+            if (position !== null) out.cut = { axis: AXES.indexOf(parts[2]), at: position };
+            return;
+          }
+          var share = parts[3] === undefined ? 50 : numberOf(parts[3].replace(/%$/, ""));
           if (share === null) return;
           out.cut = {
             axis: AXES.indexOf(parts[2]),
@@ -55,8 +63,11 @@
             percent: clamp(share, 0, 100)
           };
         } else if (key === "explode") {
-          var percent = numberOf(decoded(text));
-          if (percent !== null) out.explode = clamp(percent, 0, 100);
+          var value = decoded(text);
+          var percent = numberOf(value.replace(/%$/, ""));
+          if (percent !== null && percent >= 0) {
+            out.explode = !value.endsWith("%") && percent <= 1 ? percent * 100 : Math.min(percent, 100);
+          }
         } else if (key === "up") {
           if (text === "y" || text === "z") out.up = text;
         } else if (key === "track") {
@@ -82,8 +93,11 @@
       if (own.look && own.look !== "iso") view.push(own.look);
       if (view.length) out.push("view=" + view.join(","));
       if (own.up === "y") out.push("up=y");
-      if (own.cut) out.push("cut=" + (own.cut.keeps || "") + AXES[own.cut.axis] + ":" + short(own.cut.percent));
-      if (own.explode > 0) out.push("explode=" + short(own.explode));
+      if (own.cut) {
+        var position = own.cut.at === undefined ? short(own.cut.percent) + (own.cut.keeps ? "" : "%") : own.cut.at + "mm";
+        out.push("cut=" + (own.cut.keeps || "") + AXES[own.cut.axis] + ":" + position);
+      }
+      if (own.explode > 0) out.push("explode=" + short(own.explode) + "%");
       if (own.track) out.push("track=" + own.track.number + ":" + short(own.track.percent));
       ["hide", "ghost"].forEach(function (key) {
         if (own[key] && own[key].length) out.push(key + "=" + own[key].map(encodeURIComponent).join(","));

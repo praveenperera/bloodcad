@@ -44,7 +44,7 @@ a wrong type shows in a run too. It has no dependencies, and nothing of the prod
 - **Model tests.** The reference skips top-level test declarations when comparing an ordinary build. The production
   language and command tests cover validation, measurements and test outcomes
 - **Limits of time and memory**, as they depend on the machine, and those of triangles
-- **Joints**, which the language does not have yet. Of motions, only the types of their calls are checked
+- **Motion geometry and joints.** The evaluator checks the part names and roles for slide and turn clearance, and rejects incompatible exact bounds. It leaves solid identity open when bounds cannot decide it
 
 ### What it cannot find
 

@@ -225,7 +225,7 @@ impl Part {
     }
 
     /// How it prints, for an option that is about that. Refused on a part that nobody prints
-    pub(super) fn printed(&self, option: &str) -> Result<&Printing> {
+    pub(crate) fn printed(&self, option: &str) -> Result<&Printing> {
         match self.stock() {
             Stock::Printed(own) => Ok(own),
             Stock::Reference(_) => Err(self.not_for_reference(option)),

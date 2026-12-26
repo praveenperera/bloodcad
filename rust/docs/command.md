@@ -213,9 +213,10 @@ Every answer in `check`, `check --json` and exported `report.json` version 2 nam
 `proof` for an analytic or certified result, `exhaustive` for every discrete case, `bounded` for a conservative bound, `sampled`
 for finite probes or `none` for inconclusive, unsupported or skipped checks. A `holds` verdict is about the check's stated model
 and tolerances. A sampled hold applies to the sampled evidence. An explicit waiver appears as `skipped`, with `none` evidence.
+For clearance with play, `play_evidence` also gives the gap, displacement and pose data for that verdict.
 The notes flag printer defaults that have not been measured.
 
-A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
+An open answer keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
 yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.
 
 ## A picture without a browser
@@ -298,7 +299,7 @@ somebody changed. Such a file has the parts as they lay before, so do not use it
 `--anew` its part numbers do not fit either.
 
 `--viewer-only` checks the model as always and then writes only `viewer.html` and `report.json`, without files for a slicer and without
-pictures. It does not look at the places of parts from before, and it goes neither with `--anew`, `--step` nor `--certificate`. `is_preview` in `report.json`
+pictures. It does not look at the places of parts from before, and it cannot be used with `--layout`, `--anew`, `--step` or `--certificate`. `is_preview` in `report.json`
 is true then, and `check` calls older files in the folder stale until the next export, or changed where somebody changed them. More is in
 [motion.md](motion.md#a-quick-look).
 
@@ -376,8 +377,8 @@ section or quoted text is one of its own. An answer has at most 6000 bytes, and 
 JSON in `left_out`. A topic without an answer names the nearest ones and exits with 2. In the JSON each of `topics` has `topic`, `found`,
 `unknown_words`, `codes`, `advice`, `sections`, `calls` and `more_calls`, and `text` of a section is `null` where only its name fits.
 
-Every page of `rust/docs` is in it as soon as it lies there. The words of a title find its section, and the name of a call those that use it.
-So a page for models needs titles in the words of the task, and examples marked `bcad`: those with examples in Rust alone come later.
+Every page of `rust/docs` is in it as soon as it lies there. An exact title comes first. A call name finds the sections that use it.
+So a page for models needs titles in the words of the task, and examples marked `fcad`: those with examples in Rust alone come later.
 
 `calls WORD` lists the calls with the word in their name, and behind them those whose text has it, in the JSON in `calls` and `mentions`. With
 the name of a type it lists what makes it and what works on it.

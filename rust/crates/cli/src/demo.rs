@@ -14,14 +14,14 @@ use feruscad_lang::json::Json;
 use crate::args::{DemoArgs, ModelArgs};
 use crate::file::{create, read};
 use crate::list::shell_word;
-use crate::model::{Done, Files, Judged, Session, Wanted};
+use crate::model::{Done, Files, Judged, Scope, Session, Wanted};
 use crate::show::{
     Command, corner, counts_json, failure, in_ms, line, ms, pieces_json, with_warnings,
 };
 use crate::{Answer, End};
 
 /// A clamp for a tube, which the tests of the language build too
-pub const MODEL: &str = include_str!("../../../models/tube-clamp.fcad");
+pub const MODEL: &str = include_str!(env!("DEMO"));
 
 /// What its files are called
 const NAME: &str = "tube-clamp";
@@ -71,7 +71,7 @@ fn make(args: &DemoArgs) -> Result<Answer, Answer> {
     })?;
     let step = folder.join(NAME).with_extension("step");
     let (all, end) = session.export(&Wanted {
-        is_anew: false,
+        scope: Scope::Export(feruscad::LayoutPolicy::Preserve),
         step: Some(&step),
     });
     let Some(made) = Made::of(&folder, &file, &all) else {

@@ -1,7 +1,5 @@
 //! Turns of single pieces, beside the common one
 
-use crate::report::Basis;
-
 use feruscad_units::Angle;
 
 use crate::fault::FaultCode;
@@ -11,7 +9,7 @@ use crate::piece::PieceSet;
 use crate::place::{Direction, Move, Plane};
 use crate::printer::Printer;
 use crate::relief::Relief;
-use crate::report::{Subject, Verdict};
+use crate::report::{Basis, Subject, Verdict};
 use crate::solid::Solid;
 use crate::{Design, FaceName, Point3, mm};
 

@@ -148,8 +148,8 @@ Inputs (declared sizes with ranges) + Printer
   waits for a verdict and never gives one
 - How far parts move apart is computed in `view/src/explode.rs` alone. The viewer gets the ways as data, so a picture and `viewer.html` show the same
   parts in the same places. A cut takes away the half before the viewer in both, and names of views are the same in both
-- `viewer.html` reads its state from the hash of its address and never writes it. The parser is a pure function between two marks in
-  `viewer/template.html`, so a test runs it in Node alone. Unknown keys and values are left out, as an older viewer has to open a newer link
+- `viewer.html` reads and updates the hash of its address. The parser and writer live in `view/src/viewer/state.js`, which Node tests.
+  Unknown keys and values are left out so that an older viewer can open a newer link
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and
   no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
   built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
@@ -191,8 +191,8 @@ Inputs (declared sizes with ranges) + Printer
   text tells every other open answer or warning.
   A design that asks the same question twice is refused, as is a part with a name that a piece or a loose pin of a split part could
   have
-- An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or
-  a tall part on a small foot. It keeps its number, limit and place, which a note has no room for
+- An answer can carry a warning from any of its findings, even when another finding remains open. Check a thin wall or
+  a tall part on a small foot. The verdict determines whether the design needs an exception
 - A relief narrows the first layer before anything is judged, so checks, pictures, files and requirements are about the part that
   prints. Its step is no overhang, as the layer spreads over it again, and an explicit `least_width` checks the walls before the
   relief while the default slicer-line check warns on what actually prints. It takes the outline through the middle of the layer,

@@ -12,7 +12,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
-use crate::report::{Answer, Subject, Verdict};
+use crate::report::{Answer, Basis, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::text::{tidy, way_text};
 
@@ -226,7 +226,7 @@ impl AssemblyOrder {
                         place: Some(hit.place.into()),
                         ..Answer::new(
                             Subject::AssemblyOrder,
-                            Verdict::Fails,
+                            Verdict::Fails(Basis::Bounded),
                             format!(
                                 "step {number} does not work: {name} goes toward {} and meets {} that far before its place. Put {name} in before {}, or let it come another way",
                                 way_text(step.approach_direction.0),
@@ -256,13 +256,13 @@ impl AssemblyOrder {
         let steps = if count == 1 { "step" } else { "steps" };
         if starts.is_empty() {
             let text = format!("nothing is in the way of its {count} {steps}");
-            Answer::new(Subject::AssemblyOrder, Verdict::Holds, text)
+            Answer::new(Subject::AssemblyOrder, Verdict::Holds(Basis::Bounded), text)
         } else {
             let text = format!(
                 "nothing is in the way of its {count} {steps} from where they start. Nobody knows how a part gets there: {}. Give it a longer distance",
                 starts.join(". ")
             );
-            Answer::warning(Subject::AssemblyOrder, text)
+            Answer::warning(Subject::AssemblyOrder, Verdict::Holds(Basis::Bounded), text)
         }
     }
 }

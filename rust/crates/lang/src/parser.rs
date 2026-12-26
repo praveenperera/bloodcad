@@ -524,9 +524,8 @@ impl<'a> Parser<'a> {
                     Some("steps stand inside of `fn build() -> Result<Design> { .. }`"),
                 ),
             }),
-            _ => Err(
-                self.expected("`input`, `require`, `let`, `fn`, `struct`, `enum`, `type` or `test`")
-            ),
+            _ => Err(self
+                .expected("`input`, `require`, `let`, `fn`, `struct`, `enum`, `type` or `test`")),
         }
     }
 

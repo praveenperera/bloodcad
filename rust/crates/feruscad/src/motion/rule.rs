@@ -630,6 +630,9 @@ impl MotionRule {
         let (gap, outcome) = match self.asked {
             Asked::SkipsRest { .. } => return None,
             Asked::StaysDown { .. } => (None, Outcome::Unsupported(Unsupported::Claim)),
+            Asked::KeepsClearWithPlay { gap, .. } => {
+                (Some(gap), Outcome::Unsupported(Unsupported::Claim))
+            }
             Asked::KeepsClear { gap } => {
                 let pressed = fits.iter().filter(|fit| fit.is_press()).any(|fit| {
                     let [a, b] = fit.parts();

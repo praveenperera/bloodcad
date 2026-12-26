@@ -6,9 +6,9 @@ use feruscad::optimize::{
     self as search, Check, Estimator, Options, Parameter, Problem, ProblemError, SearchResult,
     SlicerCheck, StopReason,
 };
-use feruscad::{Budget, FaultCode, Quantity, Verdict};
+use feruscad::{Basis, Budget, FaultCode, Quantity, Verdict};
 
-use super::{Job, Limits, checked, on_big_stack, sizes};
+use super::{Job, Limits, OverrideFiles, checked, on_big_stack, sizes};
 use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::sdk;
@@ -68,10 +68,10 @@ pub fn optimize(
         // Validate fixed overrides once so malformed values and unknown names are input errors.
         let validated = Budget::new()
             .time(remaining())
-            .run(|| Ok(sizes(&program, job)));
+            .run(|| Ok(sizes(&program, &[], job, OverrideFiles::Caller)));
         match validated {
             Err(_) => return Ok(stopped(reason())),
-            Ok(Err(problems)) => return Err(OptimizeError::Model(problems)),
+            Ok(Err(refusal)) => return Err(OptimizeError::Model(refusal.told)),
             Ok(Ok(_)) => {}
         }
         let parameters = domains(&program, job);
@@ -93,16 +93,17 @@ pub fn optimize(
                     },
                     read: job.read,
                 };
-                let (values, inputs) =
-                    sizes(&program, &attempt).map_err(|problems| rejected(job, &problems))?;
-                let (design, problems, _) = super::build(&program, &attempt, values);
+                let (values, inputs, machine) =
+                    sizes(&program, &program.rules, &attempt, OverrideFiles::Caller)
+                        .map_err(|refusal| rejected(job, &refusal.told))?;
+                let (design, problems, _) = super::build(&program, &attempt, values, machine);
                 let design = design
                     .ok_or_else(|| rejected(job, &problems))?
                     .with_inputs(inputs);
                 match name {
                     Some(name) => design.with_name(name).map_err(|fault| Check {
                         name: "model_name".into(),
-                        verdict: Verdict::Fails,
+                        verdict: Verdict::Fails(Basis::Exhaustive),
                         detail: fault.to_string(),
                     }),
                     None => Ok(design),
@@ -180,7 +181,7 @@ fn rejected(job: &Job<'_>, problems: &[Diagnostic]) -> Check {
         verdict: if limited {
             Verdict::NotClear
         } else {
-            Verdict::Fails
+            Verdict::Fails(Basis::Exhaustive)
         },
         detail: problems
             .iter()

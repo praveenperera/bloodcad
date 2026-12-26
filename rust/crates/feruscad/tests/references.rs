@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use feruscad::{
-    Answer, Axis, Body, Brim, Color, Design, Direction, Exceptions, FaultCode, Filament, Fit,
-    Follow, Limits, Motion, Move, Part, PartFit, PartPlay, PartRole, Plane, Point2, Point3,
+    Answer, Axis, Basis, Body, Brim, Color, Design, Direction, Exceptions, FaultCode, Filament,
+    Fit, Follow, Limits, Motion, Move, Part, PartFit, PartPlay, PartRole, Plane, Point2, Point3,
     Printer, Project, Reach, Relief, Report, Requirement, Seam, Solid, StepFile, Subject, Supports,
     Verdict, Verified, degrees, mm,
 };
@@ -129,7 +129,7 @@ fn hardware_that_could_never_print_passes_and_the_same_part_as_a_printed_one_doe
     let bad: Vec<Subject> = told
         .answers
         .iter()
-        .filter(|a| a.is_warning || a.verdict != Verdict::Holds)
+        .filter(|a| a.is_warning || !a.verdict.is_holds())
         .filter(|a| a.parts.iter().any(|p| p.as_str() == "motor"))
         .map(|a| a.subject)
         .collect();
@@ -183,10 +183,10 @@ fn a_bore_keeps_its_gap_to_a_bought_shaft() {
         (found[0].verdict, found[0].measured.unwrap().value)
     };
     let (verdict, gap) = ask(4.2);
-    assert_eq!(verdict, Verdict::Holds);
+    assert_eq!(verdict, Verdict::Holds(Basis::Bounded));
     assert!((gap - 0.2).abs() < 0.02, "{gap}");
     let (verdict, gap) = ask(4.1);
-    assert_eq!(verdict, Verdict::Fails);
+    assert_eq!(verdict, Verdict::Fails(Basis::Bounded));
     assert!((gap - 0.1).abs() < 0.02, "{gap}");
 }
 
@@ -310,8 +310,8 @@ fn hardware_stands_still_or_moves_in_a_motion() {
             (found[0].verdict, found[0].limits)
         };
         let least = |gap: f64| Some(Limits::AtLeast(mm(gap).into()));
-        assert_eq!(ask(1.5), (Verdict::Holds, least(1.5)));
-        assert_eq!(ask(2.5), (Verdict::Fails, least(2.5)));
+        assert_eq!(ask(1.5), (Verdict::Holds(Basis::Bounded), least(1.5)));
+        assert_eq!(ask(2.5), (Verdict::Fails(Basis::Bounded), least(2.5)));
     }
 }
 
@@ -340,7 +340,7 @@ fn hardware_stops_a_part_and_is_stopped_by_one() {
         let told = report(made.unwrap());
         let found = of(&told, Subject::Play);
         assert_eq!(found.len(), 1, "{told}");
-        assert_eq!(found[0].verdict, Verdict::Holds);
+        assert_eq!(found[0].verdict, Verdict::Holds(Basis::Bounded));
         assert_eq!(found[0].measured, Some(mm(1.0).into()));
         assert_eq!(found[0].text, "toward +x, until it meets frame");
     }
@@ -513,8 +513,11 @@ fn hardware_size_is_checked_as_modeled() {
         assert_eq!(found.len(), 1, "{told}");
         (found[0].verdict, found[0].measured)
     };
-    assert_eq!(ask(15.0).0, Verdict::Holds);
-    assert_eq!(ask(14.0), (Verdict::Fails, Some(mm(15.0).into())));
+    assert_eq!(ask(15.0).0, Verdict::Holds(Basis::Bounded));
+    assert_eq!(
+        ask(14.0),
+        (Verdict::Fails(Basis::Bounded), Some(mm(15.0).into()))
+    );
 }
 
 #[test]

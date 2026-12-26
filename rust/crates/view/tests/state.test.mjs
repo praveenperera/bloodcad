@@ -41,6 +41,14 @@ test("what the page writes behind the # is what it reads", () => {
   assert.equal(FCAD.writeHash({ mode: "assembled", look: "iso", up: "z", explode: 0, hide: [], ghost: [] }), "");
 });
 
+test("old positions and fractions stay distinct from playback percentages", () => {
+  const old = FCAD.readHash("#cut=z:12&explode=0.4&hide=lid&hide=base");
+  assert.deepEqual(old, { cut: { axis: 2, at: 12 }, explode: 40, hide: ["lid", "base"] });
+  const percent = FCAD.readHash("#cut=z:12%&explode=0.4%&track=1:25");
+  assert.deepEqual(percent, { cut: { axis: 2, keeps: null, percent: 12 }, explode: 0.4, track: { number: 1, percent: 25 } });
+  for (const state of [old, percent]) assert.deepEqual(FCAD.readHash(FCAD.writeHash(state)), state);
+});
+
 test("an address that makes no sense changes nothing", () => {
   assert.deepEqual(FCAD.readHash(""), {});
   assert.deepEqual(FCAD.readHash("#view=nowhere&cut=w:3&cut=x:much&explode=lots&up=x&track=0&what&=5"), {});

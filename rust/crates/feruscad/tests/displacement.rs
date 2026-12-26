@@ -4,8 +4,8 @@ use std::fs;
 use std::time::Duration;
 
 use feruscad::{
-    Answer, Assembly, Axis, BearingPlay, Bounds3, Budget, Design, Direction, Exceptions, FaultCode,
-    FaultPlace, Follow, Length, Limits, LoadDisplacement, Motion, Move, Part, PartFit,
+    Answer, Assembly, Axis, Basis, BearingPlay, Bounds3, Budget, Design, Direction, Exceptions,
+    FaultCode, FaultPlace, Follow, Length, Limits, LoadDisplacement, Motion, Move, Part, PartFit,
     PlayEnvelope, PlayEvidence, PlayFrame, PlaySource, Point3, Printer, Pushed, Requirement,
     ShaftClearance, Solid, Subject, Verdict, degrees, mm,
 };
@@ -81,11 +81,11 @@ fn a_gap_that_is_wider_than_all_play_together_is_proven() {
     assert!(near(*max_displacement_margin, 0.15, 1e-9), "{found}");
     assert_eq!(*shape_error, mm(0.0));
     assert!(*proven_min_gap >= mm(0.25 - 1e-9), "{found}");
-    assert_eq!(found.verdict(), Verdict::Holds);
+    assert_eq!(found.verdict(), Verdict::Holds(Basis::Proof));
     // exactly what is left is still enough, and a little more is not
     let ask = |gap| both.play_evidence(mm(gap), &[], &loose).unwrap();
-    assert_eq!(ask(0.25).verdict(), Verdict::Holds);
-    assert_eq!(ask(0.251).verdict(), Verdict::Fails);
+    assert_eq!(ask(0.25).verdict(), Verdict::Holds(Basis::Proof));
+    assert_eq!(ask(0.251).verdict(), Verdict::Fails(Basis::Sampled));
 }
 
 #[test]
@@ -106,7 +106,11 @@ fn a_play_of_nothing_passes_what_passes_without_play() {
     for gap in [0.33, 0.34, 0.35, 0.36] {
         let plain = both.check_clearance(mm(gap), &[]).is_ok();
         let found = both.play_evidence(mm(gap), &[], &none).unwrap();
-        assert_eq!(found.verdict() == Verdict::Holds, plain, "{found}");
+        assert_eq!(
+            found.verdict() == Verdict::Holds(Basis::Proof),
+            plain,
+            "{found}"
+        );
     }
 }
 
@@ -180,7 +184,12 @@ fn a_shaft_that_its_bore_holds_is_not_off_and_tilted_by_the_most_of_both() {
         both.play_evidence(mm(0.05), &[], &[loose]).unwrap()
     };
     assert_eq!(ask(held).verdict(), Verdict::NotClear, "{}", ask(held));
-    assert_eq!(ask(free).verdict(), Verdict::Fails, "{}", ask(free));
+    assert_eq!(
+        ask(free).verdict(),
+        Verdict::Fails(Basis::Sampled),
+        "{}",
+        ask(free)
+    );
 }
 
 /// A slider of 4 mm that goes 20 mm to the right, past a post that is 0.5 mm behind it
@@ -205,7 +214,7 @@ fn play_makes_a_slider_hit_a_post_in_the_middle_of_its_way() {
     for source in alone {
         let found = motion.clone().with_play("slider", source).unwrap();
         let found = found.check(mm(0.1)).unwrap();
-        assert_eq!(found.verdict(), Verdict::Holds, "{found}");
+        assert_eq!(found.verdict(), Verdict::Holds(Basis::Proof), "{found}");
     }
     let loose = motion.clone().with_play("slider", alone).unwrap();
     let found = loose.evidence(mm(0.1)).unwrap();
@@ -340,7 +349,7 @@ fn both_parts_with_play_take_from_the_gap() {
     let ask = |gap| both.play_evidence(mm(gap), &[], &loose).unwrap();
     let found = ask(0.1);
     assert!(near(found.gap().unwrap(), 0.1, 1e-9), "{found}");
-    assert_eq!(found.verdict(), Verdict::Holds);
+    assert_eq!(found.verdict(), Verdict::Holds(Basis::Proof));
     let PlayEvidence::Collides {
         off_center_pose,
         penetration_or_gap,
@@ -366,8 +375,11 @@ fn parts_of_one_envelope_go_together() {
     let loose = |names: &[&str]| [PlayEnvelope::new(names, radial(0.1)).unwrap()];
     // the knob is 0.1 mm above the slide, and stays there
     let ask = |names: &[&str]| all.play_evidence(mm(0.05), &[], &loose(names)).unwrap();
-    assert_eq!(ask(&["slide", "knob"]).verdict(), Verdict::Holds);
-    assert_eq!(ask(&["slide"]).verdict(), Verdict::Fails);
+    assert_eq!(
+        ask(&["slide", "knob"]).verdict(),
+        Verdict::Holds(Basis::Proof)
+    );
+    assert_eq!(ask(&["slide"]).verdict(), Verdict::Fails(Basis::Sampled));
 }
 
 #[test]
@@ -381,10 +393,10 @@ fn a_pair_that_may_touch_is_only_compared_as_modeled() {
     let (frame, slide) = blocks(0.0);
     let all = together(&[("frame", &frame), ("slide", &slide), ("wall", &third)]);
     let found = all.play_evidence(mm(0.1), &pair, &loose).unwrap();
-    assert_eq!(found.verdict(), Verdict::Holds, "{found}");
+    assert_eq!(found.verdict(), Verdict::Holds(Basis::Proof), "{found}");
     // in each other is still in each other
     let deep = two_blocks(-0.5).play_evidence(mm(0.1), &pair, &loose);
-    assert_eq!(deep.unwrap().verdict(), Verdict::Fails);
+    assert_eq!(deep.unwrap().verdict(), Verdict::Fails(Basis::Sampled));
 }
 
 #[test]
@@ -407,8 +419,8 @@ fn a_play_goes_along_with_the_part_or_stays_in_the_world() {
     };
     let along = ask(PlayFrame::Part);
     let still = ask(PlayFrame::World);
-    assert_ne!(still.verdict(), Verdict::Fails, "{still}");
-    assert_ne!(along.verdict(), Verdict::Holds, "{along}");
+    assert_ne!(still.verdict(), Verdict::Fails(Basis::Sampled), "{still}");
+    assert_ne!(along.verdict(), Verdict::Holds(Basis::Proof), "{along}");
 }
 
 #[test]
@@ -426,8 +438,18 @@ fn parts_that_move_alike_are_compared_once_play_parts_them() {
             .and_then(|m| m.evidence(mm(0.1)))
             .unwrap()
     };
-    assert_eq!(ask(0.1).verdict(), Verdict::Holds, "{}", ask(0.1));
-    assert_eq!(ask(0.4).verdict(), Verdict::Fails, "{}", ask(0.4));
+    assert_eq!(
+        ask(0.1).verdict(),
+        Verdict::Holds(Basis::Proof),
+        "{}",
+        ask(0.1)
+    );
+    assert_eq!(
+        ask(0.4).verdict(),
+        Verdict::Fails(Basis::Sampled),
+        "{}",
+        ask(0.4)
+    );
 }
 
 #[test]
@@ -450,7 +472,12 @@ fn a_part_on_a_path_can_have_play_too() {
                 .and_then(|m| m.evidence(mm(0.1)))
                 .unwrap()
         };
-        assert_eq!(ask(0.3).verdict(), Verdict::Holds, "{}", ask(0.3));
+        assert_eq!(
+            ask(0.3).verdict(),
+            Verdict::Holds(Basis::Proof),
+            "{}",
+            ask(0.3)
+        );
         let PlayEvidence::Collides { at_drive, .. } = ask(0.6) else {
             panic!("{}", ask(0.6));
         };
@@ -565,7 +592,10 @@ fn an_envelope_is_about_parts_that_are_there() {
     assert_eq!(both.unwrap_err().code, FaultCode::Torn);
     let world = radial(0.1).in_frame(PlayFrame::World);
     let both = motion.with_play(["slider", "post"], world).unwrap();
-    assert_eq!(both.evidence(mm(0.4)).unwrap().verdict(), Verdict::Holds);
+    assert_eq!(
+        both.evidence(mm(0.4)).unwrap().verdict(),
+        Verdict::Holds(Basis::Proof)
+    );
 }
 
 #[test]
@@ -598,7 +628,7 @@ fn a_check_that_runs_out_of_time_never_holds() {
     for micros in [50, 200, 1000, 5000, 20_000] {
         let short = Budget::new().time(Duration::from_micros(micros));
         match short.run(|| motion.evidence(mm(0.45))) {
-            Ok(found) => assert_ne!(found.verdict(), Verdict::Holds),
+            Ok(found) => assert_ne!(found.verdict(), Verdict::Holds(Basis::Proof)),
             Err(fault) => assert_eq!(fault.code, FaultCode::OverBudget),
         }
     }
@@ -635,13 +665,18 @@ fn a_design_asks_for_clearance_with_play() {
     let found = answers(design(vec![ask(0.2, 0.1)]).unwrap());
     let [a] = &found[..] else { panic!("{found:?}") };
     assert_eq!(a.id(), "play-clearance:frame+slide/loose:slide");
-    assert_eq!(a.verdict, Verdict::Holds, "{a}");
+    assert_eq!(a.verdict, Verdict::Holds(Basis::Proof), "{a}");
     assert_eq!(a.limits, Some(Limits::AtLeast(mm(0.2).into())));
     assert!(matches!(a.evidence, Some(PlayEvidence::Proven { .. })));
     assert!(a.assumptions.iter().any(|t| t.contains("0.1mm of radial")));
 
     let found = answers(design(vec![ask(0.2, 0.3)]).unwrap());
-    assert_eq!(found[0].verdict, Verdict::Fails, "{}", found[0]);
+    assert_eq!(
+        found[0].verdict,
+        Verdict::Fails(Basis::Sampled),
+        "{}",
+        found[0]
+    );
     assert!(found[0].text.contains("slide shifted by"), "{}", found[0]);
 
     // asked twice for the same, and asked about a part that is not there
@@ -688,7 +723,11 @@ fn a_design_without_time_has_no_proof() {
     });
     assert_eq!(spent.unwrap_err().code, FaultCode::OverBudget);
     assert!(found.iter().all(|a| a.verdict == Verdict::NotClear));
-    assert!(answers(made).iter().all(|a| a.verdict == Verdict::Holds));
+    assert!(
+        answers(made)
+            .iter()
+            .all(|a| a.verdict == Verdict::Holds(Basis::Proof))
+    );
 }
 
 #[test]
@@ -712,11 +751,16 @@ fn a_design_asks_for_clearance_with_play_while_parts_move() {
     let found = answers(design(0.3));
     let [a] = &found[..] else { panic!("{found:?}") };
     assert_eq!(a.id(), "play-clearance:slider+post/moving/loose:slider");
-    assert_eq!(a.verdict, Verdict::Holds, "{a}");
+    assert_eq!(a.verdict, Verdict::Holds(Basis::Proof), "{a}");
     assert!(a.text.starts_with("from 0mm to 20mm, proven:"), "{a}");
 
     let found = answers(design(0.6));
-    assert_eq!(found[0].verdict, Verdict::Fails, "{}", found[0]);
+    assert_eq!(
+        found[0].verdict,
+        Verdict::Fails(Basis::Sampled),
+        "{}",
+        found[0]
+    );
     assert!(
         found[0].text.contains("the drive is at 6mm"),
         "{}",
@@ -746,7 +790,12 @@ fn a_press_fit_of_the_design_goes_along() {
     };
     assert_eq!(ask(&["shaft"]).unwrap_err().code, FaultCode::Torn);
     let found = answers(ask(&["shaft", "hub"]).unwrap());
-    assert_eq!(found[0].verdict, Verdict::Holds, "{}", found[0]);
+    assert_eq!(
+        found[0].verdict,
+        Verdict::Holds(Basis::Proof),
+        "{}",
+        found[0]
+    );
     let told = &found[0].assumptions;
     assert!(told.iter().any(|t| t.contains("hold together")), "{told:?}");
 }
@@ -773,11 +822,12 @@ fn a_report_has_the_evidence_for_programs() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|a| a.get("evidence").is_some())
+        .filter(|a| a.get("play_evidence").is_some())
         .collect();
     let [a] = &found[..] else { panic!("{found:?}") };
     assert_eq!(a["subject"], "play-clearance");
-    let evidence = &a["evidence"];
+    assert_eq!(a["evidence"], "proof");
+    let evidence = &a["play_evidence"];
     assert_eq!(evidence["kind"], "proven");
     assert_eq!(evidence["is_proven"], true);
     assert_eq!(evidence["nominal_min_gap_mm"], 0.4);
@@ -811,8 +861,8 @@ fn a_press_fit_that_the_drive_tears_apart_fails_with_play_as_without() {
         found.unwrap()
     };
     let (plain, played) = (of(Subject::Motion), of(Subject::PlayClearance));
-    assert_eq!(plain.verdict, Verdict::Fails, "{plain}");
-    assert_eq!(played.verdict, Verdict::Fails, "{played}");
+    assert_eq!(plain.verdict, Verdict::Fails(Basis::Bounded), "{plain}");
+    assert_eq!(played.verdict, Verdict::Fails(Basis::Bounded), "{played}");
     assert_eq!(played.text, plain.text);
     assert_eq!(
         played.id(),
@@ -844,7 +894,12 @@ fn a_pair_that_may_touch_is_told_once() {
     let rule = motion.keeps_clear_with_play(mm(0.2), &loose).unwrap();
     let parts = vec![slider, rail, post];
     let found = answers(Design::new(&Printer::unmeasured(), parts, vec![], vec![rule]).unwrap());
-    assert_eq!(found[0].verdict, Verdict::Holds, "{}", found[0]);
+    assert_eq!(
+        found[0].verdict,
+        Verdict::Holds(Basis::Proof),
+        "{}",
+        found[0]
+    );
     let touch: Vec<&String> = found[0]
         .assumptions
         .iter()
@@ -878,7 +933,11 @@ fn a_play_of_next_to_nothing_is_like_none() {
     for gap in [0.33, 0.34, 0.35, 0.36] {
         let plain = both.check_clearance(mm(gap), &[]).is_ok();
         let found = both.play_evidence(mm(gap), &[], &speck).unwrap();
-        assert_eq!(found.verdict() == Verdict::Holds, plain, "{found}");
+        assert_eq!(
+            found.verdict() == Verdict::Holds(Basis::Proof),
+            plain,
+            "{found}"
+        );
     }
 
     // parts that move alike do not touch at a distance at which others would
@@ -891,7 +950,7 @@ fn a_play_of_next_to_nothing_is_like_none() {
     for play in [0.0, 5e-10] {
         let found = alike.clone().with_play("one", radial(play)).unwrap();
         let found = found.evidence(mm(0.0)).unwrap();
-        assert_eq!(found.verdict(), Verdict::Holds, "{found}");
+        assert_eq!(found.verdict(), Verdict::Holds(Basis::Proof), "{found}");
     }
 }
 

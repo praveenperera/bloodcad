@@ -9,7 +9,7 @@ use crate::group::RigidGroup;
 use crate::input::Input;
 use crate::motion::rule::is_equal;
 use crate::name::Name;
-use crate::part::{Body, Part};
+use crate::part::{Body, Part, Stock};
 use crate::place::Move;
 use crate::print::is_free_name;
 use crate::printer::Printer;
@@ -54,7 +54,7 @@ impl Design {
             let fault = Fault::new(FaultCode::BadCount, "design", reason);
             return Err(fault.hint("add a part that prints. An assembly checks places without one"));
         }
-        check_names(&parts)?;
+        let names = part_names(&parts)?;
         let mut slots: BTreeMap<u32, (&Name, Filament)> = BTreeMap::new();
         for part in &parts {
             for filament in part.bodies().iter().flat_map(Body::filaments) {
@@ -84,7 +84,7 @@ impl Design {
             .flat_map(PartFit::parts)
             .chain(requirements.iter().flat_map(Requirement::names));
         for name in wanted {
-            if !parts.iter().any(|p| p.name() == name) {
+            if !names.contains(name) {
                 let fault = Fault::new(
                     FaultCode::UnknownPart,
                     format!("part {name}"),
@@ -106,8 +106,10 @@ impl Design {
             fit.limits(printer, printer.bias_for(filaments))?;
         }
         for part in &parts {
-            let bodies = part.bodies();
-            part.options().gap_apart(part.name(), &bodies, printer)?;
+            if let Stock::Printed(own) = part.stock() {
+                own.options
+                    .gap_apart(part.name(), &part.bodies(), printer)?;
+            }
         }
         for motion in requirements.iter().filter_map(Requirement::motion) {
             motion.check_parts(&parts, &fits)?;
@@ -287,11 +289,11 @@ fn listed(parts: &[Part]) -> String {
     names.join(", ")
 }
 
-/// Requires that every name of a part is free, also beside the names of pieces
+/// Indexes the names after checking that none collides with another part or piece
 ///
 /// The number of pieces follows from sizes and seams, so all names that a piece could get are taken.
 /// Otherwise one size of a model could do what another one cannot
-fn check_names(parts: &[Part]) -> Result<()> {
+fn part_names(parts: &[Part]) -> Result<HashSet<&Name>> {
     let mut names: HashSet<&Name> = HashSet::new();
     for part in parts {
         if !names.insert(part.name()) {
@@ -322,7 +324,7 @@ fn check_names(parts: &[Part]) -> Result<()> {
             return Err(fault.hint("choose another name"));
         }
     }
-    Ok(())
+    Ok(names)
 }
 
 /// The names of the split parts that could have a piece or a loose pin of this name

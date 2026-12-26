@@ -26,7 +26,8 @@ pub fn calibrate(args: &CalibrateArgs) -> Answer {
         viewer_only: false,
     };
     let session = Session::of_plate(&export.model);
-    let answer = session.and_then(|own| export_of(&own, &export));
+    let answer = session
+        .and_then(|own| export_of(&own, &export, export.layout.policy("export", args.json)?));
     let mut answer = answer.unwrap_or_else(|refusal| refusal);
     if answer.end == End::Done && !args.json {
         answer.text.push_str("Print calibration.3mf, and read it as `feruscad guide printers.md#print-the-calibration-plate` says. The numbers go into printer.json beside your models\n");

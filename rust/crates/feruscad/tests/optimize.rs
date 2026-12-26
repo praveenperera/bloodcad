@@ -6,7 +6,7 @@ use feruscad::optimize::{
     Estimate, Estimator, Material, MetricBasis, Objective, Options, Parameter, Problem,
     ProblemError, SearchBudget, Slice, SlicerCheck, StopReason, optimize,
 };
-use feruscad::{Design, Part, Printer, Solid, Verdict, Verified, mm};
+use feruscad::{Basis, Design, Part, Printer, Solid, Verdict, Verified, mm};
 
 fn problem(objective: Objective) -> Problem {
     Problem {
@@ -44,7 +44,7 @@ impl SlicerCheck for Slicer {
             verdict: if width < 5.0 {
                 Verdict::NotClear
             } else {
-                Verdict::Holds
+                Verdict::Holds(Basis::Exhaustive)
             },
             detail: "controlled slicer response".into(),
             mass_grams: Some(7.0 - width),

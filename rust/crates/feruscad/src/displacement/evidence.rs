@@ -10,7 +10,7 @@ use crate::fault::{Fault, FaultCode, FaultPlace};
 use crate::motion::rough;
 use crate::place::{Direction, Move};
 use crate::point::Point3;
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::text::{place_text, tidy, way_text};
 
 /// Shifts below this are rounding, in mm
@@ -171,8 +171,8 @@ impl PlayEvidence {
     /// What it means for the gap. [`Verdict::Holds`] is only for what is proven
     pub fn verdict(&self) -> Verdict {
         match self {
-            Self::Proven { .. } => Verdict::Holds,
-            Self::Collides { .. } => Verdict::Fails,
+            Self::Proven { .. } => Verdict::Holds(Basis::Proof),
+            Self::Collides { .. } => Verdict::Fails(Basis::Sampled),
             Self::Sampled { .. } | Self::NotProven { .. } => Verdict::NotClear,
         }
     }

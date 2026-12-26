@@ -82,20 +82,6 @@ pub enum Command {
 }
 
 impl Command {
-    /// What is wrong with options that do not go together
-    pub fn conflict(&self) -> Option<clap::Error> {
-        let (name, layout) = match self {
-            Self::Export(own) => ("export", own.layout),
-            Self::Ready(own) => ("ready", own.layout),
-            _ => return None,
-        };
-        let message = layout.policy().err()?;
-        let mut whole = Args::command();
-        whole.build();
-        let command = whole.find_subcommand_mut(name)?;
-        Some(command.error(ErrorKind::ArgumentConflict, message))
-    }
-
     /// The files that it works on, by the names of the caller
     pub fn files(&self) -> Vec<PathBuf> {
         match self {
@@ -431,7 +417,7 @@ impl LayoutArgs {
     }
 
     /// Fails with a message when the two options say different things
-    pub fn policy(self) -> Result<LayoutPolicy, String> {
+    pub fn policy(self, command: &str, json: bool) -> Result<LayoutPolicy, crate::Answer> {
         let policy = match self.layout {
             None if self.anew => LayoutPolicy::Regenerate,
             None | Some(Layout::Preserve) => LayoutPolicy::Preserve,
@@ -439,9 +425,19 @@ impl LayoutArgs {
             Some(Layout::Regenerate) => LayoutPolicy::Regenerate,
         };
         if self.anew && policy != LayoutPolicy::Regenerate {
-            return Err(format!(
+            let message = format!(
                 "'--anew' cannot be used with '--layout {policy}', as it stands for '--layout regenerate'"
-            ));
+            );
+            let mut whole = Args::command();
+            whole.build();
+            let command = whole
+                .find_subcommand_mut(command)
+                .expect("a layout command");
+            let error = command.error(ErrorKind::ArgumentConflict, message);
+            if json {
+                return Err(crate::misused(&error));
+            }
+            error.exit();
         }
         Ok(policy)
     }

@@ -87,10 +87,10 @@ fn crank_to(end: &str) -> String {
 #[test]
 fn a_crank_turns_until_it_meets_a_post() {
     let free = answer(MACHINE, &crank_to("20deg"));
-    assert_eq!(free.verdict, Verdict::Holds, "{free}");
+    assert!(matches!(free.verdict, Verdict::Holds(_)), "{free}");
     assert_eq!(free.id(), "motion:base+crank+post");
     let hit = answer(MACHINE, &crank_to("90deg"));
-    assert_eq!(hit.verdict, Verdict::Fails, "{hit}");
+    assert!(matches!(hit.verdict, Verdict::Fails(_)), "{hit}");
     // the corner at (12, 8) is atan(8 / 12) away, less asin(2 / 14.422) for half the width of the crank
     assert!(hit.text.contains("crank and post meet"), "{hit}");
     assert_drive(&hit, "deg", 25.719);
@@ -104,9 +104,9 @@ fn a_carriage_slides_until_it_meets_a_wall() {
         )
     };
     let free = answer(MACHINE, &slide("29mm"));
-    assert_eq!(free.verdict, Verdict::Holds, "{free}");
+    assert!(matches!(free.verdict, Verdict::Holds(_)), "{free}");
     let hit = answer(MACHINE, &slide("50mm"));
-    assert_eq!(hit.verdict, Verdict::Fails, "{hit}");
+    assert!(matches!(hit.verdict, Verdict::Fails(_)), "{hit}");
     assert!(hit.text.contains("carriage and wall meet"), "{hit}");
     assert_drive(&hit, "mm", 30.0);
 }
@@ -119,7 +119,7 @@ fn a_part_follows_its_drive_by_a_ratio_or_a_pitch() {
         "motion(0mm, 100mm)?.with_part(carriage, [pushed_slide(X, ratio: 0.5)])?.with_part(wall)?.keeps_clear(0mm)?",
     ] {
         let hit = answer(MACHINE, rule);
-        assert_eq!(hit.verdict, Verdict::Fails, "{hit}");
+        assert!(matches!(hit.verdict, Verdict::Fails(_)), "{hit}");
         if rule.contains("deg") {
             assert_drive(&hit, "deg", 5400.0);
         } else {
@@ -132,7 +132,7 @@ fn a_part_follows_its_drive_by_a_ratio_or_a_pitch() {
         "motion(0mm, 9mm)?.with_part(crank, [pushed_turn(Z, per_turn: 36mm)])?.with_part(post)?.keeps_clear(0mm)?",
     ] {
         let hit = answer(MACHINE, rule);
-        assert_eq!(hit.verdict, Verdict::Fails, "{hit}");
+        assert!(matches!(hit.verdict, Verdict::Fails(_)), "{hit}");
         if rule.contains("deg") {
             assert_drive(&hit, "deg", -51.438);
         } else {
@@ -153,13 +153,13 @@ fn a_part_lies_on_another_one_all_the_way() {
         sled,
         "slides.stays_down(held: [table], ways: [way_up(\"standing\", up: Z)], climb: 0.05mm)?",
     );
-    assert_eq!(rests.verdict, Verdict::Holds, "{rests}");
+    assert!(matches!(rests.verdict, Verdict::Holds(_)), "{rests}");
     assert_eq!(rests.id(), "rest:table+sled/standing");
     let rests = answer(sled, "slides.skips_rest(\"it hangs on a string\")?");
     assert!(rests.is_warning, "{rests}");
     let touching = "slides.with_touching(sled, \"table\")?.keeps_clear(0.2mm)?";
     let clear = answer(sled, touching);
-    assert_eq!(clear.verdict, Verdict::Holds, "{clear}");
+    assert!(matches!(clear.verdict, Verdict::Holds(_)), "{clear}");
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn parts_that_are_joined_move_alike_and_a_bought_one_is_named() {
         &format!("{MACHINE}{pushed}"),
         "all.with_joined(carriage, \"screw\")?.keeps_clear(1mm)?",
     );
-    assert_eq!(clear.verdict, Verdict::Holds, "{clear}");
+    assert!(matches!(clear.verdict, Verdict::Holds(_)), "{clear}");
     assert!(
         clear
             .text
@@ -186,24 +186,24 @@ fn parts_that_are_joined_move_alike_and_a_bought_one_is_named() {
 fn a_part_slides_out_or_stops() {
     let rule = |rule: &str| answer(ENCLOSURE, rule);
     let held = rule("inner.stops_at(8.1mm, along: Z)?");
-    assert_eq!(held.verdict, Verdict::Holds, "{held}");
+    assert!(matches!(held.verdict, Verdict::Holds(_)), "{held}");
     assert_eq!(held.id(), "play:inner/+z/at-most");
     let shut = rule("inner.slides_free(Z)?");
-    assert_eq!(shut.verdict, Verdict::Fails, "{shut}");
+    assert!(matches!(shut.verdict, Verdict::Fails(_)), "{shut}");
     assert!(shut.text.contains("until it meets lid"), "{shut}");
     let open = rule("inner.slides_free(Z, without: [lid])?");
-    assert_eq!(open.verdict, Verdict::Holds, "{open}");
+    assert!(matches!(open.verdict, Verdict::Holds(_)), "{open}");
     let both = rule("inner.slides_free(Z, together_with: [lid])?");
-    assert_eq!(both.verdict, Verdict::Holds, "{both}");
+    assert!(matches!(both.verdict, Verdict::Holds(_)), "{both}");
     let at_least = rule("part_play(inner, along: Z, at_least: 5mm)?");
-    assert_eq!(at_least.verdict, Verdict::Holds, "{at_least}");
+    assert!(matches!(at_least.verdict, Verdict::Holds(_)), "{at_least}");
     let free = rule("part_play(lid, around: Z)?");
-    assert_eq!(free.verdict, Verdict::Holds, "{free}");
+    assert!(matches!(free.verdict, Verdict::Holds(_)), "{free}");
     let turned = rule("inner.stops_at(10deg, around: Z)?");
-    assert_eq!(turned.verdict, Verdict::Holds, "{turned}");
+    assert!(matches!(turned.verdict, Verdict::Holds(_)), "{turned}");
     let sides = answers(ENCLOSURE, "part_play(inner, along: X, locked: 0.6mm)?");
     assert_eq!(sides.len(), 2);
-    assert!(sides.iter().all(|own| own.verdict == Verdict::Holds));
+    assert!(sides.iter().all(|own| own.verdict.is_holds()));
 }
 
 #[test]
@@ -237,10 +237,10 @@ fn an_enclosure_goes_together_in_one_order_and_not_in_the_other() {
         )
     };
     let right = answer(ENCLOSURE, &order("inner", "lid"));
-    assert_eq!(right.verdict, Verdict::Holds, "{right}");
+    assert!(matches!(right.verdict, Verdict::Holds(_)), "{right}");
     assert_eq!(right.id(), "assembly-order:base+inner+lid");
     let wrong = answer(ENCLOSURE, &order("lid", "inner"));
-    assert_eq!(wrong.verdict, Verdict::Fails, "{wrong}");
+    assert!(matches!(wrong.verdict, Verdict::Fails(_)), "{wrong}");
     assert!(
         wrong
             .text

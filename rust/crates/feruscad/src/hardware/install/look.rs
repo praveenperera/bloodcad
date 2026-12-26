@@ -13,7 +13,7 @@ use crate::hardware::lines::{Lines, Stretch, way, ways};
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::Plane;
-use crate::report::{Answer, Detail, HardwareAsk, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Detail, HardwareAsk, Limits, Subject, Verdict};
 use crate::require::GAP_WITHIN;
 use crate::text::tidy;
 
@@ -205,9 +205,9 @@ fn answer(
     };
     Answer {
         verdict: if found.is_right {
-            Verdict::Holds
+            Verdict::Holds(Basis::Sampled)
         } else {
-            Verdict::Fails
+            Verdict::Fails(Basis::Sampled)
         },
         measured: found.measured.map(length),
         limits: found.limits.map(|[limit]| {
@@ -280,10 +280,13 @@ fn layers_at(lines: &Lines, radii: impl Iterator<Item = f64>) -> Vec<Stretch> {
 
 /// The layers of a part around its hole. A hole that is wider than usual has them farther out
 fn layers_of(lines: &Lines, near: f64, far: f64) -> Vec<Stretch> {
-    let steps = 6;
-    let share = |k: i32| f64::from(k) / f64::from(steps);
-    let close = layers_at(lines, (0..=steps).map(|k| near * share(k)));
-    let wider = (1..=steps).map(|k| near + (far - near) * share(k));
+    // limit the pitch on both sides of the usual hole so thin walls enter the sample
+    let radii = |from: f64, to: f64| {
+        let steps = ((to - from) / 0.25).ceil().max(1.0) as u32;
+        (1..=steps).map(move |k| from + (to - from) * f64::from(k) / f64::from(steps))
+    };
+    let close = layers_at(lines, std::iter::once(0.0).chain(radii(0.0, near)));
+    let wider = radii(near, far);
     std::iter::once(close)
         .chain(wider.map(|radius| layers_at(lines, std::iter::once(radius))))
         .find(|own| !own.is_empty())
@@ -928,8 +931,8 @@ impl<'a> Look<'a> {
         found
     }
 
-    /// The highest material beside the axis in the screw's path or within its required tip room
-    fn jam(&self, low: f64) -> Option<(f64, V3, &'a Name)> {
+    /// The highest material beside the axis below the head, including beyond the required tip room
+    fn jam(&self) -> Option<(f64, V3, &'a Name)> {
         // a tip is sloped, so it is a little thinner than the core
         let core = self.screw - CORE * self.pitch;
         let mut found: Option<(f64, V3, &Name)> = None;
@@ -940,7 +943,7 @@ impl<'a> Look<'a> {
                     let own = all
                         .iter()
                         .rev()
-                        .filter_map(|own| own.within(low, self.neck))
+                        .filter_map(|own| own.within(f64::NEG_INFINITY, self.neck))
                         .find(|own| own.from < self.tip || own.length() > SKIN);
                     if let Some(own) = own
                         && found.is_none_or(|(highest, ..)| own.to > highest)
@@ -960,7 +963,7 @@ impl<'a> Look<'a> {
         let mut end = self
             .end_of_hole()
             .map(|(end, _, name)| (end, v3(0.0, 0.0, end), name));
-        if let Some((height, at, name)) = self.jam(self.tip - least)
+        if let Some((height, at, name)) = self.jam()
             && end.is_none_or(|(end, ..)| height > end)
         {
             if height > self.tip {

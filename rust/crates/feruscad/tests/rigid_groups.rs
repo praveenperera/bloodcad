@@ -531,15 +531,19 @@ fn a_design_asks_how_far_a_group_goes() {
     };
     let plays = found(Subject::Play);
     assert_eq!(plays[0].id(), "play:carriage+pin/+x/at-most");
-    assert_eq!(plays[0].verdict, Verdict::Holds);
+    assert!(matches!(plays[0].verdict, Verdict::Holds(_)));
     assert!(
         plays[0].text.contains("until pin meets housing"),
         "{}",
         plays[0].text
     );
-    assert_eq!(plays[1].verdict, Verdict::Fails);
+    assert!(matches!(plays[1].verdict, Verdict::Fails(_)));
     let moves = found(Subject::Motion);
-    assert_eq!(moves[0].verdict, Verdict::Holds, "{}", moves[0].text);
+    assert!(
+        matches!(moves[0].verdict, Verdict::Holds(_)),
+        "{}",
+        moves[0].text
+    );
     let told = "carriage and pin hold together, and are not compared";
     assert!(moves[0].assumptions.iter().any(|a| a == told));
 }
@@ -782,11 +786,15 @@ fn a_design_has_the_parts_of_a_group_as_one_in_its_motions() {
         let [before] = &answers(&loose, subject)[..] else {
             panic!("one answer")
         };
-        assert_eq!(before.verdict, Verdict::Fails, "{}", before.text);
+        assert!(
+            matches!(before.verdict, Verdict::Fails(_)),
+            "{}",
+            before.text
+        );
         let [after] = &answers(&whole, subject)[..] else {
             panic!("one answer")
         };
-        assert_eq!(after.verdict, Verdict::Holds, "{}", after.text);
+        assert!(matches!(after.verdict, Verdict::Holds(_)), "{}", after.text);
         let told = "plate and bolt hold together, and are not compared";
         let said = &after.assumptions;
         assert!(said.iter().any(|a| a == told), "{said:?}");
@@ -797,7 +805,11 @@ fn a_design_has_the_parts_of_a_group_as_one_in_its_motions() {
     let rule = shallow.unwrap().keeps_clear(mm(0.2)).unwrap();
     let deep = design(parts.clone(), vec![rule]).with_rigid_group(&bound);
     let deep = answers(&deep.unwrap(), Subject::Motion);
-    assert_eq!(deep[0].verdict, Verdict::Fails, "{}", deep[0].text);
+    assert!(
+        matches!(deep[0].verdict, Verdict::Fails(_)),
+        "{}",
+        deep[0].text
+    );
 
     // to hold one of them holds all, and then nothing is left that could sink
     let held = motion.stays_down(&["table", "arm"], &up, mm(0.1)).unwrap();

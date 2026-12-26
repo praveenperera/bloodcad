@@ -1,7 +1,7 @@
 //! The order in which the parts of a design go together
 
 use feruscad::{
-    Answer, AssemblyOrder, Design, Direction, Exceptions, FaultCode, InsertStep, Move, Part,
+    Answer, AssemblyOrder, Basis, Design, Direction, Exceptions, FaultCode, InsertStep, Move, Part,
     PartFit, Point3, Printer, Requirement, Solid, Subject, Verdict, mm,
 };
 
@@ -65,7 +65,7 @@ fn an_enclosure_goes_together_from_the_bottom_up() {
     let [base, inner, lid] = &parts;
     let steps = vec![step(inner, DOWN, 40.0), step(lid, DOWN, 40.0)];
     let found = answer(&parts, &[base], steps);
-    assert_eq!(found.verdict, Verdict::Holds, "{found}");
+    assert_eq!(found.verdict, Verdict::Holds(Basis::Bounded), "{found}");
     assert!(!found.is_warning, "{found}");
     assert_eq!(found.id(), "assembly-order:base+inner+lid");
     assert_eq!(found.text, "nothing is in the way of its 2 steps");
@@ -77,7 +77,7 @@ fn a_lid_that_is_there_already_blocks_the_block_under_it() {
     let [base, inner, lid] = &parts;
     let steps = vec![step(lid, DOWN, 40.0), step(inner, DOWN, 40.0)];
     let found = answer(&parts, &[base], steps);
-    assert_eq!(found.verdict, Verdict::Fails, "{found}");
+    assert_eq!(found.verdict, Verdict::Fails(Basis::Bounded), "{found}");
     assert_eq!(found.id(), "assembly-order:base+lid+inner");
     // the bottom of the block at 2 mm has to pass the top of the lid at 23 mm
     assert_eq!(found.measured, Some(mm(21.0).into()));
@@ -98,7 +98,7 @@ fn a_cover_thinner_than_any_look_still_stops_a_part() {
     ];
     let [base, foil, pin] = &parts;
     let found = answer(&parts, &[base, foil], vec![step(pin, DOWN, 900.0)]);
-    assert_eq!(found.verdict, Verdict::Fails, "{found}");
+    assert_eq!(found.verdict, Verdict::Fails(Basis::Bounded), "{found}");
     assert_eq!(found.measured, Some(mm(495.1).into()));
     assert!(found.text.contains("meets foil"), "{found}");
 }
@@ -118,7 +118,7 @@ fn a_lid_blocks_the_pin_before_its_way_past_the_guide_becomes_uncertain() {
     assert!(alone.text.contains("too close to guide"), "{alone}");
     for base in [[guide, lid], [lid, guide]] {
         let found = insert(&base);
-        assert_eq!(found.verdict, Verdict::Fails, "{found}");
+        assert_eq!(found.verdict, Verdict::Fails(Basis::Bounded), "{found}");
         assert_eq!(found.measured, Some(mm(32.0).into()));
         assert!(found.text.contains("meets lid"), "{found}");
     }
@@ -159,7 +159,7 @@ fn a_blocker_that_is_sooner_by_less_than_the_answer_shows_is_the_one_named() {
     // that, and the first ones smaller than the thousandth to which an answer tells the way that is left
     for more in [0.0003, 0.0004, 0.001, 0.005, 0.015] {
         for found in first_met([10.0 + more, 10.0], 30.0) {
-            assert_eq!(found.verdict, Verdict::Fails, "{found}");
+            assert_eq!(found.verdict, Verdict::Fails(Basis::Bounded), "{found}");
             assert!(found.text.contains("meets one that far"), "{more}: {found}");
         }
         for found in first_met([10.0004 - more, 10.0004], 30.0) {
@@ -183,7 +183,7 @@ fn a_start_that_is_still_inside_is_a_warning() {
     let [base, inner, lid] = &parts;
     let steps = vec![step(lid, DOWN, 40.0), step(inner, DOWN, 5.0)];
     let found = answer(&parts, &[base], steps);
-    assert_eq!(found.verdict, Verdict::Holds, "{found}");
+    assert_eq!(found.verdict, Verdict::Holds(Basis::Bounded), "{found}");
     assert!(found.is_warning, "{found}");
     let told = "step 2, inner begins only 5mm before its place, and lid is in the way there";
     assert!(found.text.contains(told), "{found}");
@@ -202,14 +202,14 @@ fn a_pressed_pin_goes_into_its_hole_and_not_through_another_part() {
     let fits = || vec![PartFit::press_by(plate, pin, mm(0.1)).unwrap()];
     let order = |base: &[&Part]| AssemblyOrder::new(base, vec![step(pin, DOWN, 50.0)]).unwrap();
     let held = answer_with(&parts, fits(), order(&[plate]));
-    assert_eq!(held.verdict, Verdict::Holds, "{held}");
+    assert_eq!(held.verdict, Verdict::Holds(Basis::Bounded), "{held}");
     assert!(held.text.ends_with(". Not in the order: cap"), "{held}");
     // without the fit the pin is wider than its hole
     let loose = answer(&parts, &[plate], vec![step(pin, DOWN, 50.0)]);
-    assert_eq!(loose.verdict, Verdict::Fails, "{loose}");
+    assert_eq!(loose.verdict, Verdict::Fails(Basis::Bounded), "{loose}");
     assert_eq!(loose.measured, Some(mm(10.0).into()));
     let covered = answer_with(&parts, fits(), order(&[plate, cap]));
-    assert_eq!(covered.verdict, Verdict::Fails, "{covered}");
+    assert_eq!(covered.verdict, Verdict::Fails(Basis::Bounded), "{covered}");
     assert!(covered.text.contains("meets cap"), "{covered}");
 }
 
@@ -224,7 +224,7 @@ fn parts_go_in_where_the_finished_object_has_them() {
     let steps = vec![step(inner, DOWN, 40.0), step(lid, UP, 40.0)];
     let found = answer(&parts, &[base], steps);
     // a lid cannot come from below
-    assert_eq!(found.verdict, Verdict::Fails, "{found}");
+    assert_eq!(found.verdict, Verdict::Fails(Basis::Bounded), "{found}");
     assert!(found.text.starts_with("step 2 "), "{found}");
 }
 

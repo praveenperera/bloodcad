@@ -47,6 +47,11 @@ impl Words {
         (!words.is_empty()).then_some(Self(words))
     }
 
+    /// Whether the words match in order, including short words such as "in" and "from"
+    pub fn same_title(title: &str, topic: &str) -> bool {
+        split(title).eq(split(topic))
+    }
+
     /// The words of a title or a question in one order, to tell whether two of them ask for the same
     pub fn key(text: &str) -> Vec<String> {
         let mut words = match Self::of(text) {
@@ -75,9 +80,11 @@ impl Words {
 
     /// Whether one section fits so well that a reader wants it at once
     pub fn is_clear(&self, fits: &[Fit]) -> bool {
-        let (Some(first), second) = (fits.first(), fits.get(1)) else {
+        let Some((first, rest)) = fits.split_first() else {
             return false;
         };
+        // a page also answers for the sections that it contains
+        let second = rest.iter().find(|fit| !first.section.covers(fit.section));
         first.points >= 5.0 * self.0.len() as f64
             && second.is_none_or(|own| first.points > 1.5 * own.points)
     }

@@ -1,4 +1,3 @@
-use crate::report::Basis;
 use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -9,7 +8,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::budget::Budget;
-use crate::report::{Subject, Verdict};
+use crate::report::{Basis, Subject, Verdict};
 use crate::{
     Area, Design, Direction, Exceptions, Loop, Part, Plane, PrintedPiece, Printer, Relief, Seam,
     Solid, mm,

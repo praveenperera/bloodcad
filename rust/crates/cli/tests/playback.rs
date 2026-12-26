@@ -419,7 +419,12 @@ fn files_that_are_gone_beside_a_preview_do_not_count() {
 #[test]
 fn a_preview_goes_with_no_option_about_other_files() {
     let folder = Folder::new("options", &[("stack.fcad", STACK)]);
-    for other in [&["--anew"][..], &["--step", "all.step"]] {
+    for other in [
+        &["--anew"][..],
+        &["--layout", "repack"],
+        &["--step", "all.step"],
+        &["--certificate", "proof.json"],
+    ] {
         let line = [&["export", "stack.fcad", "--viewer-only"], other].concat();
         assert_eq!(folder.run(&line).status.code(), Some(2), "{line:?}");
     }

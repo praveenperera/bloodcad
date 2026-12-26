@@ -588,7 +588,7 @@ fn questions(set: &PieceSet, fits: &[&PartFit], printer: &Printer, report: &Repo
             }
         }
     }
-    out.extend(fits.iter().map(|fit| of_fit(fit, printer)));
+    out.extend(fits.iter().map(|fit| of_fit(fit, printer, set)));
     let others = report.answers.iter().filter(|a| is_other(a.subject));
     out.extend(others.map(|a| {
         Asked::Unsupported(Unsupported {
@@ -613,10 +613,12 @@ fn is_other(subject: Subject) -> bool {
             | Subject::Motion
             | Subject::Rest
             | Subject::Play
+            | Subject::PlayClearance
+            | Subject::AssemblyOrder
     )
 }
 
-fn of_fit(fit: &PartFit, printer: &Printer) -> Asked {
+fn of_fit(fit: &PartFit, printer: &Printer, set: &PieceSet) -> Asked {
     let [first, second] = fit.sides();
     let names = [first, second].map(|side| side.item().name());
     let unsupported = |reason| {
@@ -641,10 +643,12 @@ fn of_fit(fit: &PartFit, printer: &Printer) -> Asked {
     let [first, second] = names.clone();
     match fit.rule {
         FitRule::Clearance { pull, .. } => {
-            let least = fit.limits(printer).and_then(|limits| {
-                let least = limits.map_or(0.0, |limits| limits.least());
-                Ok(Clearance::new(Length::mm(least))?)
-            });
+            let least = fit
+                .limits(printer, fit.bias(printer, set.finished()))
+                .and_then(|limits| {
+                    let least = limits.map_or(0.0, |limits| limits.least());
+                    Ok(Clearance::new(Length::mm(least))?)
+                });
             match least {
                 Ok(min_gap) => Asked::Claim(Claim::Clearance {
                     first,
@@ -661,7 +665,9 @@ fn of_fit(fit: &PartFit, printer: &Printer) -> Asked {
             // a part that rests is off by rounding, so it is not asked to touch any closer
             max_gap: Length::mm(options.within.in_mm().max(DEEPEST)),
         }),
-        FitRule::Press { .. } | FitRule::PressBy { .. } => unsupported(UnsupportedReason::Pressed),
+        FitRule::Press { .. } | FitRule::PressBy { .. } | FitRule::Seats => {
+            unsupported(UnsupportedReason::Pressed)
+        }
     }
 }
 

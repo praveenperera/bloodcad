@@ -1,7 +1,5 @@
 //! Parts on one plate
 
-use crate::report::Basis;
-
 use feruscad_kernel::{Affine, ORIGIN, v2, v3};
 
 use super::super::Outcome::{Failed, Passed, Warned};
@@ -9,6 +7,7 @@ use super::super::{TOUCH, check_layout};
 use super::*;
 use crate::part::{Brim, Supports};
 use crate::plates::{Laid, Spot, Turn};
+use crate::report::Basis;
 
 /// The answers about two parts whose origins are so far from each other
 fn beside(first: Part, second: Part, x: f64) -> Vec<Answer> {

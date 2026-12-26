@@ -160,7 +160,6 @@ fn a_time_that_ends_anywhere_is_told() {
 }
 
 #[test]
-#[ignore = "open: answers about one part share a name, so one exception opens several of them"]
 fn each_answer_has_a_name_of_its_own() {
     is_content(&[
         "names",
@@ -171,7 +170,6 @@ fn each_answer_has_a_name_of_its_own() {
 }
 
 #[test]
-#[ignore = "open: two limits of one kind are taken, and the answers about several bodies share a name"]
 fn a_question_has_one_answer() {
     is_content(&["cases", "cases/shared-names.fcad"]);
 }
@@ -182,7 +180,6 @@ fn each_run_tells_the_same_errors() {
 }
 
 #[test]
-#[ignore = "open: `check` accepts a piece of a split part with the name of another part, and `export` refuses it"]
 fn a_piece_with_the_name_of_a_part_is_told() {
     is_content(&["cases", "cases/piece-names.fcad"]);
 }

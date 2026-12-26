@@ -289,6 +289,7 @@ pub fn ready(args: &ReadyArgs) -> Answer {
 
 fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
     let json = args.model.json;
+    let layout = args.layout.policy("ready", json)?;
     let session = Session::open(&args.model)?;
     if let Some(results) = session.no_sizes() {
         return Ok(session.answer(results, Command::Ready, json, End::Refused));
@@ -299,7 +300,7 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
         .map(|run| (run, session.main_build(run)))
         .collect();
     let wanted = Wanted {
-        scope: Scope::Export(args.layout.policy().unwrap_or_default()),
+        scope: Scope::Export(layout),
         step: None,
     };
     let made = make_all(&runs, &wanted);

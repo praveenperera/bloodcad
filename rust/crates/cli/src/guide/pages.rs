@@ -54,6 +54,11 @@ impl About {
 }
 
 impl Section {
+    /// Whether the answer for this page includes the other section
+    pub fn covers(&self, other: &Self) -> bool {
+        self.is_page() && self.page == other.page
+    }
+
     pub fn is_page(&self) -> bool {
         self.name == self.page
     }

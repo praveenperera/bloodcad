@@ -7,8 +7,8 @@ use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
 use feruscad::{
-    Answer, BedEdges, BedMargin, Brim, Design, Exceptions, Export, Fault, FaultCode, LayoutPolicy,
-    Part, Point3, Printer, Solid, Subject, Verdict, Verified, mm,
+    Answer, Basis, BedEdges, BedMargin, Brim, Design, Exceptions, Export, Fault, FaultCode,
+    LayoutPolicy, Part, Point3, Printer, Solid, Subject, Verdict, Verified, mm,
 };
 use feruscad_check::{Limits, read_file};
 use serde_json::Value;
@@ -169,7 +169,7 @@ fn bed_answer(printer: &Printer, x: f64) -> Answer {
 fn a_part_that_reaches_into_a_margin_fails_by_how_far_it_does() {
     let p = margin(15.0);
     let told = bed_answer(&p, -120.0);
-    assert_eq!(told.verdict, Verdict::Fails);
+    assert_eq!(told.verdict, Verdict::Fails(Basis::Bounded));
     let by = told.measured.unwrap();
     assert!((by.value - mm(7.0).in_mm()).abs() < 1e-9, "{by:?}");
     assert!(
@@ -178,10 +178,13 @@ fn a_part_that_reaches_into_a_margin_fails_by_how_far_it_does() {
         "{}",
         told.text
     );
-    assert_eq!(bed_answer(&p, -113.0).verdict, Verdict::Holds);
+    assert_eq!(
+        bed_answer(&p, -113.0).verdict,
+        Verdict::Holds(Basis::Bounded)
+    );
     assert_eq!(
         bed_answer(&Printer::unmeasured(), -120.0).verdict,
-        Verdict::Holds
+        Verdict::Holds(Basis::Bounded)
     );
     // beyond the edge itself it says so
     let over = bed_answer(&p, -130.0);

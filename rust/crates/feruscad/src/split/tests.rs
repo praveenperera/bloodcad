@@ -1,4 +1,3 @@
-use crate::report::Basis;
 mod whole;
 
 use std::f64::consts::PI;
@@ -14,7 +13,7 @@ use crate::joint::{Dovetails, Joint, Pins, Seam};
 use crate::part::{Brim, Part, Supports};
 use crate::piece::{Piece, PieceSet};
 use crate::printer::{Fit, Gap, Printer};
-use crate::report::{Subject, Verdict};
+use crate::report::{Basis, Subject, Verdict};
 use crate::require::FitRule;
 use crate::solid::Solid;
 use crate::{Design, mm};
@@ -529,7 +528,8 @@ fn a_seam_dovetail_gap_hint_accounts_for_negative_material_bias() {
     let cut = seam(ORIGIN, X, joint);
     let part = Part::split("thing", &beam().into(), vec![cut])
         .unwrap()
-        .with_filament(&filament);
+        .with_filament(&filament)
+        .unwrap();
     for (bias, minimum, reason) in [
         (-0.19, "0.21mm", "parts that touch would pass"),
         (-0.21, "0.23mm", "clearance bias"),

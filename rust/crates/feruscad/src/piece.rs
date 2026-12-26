@@ -541,7 +541,7 @@ impl Part {
 
     /// What lays all of it on the bed, before any cut into pieces
     pub(crate) fn way_to_bed(&self) -> Result<Affine> {
-        let turn = self.options().print.0;
+        let turn = self.printed("print")?.options.print.0;
         let turned = self.whole()?.moved(turn).step("print")?;
         Ok(turn.then(drop_of(&turned)))
     }
@@ -588,7 +588,9 @@ impl Design {
                     ..Answer::new(
                         Subject::Pieces,
                         match fault.code {
-                            FaultCode::OverBudget | FaultCode::Unclear => Verdict::NotClear,
+                            FaultCode::OverBudget | FaultCode::Unclear | FaultCode::Tangled => {
+                                Verdict::NotClear
+                            }
                             FaultCode::NoRoom => Verdict::Fails(Basis::Sampled),
                             _ => Verdict::Fails(Basis::Exhaustive),
                         },

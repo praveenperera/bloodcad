@@ -51,11 +51,11 @@ viewer.html#view=front&cut=z:12&explode=0.4&hide=lid
 | --- | --- |
 | `view` | `front`, `back`, `left`, `right`, `top`, `bottom` or `iso` |
 | `cut` | an axis and a place on it in mm, such as `x:0` or `z:12.5`. The half before the viewer goes away |
-| `explode` | from 0 to 1. More counts as 1 |
+| `explode` | a fraction from 0 to 1, or a percentage such as `40%` |
 | `hide` | names of parts with commas between them. A name with a comma, a `&` or a `%` in it is written as in any address, such as `%2C` |
 
 Each key can be left out, and is then as in a viewer that was just opened. A key or a value that the viewer does not know is ignored, and the
-others still count. The page also follows a change of the address while it is open. Turning the part or moving a slider leaves the address as it is.
+others still count. The page also follows a change of the address while it is open. The sliders update the address. See [motion](motion.md#a-link-to-a-view) for playback and percentage cuts.
 
 ## A picture before any check
 

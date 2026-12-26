@@ -61,7 +61,7 @@ impl Certified {
         let Self::Made(made) = self else {
             return self;
         };
-        match put(&made.path, made.certificates.text()) {
+        match put(&made.path, made.certificates.text().as_bytes()) {
             Ok(()) => Self::Made(made),
             Err(error) => {
                 let what = format!("certificate {}", made.path.display());

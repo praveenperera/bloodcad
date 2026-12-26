@@ -199,7 +199,7 @@ fn a_rough_mass_is_that_of_full_parts_in_their_own_plastic() {
     assert_eq!(own.to_string(), "solid volume 1cm3, rough solid mass 1.2g");
     assert_eq!(own.basis(), "100% solid, PLA 1.24g/cm3 assumed");
 
-    let tough = plain.with_filament(&filament(1, "White PETG"));
+    let tough = plain.with_filament(&filament(1, "White PETG")).unwrap();
     let own = tough.solid_estimate();
     assert_near(own.rough_solid_mass.in_grams(), 1.27, 1e-9);
     assert!(!own.is_assumed);
@@ -395,7 +395,7 @@ fn a_report_that_nobody_can_read_only_costs_the_comparison() {
         ("no JSON", "{\"format\": \"feruscad-rep".into()),
         ("no report", "{\"name\": \"else\"}".into()),
         ("no text", "\u{0}\u{1}\u{2}".into()),
-        ("newer", good.replace("\"version\": 1,", "\"version\": 2,")),
+        ("newer", good.replace("\"version\": 2,", "\"version\": 3,")),
         ("below zero", good.replace("84.0", "-84.0")),
         ("a part twice", good.replace("\"lid\"", "\"wall-plate\"")),
         ("a bad name", good.replace("\"lid\"", "\"\\u001b[2Jlid\"")),
@@ -443,7 +443,7 @@ fn an_export_that_is_ready_tells_before_it_writes() {
     let (folder, good) = exported();
     let smaller = verified(vec![block("lid", [20.0, 20.0, 5.0], 0.0)]);
     let ready = smaller
-        .ready_export(folder.path(), feruscad::Leftovers::Remove)
+        .ready_export_with(folder.path(), feruscad::LayoutPolicy::Regenerate)
         .unwrap();
     let told = ready.delta().unwrap().clone();
     assert_eq!(told.removed[0].as_str(), "wall-plate");
@@ -459,7 +459,7 @@ fn reports_of_two_folders_compare_too_and_count_what_prints() {
     assert_eq!(read(old.path()), None);
     let heavy: Vec<Part> = base()
         .iter()
-        .map(|part| part.with_filament(&filament(2, "Gray PETG")))
+        .map(|part| part.with_filament(&filament(2, "Gray PETG")).unwrap())
         .collect();
     verified(base()).export(old.path()).unwrap();
     verified(heavy).export(new.path()).unwrap();
@@ -494,7 +494,7 @@ fn a_design_with_many_parts_has_a_short_text_and_all_of_the_names() {
 
 fn report_bytes(digest: &str, parts: &str) -> Vec<u8> {
     format!(
-        r#"{{"format":"feruscad-report","version":1,"design":"box","digest":"{digest}",
+        r#"{{"format":"feruscad-report","version":2,"design":"box","digest":"{digest}",
              "filaments":[],"parts":[{parts}]}}"#
     )
     .into_bytes()

@@ -299,8 +299,8 @@ fn nested() -> Design {
     let outer = Part::new("shell", &outer).unwrap();
     let inner = Part::new("core", &inner).unwrap();
     let parts = vec![
-        outer.with_filament(&paint(1, 200, 0)),
-        inner.with_filament(&paint(2, 0, 200)),
+        outer.with_filament(&paint(1, 200, 0)).unwrap(),
+        inner.with_filament(&paint(2, 0, 200)).unwrap(),
     ];
     Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap()
 }

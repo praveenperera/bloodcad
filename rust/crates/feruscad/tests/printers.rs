@@ -1,9 +1,9 @@
 //! What a profile of a printer may say, and which one is refused
 
 use feruscad::{
-    Answer, BedEdges, BedMargin, Body, Clearance, Color, Design, Direction, Drawing, Exceptions,
-    Fault, FaultCode, Filament, Fit, Joint, Length, Limits, Loop, Material, Move, Part, PartFit,
-    Point2, Point3, Printer, Seam, Solid, Subject, Verdict, degrees, mm,
+    Answer, Basis, BedEdges, BedMargin, Body, Clearance, Color, Design, Direction, Drawing,
+    Exceptions, Fault, FaultCode, Filament, Fit, Joint, Length, Limits, Loop, Material, Move, Part,
+    PartFit, Point2, Point3, Printer, Seam, Solid, Subject, Verdict, degrees, mm,
 };
 
 const SHOP: &str = r#"{"format": "kit-printer", "version": 1, "name": "shop, PLA",
@@ -398,7 +398,7 @@ fn answer(p: &Printer, part: &Part, subject: Subject) -> Answer {
 }
 
 fn is_fine(a: &Answer) -> bool {
-    a.verdict == Verdict::Holds && !a.is_warning
+    a.verdict.is_holds() && !a.is_warning
 }
 
 fn block(size: [f64; 3], low: [f64; 3]) -> Solid {
@@ -509,7 +509,9 @@ fn peg(p: &Printer, gap: f64, filaments: [Option<&str>; 2]) -> Answer {
     let inner = block([side, side, 10.0], [-side / 2.0, -side / 2.0, 0.0]);
     let made = |name, solid: &Solid, own: Option<&str>| {
         let part = Part::new(name, solid).unwrap();
-        own.map_or(part.clone(), |own| part.with_filament(&filament(own)))
+        own.map_or(part.clone(), |own| {
+            part.with_filament(&filament(own)).unwrap()
+        })
     };
     let [of_ring, of_peg] = filaments;
     let parts = vec![
@@ -545,7 +547,11 @@ fn a_material_changes_the_gap_of_a_class_for_parts_that_print_in_it() {
         assert!(is_fine(&peg(&p, gap, [own; 2])), "{own:?}");
         for off in [-0.04, 0.04] {
             let told = peg(&p, gap + off, [own; 2]);
-            assert_eq!(told.verdict, Verdict::Fails, "{own:?} {off}");
+            assert_eq!(
+                told.verdict,
+                Verdict::Fails(Basis::Bounded),
+                "{own:?} {off}"
+            );
         }
         // the model can ask for the same gap
         if let Some(own) = own.map(filament) {
@@ -587,7 +593,12 @@ fn a_round_hole_clearance_hint_accounts_for_material_bias() {
         with(r#""hole_allowance_mm": 0.2, "material_clearance_bias_mm": {"pla": -0.25}"#).unwrap();
     let solid = block([10.0, 10.0, 10.0], [0.0, 0.0, 0.0]);
     let pla = filament("PLA");
-    let [a, b] = ["a", "b"].map(|name| Part::new(name, &solid).unwrap().with_filament(&pla));
+    let [a, b] = ["a", "b"].map(|name| {
+        Part::new(name, &solid)
+            .unwrap()
+            .with_filament(&pla)
+            .unwrap()
+    });
     let fit = PartFit::clearance(&a, &b, Fit::Snug)
         .unwrap()
         .in_round_hole()
@@ -622,7 +633,7 @@ fn a_material_that_needs_less_room_takes_none_from_a_part_of_another_one() {
             assert!(is_fine(&peg(&p, gap, both)), "{both:?}");
             assert_eq!(
                 peg(&p, gap - 0.04, both).verdict,
-                Verdict::Fails,
+                Verdict::Fails(Basis::Bounded),
                 "{both:?}"
             );
             // the same holds for bodies of one part
@@ -653,7 +664,7 @@ fn a_part_that_prints_in_place_needs_a_gap_that_its_material_leaves() {
 
     // a smaller one is what the check asks for
     let told = answer(&less(-0.17), &halves(0.001, pla), Subject::BodyGap);
-    assert_eq!(told.verdict, Verdict::Fails);
+    assert_eq!(told.verdict, Verdict::Fails(Basis::Bounded));
     assert!(is_fine(&answer(
         &less(-0.17),
         &halves(0.03, pla),
@@ -679,7 +690,7 @@ fn the_pieces_of_a_split_part_need_a_gap_that_their_material_leaves() {
     let bar = block([60.0, 10.0, 10.0], [0.0, 0.0, 0.0]);
     let seams = Seam::evenly(&bar, Direction::X, 2, Joint::Flat).unwrap();
     let part = Part::split("bar", &bar, seams).unwrap();
-    let part = part.with_filament(&filament("PLA"));
+    let part = part.with_filament(&filament("PLA")).unwrap();
     let made = |part: Part| Design::new(&p, vec![part], vec![], vec![]);
     made(part.clone()).unwrap();
     let fault = made(part.with_pieces(2).unwrap()).unwrap_err();

@@ -413,7 +413,7 @@ impl Part {
     /// The way from where it is modeled to its place in the finished object, which
     /// [`with_place`](Self::with_place) sets
     pub fn to_assembly_frame(&self) -> FrameMove<PartFrame, AssemblyFrame> {
-        FrameMove::of(self.options().place.0)
+        FrameMove::of(self.place().0)
     }
 
     /// The way from where it is modeled to the bed: the turn of [`with_print`](Self::with_print) or

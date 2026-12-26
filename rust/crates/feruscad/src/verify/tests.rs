@@ -6,8 +6,7 @@ use crate::design::Design;
 use crate::part::Part;
 use crate::point::Point3;
 use crate::printer::Printer;
-use crate::report::Basis;
-use crate::report::Verdict;
+use crate::report::{Basis, Verdict};
 use crate::solid::Solid;
 
 #[test]

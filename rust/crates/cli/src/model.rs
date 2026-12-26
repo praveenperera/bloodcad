@@ -63,7 +63,7 @@ impl Judged {
     /// The design, if the model gave one that was judged
     pub fn design(&self) -> Option<&Design> {
         match self {
-            Self::NoDesign | Self::ModelRefuses(_) | Self::Stopped(_) => None,
+            Self::NoDesign | Self::ModelRefuses(_) | Self::RuledOut(_) | Self::Stopped(_) => None,
             Self::Refused(own) => Some(&own.design),
             Self::Misnamed(own) => Some(&own.design),
             Self::Verified(own) => Some(own.design()),
@@ -118,15 +118,7 @@ impl Build {
 
     /// The design that was judged
     pub fn design(&self) -> Option<&Design> {
-        match &self.judged {
-            Judged::NoDesign
-            | Judged::ModelRefuses(_)
-            | Judged::RuledOut(_)
-            | Judged::Stopped(_) => None,
-            Judged::Refused(own) => Some(&own.design),
-            Judged::Misnamed(own) => Some(&own.design),
-            Judged::Verified(own) => Some(own.design()),
-        }
+        self.judged.design()
     }
 
     /// The same without its solids, as there can be many of these builds
@@ -136,7 +128,7 @@ impl Build {
                 let outcome = if self.motion_holds() {
                     ends::Outcome::Holds
                 } else {
-                    ends::Outcome::Fails
+                    ends::Outcome::Fails { has_finding: false }
                 };
                 (outcome, Some(warnings(own.report())))
             }
@@ -641,27 +633,27 @@ impl Session {
                 }
             }
         };
-        let mut build = Build {
+        let motion_certificates = if self.certify_motion {
+            judged.design().map(|design| {
+                let budget = feruscad_kernel::Budget {
+                    time: Some(self.limits.time),
+                    triangles: Some(self.limits.triangles),
+                    ..feruscad_kernel::Budget::default()
+                };
+                Certifications(budget.run(|| {
+                    design.certify_motion(feruscad::motion_certificate::Options::default())
+                }))
+            })
+        } else {
+            None
+        };
+        Build {
             outcome,
             judged,
             verify_time: start.elapsed(),
             blame: None,
-            motion_certificates: None,
-        };
-        if self.certify_motion
-            && let Some(design) = build.design()
-        {
-            let budget = feruscad_kernel::Budget {
-                time: Some(limits.time),
-                triangles: Some(limits.triangles),
-                ..feruscad_kernel::Budget::default()
-            };
-            build.motion_certificates =
-                Some(Certifications(budget.run(|| {
-                    design.certify_motion(feruscad::motion_certificate::Options::default())
-                })));
+            motion_certificates,
         }
-        build
     }
 
     /// Whether sizes give a design in this time, whatever its checks say
@@ -732,6 +724,7 @@ impl Session {
         let Some(design) = outcome.design.take() else {
             let mut build = Build {
                 judged: undesigned(&outcome),
+                motion_certificates: None,
                 outcome,
                 verify_time: Duration::ZERO,
                 blame: None,
@@ -1005,13 +998,21 @@ fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
 }
 
 pub fn export(args: &ExportArgs) -> Answer {
+    let layout = match args.layout.policy("export", args.model.json) {
+        Ok(layout) => layout,
+        Err(answer) => return answer,
+    };
     let session = Session::open(&args.model);
-    let answer = session.and_then(|own| export_of(&own, args));
+    let answer = session.and_then(|own| export_of(&own, args, layout));
     answer.unwrap_or_else(|answer| answer)
 }
 
 /// Builds and checks what a session has, and writes its files
-pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer> {
+pub fn export_of(
+    session: &Session,
+    args: &ExportArgs,
+    layout: LayoutPolicy,
+) -> Result<Answer, Answer> {
     let json = args.model.json;
     if args.step.is_some() {
         session.only_one("--step", json)?;
@@ -1026,7 +1027,7 @@ pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer>
         scope: if args.viewer_only {
             Scope::Viewer
         } else {
-            Scope::Export(args.layout.policy().unwrap_or_default())
+            Scope::Export(layout)
         },
         step: args.step.as_deref(),
     };

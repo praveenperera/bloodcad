@@ -44,7 +44,7 @@ impl Outcome {
         match self {
             Self::ModelRefuses(why) => Some(why.message.clone()),
             Self::RuledOut(broken) => Some(rules_of(broken)),
-            Self::Holds | Self::Fails => None,
+            Self::Holds | Self::Fails { .. } => None,
         }
     }
 }
@@ -74,7 +74,7 @@ impl EndBuild {
             Outcome::Holds | Outcome::ModelRefuses(_) | Outcome::Fails { has_finding: true } => {
                 Evidence::Sampled
             }
-            Outcome::Fails { has_finding: false } => Evidence::None,
+            Outcome::RuledOut(_) | Outcome::Fails { has_finding: false } => Evidence::None,
         }
     }
 

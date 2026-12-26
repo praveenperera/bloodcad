@@ -19,7 +19,8 @@ use crate::motion::order::AssemblyOrder;
 use crate::motion::play::PartPlay;
 use crate::motion::rule::MotionRule;
 use crate::name::Name;
-use crate::part::Part;
+use crate::part::{Body, Part};
+use crate::piece::Piece;
 use crate::place::Direction;
 use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
@@ -760,6 +761,19 @@ impl PartFit {
     /// The names of both parts, which are the same for two bodies of one part
     pub fn parts(&self) -> [&Name; 2] {
         [self.first.part(), self.second.part()]
+    }
+
+    /// The largest adjustment for the filaments on both sides
+    pub(crate) fn bias<'a>(
+        &self,
+        printer: &Printer,
+        pieces: impl Iterator<Item = &'a Piece>,
+    ) -> Length {
+        let sides = self.sides();
+        let bodies = pieces
+            .filter(|piece| sides.iter().any(|side| *side.item() == piece.item))
+            .flat_map(|piece| &piece.bodies);
+        printer.bias_for(bodies.map(Body::filament))
     }
 
     /// Both parts, or the bodies of them that it is about

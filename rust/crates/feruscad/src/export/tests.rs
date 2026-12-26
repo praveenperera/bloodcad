@@ -1,4 +1,3 @@
-use crate::report::Basis;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +7,7 @@ use super::{checked_delta, report};
 use crate::fault::FaultCode;
 use crate::plates::{Laid, Spot, Turn};
 use crate::print::{File, Leftovers, Lock};
-use crate::report::{Subject, Verdict};
+use crate::report::{Basis, Subject, Verdict};
 use crate::{Design, Exceptions, Part, Point3, Printer, Solid, Verified, mm};
 
 fn two_cubes(exceptions: &Exceptions) -> Verified {

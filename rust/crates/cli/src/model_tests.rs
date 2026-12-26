@@ -22,7 +22,12 @@ pub fn test(args: &TestArgs) -> Answer {
         Err(answer) => return answer,
     };
     let folder = args.file.parent().unwrap_or_else(|| Path::new("."));
-    let printer = match Chosen::new(args.printer.as_deref(), &For::Model(folder), args.json) {
+    let printer = match Chosen::new(
+        args.printer.as_deref(),
+        None,
+        &For::Model(folder),
+        args.json,
+    ) {
         Ok(printer) => printer,
         Err(answer) => return answer,
     };

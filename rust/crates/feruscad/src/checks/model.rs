@@ -53,7 +53,7 @@ impl Design {
             for body in &bodies {
                 check_budget().step("measure geometry")?;
                 let solid = body.solid();
-                reach = reach.join(Reach::of(solid.kernel(), part.options().place.0));
+                reach = reach.join(Reach::of(solid.kernel(), part.place().0));
                 volume += solid.volume();
             }
             error += volume_error(&bodies);
@@ -93,7 +93,7 @@ impl Design {
                             "a surface has recorded grid error",
                         ));
                     }
-                    solid.moved(part.options().place.0).step("place part")
+                    solid.moved(part.place().0).step("place part")
                 })
                 .collect::<Result<Vec<_>>>()
         };

@@ -230,6 +230,7 @@ impl Design {
             title: self.name().as_str(),
             set: &set,
             first: set.first_color(),
+            hanging: self.printer().max_overhang().in_degrees(),
         };
         let parts = in_parallel(&shown, |&i| {
             let by = Affine::shift(ways[i] * look.explode);

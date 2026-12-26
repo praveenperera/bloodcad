@@ -1359,52 +1359,43 @@ mod tests {
     fn a_viewer_follows_the_link_that_opens_it_and_each_change_of_it() {
         let part = ViewerPart::assembled(cube_part("lid", 10.0, v3(0.0, 0.0, 0.0)));
         let html = Viewer::new("box", vec![part]).render().unwrap();
-        assert!(hash_script(&html).contains("function parseHash(hash)"));
+        assert!(hash_script(&html).contains("function readHash(hash)"));
         for once in [
-            "parseHash(window.location.hash)",
+            "FCAD.readHash(location.hash)",
             "  applyHash();\n",
             "window.addEventListener(\"hashchange\", applyHash)",
         ] {
             assert_eq!(html.matches(once).count(), 1, "{once}");
         }
         for view in ["iso", "front", "back", "left", "right", "top", "bottom"] {
-            assert!(html.contains(&format!("    {view}: [")), "{view}");
+            assert!(html.contains(&format!("{view}: [")), "{view}");
         }
     }
 
     /// Runs the script itself where Node is there. Without it, the test before this one is all there is
     #[test]
     fn a_link_is_read_and_what_is_wrong_in_it_is_left_out() {
-        let nothing = r#"{"known":false,"view":null,"cut":null,"explode":null,"hide":[]}"#;
+        let nothing = "{}";
         let huge_cut = format!("#cut=z:{}", "9".repeat(400));
         let cases = [
             (
                 "#view=front&cut=z:12&explode=0.4&hide=lid",
-                r#"{"known":true,"view":"front","cut":{"axis":2,"at":12},"explode":0.4,"hide":["lid"]}"#,
+                r#"{"look":"front","cut":{"axis":2,"at":12},"explode":40,"hide":["lid"]}"#,
             ),
             (
                 "#cut=X:-1.5mm&hide=lid,base%2Dplate&hide=pin&view=ISO",
-                r#"{"known":true,"view":"iso","cut":{"axis":0,"at":-1.5},"explode":null,"hide":["lid","base-plate","pin"]}"#,
+                r#"{"cut":{"axis":0,"at":-1.5},"hide":["lid","base-plate","pin"],"look":"iso"}"#,
             ),
-            (
-                "#explode=7",
-                r#"{"known":true,"view":null,"cut":null,"explode":1,"hide":[]}"#,
-            ),
-            (
-                "#hide=part%2Cone,part2",
-                r#"{"known":true,"view":null,"cut":null,"explode":null,"hide":["part,one","part2"]}"#,
-            ),
+            ("#explode=7", r#"{"explode":7}"#),
+            ("#hide=part%2Cone,part2", r#"{"hide":["part,one","part2"]}"#),
             ("#hide=,", nothing),
             ("#hide=", nothing),
-            (
-                "#hide=lid,%E0%A4%A",
-                r#"{"known":true,"view":null,"cut":null,"explode":null,"hide":["lid"]}"#,
-            ),
+            ("#hide=lid,%E0%A4%A", r#"{"hide":["lid","%E0%A4%A"]}"#),
             (huge_cut.as_str(), nothing),
             // one that is wrong takes nothing from the others
             (
                 "#view=up&cut=z&explode=lots&color=red&hide=%E0%A4%A&=&&view=top",
-                r#"{"known":true,"view":"top","cut":null,"explode":null,"hide":[]}"#,
+                r#"{"cut":{"axis":2,"keeps":null,"percent":50},"hide":["%E0%A4%A"],"look":"top"}"#,
             ),
             ("", nothing),
             ("#", nothing),
@@ -1416,7 +1407,7 @@ mod tests {
         let html = Viewer::new("box", vec![part]).render().unwrap();
         let links: Vec<&str> = cases.iter().map(|(link, _)| *link).collect();
         let script = format!(
-            "{}\nfor (const link of {}) console.log(JSON.stringify(parseHash(link)));",
+            "{}\nfor (const link of {}) console.log(JSON.stringify(FCAD.readHash(link)));",
             hash_script(&html),
             serde_json::to_string(&links).unwrap()
         );

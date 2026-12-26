@@ -291,7 +291,11 @@ impl Guide {
     fn titled(&self, topic: &str) -> impl Iterator<Item = &Section> {
         let key = Words::key(topic);
         let all = self.pages.all().iter();
-        all.filter(move |own| !key.is_empty() && Words::key(own.title) == key)
+        let mut matching: Vec<_> = all
+            .filter(|own| !key.is_empty() && Words::key(own.title) == key)
+            .collect();
+        matching.sort_by_key(|own| !Words::same_title(own.title, topic));
+        matching.into_iter()
     }
 
     /// The sections that have a name as it is written: those for models first, and of them those with it the most

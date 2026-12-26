@@ -15,7 +15,7 @@ use crate::plates::{MovedPart, PartPlace};
 use crate::point::Point3;
 use crate::print::{Body, File, Listed, Project};
 use crate::printer::Printer;
-use crate::report::{Answer, Limits, Note, Report, Verdict};
+use crate::report::{Answer, Limits, Note, Report};
 use crate::text::{settled, tidy};
 use crate::verify::Verified;
 use crate::walls::Walls;
@@ -232,7 +232,7 @@ struct RawAnswer<'a> {
     parts: Vec<&'a str>,
     verdict: &'static str,
     evidence: &'static str,
-    /// Whether it holds and somebody should look at it
+    /// Whether any contributing check raised a warning
     is_warning: bool,
     is_excepted: bool,
     measured: Option<RawQuantity>,
@@ -244,7 +244,7 @@ struct RawAnswer<'a> {
     assumptions: &'a [String],
     /// Only for a clearance with play
     #[serde(skip_serializing_if = "Option::is_none")]
-    evidence: Option<RawEvidence<'a>>,
+    play_evidence: Option<RawEvidence<'a>>,
 }
 
 /// How sure a clearance with play is. What does not go with its kind is left out
@@ -593,7 +593,7 @@ fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
         place_mm: a.place.map(|p| [p.x, p.y, p.z].map(|x| tidy(x.in_mm()))),
         text: &a.text,
         assumptions: &a.assumptions,
-        evidence: a.evidence.as_ref().map(evidence),
+        play_evidence: a.evidence.as_ref().map(evidence),
     }
 }
 
@@ -601,7 +601,7 @@ fn evidence(e: &PlayEvidence) -> RawEvidence<'_> {
     let mm = |length: Length| Some(tidy(length.in_mm()));
     let raw = RawEvidence {
         kind: e.kind(),
-        is_proven: e.verdict() == Verdict::Holds,
+        is_proven: e.verdict().is_proven(),
         ..RawEvidence::default()
     };
     match e {

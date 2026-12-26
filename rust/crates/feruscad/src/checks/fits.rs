@@ -16,7 +16,6 @@ use super::{Outcome, box_gap, inside, mm, unclear};
 use crate::fault::Result;
 use crate::item::PartItem;
 use crate::name::Name;
-use crate::part::Body;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::require::{FitRule, FitSide, PartFit, SLIDE_ERROR};
@@ -51,12 +50,7 @@ impl Wanted {
         fit: &PartFit,
         printer: &Printer,
     ) -> Result<Option<Self>> {
-        let sides = fit.sides();
-        let bodies = filed
-            .iter()
-            .filter(|f| sides.iter().any(|side| *side.item() == f.piece.item))
-            .flat_map(|f| &f.piece.bodies);
-        let bias = printer.bias_for(bodies.map(Body::filament));
+        let bias = fit.bias(printer, filed.iter().map(|f| f.piece));
         let limits = fit.limits(printer, bias)?;
         Ok(match (fit.rule, limits) {
             (FitRule::Clearance { gap, pull, .. }, Some(limits)) => Some(Self {

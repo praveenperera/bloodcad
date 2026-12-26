@@ -318,7 +318,7 @@ fn what_a_rule_does_not_allow_is_no_build_and_its_ends_are_named() {
 #[test]
 fn an_end_that_a_rule_does_not_allow_alone_is_tried_beside_others() {
     let rule = |size: &dyn Fn(&str) -> i32| match ["a", "b"].map(size) {
-        [1, 1] => Outcome::Fails,
+        [1, 1] => Outcome::Fails { has_finding: true },
         [1, 2 | 3] => ruled_out("a >= b", &["a", "b"]),
         _ => Outcome::Holds,
     };
@@ -381,7 +381,7 @@ fn rules_and_builds_are_counted_apart() {
             }
             if mixed(place(&["a", "b", "c", "d", "e"], seed)) < 4 {
                 *failures.borrow_mut() += 1;
-                return Outcome::Fails;
+                return Outcome::Fails { has_finding: true };
             }
             Outcome::Holds
         };

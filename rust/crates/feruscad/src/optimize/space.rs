@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 
 use super::{Problem, ProblemError};
+use crate::part::Stock;
 use crate::{Angle, Design, Direction, Fault, FaultCode, Move, Quantity, Result};
 
 /// A parameter domain, with exact lower and upper bounds for numbers.
@@ -106,7 +107,10 @@ impl Orientation {
             .parts
             .iter()
             .map(|part| {
-                if part.options().bed.is_some() {
+                let Stock::Printed(own) = part.stock() else {
+                    return Ok(part.clone());
+                };
+                if own.options.bed.is_some() {
                     return Err(Fault::new(
                         FaultCode::BadOptions,
                         part.name().to_string(),

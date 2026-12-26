@@ -129,12 +129,12 @@ The address behind the `#` says what the page shows, and follows what you do. Al
 |---|---|---|
 | `view` | `view=front`, `view=plate-2,top` | `assembled` or `plate-` with a number, and one of `iso`, `front`, `back`, `left`, `right`, `top` and `bottom` |
 | `up` | `up=y` | Which axis points up |
-| `cut` | `cut=x:50`, `cut=-z:30` | A cut across an axis, at so many percent of the way. A `-` keeps the lower side, and a `+` the upper one |
-| `explode` | `explode=40` | How far the parts are apart, in percent |
+| `cut` | `cut=x:50%`, `cut=-z:30` | Use `%` or a signed axis for percent. An unsigned axis with a bare number gives a position in mm. A `-` keeps the lower side, and a `+` the upper one |
+| `explode` | `explode=40` | How far the parts are apart, in percent. Bare numbers from 0 to 1 are fractions |
 | `track` | `track=1:25` | The number of what plays, and where it is, in percent |
 | `hide`, `ghost` | `hide=lid,base` | Names of parts with commas between them. A comma inside of a name is `%2C` |
 
-For example, `viewer.html#view=front&cut=y:50&ghost=base` looks into a box from the front.
+For example, `viewer.html#view=front&cut=y:50%&ghost=base` looks into a box from the front.
 
 ## A quick look
 

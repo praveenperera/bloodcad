@@ -1,7 +1,5 @@
 //! A narrower first layer: what goes, and what the checks say of the rest
 
-use crate::report::Basis;
-
 use std::f64::consts::PI;
 
 use feruscad_kernel::{Affine, ORIGIN, RingOptions, RoundOptions, V3, cylinder, sphere, v3};
@@ -14,6 +12,7 @@ use crate::joint::{Joint, Seam};
 use crate::piece::{Piece, PieceSet};
 use crate::printer::Fit;
 use crate::relief::Relief;
+use crate::report::Basis;
 use crate::require::Requirement;
 use crate::{Direction, Plane, Point3};
 
@@ -577,7 +576,8 @@ fn a_body_gap_hint_accounts_for_negative_material_bias() {
         .unwrap()
         .with_body_gap(Fit::Sliding)
         .unwrap()
-        .with_filament(&filament);
+        .with_filament(&filament)
+        .unwrap();
     let fault = Design::new(&printer, vec![part], vec![], vec![]).unwrap_err();
     assert_eq!(fault.code, FaultCode::NoGap);
     assert_eq!(fault.subject, "part thing, body gap");

@@ -10,7 +10,8 @@ namespace Asked
 
 structure Answer where
   id : String
-  holds : Bool
+  /-- True for Holds and Skipped, the two verdicts that do not need an exception -/
+  closed : Bool
 deriving DecidableEq, Repr
 
 /-- What the design asks for, with a way to look at each of it -/
@@ -37,7 +38,7 @@ def report (meets : Part → Need → Answer) (fit : Fit → Answer) (others : O
 
 /-- `Report::open` -/
 def opened (answers : List Answer) (exceptions : List String) : List Answer :=
-  answers.filter fun a => !a.holds && !exceptions.contains a.id
+  answers.filter fun a => !a.closed && !exceptions.contains a.id
 
 /-- What comes of a design, as `Judged` -/
 inductive Judged | stopped | refused | misnamed | verified
@@ -104,15 +105,15 @@ theorem as_many_answers_as_fits {meets fit l unknown} {d : Design Part Fit Need}
       ∧ (d.fits.map fit).length = d.fits.length :=
   ⟨_, rfl, by simp⟩
 
-/-- Files are there only if each requirement and each fit of the design holds, or the caller named its answer, and only if the checks came to
+/-- Files are there only if each requirement and each fit of the design holds or was explicitly skipped, or the caller named its answer, and only if the checks came to
 their end -/
 theorem written_means_answered {meets fit others unknown over exceptions} {d : Design Part Fit Need} (h : known name ends about d)
     (hover : others = none → over = true)
     (hw : writes (judged over (report name about meets fit others unknown d) exceptions)) :
     over = false
-    ∧ (∀ r ∈ d.needs, ∃ p ∈ d.parts, name p = about r ∧ ((meets p r).holds ∨ (meets p r).id ∈ exceptions))
-    ∧ (∀ f ∈ d.fits, (fit f).holds ∨ (fit f).id ∈ exceptions)
-    ∧ (∀ l, others = some l → ∀ a ∈ l, a.holds ∨ a.id ∈ exceptions)
+    ∧ (∀ r ∈ d.needs, ∃ p ∈ d.parts, name p = about r ∧ ((meets p r).closed ∨ (meets p r).id ∈ exceptions))
+    ∧ (∀ f ∈ d.fits, (fit f).closed ∨ (fit f).id ∈ exceptions)
+    ∧ (∀ l, others = some l → ∀ a ∈ l, a.closed ∨ a.id ∈ exceptions)
     ∧ ∀ e ∈ exceptions, ∃ a ∈ report name about meets fit others unknown d, a.id = e := by
   simp only [writes, judged] at hw
   split at hw
@@ -123,11 +124,11 @@ theorem written_means_answered {meets fit others unknown over exceptions} {d : D
   rename_i hm
   split at hw
   · rename_i hopen
-    have good : ∀ a ∈ report name about meets fit others unknown d, a.holds ∨ a.id ∈ exceptions := by
+    have good : ∀ a ∈ report name about meets fit others unknown d, a.closed ∨ a.id ∈ exceptions := by
       intro a ha
       simp only [List.isEmpty_iff, opened, List.filter_eq_nil_iff, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem,
         decide_eq_false_iff_not, not_and, Decidable.not_not] at hopen
-      by_cases hh : a.holds
+      by_cases hh : a.closed
       · exact .inl hh
       · exact .inr (hopen a ha (by simpa using hh))
     have hdone : over = false := by simpa using ho
@@ -211,10 +212,10 @@ theorem opens_one {answers : List Answer} (h : Unique answers) (exceptions : Lis
       simp only [opened, List.filter_cons, List.contains_cons, beq_eq_false_iff_ne.mpr ha, Bool.false_or] at ih ⊢
       split <;> (try simp only [List.length_cons]) <;> omega
 
-/-- Files are there only if somebody named as many exceptions as there are answers that do not hold -/
+/-- Files are there only if somebody named as many exceptions as there are answers that are open -/
 theorem written_means_each_is_named {over answers exceptions} (h : Unique answers) (hw : writes (judged over answers exceptions)) :
-    (answers.filter fun a => !a.holds).length ≤ exceptions.length := by
-  have all : ∀ exceptions, (answers.filter fun a => !a.holds).length ≤ (opened answers exceptions).length + exceptions.length := by
+    (answers.filter fun a => !a.closed).length ≤ exceptions.length := by
+  have all : ∀ exceptions, (answers.filter fun a => !a.closed).length ≤ (opened answers exceptions).length + exceptions.length := by
     intro exceptions
     induction exceptions with
     | nil => simp [opened]
@@ -232,12 +233,12 @@ theorem written_means_each_is_named {over answers exceptions} (h : Unique answer
   · simp at hw
 
 /-- With two answers of one name this is false: one exception, and two that do not hold -/
-example : ((([⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] : List Answer).filter fun a => !a.holds).length ≤ ["volume:lid"].length) = False
+example : ((([⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] : List Answer).filter fun a => !a.closed).length ≤ ["volume:lid"].length) = False
     ∧ writes (judged false [⟨"volume:lid", false⟩, ⟨"volume:lid", false⟩] ["volume:lid"]) = true := by decide
 
 /-!
 How the checks can come to one name for each answer: all that several bodies or places say about one question goes into one answer, which
-holds only if all of them do. This models the IDs and verdicts of `Answers::gather`, without the order or text of its answers
+is closed only if all of them are. This models the IDs and verdicts of `Answers::gather`, without the order or text of its answers
 -/
 
 /-- Each name once -/
@@ -247,7 +248,7 @@ def names : List Answer → List String
 
 /-- One answer for each name, with the worst of what is said under it -/
 def gathered (answers : List Answer) : List Answer :=
-  (names answers).map fun id => ⟨id, answers.all fun a => a.id != id || a.holds⟩
+  (names answers).map fun id => ⟨id, answers.all fun a => a.id != id || a.closed⟩
 
 theorem mem_names {answers : List Answer} {id : String} : id ∈ names answers ↔ ∃ a ∈ answers, a.id = id := by
   induction answers with
@@ -286,7 +287,7 @@ theorem gathered_judges_the_same (over : Bool) (answers : List Answer) (exceptio
     simp only [List.isEmpty_iff, opened, List.filter_eq_nil_iff]
     constructor
     · intro h a ha
-      have := h ⟨a.id, answers.all fun b => b.id != a.id || b.holds⟩ (List.mem_map.mpr ⟨a.id, mem_names.mpr ⟨a, ha, rfl⟩, rfl⟩)
+      have := h ⟨a.id, answers.all fun b => b.id != a.id || b.closed⟩ (List.mem_map.mpr ⟨a.id, mem_names.mpr ⟨a, ha, rfl⟩, rfl⟩)
       intro hb
       refine this ?_
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb ⊢

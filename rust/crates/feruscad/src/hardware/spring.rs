@@ -11,7 +11,7 @@ use crate::name::Name;
 use crate::part::Part;
 use crate::place::{Direction, Plane};
 use crate::point::Point3;
-use crate::report::{Answer, Detail, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
 use crate::require::Requirement;
 use crate::solid::Solid;
 use crate::spring::{CompressionSpring, SpringRise, SpringWire};
@@ -280,7 +280,7 @@ impl SpringInstall {
             assumptions: vec![format!(
                 "measured along {COIL_WAYS} ways around the axis, so a rib between them is not seen"
             )],
-            ..Answer::new(Subject::Spring, Verdict::Fails, text)
+            ..Answer::new(Subject::Spring, Verdict::Fails(Basis::Sampled), text)
         }
     }
 
@@ -310,9 +310,9 @@ impl SpringInstall {
             text
         };
         let verdict = if is_right {
-            Verdict::Holds
+            Verdict::Holds(Basis::Sampled)
         } else {
-            Verdict::Fails
+            Verdict::Fails(Basis::Sampled)
         };
         Answer {
             measured: Some(Length::mm(tidy(longest)).into()),

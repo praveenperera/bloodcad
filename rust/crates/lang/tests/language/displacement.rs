@@ -1,6 +1,6 @@
 //! Clearance of parts with play, as a check and as a requirement of a design
 
-use feruscad::{Answer, Exceptions, PlayEvidence, Subject, Verdict};
+use feruscad::{Answer, Basis, Exceptions, PlayEvidence, Subject, Verdict};
 use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, printed, run_with};
@@ -55,12 +55,12 @@ design(parts: [frame, slide], requirements: [clear])
 fn a_model_asks_for_a_gap_wherever_play_lets_its_parts_go() {
     let sags = "load_displacement((-0.05mm, 0mm, 0mm))?";
     let holds = answer_of("0.2mm", sags);
-    assert_eq!(holds.verdict, Verdict::Holds, "{holds}");
+    assert_eq!(holds.verdict, Verdict::Holds(Basis::Proof), "{holds}");
     assert!(matches!(holds.evidence, Some(PlayEvidence::Proven { .. })));
     assert_eq!(holds.id(), "play-clearance:frame+slide/loose:slide");
 
     let fails = answer_of("0.3mm", sags);
-    assert_eq!(fails.verdict, Verdict::Fails, "{fails}");
+    assert_eq!(fails.verdict, Verdict::Fails(Basis::Sampled), "{fails}");
     assert!(
         fails.text.contains("slide shifted by (-0.15, 0, 0) mm"),
         "{fails}"
@@ -79,7 +79,11 @@ fn every_source_of_play_has_a_call() {
     ];
     for source in sources {
         let found = answer_of("0.01mm", source);
-        assert_ne!(found.verdict, Verdict::Fails, "{source}: {found}");
+        assert_ne!(
+            found.verdict,
+            Verdict::Fails(Basis::Sampled),
+            "{source}: {found}"
+        );
     }
 }
 

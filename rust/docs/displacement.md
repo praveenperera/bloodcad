@@ -32,13 +32,13 @@ fn build() -> Result<Design> {
 - `load_displacement` shifts a part by up to so much toward one side, and `load_displacement_between` from a `least` to a `most` along each axis
 - `play_of` puts them together for the parts that go to the same place, such as a shaft with its wheel
 - `check_play_clearance` does the same for an `assembly`, and stops the model if the gap is not proven
-- Parts that follow a drive are checked from Rust only, as the language has no motions yet
+- Use Rust to check play over the full range of a [motion](motion.md)
 
 ## In Rust
 
 ```rust
 use feruscad::{
-    BearingPlay, Direction, LoadDisplacement, Motion, PlayEnvelope, PlayEvidence, Point3, Pushed, ShaftClearance, Solid,
+    Basis, BearingPlay, Direction, LoadDisplacement, Motion, PlayEnvelope, PlayEvidence, Point3, Pushed, ShaftClearance, Solid,
     Verdict, degrees, mm,
 };
 
@@ -60,7 +60,7 @@ fn main() -> feruscad::Result<()> {
     // a rail that is worn by 0.6 mm lets it hit the post on the way
     let worn = ShaftClearance::radial_gap(Direction::X, mm(0.6))?;
     let found = passes.with_play("slider", worn)?.evidence(mm(0.2))?;
-    assert_eq!(found.verdict(), Verdict::Fails);
+    assert_eq!(found.verdict(), Verdict::Fails(Basis::Sampled));
     if let PlayEvidence::Collides { at_drive, off_center_pose, .. } = found {
         assert!(at_drive.is_some_and(|at| (at.value - 6.0).abs() < 0.01));
         assert_eq!(off_center_pose.parts[0].part, "slider");
@@ -94,7 +94,7 @@ part with a little tilt needs much room. That is more than any one place takes. 
 straight toward each other, each play alone to all sides, and all of them together toward the faces, edges and corners of a cube. In a motion each
 pose is followed over the whole range, without steps.
 
-The `nominal_min_gap` of `Sampled` is `None` where the gap as modeled is only known to be no less than what was asked for. For programs, `evidence`
+The `nominal_min_gap` of `Sampled` is `None` where the gap as modeled is only known to be no less than what was asked for. For programs, `play_evidence`
 has the same fields and values in `feruscad check --json` as in `report.json`.
 
 A list of poses never counts as a proof, however many there are. To get one, leave more room, take play away, or put the pivot nearer to where the

@@ -408,22 +408,22 @@ fn run_case(job: &TestJob<'_>, program: &Program, case: &Case) -> TestResult {
 
 fn evaluate(mut job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding> {
     let start = Instant::now();
-    let (values, inputs, machine) =
-        match sizes(program, &program.rules, &job, OverrideFiles::Model) {
-            Ok(values) => values,
-            Err(refusal) => {
-                let expected = if refusal.broken.is_empty() {
-                    &Expect::Holds
-                } else {
-                    &case.expected
-                };
-                return refusal
-                    .told
-                    .iter()
-                    .map(|problem| diagnostic(problem, expected))
-                    .collect();
-            }
-        };
+    let (values, inputs, machine) = match sizes(program, &program.rules, &job, OverrideFiles::Model)
+    {
+        Ok(values) => values,
+        Err(refusal) => {
+            let expected = if refusal.broken.is_empty() {
+                &Expect::Holds
+            } else {
+                &case.expected
+            };
+            return refusal
+                .told
+                .iter()
+                .map(|problem| diagnostic(problem, expected))
+                .collect();
+        }
+    };
     job.limits.time = job.limits.time.saturating_sub(start.elapsed());
     let (design, problems, _) = build(program, &job, values, machine);
     let Some(design) = design else {
@@ -438,7 +438,9 @@ fn evaluate(mut job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding
         Ok(verified) => verified,
         Err(refused) => {
             let report = &refused.report;
-            let has_unknown = report.open().any(|answer| answer.verdict != Verdict::Fails);
+            let has_unknown = report
+                .open()
+                .any(|answer| !matches!(answer.verdict, Verdict::Fails(_)));
             let matched = !has_unknown
                 && report
                     .open()
@@ -456,7 +458,7 @@ fn evaluate(mut job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding
             return report
                 .open()
                 .map(|answer| {
-                    let status = if answer.verdict == Verdict::Fails {
+                    let status = if matches!(answer.verdict, Verdict::Fails(_)) {
                         TestStatus::Fail
                     } else {
                         TestStatus::NotClear

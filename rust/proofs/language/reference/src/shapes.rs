@@ -559,7 +559,7 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                                 .map(|part| part.name.as_str())
                                 .filter(|name| {
                                     ask.parts.iter().any(|part| {
-                                        matches!(&**part, Thing::Part(own, _) if own == name)
+                                        matches!(&**part, Thing::Part { name: own, .. } if own == *name)
                                     })
                                 })
                                 .collect();
@@ -590,9 +590,45 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                     return Some(Made::Fault("NameTaken"));
                 }
                 let is_there = |own: &Rc<Thing>| matches!(&**own, Thing::Part { name, .. } if names.contains(&name.as_str()));
-                let mut about = asks.iter().flatten().flat_map(|own| &own.parts);
-                if !about.all(is_there) {
-                    return Some(Made::Fault("UnknownPart"));
+                let mut uncertain_solid = false;
+                for ask in asks.iter().flatten() {
+                    if !matches!(ask.call.as_str(), "slide_clearance" | "turn_clearance") {
+                        if !ask.parts.iter().all(is_there) {
+                            return Some(Made::Fault("UnknownPart"));
+                        }
+                        continue;
+                    }
+                    if !ask.parts.iter().any(is_there) {
+                        return Some(Made::Fault("UnknownPart"));
+                    }
+                    for moving in &ask.parts {
+                        let Thing::Part { name, size, .. } = &**moving else {
+                            return None;
+                        };
+                        for part in &things {
+                            let Thing::Part {
+                                name: other,
+                                size: actual,
+                                ..
+                            } = &**part
+                            else {
+                                return None;
+                            };
+                            if name != other || Rc::ptr_eq(part, moving) {
+                                continue;
+                            }
+                            // bounds can rule out identity, but equal bounds cannot establish it
+                            if size.sure
+                                && actual.sure
+                                && size.room == 0.0
+                                && actual.room == 0.0
+                                && (size.low != actual.low || size.high != actual.high)
+                            {
+                                return Some(Made::Fault("WrongSolid"));
+                            }
+                            uncertain_solid = true;
+                        }
+                    }
                 }
                 let is_reference = |side: &Rc<Thing>| matches!(&**side, Thing::Part { name, .. } if reference_names.contains(&name.as_str()));
                 // The call name identifies a seat, and the design supplies the roles by name.
@@ -608,12 +644,17 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 if ids.windows(2).any(|own| own[0] == own[1]) {
                     return Some(Made::Fault("AskedTwice"));
                 }
-                Made::Value(Value::Thing(Rc::new(Thing::Design(Whole {
+                let design = Value::Thing(Rc::new(Thing::Design(Whole {
                     parts,
                     asked,
                     things,
                     asks,
-                }))))
+                })));
+                if uncertain_solid {
+                    Made::Hoped(design)
+                } else {
+                    Made::Value(design)
+                }
             }
             _ => return None,
         })
