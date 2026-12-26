@@ -25,7 +25,7 @@ use crate::point::{Bounds, Point, axis};
 use crate::tree::Tree;
 
 /// How much smaller than asked for a ball may be that still counts as fitting, for rounding
-const SNUG: f64 = 0.99;
+pub(crate) const SNUG: f64 = 0.99;
 
 /// The most of the line between two of [`STOPS`]
 pub(crate) const APART: f64 = 0.1;

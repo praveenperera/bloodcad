@@ -57,6 +57,17 @@ pub(crate) struct PartList {
     pub bed_mm: Bed,
     pub parts: Vec<PartFile>,
     pub plates: Vec<PlateFile>,
+    /// Parts that are not here may only touch
+    #[serde(default)]
+    pub overlaps: Vec<OverlapFile>,
+}
+
+/// Two parts that may be in each other in the finished object, such as a bearing and the bore that it is pressed into
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct OverlapFile {
+    pub parts: [String; 2],
+    /// The width of the widest ball that may fit into what the two share
+    pub at_most_mm: f64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]

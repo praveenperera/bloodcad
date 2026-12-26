@@ -5,7 +5,7 @@ use std::path::Path;
 use rustc_hash::FxHashSet;
 
 use crate::mesh::{Mesh, STEPS};
-use crate::overlap::{Owner, ROUNDING, SHARED, Solid, clashes, touching};
+use crate::overlap::{Owner, ROUNDING, SHARED, Solid, clashes, clashes_beyond, touching};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::read::{
@@ -101,6 +101,12 @@ struct Placed<'a> {
     in_place: Place,
 }
 
+/// How deep two parts may be in each other in the finished object, by their places in the list
+struct MayOverlap {
+    parts: [usize; 2],
+    most: f64,
+}
+
 /// Checks the meshes of a folder with a `parts.json`, what the list says about them, the plates and the assembly
 ///
 /// An error means that a file cannot be read at all, and nothing is known then
@@ -134,7 +140,8 @@ pub fn check_parts(folder: &Path, limits: &Limits) -> Result<PartsReport, ReadEr
     }
     // the plates show the same parts again, so they have as much for themselves
     out.plates(folder, &list, &placed, *limits)?;
-    out.assembly(&placed);
+    let overlaps = out.overlaps(&list, &placed);
+    out.assembly(&placed, &overlaps);
     Ok(out)
 }
 
@@ -441,7 +448,42 @@ impl PartsReport {
         Ok(())
     }
 
-    fn assembly(&mut self, parts: &[Placed]) {
+    /// The overlaps that the list allows, each between two parts of it and said once
+    fn overlaps(&mut self, list: &PartList, parts: &[Placed]) -> Vec<MayOverlap> {
+        let mut out: Vec<MayOverlap> = Vec::new();
+        for own in &list.overlaps {
+            let [one, two] = &own.parts;
+            let pair = format!("{one} and {two}");
+            let place = |id: &String| parts.iter().position(|p| p.part.id == *id);
+            let (Some(a), Some(b)) = (place(one), place(two)) else {
+                self.faults
+                    .push(format!("the overlap of {pair} names what is not a part"));
+                continue;
+            };
+            let is_same = |other: &MayOverlap| other.parts == [a, b] || other.parts == [b, a];
+            if a == b {
+                self.faults
+                    .push(format!("the overlap of {pair} is about one part"));
+            } else if out.iter().any(is_same) {
+                self.faults
+                    .push(format!("the overlap of {pair} is listed twice"));
+            } else if own.at_most_mm > 0.0 && own.at_most_mm.is_finite() {
+                out.push(MayOverlap {
+                    parts: [a, b],
+                    most: own.at_most_mm,
+                });
+            } else {
+                self.faults.push(format!(
+                    "the overlap of {pair} is {} mm, which is no depth",
+                    plain(own.at_most_mm)
+                ));
+            }
+        }
+        out
+    }
+
+    /// No two parts share material, but for those that may, and those not more than they may
+    fn assembly(&mut self, parts: &[Placed], overlaps: &[MayOverlap]) {
         let together: Vec<Solid> = parts
             .iter()
             .enumerate()
@@ -455,8 +497,35 @@ impl PartsReport {
             .iter()
             .fold(Bounds::NOTHING, |all, s| all.join(s.bounds()))
             .size();
-        if !clashes(&together, 0.0).is_empty() {
-            self.faults.push("parts overlap in the assembly".to_owned());
+        let of = |a: Owner, b: Owner| {
+            let mut all = overlaps.iter();
+            all.find(|own| {
+                let [one, two] = own.parts.map(Owner::Part);
+                (one, two) == (a, b) || (one, two) == (b, a)
+            })
+        };
+        let found = clashes_beyond(&together, |a, b| of(a, b).map_or(0.0, |own| own.most));
+        let pairs = found.iter().map(|&(i, j)| {
+            of(together[i].owner, together[j].owner).map(|own| {
+                let [one, two] = own.parts.map(|i| &parts[i].part.id);
+                let most = plain(own.most);
+                format!(
+                    "{one} and {two} are in each other by more than the {most} mm that they may"
+                )
+            })
+        });
+        for fault in pairs {
+            let fault = fault.unwrap_or_else(|| "parts overlap in the assembly".to_owned());
+            // parts of several bodies meet in several places
+            if !self.faults.contains(&fault) {
+                self.faults.push(fault);
+            }
+        }
+        for own in overlaps {
+            let [one, two] = own.parts.map(|i| &parts[i].part.id);
+            let most = plain(own.most);
+            self.notes
+                .push(format!("{one} and {two} may be {most} mm in each other"));
         }
         self.notes.push(format!(
             "assembly: {} x {} x {} mm",

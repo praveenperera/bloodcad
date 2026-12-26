@@ -265,6 +265,85 @@ fn a_reference_part_is_only_judged_in_the_finished_object() {
     );
 }
 
+/// The faults of a square post of 6 mm that is `deep` in a block below it, in all of its lower end, when the
+/// list has these overlaps
+fn sunk(deep: f64, overlaps: &Value) -> PartsReport {
+    let files = [
+        ("a.stl", file(&block([10.0, 10.0, 5.0], [0.0; 3]))),
+        ("b.stl", file(&block([6.0, 6.0, 5.0], [0.0; 3]))),
+    ];
+    let part = |id: &str, k: usize, lift: f64| {
+        json!({
+            "id": id, "mesh": files[k].0, "sha256": sum(&files[k].1),
+            "print_transform": shifted(20.0 * k as f64, 0.0), "assembly_transform": shifted(2.0, lift),
+        })
+    };
+    let list = json!({
+        "format": "printable-parts", "version": 1, "unit": "mm", "bed_mm": {"width": 100, "depth": 100},
+        "parts": [part("a", 0, 0.0), part("b", 1, 5.0 - deep)],
+        "plates": [{"number": 1, "name": "all", "parts": ["a", "b"]}],
+        "overlaps": overlaps,
+    });
+    check(&list, &files)
+}
+
+#[test]
+fn an_overlap_that_the_list_allows_passes_up_to_its_depth() {
+    let allowed = |most: f64| json!([{"parts": ["b", "a"], "at_most_mm": most}]);
+    for most in [0.02, 0.1, 0.5] {
+        for part in [0.01, 0.5, 1.0] {
+            let own = sunk(most * part, &allowed(most));
+            assert!(own.is_sound(), "{most} {part}: {own:?}");
+            let said = format!("b and a may be {most} mm in each other");
+            assert!(own.notes.contains(&said), "{own:?}");
+        }
+        let said = format!("b and a are in each other by more than the {most} mm that they may");
+        assert_eq!(sunk(most * 1.03 + 5e-4, &allowed(most)).faults, [said]);
+        // without a word about it none may be
+        assert_eq!(
+            sunk(most, &json!([])).faults,
+            ["parts overlap in the assembly"]
+        );
+    }
+    // on its own plate a part never may
+    let mut list = two(1.0, 10.0);
+    list["overlaps"] = allowed(6.0);
+    let files = [("a.stl", file(&wedge(0.0, 6.0)))];
+    assert_eq!(
+        check(&list, &files).faults,
+        ["parts on plate 1 touch or overlap"]
+    );
+}
+
+#[test]
+fn an_overlap_is_between_two_parts_of_the_list_and_has_a_depth() {
+    let one = |a: &str, b: &str, most: f64| json!({"parts": [a, b], "at_most_mm": most});
+    for (overlaps, fault) in [
+        (
+            json!([one("a", "c", 0.1)]),
+            "the overlap of a and c names what is not a part",
+        ),
+        (
+            json!([one("a", "a", 0.1)]),
+            "the overlap of a and a is about one part",
+        ),
+        (
+            json!([one("a", "b", 0.1), one("b", "a", 5.0)]),
+            "the overlap of b and a is listed twice",
+        ),
+        (
+            json!([one("a", "b", 0.0)]),
+            "the overlap of a and b is 0.0 mm, which is no depth",
+        ),
+        (
+            json!([one("a", "b", -1.0)]),
+            "the overlap of a and b is -1.0 mm, which is no depth",
+        ),
+    ] {
+        assert_eq!(sunk(0.0, &overlaps).faults, [fault]);
+    }
+}
+
 /// One part with these bodies and all their measures, and their files
 fn sign(bodies: &[Shape]) -> (Value, Vec<(String, Vec<u8>)>) {
     let files: Vec<(String, Vec<u8>)> = bodies
