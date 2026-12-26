@@ -1,0 +1,127 @@
+FerusCAD model tests
+
+Code commit directly below this report
+bd00f65f416cf3c22027a9a63327c99d670f0e1b
+
+Design
+
+A contextual test declaration lives beside the model. Its name, description
+and literal input overrides are checked with the source. The formatter
+also checks files containing tests. Ordinary builds use their own inputs.
+
+feruscad test runs selected cases in source order with the chosen printer.
+Each case has a fresh budget across input reading, building, verification
+and assertions. An unclear verdict or exhausted budget gives not_clear,
+including for a case expecting refusal.
+
+Holds cases can assert assembled volume, bounding-box size and position,
+part presence and count, gap, contact and separation. Refusal cases can
+match a fault code or check ID and a fragment of its reason.
+
+Verification
+
+From rust/ with CARGO_INCREMENTAL=0, CARGO_PROFILE_DEV_DEBUG=line-tables-only
+and CARGO_BUILD_JOBS=2.
+
+  cargo fmt --check
+  cargo clippy --locked --workspace --all-targets -- -D warnings
+  (cd proofs/language/reference && cargo test --locked --no-fail-fast)
+
+All three commands passed against the final files.
+
+The requested combined package run was executed.
+
+  cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli --no-fail-fast
+
+It reported 1,201 passed, 2 failed and 2 ignored. The guide's ledge example
+needed a case for its documented command. The reference comparison reached
+its old 20-second deadline on the blended handle. The guide now has a test
+and the reference comparison uses the normal build deadline.
+
+The full CLI pages target passed with 12 tests after the guide fix. The
+full language target passed with 304 tests and 1 existing ignored test in
+a serial rerun. The serial run avoided contention in an existing
+formatter comparison with a short wall-clock budget.
+
+  cargo test --locked -p feruscad-cli -p feruscad-lang --test pages --test language --no-fail-fast
+  cargo test --locked -p feruscad-lang --test language -- --test-threads=1
+
+Final counts use the successful reruns for those two targets. The other
+target results come from the combined package run.
+
+Suite                           Passed  Failed  Ignored  Measured  Filtered
+feruscad                           703       0        0         0         0
+feruscad-cli                       174       0        1         0         0
+feruscad-lang                      326       0        1         0         0
+Combined package coverage         1203       0        2         0         0
+Standalone language reference      30       0        0         0         0
+
+The CLI results include all 6 new integration tests. The two documented
+models were also formatted and their 3 declared cases passed. The ignored
+tests are the Docker/OrcaSlicer integration and a reference inference case
+for dbg(0).
+
+Limits
+
+Each command invocation takes one model file. Test input overrides and
+assertions use literals. Measurements use the modeled bodies in assembled
+positions before print preparation. Design volume sums the parts. Contact
+uses the overlap check tolerance, and recorded grid error can make gap or
+contact unclear. The deadline is cooperative, so blocking input I/O can
+return after the deadline. The standalone reference evaluator compares
+ordinary builds, with test cases covered by the production integration suite.
+
+Files changed from origin/master
+
+rust/DESIGN.md
+  Describes case validation, the shared budget, verification and measurements.
+rust/crates/cli/src/args.rs
+  Declares the test arguments, printer options, time limit and JSON mode.
+rust/crates/cli/src/main.rs
+  Dispatches the test command through standard CLI handling.
+rust/crates/cli/src/model_tests.rs
+  Loads the model and printer and reports statuses, findings and exit codes.
+rust/crates/cli/tests/model_tests.rs
+  Exercises assembly measurements, refusals, uncertainty, budget, formatting and CLI behavior.
+rust/crates/feruscad/src/checks.rs
+  Registers the assembled geometry measurement module.
+rust/crates/feruscad/src/checks/model.rs
+  Measures assembled bounds, modeled volume and part-to-part relations.
+rust/crates/feruscad/src/inexact.rs
+  Shares the existing bounds interval calculation with assembled measurements.
+rust/crates/feruscad/src/lib.rs
+  Exports the geometry measurement types.
+rust/crates/lang/src/check.rs
+  Collects test declarations in the checked program.
+rust/crates/lang/src/check/model_tests.rs
+  Validates unique case names and input overrides by declared type and range.
+rust/crates/lang/src/format.rs
+  Checks test declarations during formatting.
+rust/crates/lang/src/lib.rs
+  Exports the test command's language API.
+rust/crates/lang/src/model_tests.rs
+  Runs each selected case and judges refusals, assertions and unclear results.
+rust/crates/lang/src/parser.rs
+  Recognizes test as a contextual file item.
+rust/crates/lang/src/parser/model_tests.rs
+  Parses test clauses, literals and dimensional bounds.
+rust/crates/lang/src/run.rs
+  Shares checked build and input handling and resolves test file overrides from the model.
+rust/crates/lang/src/syntax.rs
+  Stores test declarations in the syntax tree.
+rust/docs/agents.md
+  Adds an executable model test to the model validation guide.
+rust/docs/command.md
+  Documents options, structured output and exit codes.
+rust/docs/language.md
+  Documents the grammar and includes a verified example.
+rust/docs/roadmap.md
+  Marks model tests as available.
+rust/proofs/language/reference/README.md
+  Documents reference coverage, the build deadline and distinct volume check IDs.
+rust/proofs/language/reference/production/src/ask.rs
+  Uses the ordinary build deadline in the production side of the reference comparison.
+rust/proofs/language/reference/src/parser.rs
+  Skips test declarations during ordinary reference evaluation.
+rust/proofs/language/reference/tests/evaluator.rs
+  Checks reference evaluation with declarations and current volume IDs.
