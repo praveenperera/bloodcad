@@ -1,0 +1,43 @@
+FerusCAD motion playback review
+==============================
+
+Base   cloud/motion-playback-r3  bff74d7cb55f1ad2e0a564c1be754f91f64dec62
+Code   cloud/motion-playback-r4  8601d9b4be3d1508cc371dde7c7275652ec71590
+
+Fixes and regression coverage
+-----------------------------
+
+1. Design::files_in reports a hand-edited preview viewer.html as changed.
+   The CLI test also checks that another preview refuses to overwrite it
+   with the not_ours error.
+
+2. Preview checks skip spare entries in the export record. A full export
+   followed by an edit to pictures/overview.png and a preview leaves the
+   project stale while excluding both edited and untouched pictures.
+
+3. InsertStep::hits compares the earliest unproven position with the first
+   obstruction. A hit at or before that position wins. The guide alone
+   gives NotClear. Both base orders with the lid give Fails at 32 mm.
+
+4. The viewer rejects a path whose bounds produce a non-finite midpoint,
+   including Bounds::NONE, NaN and infinity. Both motion and assembly
+   tracks must reference at least one part, even when the outer list has
+   entries.
+
+Verification
+------------
+
+All checks passed with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only, starting in rust/.
+
+- cargo fmt --check
+- cargo clippy --locked --workspace --all-targets -- -D warnings
+- cargo test --locked -p feruscad-view -p feruscad -p feruscad-cli
+  --no-fail-fast -- --test-threads=2
+  992 passed, 0 failed, 1 ignored, including documentation tests.
+  The repository marks orca_slicer_judges_the_files_that_are_written
+  as ignored because it requires Docker and downloads OrcaSlicer.
+- In proofs/language/semantics, cargo run --locked --bin semantics -- stamps
+  found 0 of 55 tracked functions changed.
+- In proofs/language/units, cargo test --locked --no-fail-fast
+  passed all 16 tests.
