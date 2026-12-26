@@ -8,8 +8,11 @@ use serde_json::{Value, json};
 
 const DISCRETE: &str = r#"
 enum Style { Plain, Wide }
+/// Number of holes
 input holes: Int = 1 in 1..=4
+/// Depth style
 input style: Style = .Plain
+/// Raise the top for a rib
 input rib: Bool = false
 
 fn build() -> Result<Design> {
@@ -21,6 +24,7 @@ fn build() -> Result<Design> {
 "#;
 
 const CONTINUOUS: &str = r#"
+/// Width of the part
 input width: Length = 10mm in 10mm..=18mm
 
 fn build() -> Result<Design> {
@@ -221,7 +225,7 @@ fn samples_geometry_at_corners_and_midpoints_until_the_budget_ends() {
 fn samples_an_interior_geometry_failure_with_no_scalar_guard() {
     let model = CONTINUOUS.replace(
         "box(width,",
-        "box(if width > 10.5mm && width < 11.5mm { -1mm } else { width },",
+        "box(width: if width > 10.5mm && width < 11.5mm { -1mm } else { width },",
     );
     let folder = Folder::new("geometry-interior", &[("model.fcad", &model)]);
     assert_eq!(check(&folder, &["--ends"]).0, 0);

@@ -22,8 +22,9 @@ repository stay as the reference that results are compared with.
 | `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
 
-`check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
-requirement and no verdict: if a model needs one, it goes into the SDK, where Rust models get it too.
+`check` shares no code with `kernel`, so a fault in one does not hide in the other. The SDK holds geometric
+requirements and their verdicts so Rust models can use the same checks. The language checks expressions
+and can bound scalar guards over declared input ranges.
 
 ## Quantities
 

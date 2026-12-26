@@ -104,7 +104,6 @@ The bound applies to the scalar condition wherever the build reaches it. A model
 clearance and the distance between a hole and a boss this way. The geometry is still checked at concrete sizes. Unsupported
 expressions and bounds that may include a zero denominator leave the guard open. Boolean operators keep their short-circuit behavior.
 
-
 ## Values and types
 
 - `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`).
