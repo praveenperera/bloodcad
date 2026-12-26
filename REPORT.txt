@@ -1,0 +1,97 @@
+Geometry certificates for stationary checks
+===========================================
+
+Merge: da4e4e0f6be76904fc40852202ed5cbaf22520e3
+Branch: cloud/geometry-certificates, on origin/master 76c4bb3, which was the latest at the end
+This file is alone in the commit on top and is not meant for master
+
+
+WHAT IT DOES
+
+feruscad check|export MODEL --certificate FILE.json
+    searches for a proof of each gap, each contact and each pair of parts that must not overlap, writes the file,
+    and tells how many claims are certified, refuted and unsupported, with the reason for each that is not certified
+feruscad-check certificate FOLDER FILE.json
+    proves every claim again from the exported files. Exit 0 only when all are certified and no pair is left out
+
+Without the option nothing is searched for, so the usual checks do the same work as before.
+
+
+DESIGN DECISIONS
+
+- One proof for every claim: one part can go away from the other along a straight way for ever, and planes show that
+  the surfaces never come closer than the gap. That also rules out one part inside of the other without a test of its
+  own. What is linked or caught has no such way, so it cannot be certified by mistake
+- Beside each other, one plane is enough. Otherwise all pairs of triangles are cut into cells with a plane each. The
+  file holds the order of all triangles and the cuts, and a cut keeps both halves, so no pair can be left out
+- Parts that touch are first moved by at most 0.001 mm, the depth that the check for overlaps also calls a touch.
+  The verifier has this limit itself, so a certificate cannot ask for a looser one
+- A claim is Certified(Certificate), Refuted(Refutation) with a PenetrationWitness, or Unsupported with a reason. The
+  first two exist only after the verifier has accepted the text of the file and the bytes of the meshes
+- The verifier shares no code with the search. It uses bounds that are rounded outward, and checks every corner of
+  every triangle, sums, places, closed surfaces, unknown fields, and pairs that no claim is about
+- A certificate changes neither the outcome nor the exit code of a check, but for exit 2 when it cannot be made or
+  written. An export writes no files when the search for a certificate fails
+- serde_json in feruscad-check has the feature float_roundtrip, so numbers are read exactly as written. There is no
+  new dependency
+
+
+FILE MAP (under rust/)
+
+crates/check/src/certificate.rs, certificate/     the verifier: format, bounds, placed parts, separation
+crates/check/src/main.rs, lib.rs                  the command and the exports
+crates/feruscad/src/certificate.rs, certificate/  the claims, the search and the file
+crates/feruscad/src/print.rs, print/disk.rs       the hash of a file is visible inside of the crate
+crates/cli/src/certificate.rs                     the option, its text and its JSON
+crates/cli/src/args.rs, model.rs, show.rs, ready.rs, calibrate.rs, main.rs    where it is called
+crates/{feruscad,check,cli}/tests/certificates.rs the tests: 19, 18 and 8
+docs/certificates.md                              what is certified, how it is proven, what is unsupported
+docs/command.md, README.md, DESIGN.md, crates/check/README.md                 short entries
+
+docs/roadmap.md, export/report.rs, require.rs and crates/lang are untouched.
+
+
+CHECKS, on the commit above
+
+cargo fmt --check                                                   clean
+cargo clippy --locked --workspace --all-targets -- -D warnings      clean
+cargo test --locked --no-fail-fast, in the three parts of the workflow:
+
+  part                                    passed  failed  ignored
+  all but stress, lang and cli              3414       1        0
+  lang and cli                               500       2        2
+  stress                                     232       0        2
+  total                                     4146       3        4
+
+The three failures:
+
+- print::tests::save::a_failed_or_interrupted_save_loses_nothing (feruscad) and
+  the_formatter_replaces_a_file_whole_or_not_at_all (cli) make a folder read-only. The run was as root, who may write
+  there all the same. Both pass from the same binaries as an ordinary user
+- broken::every_text_gets_an_answer (lang) comes and goes. On an untouched origin/master it failed in 2 of 3 runs, on
+  this branch in 2 of 3 as well, at the same text. That text takes 0.5 s alone and has a limit of 5 s, so the limit
+  under load is the likely cause. That was not looked into further
+
+An earlier run with other suites beside it also had agreement::on_models_and_docs (lang) fail, as the time of a build
+was over. It passed in the final run.
+
+
+TRIED ON THE MODELS
+
+Of the 23 models with several parts, 17 have every claim certified, bassinet, crank and worm-box among them. Five have
+unsupported claims: screw, screw-jar, fish-jar, ball-mount and snap-cover, whose parts catch each other. nameplate has no
+claim, as it has a single piece. Nothing was refuted. The search took under 1 s for each. For the five models that were
+also exported, the separate feruscad-check program gave the same counts.
+
+
+KNOWN LIMITS
+
+- Threads, snaps that have snapped, balls in sockets, chains and hooks are unsupported
+- So is a pair that comes apart only by a way that the search does not try. It tries the pull of the fit, the axes, the
+  largest faces and the way between the middles
+- Faces that touch and run along the way out never come apart on it, as with a lid that has no play in its box
+- Press fits, fits about one body of a part, gaps on the sides, motion, rests and play have no claim
+- Only the least gap is certified. The upper limit of a clearance stays with the usual check
+- A claim that is true by a hair can be rejected, as rounding counts against it. The other way around cannot happen
+- A certificate is for one build, so a file with variants needs one --variant
+- The proof binds claims to the exported part meshes and their places, not to the 3MF files or the model
