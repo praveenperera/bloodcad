@@ -221,10 +221,6 @@ struct FeaturesGuide;
 struct MechanismsGuide;
 
 #[cfg(doctest)]
-#[doc = include_str!("../../../docs/coordinates.md")]
-struct CoordinatesGuide;
-
-#[cfg(doctest)]
 #[doc = include_str!("../../../docs/joints.md")]
 struct JointsGuide;
 
@@ -283,6 +279,10 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/patterns.md")]
 struct PatternsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/coordinates.md")]
+struct CoordinatesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
