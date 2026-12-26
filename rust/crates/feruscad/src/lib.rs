@@ -25,6 +25,7 @@ mod assembly;
 mod bounds;
 mod budget;
 mod checks;
+mod coordinates;
 mod design;
 mod detail;
 mod digest;
@@ -95,6 +96,7 @@ pub use answers::Answers;
 pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
+pub use coordinates::{AssemblyFrame, BedFrame, Frame, FrameMove, PartFrame, PointIn, VectorIn};
 pub use design::Design;
 pub use detail::{
     DrawnWidth, FreeSkin, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay,
@@ -292,6 +294,10 @@ struct StretchGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/patterns.md")]
 struct PatternsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/coordinates.md")]
+struct CoordinatesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
