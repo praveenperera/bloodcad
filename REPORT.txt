@@ -1,0 +1,117 @@
+FERUSCAD LAUNCH ONBOARDING
+
+PROMOTION CHECKLIST FOR MOVING rust/ TO THE ROOT
+
+Files and directories
+[ ] Move the Blood docs/ and models/ out of the way before moving the Rust
+    directories to the root. The steps below use reference-blood/ for the
+    archived Blood tree. Keep its reference inputs accessible to the tests.
+[ ] Merge rust/README.md into the root README.md. Keep the
+    <img src="icon.svg"> header, the bracket showcase, the examples/ and
+    editors/ links, and the plugin and viewer instructions. Bring in the
+    Rust README's documentation table and build and test details. Update the
+    links to promoted files and the commands that start with cd rust or use
+    ../examples/ from the old working directory.
+[ ] Merge /target/ from rust/.gitignore into the existing root .gitignore.
+    Keep the existing root rules.
+
+Paths
+[ ] With fonts/ at the root, remove one ../ from the paths to fonts/inter.
+    Check crates/cli/tests/{kits,pages}.rs,
+    crates/feruscad/tests/{grips,inlays,models}.rs,
+    crates/kernel/src/font/tests.rs, crates/kernel/tests/{text.rs,
+    detail/letters.rs,detail/nozzle.rs}, crates/lang/tests/language/{runs,
+    told}.rs, crates/models/{src/nameplate.rs,tests/models.rs}, and
+    crates/stress/{src/stops.rs,tests/text.rs}. Update the models
+    knob.fcad, label.fcad, nameplate.fcad, sensorbox.fcad and
+    ladder/name-tag.fcad as well.
+[ ] Update the verify/bassinet.json and verify/bassinet-printer.json paths
+    in crates/cli/tests/reference.rs to match where verify/ ends up.
+[ ] Replace ../LICENSE with LICENSE in crates/release/src/papers.rs.
+    Update crates/release/src/papers/tests.rs to lay out its fixtures at
+    the new root.
+[ ] Update the ../../../docs/facts.md link in rust/crates/check/README.md:18
+    to the Blood facts document in its new
+    location, e.g. ../../reference-blood/docs/facts.md after promotion.
+[ ] In rust/crates/cli/src/guide/pages.rs:293, remove the
+    folder.join("../..") probe from the guide link test once rust/docs
+    becomes docs. Its folder.join("..") probe then reaches the root.
+[ ] Update examples/README.md and the default input in
+    examples/measure.fcad. Fix links from examples/ to any relocated
+    Blood documentation.
+
+Workflows and releases
+[ ] Remove the Rust working-directory settings in .github/workflows/rust.yml
+    and .github/workflows/release.yml. Update the cache key to hash Cargo.lock
+    and strip rust/ from the release workflow's target paths.
+[ ] Drop rust/ from promoted file URLs in release/install.sh,
+    release/notes.md, release/archive.md and docs/install.md. If a release
+    used the old installer URL, leave a forwarding script at
+    rust/release/install.sh during the transition.
+[ ] Keep the Blood workflow and scripts pointed at the reference tree
+    wherever it ends up.
+
+Discovery
+[ ] Update AGENTS.md to link to docs/agents.md, DESIGN.md and README.md
+    at the root and point the Blood paragraph at its new location.
+[ ] Move skills/bloodcad with the Blood tree. Keep skills/feruscad/ and
+    .claude-plugin/marketplace.json at the root. Once the repository
+    exposes only the FerusCAD skill, the README install examples can drop
+    --skill feruscad.
+[ ] The cargo install --locked --git command uses the package name
+    feruscad-cli. Retest it after moving the workspace.
+[ ] Search tracked files for rust/. Update comments and messages that name
+    rust/proofs, rust/docs, rust/models, rust/reference or rust/NOTICES.md.
+    Check the notices hint and test in the CLI and the guide build script.
+
+After promotion
+[ ] Run workspace tests and feruscad guide. Confirm build.rs takes the pages
+    from docs/ and the guide link test still resolves them.
+[ ] Check npx skills add, claude plugin validate --strict . and a dry release.
+
+CODE COMMIT
+
+e4f2e4daf8f9aebfc42f150284cd877599b880bd
+
+R3 REVIEW FINDINGS
+
+M1  Select the CLI export function with "pub fn export(args:" to match
+    it uniquely. Review Session::build against
+    Asked.lean and refresh its stamp. The build still requires successful
+    verification within budget, and the export path writes files only when
+    every build is verified. Broken input rules prevent a build.
+L1  Merge master (110e5753a) into R2 (29b72291b). Keep Judged::RuledOut in
+    undesigned(), retain cross-input rule reporting in text and JSON, and
+    exercise the look refusal path in the existing CLI rule test.
+
+VERIFICATION
+
+Run from rust/ with CARGO_INCREMENTAL=0,
+CARGO_PROFILE_DEV_DEBUG=line-tables-only and CARGO_BUILD_JOBS=2.
+
+cargo fmt --check
+    Passed.
+
+cargo clippy --locked --workspace --all-targets -- -D warnings
+    Passed.
+
+cargo test --locked -p feruscad-view -p feruscad -p feruscad-cli \
+    --no-fail-fast
+
+    Package          Passed  Failed  Ignored
+    feruscad-view        92       0        0
+    feruscad            708       0        0
+    feruscad-cli        194       0        1
+    Total               994       0        1
+
+The full run passed all targets except rules, where the new look test used
+an output path without a .png suffix. After correcting that test path,
+cargo test --locked -p feruscad-cli --test rules passed all 8 tests. The
+counts use that rerun for the rules target and include doctests. The
+ignored OrcaSlicer test requires Docker.
+
+(cd proofs/language/semantics && cargo run --locked --bin semantics -- stamps)
+    0 of 55 functions have changed.
+
+The Lean build and audit passed for 1,316 theorems. The semantics export
+check passed for 60 designs covering 197 requirements.
