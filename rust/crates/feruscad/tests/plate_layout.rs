@@ -250,7 +250,7 @@ fn a_new_margin_is_refused_or_packs_again_with_every_part_in_its_place_of_the_li
         let refused = refusal(made);
         assert_eq!(refused.code, FaultCode::OrderChanged);
         assert!(refused.hints[0].contains("export anew"), "{refused:?}");
-        assert!(refused.hints[1].contains("`repack`"), "{refused:?}");
+        assert!(refused.hints[1].contains("layout repack"), "{refused:?}");
     }
     assert_eq!(fs::read(out.join("part-order.json")).unwrap(), first);
 
@@ -353,7 +353,7 @@ fn settings_of_single_parts_stay_with_them_when_the_layout_changes() {
     let same = refusal(wide.export(out));
     assert_eq!(same.code, FaultCode::NotOurs);
     assert!(
-        same.hints.iter().any(|h| h.contains("`repack`")),
+        same.hints.iter().any(|h| h.contains("layout repack")),
         "{same:?}"
     );
     assert_eq!(fs::read(&project).unwrap(), mine);
@@ -502,7 +502,7 @@ fn a_new_order_in_the_design_changes_no_place_in_the_list() {
     // no part gets the place of one that is gone
     let refused = refusal(made(&["a", "c", "d"]).export_with(out, RepackKeepingIdentity));
     assert_eq!(refused.code, FaultCode::OrderChanged);
-    assert!(refused.hints.iter().all(|h| !h.contains("`repack`")));
+    assert!(refused.hints.iter().all(|h| !h.contains("layout repack")));
     // the last one may go and come back
     made(&["c", "a", "b"])
         .export_with(out, RepackKeepingIdentity)

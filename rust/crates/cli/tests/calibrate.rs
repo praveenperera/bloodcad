@@ -79,15 +79,16 @@ fn only_a_printer_that_the_caller_names_counts() {
         (told["printer"].clone(), told["report"]["digest"].clone())
     };
     let (printer, usual) = digest(&[]);
+    let none = json!({"chosen": "none", "left_mm": 0, "right_mm": 0, "front_mm": 0, "back_mm": 0});
     assert_eq!(
         printer,
-        json!({"chosen": "defaults", "file": null, "name": null})
+        json!({"chosen": "defaults", "file": null, "name": null, "bed_margin": none})
     );
     fs::write(folder.0.join("mine.json"), PRINTER).expect("a file");
     let (printer, mine) = digest(&["--printer", "mine.json", "--anew"]);
     assert_eq!(
         printer,
-        json!({"chosen": "by_caller", "file": "mine.json", "name": "mine"})
+        json!({"chosen": "by_caller", "file": "mine.json", "name": "mine", "bed_margin": none})
     );
     // the feet have a step as high as the first layer
     assert_ne!(mine, usual);

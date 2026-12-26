@@ -154,7 +154,7 @@ pub struct Export {
 }
 
 /// How to keep a project that somebody saved over the one of an export
-const TUNED_HINT: &str = "export with the layout `repack` to keep the settings of its parts in the new project, with a copy of yours beside it";
+const TUNED_HINT: &str = "export with the layout repack to keep the settings of its parts in the new project, with a copy of yours beside it";
 
 impl PieceSet {
     /// Refuses to go on while a part is missing, as files would lack it too

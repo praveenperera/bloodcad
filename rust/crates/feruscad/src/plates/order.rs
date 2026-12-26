@@ -23,7 +23,7 @@ const ORDER: &str = "part-order.json";
 const FORMAT: &str = "kit-part-order";
 
 /// How to go on when a part needs another plate, or the design has another order
-pub(crate) const REPACK_HINT: &str = "export with the layout `repack`, which lays all parts out again and keeps the place and the slicer settings of each one in the files";
+pub(crate) const REPACK_HINT: &str = "export with the layout repack, which lays all parts out again and keeps the place and the slicer settings of each one in the files";
 
 /// Where a part lies on the plates of an export
 #[derive(Clone, Copy, Debug, PartialEq)]
