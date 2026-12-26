@@ -42,6 +42,11 @@ fn build() -> Result<Design> {
     dbg(body.find_features(features().holes().through())?.len())
     design(parts: [part("ledge", body)?])
 }
+
+test "default ledge" {
+    holds
+    has part "ledge"
+}
 ```
 
 This shows only the lines that matter:
