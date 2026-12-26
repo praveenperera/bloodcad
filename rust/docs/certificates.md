@@ -102,7 +102,7 @@ its box is such a pair.
 - Anything about the 3MF and STL files outside of `parts/`. `feruscad-check parts FOLDER` compares those
 - That the parts are the ones that somebody wanted. It binds the claims to the files and not to the model
 
-## The file
+## The fields of a certificate
 
 ```json
 {"format": "feruscad-certificate", "version": 1, "unit": "mm",

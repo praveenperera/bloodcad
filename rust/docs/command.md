@@ -136,7 +136,7 @@ never replaced: the export is refused then, also where `check` had only called t
 has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
 `--anew` such a file no longer fits the new ones, so do not open it together with them.
 
-## A certificate
+## Proofs beside a check or an export
 
 `check` and `export` take `--certificate FILE.json`, and write [proofs for the gaps and contacts](certificates.md) that `feruscad-check
 certificate` proves again. The answer names each claim that is refuted or unsupported, with the reason, and how many there are of each. That
