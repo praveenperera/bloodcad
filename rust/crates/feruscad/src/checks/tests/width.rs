@@ -27,7 +27,7 @@ fn width_of(s: &Solid) -> (f64, bool) {
         above: 1e4,
         on_bed: 1e4,
     };
-    let usual = Least::STANDARD;
+    let usual = Least::of(&Printer::unmeasured());
     let width = narrowest(s, all).unwrap().map_or(-1.0, |n| n.stroke.size);
     (width, narrowest(s, usual).unwrap().is_some())
 }

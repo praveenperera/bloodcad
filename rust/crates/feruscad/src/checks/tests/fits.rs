@@ -1094,7 +1094,7 @@ fn told_of(
 ) -> (Option<Answer>, Answer) {
     let printer = Printer::unmeasured();
     let (first, second) = (solid(a), solid(b));
-    let wanted = Wanted::of(fit, &printer).unwrap().unwrap();
+    let wanted = Wanted::of(&[], fit, &printer).unwrap().unwrap();
     let names = [a.name(), b.name()];
     let relation = || Relation::of_shared(&first, &second, shared.clone()).unwrap();
     let press = wanted.may_overlap().then_some(&wanted);

@@ -1,6 +1,6 @@
 //! The plate that measures a printer
 
-use crate::args::{CalibrateArgs, ExportArgs, ModelArgs};
+use crate::args::{CalibrateArgs, ExportArgs, LayoutArgs, ModelArgs};
 use crate::model::{Session, export_of};
 use crate::{Answer, End};
 
@@ -19,12 +19,13 @@ pub fn calibrate(args: &CalibrateArgs) -> Answer {
             values: None,
             variant: None,
             printer: args.printer.clone(),
+            bed_margin: None,
             except: Vec::new(),
             out: args.out.clone(),
             seconds: args.seconds,
             json: args.json,
         },
-        anew: args.anew,
+        layout: LayoutArgs::anew(args.anew),
         step: None,
     };
     let session = Session::of_plate(&export.model);

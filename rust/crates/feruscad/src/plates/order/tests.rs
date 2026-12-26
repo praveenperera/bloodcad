@@ -24,7 +24,13 @@ impl Dice {
     }
 }
 
-const BED: V2 = V2 { x: 200.0, y: 200.0 };
+const BED: Patch = Patch {
+    low: V2 {
+        x: -100.0,
+        y: -100.0,
+    },
+    high: V2 { x: 100.0, y: 100.0 },
+};
 
 /// A rectangle around zero, now and then one that is larger than the bed
 fn any_parcel(dice: &mut Dice) -> Parcel {
@@ -133,20 +139,20 @@ fn any_order(length: usize, dice: &mut Dice) -> Vec<model::Known> {
 
 #[test]
 fn orders_follow_each_other_as_in_the_model_for_verus() {
-    let real = |all: &[model::Known]| {
-        Order(
-            all.iter()
-                .map(|k| Known {
-                    id: format!("part-{}", k.id),
+    let real = |all: &[model::Known]| Order {
+        parts: all
+            .iter()
+            .map(|k| Known {
+                id: format!("part-{}", k.id),
+                plate: k.plate,
+                spot: Some(Spot {
+                    to: v2(k.spot as f64, 0.0),
                     plate: k.plate,
-                    spot: Some(Spot {
-                        to: v2(k.spot as f64, 0.0),
-                        plate: k.plate,
-                        turn: Turn::None,
-                    }),
-                })
-                .collect(),
-        )
+                    turn: Turn::None,
+                }),
+            })
+            .collect(),
+        ..Order::default()
     };
     let mut dice = Dice(13);
     let mut kept = 0;

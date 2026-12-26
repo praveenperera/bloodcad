@@ -14,6 +14,8 @@ pub struct File {
     path: String,
     bytes: Vec<u8>,
     role: Role,
+    /// The hash of a file of somebody that this one may replace, since a copy of that stays
+    replaces: Option<String>,
 }
 
 /// What the other files of an export need from one
@@ -25,6 +27,8 @@ enum Role {
     Guard,
     /// Nothing
     Spare,
+    /// It is a copy of somebody's work, which is no file of the export
+    Kept,
 }
 
 impl fmt::Debug for File {
@@ -48,6 +52,7 @@ impl File {
             path,
             bytes,
             role: Role::Needed,
+            replaces: None,
         })
     }
 
@@ -63,7 +68,34 @@ impl File {
 
     /// Whether it has to be new for as long as any other one is
     pub(super) fn guards(&self) -> bool {
-        self.role == Role::Guard
+        matches!(self.role, Role::Guard | Role::Kept)
+    }
+
+    /// The same file as a copy of somebody's work. It goes into place before all others, and no later
+    /// export takes it for its own
+    pub(crate) fn kept(self) -> Self {
+        Self {
+            role: Role::Kept,
+            ..self
+        }
+    }
+
+    /// Whether it is a copy of somebody's work
+    pub(super) fn is_kept(&self) -> bool {
+        self.role == Role::Kept
+    }
+
+    /// The same file, which may replace one with this hash though somebody changed that one
+    pub(crate) fn replacing(self, sha256: String) -> Self {
+        Self {
+            replaces: Some(sha256),
+            ..self
+        }
+    }
+
+    /// Whether it may replace one with this hash that no export wrote
+    pub(super) fn may_replace(&self, sha256: &str) -> bool {
+        self.replaces.as_deref() == Some(sha256)
     }
 
     /// The same file as one that nothing needs, such as a picture. Where it cannot be written, the

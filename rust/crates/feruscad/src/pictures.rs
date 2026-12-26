@@ -6,7 +6,6 @@ use feruscad_view::{
     ViewerPart, stacked,
 };
 
-use crate::checks::OVERHANG_DEGREES;
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::filament::Color;
 use crate::piece::{Colors, PLAIN_COLOR, Piece, PieceSet};
@@ -29,8 +28,6 @@ const FULL_ROWS: usize = 4;
 const MOST_IN_ROWS: usize = 12;
 /// Pictures that are drawn at the same time, as each takes about 200 MB until it is done
 const AT_ONCE: usize = 4;
-/// The check counts an angle from level, and a picture counts it from upright
-const HANGING: f64 = 90.0 - OVERHANG_DEGREES;
 
 /// Pictures of a design as files, and what they show that somebody should look at
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +74,7 @@ impl Verified {
             title: self.design().name().as_str(),
             set: &self.set,
             first: self.set.first_color(),
+            hanging: self.design().printer().max_overhang().in_degrees(),
         };
         let mut spots: Vec<Option<(usize, Affine)>> = vec![None; self.set.pieces.len()];
         for (i, laid) in plates.iter().enumerate() {
@@ -110,6 +108,7 @@ impl Verified {
             title: self.design().name().as_str(),
             set: &self.set,
             first: self.set.first_color(),
+            hanging: self.design().printer().max_overhang().in_degrees(),
         };
         let assembled = album.assembled();
         let single = in_parallel(&self.set.pieces, |p| album.single(p));
@@ -220,6 +219,8 @@ struct Album<'a> {
     set: &'a PieceSet,
     /// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
     first: Option<Color>,
+    /// From how many degrees to upright on a face shows as hanging, which is what the check counts
+    hanging: f64,
 }
 
 impl Album<'_> {
@@ -249,10 +250,10 @@ impl Album<'_> {
     fn on_bed(&self, p: &Piece, by: Affine) -> Result<Part> {
         let part = self.part(p, &p.lying, by)?;
         let part = match &p.before {
-            None => part.with_overhangs(HANGING),
+            None => part.with_overhangs(self.hanging),
             Some(before) => {
                 let whole = Mesh::of_solid_at(&before.lying, by).map_err(undrawn(p))?;
-                part.with_overhangs_of(HANGING, &whole)
+                part.with_overhangs_of(self.hanging, &whole)
             }
         };
         part.map_err(refused(format!("part {}", p.name)))

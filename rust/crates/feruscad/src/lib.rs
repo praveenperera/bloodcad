@@ -104,7 +104,7 @@ pub use digest::Digest;
 pub use directions::{DirectionGain, DirectionOptions, PrintDirection, PrintDirections, PrintGoal};
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
-pub use export::{Export, FilesIn, ReadyExport};
+pub use export::{Export, FilesIn, LayoutPolicy, ReadyExport};
 pub use extrude::{ExtrudeOptions, LoftCourse, LoftOptions, PunchOptions};
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};
@@ -168,9 +168,10 @@ pub use piece::PrintedPiece;
 pub use pieces::{Halves, Resize};
 pub use pipe::PipeArm;
 pub use place::{Axis, Direction, Move, Plane};
+pub use plates::{MovedPart, PartPlace};
 pub use point::{Point2, Point3, polar};
 pub use print::{File, Leftovers, Project, Saved, Skipped, save};
-pub use printer::{Bed, Fit, Gap, Printer};
+pub use printer::{Bed, BedEdges, BedMargin, Fit, Gap, Material, Printer};
 pub use relief::Relief;
 pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,

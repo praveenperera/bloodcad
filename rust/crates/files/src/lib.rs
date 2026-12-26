@@ -39,5 +39,7 @@ pub use step::{
 pub use stl::{read_stl, read_stl_facets, write_stl_text};
 pub use svg::{Svg, SvgScale, SvgShape, read_svg, read_svg_path};
 pub use text::MOST_BYTES;
-pub use threemf::{ThreeMf, ThreeMfPart, read_threemf};
+pub use threemf::{
+    SlicerObject, SlicerPart, ThreeMf, ThreeMfPart, read_slicer_objects, read_threemf,
+};
 pub use unit::{FileUnit, Scale, ScaleSource};

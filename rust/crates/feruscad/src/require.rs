@@ -353,8 +353,8 @@ impl PartFit {
     }
 
     /// The gap that it asks for on a printer, below zero for an overlap. None for parts that rest on
-    /// each other
-    pub(crate) fn limits(&self, printer: &Printer) -> Result<Option<GapLimits>> {
+    /// each other. The `bias` is what the filaments of both parts add to a class of fit
+    pub(crate) fn limits(&self, printer: &Printer, bias: Length) -> Result<Option<GapLimits>> {
         let allowance = |in_round_hole| match in_round_hole {
             true => printer.hole(Length::ZERO).in_mm() / 2.0,
             false => 0.0,
@@ -367,7 +367,7 @@ impl PartFit {
                 ..
             } => {
                 let allowance = allowance(in_round_hole);
-                let gap = printer.gap(gap).in_mm() + allowance;
+                let gap = printer.gap_with(gap, bias).in_mm() + allowance;
                 GapLimits::new(gap, allowance, within.gap().in_mm())
                     .map(Some)
                     .map_err(|e| self.names(e))
@@ -387,7 +387,7 @@ impl PartFit {
             FitRule::Press { in_round_hole, .. } => {
                 let allowance = allowance(in_round_hole);
                 Ok(Some(GapLimits {
-                    gap: printer.gap(Fit::Press).in_mm() + allowance,
+                    gap: printer.gap_with(Fit::Press.into(), bias).in_mm() + allowance,
                     allowance,
                     within: GAP_WITHIN,
                 }))

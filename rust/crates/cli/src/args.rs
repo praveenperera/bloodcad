@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use clap::{Args as ClapArgs, Parser, Subcommand, value_parser};
+use clap::error::ErrorKind;
+use clap::{Args as ClapArgs, CommandFactory, Parser, Subcommand, ValueEnum, value_parser};
+use feruscad::{BedMargin, LayoutPolicy, Length};
 use feruscad_lang::Limits;
 
 /// Checked models for a 3D printer, from text files that end in .fcad
@@ -70,6 +72,20 @@ pub enum Command {
 }
 
 impl Command {
+    /// What is wrong with options that do not go together
+    pub fn conflict(&self) -> Option<clap::Error> {
+        let (name, layout) = match self {
+            Self::Export(own) => ("export", own.layout),
+            Self::Ready(own) => ("ready", own.layout),
+            _ => return None,
+        };
+        let message = layout.policy().err()?;
+        let mut whole = Args::command();
+        whole.build();
+        let command = whole.find_subcommand_mut(name)?;
+        Some(command.error(ErrorKind::ArgumentConflict, message))
+    }
+
     /// The files that it works on, by the names of the caller
     pub fn files(&self) -> Vec<PathBuf> {
         match self {
@@ -198,6 +214,9 @@ pub struct ModelArgs {
     /// The profile of a measured printer. Without it, printer.json beside the model is used if there is one
     #[arg(long, value_name = "FILE")]
     pub printer: Option<PathBuf>,
+    /// Keep this many millimeters free along each edge of the bed, such as 15. It takes the place of the margin in the profile
+    #[arg(long, value_name = "MM", value_parser = bed_margin)]
+    pub bed_margin: Option<BedMargin>,
     /// Go on without the answer of this name, such as printing:lid. The report shows it
     #[arg(long, value_name = "ID")]
     pub except: Vec<String>,
@@ -230,23 +249,65 @@ pub struct CheckArgs {
 pub struct ExportArgs {
     #[command(flatten)]
     pub model: ModelArgs,
-    /// Lay the parts out as for the first export, and remove the files of parts that are gone. Without it, parts keep their places in
-    /// the files that this replaces, as projects of OrcaSlicer know them by these
-    #[arg(long)]
-    pub anew: bool,
+    #[command(flatten)]
+    pub layout: LayoutArgs,
     /// Also write the finished object into this STEP file, for a CAD program: every part where it goes, with its name and color. It
     /// replaces a file that is there
     #[arg(long, value_name = "FILE", value_parser = step_file)]
     pub step: Option<PathBuf>,
 }
 
+/// How the files go on from those of an export before
+#[derive(ClapArgs, Clone, Copy, Default)]
+pub struct LayoutArgs {
+    /// What happens to the places that the parts have in the files before, by which projects of OrcaSlicer know them. Without it, `preserve`
+    #[arg(long, value_enum, value_name = "POLICY")]
+    layout: Option<Layout>,
+    /// The same as `--layout regenerate`: lay the parts out as for the first export, and remove the files of parts that are gone
+    #[arg(long)]
+    anew: bool,
+}
+
+/// The words of a caller for a [`LayoutPolicy`]
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Layout {
+    /// Every part stays where it is, or at least on its plate
+    Preserve,
+    /// All parts are laid out again. Each keeps its place in the list and its settings of the slicer
+    Repack,
+    /// As for the first export, for files that no project of OrcaSlicer uses
+    Regenerate,
+}
+
+impl LayoutArgs {
+    /// The layout of a first export
+    pub fn anew(anew: bool) -> Self {
+        Self { layout: None, anew }
+    }
+
+    /// Fails with a message when the two options say different things
+    pub fn policy(self) -> Result<LayoutPolicy, String> {
+        let policy = match self.layout {
+            None if self.anew => LayoutPolicy::Regenerate,
+            None | Some(Layout::Preserve) => LayoutPolicy::Preserve,
+            Some(Layout::Repack) => LayoutPolicy::RepackKeepingIdentity,
+            Some(Layout::Regenerate) => LayoutPolicy::Regenerate,
+        };
+        if self.anew && policy != LayoutPolicy::Regenerate {
+            return Err(format!(
+                "'--anew' cannot be used with '--layout {policy}', as it stands for '--layout regenerate'"
+            ));
+        }
+        Ok(policy)
+    }
+}
+
 #[derive(ClapArgs)]
 pub struct ReadyArgs {
     #[command(flatten)]
     pub model: ModelArgs,
-    /// Lay the parts out as for the first export, and remove the files of parts that are gone
-    #[arg(long)]
-    pub anew: bool,
+    #[command(flatten)]
+    pub layout: LayoutArgs,
     /// The walls that OrcaSlicer prints for the grams and the time, from 1 to 50
     #[arg(long, value_name = "N", default_value_t = 2, value_parser = value_parser!(u8).range(1..=50), conflicts_with = "no_slicer")]
     pub walls: u8,
@@ -270,6 +331,15 @@ fn step_file(text: &str) -> Result<PathBuf, String> {
     } else {
         Err("a STEP file ends in .step or .stp".into())
     }
+}
+
+/// A margin for all four edges, in millimeters
+fn bed_margin(text: &str) -> Result<BedMargin, String> {
+    let number = text.strip_suffix("mm").unwrap_or(text).trim_end();
+    let by: f64 = number
+        .parse()
+        .map_err(|_| "a margin is a number of millimeters, such as 15")?;
+    BedMargin::uniform(Length::mm(by)).map_err(|fault| fault.reason.clone())
 }
 
 fn size(text: &str) -> Result<(String, String), String> {

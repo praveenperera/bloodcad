@@ -86,7 +86,13 @@ impl Design {
         let mut resolved = Vec::with_capacity(fits.len());
         for fit in &fits {
             resolved.push(fit.is_about(&parts)?);
-            fit.limits(printer)?;
+            let bodies: Vec<Body> = parts
+                .iter()
+                .filter(|p| fit.parts().contains(&p.name()))
+                .flat_map(Part::bodies)
+                .collect();
+            let filaments = bodies.iter().filter_map(Body::filament);
+            fit.limits(printer, printer.bias_for(filaments))?;
         }
         for motion in requirements.iter().filter_map(Requirement::motion) {
             motion.check_parts(&parts, &fits)?;

@@ -6,6 +6,7 @@ use feruscad_kernel::{
 
 use super::file::Filed;
 use super::{Outcome, box_gap, mm, unclear};
+use crate::part::Body;
 use crate::printer::{Gap, LEAST_GAP, Printer};
 use crate::report::{Answer, Limits, Subject};
 use crate::text::{place_text, plain, settled, tidy};
@@ -122,7 +123,8 @@ impl Filed<'_> {
         printer: &Printer,
     ) -> Result<Vec<Answer>, Limit> {
         let asked = self.piece.options.body_gap;
-        let wanted = printer.gap(asked).in_mm();
+        let filaments = self.piece.bodies.iter().filter_map(Body::filament);
+        let wanted = printer.gap_with(asked, printer.bias_for(filaments)).in_mm();
         let class = match asked {
             Gap::Fit(fit) => format!(" for a {fit} fit"),
             Gap::Exact(_) => String::new(),

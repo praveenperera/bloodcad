@@ -29,6 +29,7 @@ impl Wanted {
             most: limits.most(),
             is_press: true,
             class: None,
+            bias: 0.0,
             pull: ORIGIN,
         }
     }
