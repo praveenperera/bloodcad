@@ -1,0 +1,148 @@
+PRINT PLATE LAYOUT, BED MARGINS AND EXTENDED PRINTER PROFILES
+
+Base (origin/master)   76c4bb30e005fcffd06706a98150f26024da132e
+Verified commit        8f258209ab41d1c286f51377b81dc338c90e78a0 (cloud/plate-layout)
+No merge was needed: origin/master had not moved when the checks ended.
+
+
+WHAT IT DOES
+
+Bed margins
+- BedMargin (ZERO, uniform, edges with BedEdges) refuses negative margins. Printer::with_bed_margin and
+  profiles refuse margins that leave no width or depth of the bed. Printer::bed_margin() gives it back
+- Packing keeps parts, brims and supports between the margins, and centers a plate in what is left. Without
+  a margin every spot is the same to the bit
+- The check of the bed tells a part in a margin ("into the margin of 15 mm along the left edge of the bed",
+  measured by how far) apart from one over the edge of the bed. A chosen brim in a margin is a warning
+- feruscad check, export and ready take --bed-margin MM, which wins over the profile
+
+LayoutPolicy
+- Preserve (default), RepackKeepingIdentity, Regenerate. Verified::export_with and ready_export_with take one.
+  export, export_anew and ready_export are wrappers
+- Repack packs all parts again and keeps the id and slot of each in part-order.json and the 3MF files. Where
+  that is impossible, as with a new part in the slot of one that is gone, it is refused
+- Settings that somebody chose for single parts and bodies in a saved <design>.3mf are read, written into the
+  new project and remembered in part-order.json. The saved project stays as <design>-tuned-<hash>.3mf
+- Export::moved, "moved" in report.json, the text and the JSON name each part that moved, from where and to where
+- feruscad export and ready take --layout preserve|repack|regenerate. --anew is regenerate, and is refused
+  beside --layout preserve or repack
+
+Printer profile (all optional, version stays 1)
+- bed_margin_mm, nozzle_mm, max_overhang_deg, max_bridge_mm, material_clearance_bias_mm
+- nozzle_mm scales the least wall width (0.5 mm at 0.4). max_overhang_deg and max_bridge_mm feed the checks of
+  overhangs and bridges. The bias goes by the filament of a part, into the checks of fits and the pins and
+  dovetails of split parts. Between two materials the larger bias counts
+- New: Material, Printer::material_clearance_bias, gap_in(fit, &filament), nozzle, max_overhang, max_bridge,
+  left_out
+- Digests of designs with older profiles are the same, tested against values made by the base commit. Each
+  new value that a profile gives changes the digest
+
+
+TEST RESULTS (Linux, 4 cores, run as root, one command after another)
+
+1. cargo fmt --check                                              passed
+2. cargo clippy --locked --workspace --all-targets -D warnings    passed
+3. Workspace without stress, lang and cli                         3394 passed, 1 failed, 0 ignored
+4. lang and cli                                                    494 passed, 2 failed, 2 ignored
+
+Commands 3 and 4 did NOT end green here. The three failures:
+- print::tests::save::a_failed_or_interrupted_save_loses_nothing and
+  the_formatter_replaces_a_file_whole_or_not_at_all need a folder that cannot be written to, which root always
+  can. Both passed when run alone as an unprivileged user
+- broken::every_text_gets_an_answer comes and goes when the whole language suite runs: the triangle budget of
+  one generated text runs out in one of two runs. The base commit alone fails the same way in 3 of 6 runs of
+  that suite. On this branch it passed in the full run before the last one, and in 3 of 3 runs alone
+Ignored, as on the base: the test that needs OrcaSlicer in Docker, and dbg_zero_infers_unit_from_neighbor.
+
+
+KNOWN LIMITS
+
+- Settings carried over by a repack were tested on synthetic projects, not on one saved by OrcaSlicer itself
+- A repack does not carry modifiers, objects added in the slicer, filaments chosen there, or settings of the
+  whole project. The export names those of the parts, and the kept copy has all of it
+- .fcad has no call for gap_in yet, so a model there that draws its own gap with printer.gap gets no bias, while
+  the check of the fit counts it
+- The filaments of painted faces do not count for the bias
+- The Kani proof of the bed check was extended for margins and not run
+- feruscad-stress was compiled and linted, and its tests were not run
+- docs/roadmap.md still lists this item, and DESIGN.md does not mention the policies
+
+
+FILES
+
+The feature needed some files outside of the planned modules: the checks of width, fits, overhang and balance,
+split joints, the bridge length in the kernel, and the reader of slicer settings in the files crate.
+
+ rust/crates/cli/src/args.rs                      |  86 ++++++++-
+ rust/crates/cli/src/calibrate.rs                 |   5 +-
+ rust/crates/cli/src/main.rs                      |   4 +-
+ rust/crates/cli/src/model.rs                     |  29 ++-
+ rust/crates/cli/src/printer.rs                   |  66 ++++++-
+ rust/crates/cli/src/ready.rs                     |   2 +-
+ rust/crates/cli/src/show.rs                      |  37 +++-
+ rust/crates/cli/tests/calibrate.rs               |   5 +-
+ rust/crates/cli/tests/command.rs                 |  88 +++++++++
+ rust/crates/cli/tests/sizes.rs                   |  61 +++++-
+ rust/crates/feruscad/src/checks.rs               |  15 +-
+ rust/crates/feruscad/src/checks/balance.rs       |   5 +-
+ rust/crates/feruscad/src/checks/fits.rs          |  30 ++-
+ rust/crates/feruscad/src/checks/fits/pressed.rs  |   1 +
+ rust/crates/feruscad/src/checks/fits/sides.rs    |   3 +-
+ rust/crates/feruscad/src/checks/foot.rs          |   5 +-
+ rust/crates/feruscad/src/checks/gaps.rs          |   4 +-
+ rust/crates/feruscad/src/checks/layout.rs        | 211 +++++++++++++++-----
+ rust/crates/feruscad/src/checks/layout/proofs.rs |  27 ++-
+ rust/crates/feruscad/src/checks/lying.rs         |  36 ++--
+ rust/crates/feruscad/src/checks/tests/balance.rs |   8 +-
+ rust/crates/feruscad/src/checks/tests/fits.rs    |   2 +-
+ rust/crates/feruscad/src/checks/tests/layout.rs  |  97 +++++++++-
+ rust/crates/feruscad/src/checks/tests/width.rs   |   2 +-
+ rust/crates/feruscad/src/checks/width.rs         |  28 ++-
+ rust/crates/feruscad/src/design.rs               |   8 +-
+ rust/crates/feruscad/src/directions.rs           |   5 +-
+ rust/crates/feruscad/src/export.rs               | 238 +++++++++++++++++++----
+ rust/crates/feruscad/src/export/report.rs        |  79 ++++++--
+ rust/crates/feruscad/src/export/tests.rs         |   8 +-
+ rust/crates/feruscad/src/filament.rs             |   9 +
+ rust/crates/feruscad/src/lib.rs                  |   5 +-
+ rust/crates/feruscad/src/pictures.rs             |  11 +-
+ rust/crates/feruscad/src/plates.rs               | 115 ++++++++---
+ rust/crates/feruscad/src/plates/deck.rs          |  14 +-
+ rust/crates/feruscad/src/plates/order.rs         | 354 +++++++++++++++++++++++++++++-----
+ rust/crates/feruscad/src/plates/order/tests.rs   |  34 ++--
+ rust/crates/feruscad/src/plates/pack.rs          |  37 ++--
+ rust/crates/feruscad/src/plates/tests.rs         | 160 ++++++++++++++-
+ rust/crates/feruscad/src/print.rs                |   3 +
+ rust/crates/feruscad/src/print/file.rs           |  34 +++-
+ rust/crates/feruscad/src/print/manifest.rs       |  25 ++-
+ rust/crates/feruscad/src/print/project.rs        |   9 +
+ rust/crates/feruscad/src/print/save.rs           |  58 +++++-
+ rust/crates/feruscad/src/print/tests/drawn.rs    |   7 +-
+ rust/crates/feruscad/src/print/tests/save.rs     |  34 ++++
+ rust/crates/feruscad/src/print/threemf.rs        |  42 +++-
+ rust/crates/feruscad/src/print/tuned.rs          | 166 ++++++++++++++++
+ rust/crates/feruscad/src/printer.rs              | 297 ++++++++++++++++++++++++++--
+ rust/crates/feruscad/src/printer/margin.rs       | 237 +++++++++++++++++++++++
+ rust/crates/feruscad/src/printer/material.rs     |  80 ++++++++
+ rust/crates/feruscad/src/printer/profile.rs      |  83 +++++++-
+ rust/crates/feruscad/src/require.rs              |   8 +-
+ rust/crates/feruscad/src/split.rs                |  11 +-
+ rust/crates/feruscad/src/split/pins.rs           |   4 +-
+ rust/crates/feruscad/src/split/tails.rs          |   9 +-
+ rust/crates/feruscad/src/split/tests/whole.rs    |  39 ++++
+ rust/crates/feruscad/src/tips.rs                 |   7 +-
+ rust/crates/feruscad/src/verify.rs               |   8 +-
+ rust/crates/feruscad/tests/plate_layout.rs       | 556 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ rust/crates/feruscad/tests/printers.rs           | 376 +++++++++++++++++++++++++++++++++++-
+ rust/crates/files/src/lib.rs                     |   4 +-
+ rust/crates/files/src/threemf.rs                 |   3 +
+ rust/crates/files/src/threemf/settings.rs        | 102 ++++++++++
+ rust/crates/files/tests/files/threemf.rs         |  35 +++-
+ rust/crates/kernel/src/lib.rs                    |   4 +-
+ rust/crates/kernel/src/printing.rs               |   1 +
+ rust/crates/kernel/src/printing/unaided.rs       |  60 ++++--
+ rust/crates/kernel/tests/printing/ledges.rs      |   8 +-
+ rust/crates/stress/src/digest.rs                 |   5 +-
+ rust/docs/command.md                             |   9 +-
+ rust/docs/printers.md                            |  63 ++++++
+ 72 files changed, 3920 insertions(+), 401 deletions(-)
