@@ -212,7 +212,8 @@ design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List
 - `edges()` narrows down with `.along(Z)`, `.round()`, `.convex()`, `.concave()`, `.with_radius(3mm)` and `.beside(faces)`, and `faces()` with
   `.facing(Z)`, `.flat()`, `.cylinder()` and `.named("post")`
 - `require width > 2 * wall, "the walls leave no room"` beside the inputs refuses sizes that do not go together before anything is built.
-  `ensure(gap > 1mm, "the holes are too close")?` does so in a function, for what the model has to work out first, and `dbg(value)` prints a value and gives it back
+  `ensure(gap > 1mm, "the holes are too close")?` does so in a function, for what the model has to work out first, and `dbg(value)` prints a
+  value and gives it back
 
 ## Look up the rest
 

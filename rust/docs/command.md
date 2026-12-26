@@ -99,8 +99,8 @@ In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold
 `result` is `holds`, `model_refuses`, `ruled_out` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
 `sets` has all sizes low, all high, and each combination that goes wrong or warns about something new. `warned_again` counts those that only
 repeat a warning. `ruled_out` counts the combinations that were looked at and that a rule does not allow, and `pairs_ruled_out` the pairs
-among them. `all_ruled_out` is true when no end could be built. A warning has `times`, the builds with it, `of` as many as came to a design, and `first` and `worst` with the answer
-there.
+among them. `all_ruled_out` is true when no end could be built. A warning has `times`, the builds with it, `of` as many as came to a
+design, and `first` and `worst` with the answer there.
 
 ## What a check answers
 
