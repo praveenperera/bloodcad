@@ -1,0 +1,37 @@
+Rigid groups R3 proof parity
+
+Code commit 6ebadde19fdfdea99cf1f75bc71e805e77ca249f
+R2 base     342c484d8b2790c5bdc944bef91e2c235ba2dec1
+
+M1 | Semantics
+Refreshed the Asked stamps for Design::new and Design::report.
+The constructor initializes the rigid-group list. Reporting passes that
+list to motion checks. Asked still describes how the design counts and
+orders answers to fits and part requirements.
+Reused the CLI build script and updated stale semantics fixtures so the
+locked proof suite exercises the real CLI and current requirement rules.
+
+M2 | Reference
+Regenerated calls.txt and names.txt from FerusCAD CLI metadata. The
+tables include the revised assembly signature, 10 new calls, and two
+new named-only least parameters.
+Added RigidGroup as Member and Assembly and RigidGroup as Subassembly.
+Updated the reference fixtures for distinct minimum and maximum volume
+answer IDs.
+
+Verification
+CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=line-tables-only
+
+cargo fmt --check from rust/ passed.
+Semantics cargo test --locked --no-fail-fast
+  65 passed, 0 failed, 5 previously ignored.
+  40 CLI unit tests, 2 semantics unit tests, and 23 integration tests passed.
+Reference cargo test --locked --no-fail-fast
+  29 passed, 0 failed, 0 ignored.
+CLI pages test for docs/assemblies.md
+  1 passed, 0 failed, 0 ignored, 12 filtered out.
+  The carriage.fcad example passed formatting, default and end-of-range
+  checks. The test also checked the page links and guide lookup.
+CLI unit tests from the workspace
+  40 passed, 0 failed, 0 ignored.
