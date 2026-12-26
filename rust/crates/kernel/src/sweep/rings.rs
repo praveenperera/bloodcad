@@ -24,8 +24,9 @@ use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, SPECK, Tolerance, whole_steps};
 use crate::topology::angle_between;
-use crate::trimmed::fit::{fit_rational_tube_half, spline_outward};
+use crate::trimmed::fit::{TubeFit, spline_outward};
 use crate::vector::V3;
+use crate::wire::Wire;
 
 pub(super) use sides::Way;
 
@@ -336,7 +337,7 @@ impl Rings {
         Ok(free.told(made))
     }
 
-    /// Builds a round/elliptical open tube solid whose wall is split into open rational NURBS
+    /// Builds a round open tube solid whose wall is split into open rational NURBS
     /// half-tube patches (`0..180 deg` and `180..360 deg`, split along the path at corners and at
     /// most every 120 deg of turning) with exact flat end caps
     ///
@@ -346,6 +347,9 @@ impl Rings {
         ends: &RingEnds,
         stops: &[Station],
         cardinal: [usize; 4],
+        path: &Wire,
+        radius: f64,
+        tolerance: Tolerance,
     ) -> Result<Option<Solid>, SweepError> {
         let RingEnds::Capped { first, last } = ends else {
             return Ok(None);
@@ -392,40 +396,28 @@ impl Rings {
         // pre-fit both open NURBS half-tubes for every chunk before mutating soup
         let mut fitted = Vec::with_capacity(chunks.len());
         for &(a, b) in &chunks {
-            let Some(h0) = fit_rational_tube_half(&centers[a..=b], &xs[a..=b], &ys[a..=b], 0)
-            else {
+            let Some(fit) = TubeFit::new(&centers[a..=b], &xs[a..=b], &ys[a..=b]) else {
                 return Ok(None);
             };
-            let Some(h1) = fit_rational_tube_half(&centers[a..=b], &xs[a..=b], &ys[a..=b], 1)
-            else {
+            let mut max_error = 0.0_f64;
+            for (i, pair) in stops[a..=b].windows(2).enumerate() {
+                let to = pair[1].into;
+                let from = pair[0].into.toward(to, 0.0);
+                let Some(error) = fit.error_on(i, path.curves()[to.curve], from.t, to.t, radius)
+                else {
+                    return Ok(None);
+                };
+                max_error = max_error.max(error);
+            }
+            if max_error > tolerance.chord {
+                return Ok(None);
+            }
+            let Some([h0, h1]) = fit.halves() else {
                 return Ok(None);
             };
-            let measure = |spline: &crate::trimmed::SurfaceSpline,
-                           side_range: std::ops::Range<usize>| {
-                let query = spline.query(true);
-                let mut err = 0.0f64;
-                for row in &self.places[a..=b] {
-                    for i in side_range.clone() {
-                        err = err.max(query.distance(row[i]));
-                    }
-                    err = err.max(query.distance(row[side_range.end % n]));
-                }
-                err
-            };
-            let err0 = measure(&h0, 0..c2);
-            let err1 = measure(&h1, c2..n);
-            fitted.push((
-                SmoothPatch::from_spline(
-                    Arc::new(h0),
-                    true,
-                    SurfaceAccuracy::Approximate { max_error: err0 },
-                ),
-                SmoothPatch::from_spline(
-                    Arc::new(h1),
-                    true,
-                    SurfaceAccuracy::Approximate { max_error: err1 },
-                ),
-            ));
+            let accuracy = SurfaceAccuracy::Approximate { max_error };
+            let patch = |spline| SmoothPatch::from_spline(Arc::new(spline), true, accuracy);
+            fitted.push((patch(h0), patch(h1)));
         }
 
         let mut soup = Soup::default();

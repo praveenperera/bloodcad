@@ -1055,3 +1055,160 @@ fn assembly_above_45mb_preserves_smooth_geometry_names_groups_colors_and_placeme
     let f_body = back.body("faceted_shell").unwrap();
     assert_eq!(f_body.places.len(), 1);
 }
+
+fn patch_queries(solid: &Solid) -> Vec<(f64, feruscad_kernel::SplineQuery)> {
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    let mut seen = HashSet::new();
+    let queries: Vec<_> = (0..solid.face_count())
+        .filter_map(|i| solid.smooth_patch(FaceNumber::new(i)))
+        .filter(|p| seen.insert(Arc::as_ptr(&p.spline)))
+        .map(|p| (p.accuracy.max_error(), p.spline.query(p.outward)))
+        .collect();
+    assert!(!queries.is_empty());
+    queries
+}
+
+fn nearest(queries: &[(f64, feruscad_kernel::SplineQuery)], point: V3) -> (f64, f64) {
+    queries
+        .iter()
+        .map(|(bound, query)| (*bound, query.distance(point)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap()
+}
+
+#[test]
+fn smooth_loft_preserves_32_sided_polygon() {
+    use feruscad_kernel::trig::{sin, sin_cos};
+    use feruscad_kernel::{LoftCourse, LoftOptions, Section, loft_shaped};
+    use std::f64::consts::TAU;
+
+    let sides = 32;
+    let vertex = |i: usize, r: f64| {
+        let (s, c) = sin_cos(TAU * i as f64 / sides as f64);
+        v2(r * c, r * s)
+    };
+    let section = |radius, z| {
+        let points: Vec<_> = (0..sides).map(|i| vertex(i, radius)).collect();
+        Section::at_height(Profile::new(Loop::polygon(&points).unwrap()).unwrap(), z)
+    };
+    let solid = loft_shaped(
+        &[section(8.0, 0.0), section(10.0, 5.0), section(8.0, 10.0)],
+        &LoftOptions {
+            course: LoftCourse::SMOOTH,
+            ..LoftOptions::default()
+        },
+    )
+    .unwrap();
+
+    let patches = patch_queries(&solid);
+    for i in 0..sides {
+        let a = vertex(i, 10.0);
+        let b = vertex((i + 1) % sides, 10.0);
+        for p in [a, (a + b) * 0.5] {
+            let (_, gap) = nearest(&patches, v3(p.x, p.y, 5.0));
+            assert!(gap < 1e-7, "side {i} moved by {gap} mm");
+        }
+    }
+    assert_eq!(patches.len(), sides);
+    // integrating the square of the radius 10 - 2t² from t = -1 to 1, with z = 5 + 5t
+    let unit_area = 0.5 * sides as f64 * sin(TAU / sides as f64);
+    let volume = 10.0 * unit_area * (100.0 - 40.0 / 3.0 + 4.0 / 5.0);
+    let back = read(&check_smooth_roundtrip(&solid, 5e-3));
+    assert_near(back.volume_props().volume, volume, volume * 1e-3);
+}
+
+#[test]
+fn spring_patch_accuracy_between_stations() {
+    use feruscad_kernel::trig::sin_cos;
+    use feruscad_kernel::{
+        CompressionSpec, Hand, SpringEnds, SpringRise, SpringShape, SpringWire, compression_spring,
+    };
+    use std::f64::consts::TAU;
+
+    let diameter = 1.2;
+    let spring = compression_spring(&CompressionSpec {
+        wire: SpringWire::Round(diameter),
+        coil: 10.0,
+        shape: SpringShape::Even,
+        turns: 3.0,
+        rise: SpringRise::Length(16.0),
+        ends: SpringEnds::Open,
+        hand: Hand::Right,
+        tolerance: Tolerance::STANDARD,
+    })
+    .unwrap();
+    let patches = patch_queries(&spring.solid().unwrap());
+    let wire = spring.path();
+    let mut worst = 0.0_f64;
+    // sample by wire length, independently of the fitting stations and their frame
+    for i in 0..197 {
+        let share = (f64::from(i) + 0.5) / 197.0;
+        let center = wire.at(share).unwrap();
+        let tangent = wire.tangent(share).unwrap().vector();
+        let x = tangent.cross(v3(0.0, 0.0, 1.0)).unit();
+        let y = tangent.cross(x);
+        for j in 0..12 {
+            let (s, c) = sin_cos(TAU * f64::from(j) / 12.0);
+            let p = center + (x * c + y * s) * (diameter / 2.0);
+            let (bound, gap) = nearest(&patches, p);
+            assert!(
+                gap <= bound && bound <= 0.01,
+                "at {share}, gap {gap}, bound {bound}"
+            );
+            worst = worst.max(gap);
+        }
+    }
+    assert!(worst > 1e-6, "largest gap {worst}");
+}
+
+#[test]
+fn worm_patch_accuracy_between_flank_samples() {
+    use feruscad_kernel::trig::{asin, atan, cos, sin, sin_cos, tan};
+    use feruscad_kernel::{WormSizes, WormSpec, worm_drive};
+    use std::f64::consts::{PI, TAU};
+
+    let module = 1.5;
+    let spec = WormSpec::new(
+        20,
+        module,
+        WormSizes {
+            worm_diameter: 14.0,
+            worm_length: 14.0,
+            wheel_thickness: 5.0,
+        },
+    );
+    let drive = worm_drive(spec).unwrap();
+    let patches = patch_queries(&drive.drive.second);
+    let radius = spec.worm_diameter / 2.0;
+    let lead_angle = asin(module / (2.0 * radius));
+    let pitch = PI * module / cos(lead_angle);
+    let inner = radius - module * (1.0 + spec.clearance);
+    let outer = radius + module;
+    let angle = atan(tan(spec.pressure_angle.to_radians()) / sin(lead_angle));
+    let base = radius * cos(angle);
+    let inv = |a: f64| tan(a) - a;
+    let half = pitch / 4.0 - spec.flank_thinning - 0.01;
+    let along = radius * tan(lead_angle);
+    // one full middle turn, clear of both trimming planes
+    let mut worst = 0.0_f64;
+    for ti in 0..17 {
+        let theta = TAU * (f64::from(ti) + 0.5) / 17.0;
+        let (s, c) = sin_cos(theta);
+        for ri in 0..31 {
+            let r = inner + (outer - inner) * (f64::from(ri) + 0.5) / 31.0;
+            let thickness = half + along * (inv(angle) - inv(acos(base / r)));
+            for sign in [-1.0, 1.0] {
+                let z = pitch * (1.0 + theta / TAU) + sign * thickness;
+                let (bound, gap) = nearest(&patches, v3(r * c, r * s, z));
+                assert!(
+                    gap <= bound && bound <= 0.01,
+                    "at {r}, {z}, gap {gap}, bound {bound}"
+                );
+                worst = worst.max(gap);
+            }
+        }
+    }
+    assert!(worst > 1e-6, "largest gap {worst}");
+}

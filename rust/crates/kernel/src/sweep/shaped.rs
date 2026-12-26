@@ -95,12 +95,12 @@ pub(crate) fn loft_paired(
 
 /// Sections with the same number of points in each loop
 pub(super) struct MatchedRings {
-    /// The points per loop
-    pub(super) outline: Vec<usize>,
     /// The rings in space
     pub(super) rows: Vec<Vec<V3>>,
     /// The same rings in their sketch planes
     pub(super) flats: Vec<Region>,
+    /// One flag per matched vertex, set where any section has a drawn corner
+    pub(super) corners: Vec<Vec<bool>>,
 }
 
 impl TurnedSections {
@@ -121,10 +121,11 @@ impl TurnedSections {
             return Err(OutOfReach.at(p).into());
         }
         let MatchedRings {
-            outline,
             rows: own,
             flats,
+            corners,
         } = self.matched(options.tolerance)?;
+        let outline = flats[0].outline();
         // a hole has no way to end in the tip
         if tip_count > 0 && outline.len() > 1 {
             return Err(SweepError::Mismatch);
@@ -144,7 +145,7 @@ impl TurnedSections {
                 }
                 let places = walls.rows(&outline, options.tolerance)?;
                 let strips = if tip_count == 0 {
-                    Some(walls.smooth_patches(&outline, &places, options.tolerance))
+                    Some(walls.smooth_patches(&corners, &places, options.tolerance))
                 } else {
                     None
                 };
@@ -208,21 +209,11 @@ impl TurnedSections {
     /// Samples every section with the same number of points per loop
     pub(super) fn matched(&self, tolerance: Tolerance) -> Result<MatchedRings, ShapeError> {
         let meet = || any_meet(&self.sections);
-        let flats = facets_apart(meet, |times| self.regions(tolerance, times))?;
-        let rows = flats
-            .iter()
-            .zip(&self.sections)
-            .map(|(r, s)| r.placed(s.place))
-            .collect();
-        Ok(MatchedRings {
-            outline: flats[0].outline(),
-            rows,
-            flats,
-        })
+        facets_apart(meet, |times| self.regions(tolerance, times))
     }
 
     /// The sections with the same number of points in each loop, and `times` as many facets as usual
-    fn regions(&self, tolerance: Tolerance, times: usize) -> Result<Vec<Region>, ShapeError> {
+    fn regions(&self, tolerance: Tolerance, times: usize) -> Result<MatchedRings, ShapeError> {
         let places: Vec<Affine> = self.sections.iter().map(|s| s.place).collect();
         let counts: Vec<_> = self
             .sections
@@ -233,6 +224,7 @@ impl TurnedSections {
             })
             .collect();
         let mut flats = vec![Vec::with_capacity(self.walls.len()); self.sections.len()];
+        let mut corners = Vec::with_capacity(self.walls.len());
         for (i, walls) in self.walls.iter().enumerate() {
             let chain: Vec<_> = self
                 .sections
@@ -240,13 +232,25 @@ impl TurnedSections {
                 .map(|s| &s.profile.loops()[i])
                 .collect();
             let facets = counts.iter().map(|c| c[i].clone()).collect();
-            for (flat, own) in flats
-                .iter_mut()
-                .zip(matched_loops(&chain, facets, walls, &places)?)
-            {
+            let matched = matched_loops(&chain, facets, walls, &places)?;
+            corners.push(matched.corners);
+            for (flat, own) in flats.iter_mut().zip(matched.rings) {
                 flat.push(own);
             }
         }
-        flats.into_iter().map(Region::new).collect()
+        let flats = flats
+            .into_iter()
+            .map(Region::new)
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = flats
+            .iter()
+            .zip(&self.sections)
+            .map(|(r, s)| r.placed(s.place))
+            .collect();
+        Ok(MatchedRings {
+            rows,
+            flats,
+            corners,
+        })
     }
 }

@@ -1,7 +1,5 @@
 //! Outlines that follow a path
 
-use std::f64::consts::FRAC_PI_2;
-
 use super::Section;
 use super::error::{SweepError, in_hundredths};
 use super::frames::{SweepFrame, frame_turns, sweep_frames};
@@ -19,12 +17,12 @@ use super::stations::{
 use super::wall::{SweepWall, WallSide, capped_ends, closing_ring, rough_wall, walled};
 use crate::affine::Affine;
 use crate::budget::{Limit, step};
-use crate::curve::Curve;
+use crate::path::Loop;
 use crate::plane::Direction;
 use crate::profile::Profile;
 use crate::solid::Solid;
 use crate::tolerance::{JOIN, Tolerance};
-use crate::vector::{V2, V3, v3};
+use crate::vector::{V3, v3};
 use crate::wire::Wire;
 
 /// How many places of an even path a guide is measured at, at least
@@ -77,24 +75,6 @@ impl Default for SweepOptions {
 /// A bend that is tighter than the profile is wide fails with `TightBend`, which says where it is
 /// and which radius works. A wall works for a profile without holes
 pub fn sweep(profile: &Profile, path: &Wire, options: &SweepOptions) -> Result<Solid, SweepError> {
-    sweep_inner(profile, path, options, false)
-}
-
-/// Like [`sweep`], tagging round-wire sweeps with exact open rational NURBS tube halves
-pub(crate) fn sweep_round_tube(
-    profile: &Profile,
-    path: &Wire,
-    options: &SweepOptions,
-) -> Result<Solid, SweepError> {
-    sweep_inner(profile, path, options, true)
-}
-
-fn sweep_inner(
-    profile: &Profile,
-    path: &Wire,
-    options: &SweepOptions,
-    smooth_round_tube: bool,
-) -> Result<Solid, SweepError> {
     let tolerance = options.tolerance;
     // the largest size decides how many facets a curve needs
     let mut laws = options.size.laws()?;
@@ -108,53 +88,18 @@ fn sweep_inner(
         let reach = SweepOutline::still(&flat).reach;
         flat = profile.region(tolerance.shrunk(laws.most() + outside / reach))?;
     }
-    SweepOutline::still(&flat).swept(
-        path,
-        options,
-        smooth_round_tube && is_round_tube(profile, options),
-    )
+    SweepOutline::still(&flat).swept(path, options, None)
 }
 
-/// Whether `profile` and `options` sweep a centered 4-quarter circle/ellipse without wall, size or
-/// twist changes, so its surface can be represented by exact open rational NURBS tube halves
-fn is_round_tube(profile: &Profile, options: &SweepOptions) -> bool {
-    if !matches!(options.wall, SweepWall::Solid)
-        || !matches!(options.size, SweepSize::Same)
-        || !matches!(options.twist, SweepTwist::None)
-        || profile.loops().len() != 1
-    {
-        return false;
-    }
-    let curves = profile.loops()[0].curves();
-    if curves.len() != 4 {
-        return false;
-    }
-    let mut axes: Option<(V2, V2)> = None;
-    for (i, &c) in curves.iter().enumerate() {
-        let Curve::Arc {
-            center,
-            u,
-            v,
-            start,
-            sweep,
-            ..
-        } = c
-        else {
-            return false;
-        };
-        if center.len() > JOIN
-            || (sweep - FRAC_PI_2).abs() > 1e-9
-            || (start - i as f64 * FRAC_PI_2).abs() > 1e-9
-        {
-            return false;
-        }
-        match axes {
-            None => axes = Some((u, v)),
-            Some((u0, v0)) if (u - u0).len() <= JOIN && (v - v0).len() <= JOIN => {}
-            _ => return false,
-        }
-    }
-    true
+/// A constant round wire with its defining radius retained for the smooth tube fit
+pub(crate) fn sweep_round_tube(
+    radius: f64,
+    path: &Wire,
+    options: &SweepOptions,
+) -> Result<Solid, SweepError> {
+    let profile = Profile::new(Loop::circle(radius)?)?;
+    let flat = profile.region(options.tolerance)?;
+    SweepOutline::still(&flat).swept(path, options, Some(radius))
 }
 
 /// A profile at a share of the way along a path, from 0 to 1
@@ -217,7 +162,7 @@ pub fn sweep_between(
             by: past.by,
         });
     }
-    outline.swept(path, options, false)
+    outline.swept(path, options, None)
 }
 
 /// Rings along a path, how each stands and how much each has changed
@@ -452,7 +397,12 @@ impl SweepOutline {
     }
 
     /// Follows the path and proves the result
-    fn swept(&self, path: &Wire, o: &SweepOptions, round_tube: bool) -> Result<Solid, SweepError> {
+    fn swept(
+        &self,
+        path: &Wire,
+        o: &SweepOptions,
+        wire_radius: Option<f64>,
+    ) -> Result<Solid, SweepError> {
         let closed = path.is_closed();
         let length = path.length();
         let side = o.wall.side()?;
@@ -537,15 +487,21 @@ impl SweepOutline {
                     None => {
                         let n0 = rings.outline[0];
                         let pieces = rings.split_sides(o.tolerance)?;
-                        let cardinal = (round_tube && n0 >= 4 && n0.is_multiple_of(4)).then(|| {
-                            let q = n0 / 4;
-                            [
-                                0,
-                                pieces[..q].iter().sum(),
-                                pieces[..2 * q].iter().sum(),
-                                pieces[..3 * q].iter().sum(),
-                            ]
-                        });
+                        let cardinal =
+                            wire_radius
+                                .filter(|_| n0 >= 4 && n0.is_multiple_of(4))
+                                .map(|radius| {
+                                    let q = n0 / 4;
+                                    (
+                                        radius,
+                                        [
+                                            0,
+                                            pieces[..q].iter().sum(),
+                                            pieces[..2 * q].iter().sum(),
+                                            pieces[..3 * q].iter().sum(),
+                                        ],
+                                    )
+                                });
                         (
                             RingEnds::Capped {
                                 first: self.first.triangles_split(&pieces)?,
@@ -569,9 +525,9 @@ impl SweepOutline {
                 (rings, ends, made.stops, None)
             }
         };
-        if let Some(cardinal) = tube_cardinal
+        if let Some((radius, cardinal)) = tube_cardinal
             && let Some(solid) = rings
-                .solid_round_tube(&ends, &stops, cardinal)
+                .solid_round_tube(&ends, &stops, cardinal, path, radius, o.tolerance)
                 .map_err(|e| refusal(e, &rings, &stops, side, length))?
         {
             return Ok(solid);

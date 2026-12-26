@@ -39,10 +39,34 @@ enum Cause {
     Split,
 }
 
+/// A place on one curve of a path, with t from 0 to 1
+#[derive(Clone, Copy, Debug)]
+pub(super) struct OnCurve {
+    pub(super) curve: usize,
+    pub(super) t: f64,
+}
+
+impl OnCurve {
+    /// A joint belongs to the incoming curve and starts the outgoing one at zero
+    pub(super) fn toward(self, next: Self, fraction: f64) -> Self {
+        let from = if self.curve == next.curve {
+            self.t
+        } else {
+            0.0
+        };
+        Self {
+            curve: next.curve,
+            t: from + (next.t - from) * fraction,
+        }
+    }
+}
+
 /// A stop along a path. A sharp corner has different directions before and after it
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Station {
     pub(super) at: V3,
+    /// Parameter on the incoming curve, independent of the accumulated chord lengths
+    pub(super) into: OnCurve,
     pub(super) before: V3,
     pub(super) after: V3,
     /// The share of the way, from 0 to 1
@@ -55,9 +79,10 @@ pub(super) struct Station {
 
 impl Station {
     /// A place of the path itself, with its directions before and after it
-    pub(super) fn of_path(at: V3, [before, after]: [V3; 2], share: f64) -> Self {
+    pub(super) fn of_path(at: V3, [before, after]: [V3; 2], share: f64, into: OnCurve) -> Self {
         Self {
             at,
+            into,
             before,
             after,
             share,
@@ -71,6 +96,7 @@ impl Station {
         let heading = (self.after * (1.0 - t) + b.before * t).unit();
         Self {
             at: self.at + (b.at - self.at) * t,
+            into: self.into.toward(b.into, t),
             before: heading,
             after: heading,
             share: self.share + (b.share - self.share) * t,
@@ -312,7 +338,7 @@ impl Wire {
     ) -> Result<Vec<Station>, SweepError> {
         let mut out: Vec<Station> = Vec::new();
         let mut way = 0.0;
-        for &c in self.curves() {
+        for (curve, &c) in self.curves().iter().enumerate() {
             let n = c.sweep_steps(reach, tolerance);
             if n > MOST_POINTS || out.len() + n > MOST_RINGS {
                 return Err(TooFine.into());
@@ -328,7 +354,12 @@ impl Wire {
                     }
                     way += (at - last.at).len();
                 }
-                out.push(Station::of_path(at, [heading; 2], way));
+                out.push(Station::of_path(
+                    at,
+                    [heading; 2],
+                    way,
+                    OnCurve { curve, t },
+                ));
             }
         }
         if self.is_closed() {

@@ -1,10 +1,12 @@
 //! B-spline curve and surface fitting for exact smooth CAD geometry
 
-use std::f64::consts::FRAC_1_SQRT_2;
+mod tube;
+
+pub(crate) use tube::TubeFit;
 
 use super::knots::Knots;
 use super::surface::SurfaceSpline;
-use crate::trig::{pow, sin_cos, tan};
+use crate::trig::{hypot, pow, sin_cos, tan};
 use crate::vector::{V3, v3};
 
 /// Maximum half-bandwidth supported by the banded solver (cubic B-splines need at most 3)
@@ -291,71 +293,6 @@ pub(crate) fn fit_v_over_u_controls(
     SurfaceSpline::new([u_deg, v_deg], &controls, u_knots, &v_knots).ok()
 }
 
-/// Exact rational quadratic NURBS half-tube (`half = 0` covers `0..180 deg`, `half = 1` covers
-/// `180..360 deg`) through circular/elliptical station cross-sections defined by `(center, x, y)`
-///
-/// Both halves share the exact `u` parameters derived from `centers` and identical seam guide curves
-/// at `center +/- x`, so adjacent half-tubes meet with zero seam gap
-pub(crate) fn fit_rational_tube_half(
-    centers: &[V3],
-    x_axes: &[V3],
-    y_axes: &[V3],
-    half: usize,
-) -> Option<SurfaceSpline> {
-    let nu = centers.len();
-    if nu < 2 || x_axes.len() != nu || y_axes.len() != nu || half > 1 {
-        return None;
-    }
-    let u_params = chord_params(centers)?;
-    let u_deg = (nu - 1).min(3);
-    let sign = if half == 0 { 1.0 } else { -1.0 };
-
-    // 5 rational quadratic Bezier control points per station spanning two 90-degree quarters
-    let mut guides = [
-        Vec::with_capacity(nu),
-        Vec::with_capacity(nu),
-        Vec::with_capacity(nu),
-        Vec::with_capacity(nu),
-        Vec::with_capacity(nu),
-    ];
-    for i in 0..nu {
-        let c = centers[i];
-        let x = x_axes[i] * sign;
-        let y = y_axes[i] * sign;
-        guides[0].push(c + x);
-        guides[1].push(c + x + y);
-        guides[2].push(c + y);
-        guides[3].push(c - x + y);
-        guides[4].push(c - x);
-    }
-
-    let (u_knots, solved) = if u_deg == 1 {
-        (vec![0.0, 0.0, 1.0, 1.0], guides)
-    } else {
-        let (u_knots, u_lu) = collocation_lu(u_deg, &u_params)?;
-        for guide in &mut guides {
-            u_lu.solve_v3(guide);
-        }
-        (u_knots, guides)
-    };
-
-    let mut controls = Vec::with_capacity(nu);
-    let v_weights = [1.0, FRAC_1_SQRT_2, 1.0, FRAC_1_SQRT_2, 1.0];
-    let mut weights = Vec::with_capacity(nu * 5);
-    for i in 0..nu {
-        controls.push(vec![
-            solved[0][i],
-            solved[1][i],
-            solved[2][i],
-            solved[3][i],
-            solved[4][i],
-        ]);
-        weights.extend_from_slice(&v_weights);
-    }
-    let v_knots = [0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0];
-    SurfaceSpline::weighted([u_deg, 2], &controls, &u_knots, &v_knots, &weights).ok()
-}
-
 /// Extrudes a fitted curve in the x-y plane (or any 3D profile) along `+z` by `height`
 pub(crate) fn extruded_spline(profile_points: &[V3], height: f64) -> Option<SurfaceSpline> {
     let (u_deg, u_knots, controls_low) = fit_curve(profile_points)?;
@@ -367,11 +304,38 @@ pub(crate) fn extruded_spline(profile_points: &[V3], height: f64) -> Option<Surf
     SurfaceSpline::new([u_deg, 1], &controls, &u_knots, &[0.0, 0.0, 1.0, 1.0]).ok()
 }
 
-/// Exact C1 cubic Hermite helical sweep of a profile B-spline curve around the Z axis
+/// Error of a cubic matching both values and slopes over a full interval
+pub(crate) fn hermite_error(width: f64, max_fourth: f64) -> f64 {
+    // max (x-a)²(x-b)² / 4! on [a,b] is (b-a)⁴ / 384
+    let square = width * width;
+    max_fourth * square * square / 384.0
+}
+
+/// Count, angle and tangent handle length of the cubic arcs of a helix
+fn helix_steps(max_radius: f64, sweep: f64) -> (usize, f64, f64) {
+    // choose span angle alpha so max_radius * (alpha / 4)^6 / 6 < 1e-9 and alpha <= 0.16 rad
+    let eps_rel = 1e-9 / max_radius.max(1.0);
+    let alpha_max = (4.0 * pow(6.0 * eps_rel, 1.0 / 6.0)).min(0.16);
+    let spans = (sweep.abs() / alpha_max).ceil().max(1.0) as usize;
+    let d = sweep / spans as f64;
+    (spans, d, (4.0 / 3.0) * tan(d / 4.0))
+}
+
+/// Maximum displacement from the true helix at the same angle parameter
+pub(crate) fn helical_error(max_radius: f64, sweep: f64, z_per_rad: f64) -> f64 {
+    let (_, d, k) = helix_steps(max_radius, sweep);
+    // the fourth derivative by angle has length r, so cubic Hermite error is <= r d⁴ / 384
+    // the circular arc handles differ from Hermite handles by k - d/3 times the velocity
+    // their two Bernstein weights sum to 3t(1-t), at most 3/4
+    let speed = hypot(max_radius, z_per_rad);
+    hermite_error(d, max_radius) + 0.75 * (k - d / 3.0).abs() * speed
+}
+
+/// C1 cubic helical sweep of a profile B-spline curve around the Z axis
 ///
 /// The profile curve `(X(v), Y(v), Z(v))` is rotated around Z by `theta` from `theta_from` to
 /// `theta_from + sweep` while rising in Z by `z_from + z_per_rad * (theta - theta_from)`.
-/// Span count is chosen so both radial circle error and helical Z error stay below `1e-9 mm`
+/// [`helical_error`] bounds the displacement due to the sweep
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn helical_surface(
     profile_deg: usize,
@@ -386,12 +350,7 @@ pub(crate) fn helical_surface(
     if sweep.abs() <= 1e-12 || profile_controls.len() <= profile_deg {
         return None;
     }
-    // choose span angle alpha so max_radius * (alpha / 4)^6 / 6 < 1e-9 and alpha <= 0.16 rad
-    let eps_rel = 1e-9 / max_radius.max(1.0);
-    let alpha_max = (4.0 * pow(6.0 * eps_rel, 1.0 / 6.0)).min(0.16);
-    let spans = (sweep.abs() / alpha_max).ceil().max(1.0) as usize;
-    let d = sweep / spans as f64;
-    let k = (4.0 / 3.0) * tan(d / 4.0);
+    let (spans, d, k) = helix_steps(max_radius, sweep);
 
     // C1 cubic B-spline with multiplicity-2 internal knots has 2 * spans + 2 control points
     let mut u_knots = Vec::with_capacity(2 * spans + 6);
@@ -414,7 +373,6 @@ pub(crate) fn helical_surface(
         if s == 0 {
             helix_u.push((c0, s0, z0));
         }
-        // inner Bezier handles with identical handle length k match both circle and linear z(theta)
         helix_u.push((c0 - k * s0, s0 + k * c0, z0 + k * z_per_rad));
         helix_u.push((c1 + k * s1, s1 - k * c1, z1 - k * z_per_rad));
         if s + 1 == spans {
@@ -522,8 +480,7 @@ mod tests {
             xs.push(radial * 1.2);
             ys.push(binormal * 1.2);
         }
-        let h0 = fit_rational_tube_half(&centers, &xs, &ys, 0).unwrap();
-        let h1 = fit_rational_tube_half(&centers, &xs, &ys, 1).unwrap();
+        let [h0, h1] = TubeFit::new(&centers, &xs, &ys).unwrap().halves().unwrap();
         let q0 = h0.query(true);
         let q1 = h1.query(true);
         for i in 0..centers.len() {

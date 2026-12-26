@@ -125,7 +125,10 @@ such copies are one body with several places, under the name of the first. Only 
   where two round ones cross
 - **Smooth B-spline surfaces are exported as open `B_SPLINE_SURFACE_WITH_KNOTS`** (or rational NURBS for circular spring wire coils)
   on compression springs, helical threads, worm screws, spur/internal/helical gear flanks, and smooth lofts (`LoftCourse::Smooth`),
-  while ruled lofts remain ruled
+  while ruled lofts remain ruled. A smooth loft curves along its length and keeps the straight sides and corners of drawn polygons
+- For round spring wire, the fit includes the space between the rings used to build the surface. For a worm screw, the error
+  includes the fit to the involute flank and the turn around the axis. If the bound exceeds the chord tolerance, the affected
+  surface uses facets
 - **Other curved faces are flat facets**, within 0.01 mm of the curve: a wall along a general free-form surface without an exact patch,
   and a curved face whose edge touches another one or nearly does, as a hole that just meets a side. `faceted_curve_count()` says how
   many there are. Tell the other person their sizes

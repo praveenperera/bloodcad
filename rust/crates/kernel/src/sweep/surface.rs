@@ -7,7 +7,7 @@ use super::frames::{SweepFrame, sweep_frames};
 use super::joined::TurnedSections;
 use super::laws::{SizeLaws, SweepSize, SweepSizes, SweepTwist, check_shares};
 use super::outline::{SweepChange, SweepOutline};
-use super::stations::{Station, SweepMotion};
+use super::stations::{OnCurve, Station, SweepMotion};
 use super::wall::SweepWall;
 use crate::affine::Affine;
 use crate::budget::{Limit, step};
@@ -254,19 +254,10 @@ enum Cause {
     Joint,
 }
 
-/// A place on one of the curves of a path, at `t` from 0 to 1
-#[derive(Clone, Copy, Debug)]
-struct OnCurve {
-    curve: usize,
-    t: f64,
-}
-
 /// A place along the path that counts for the skin
 #[derive(Clone, Copy, Debug)]
 struct Mark {
     stop: Station,
-    /// On the curve that comes to it
-    into: OnCurve,
     /// On the curve that goes on
     on: OnCurve,
     cause: Cause,
@@ -381,11 +372,15 @@ impl Skin<'_> {
                 return Err(SweepError::BadPath);
             }
             return Ok(Mark {
-                stop: Station::of_path(curves[next].from_point(), [before, after], share),
-                into: OnCurve {
-                    curve: next - 1,
-                    t: 1.0,
-                },
+                stop: Station::of_path(
+                    curves[next].from_point(),
+                    [before, after],
+                    share,
+                    OnCurve {
+                        curve: next - 1,
+                        t: 1.0,
+                    },
+                ),
                 on: OnCurve {
                     curve: next,
                     t: 0.0,
@@ -400,8 +395,7 @@ impl Skin<'_> {
             t: share_of_length(curves[i], left - start, ends[i] - start),
         };
         Ok(Mark {
-            stop: stop_at(curves[i], on.t, share),
-            into: on,
+            stop: stop_at(curves[i], on, share),
             on,
             cause,
         })
@@ -560,9 +554,10 @@ impl Skin<'_> {
         let mut own = Vec::with_capacity(marks.len());
         let mut stops = Vec::with_capacity(3 * marks.len());
         for m in marks {
-            let beside = |on: OnCurve, t: f64| stop_at(curves[on.curve], t, m.stop.share);
-            if m.into.t > 0.0 {
-                stops.push(beside(m.into, (m.into.t - BEND_LOOK).max(0.0)));
+            let beside =
+                |on: OnCurve, t: f64| stop_at(curves[on.curve], OnCurve { t, ..on }, m.stop.share);
+            if m.stop.into.t > 0.0 {
+                stops.push(beside(m.stop.into, (m.stop.into.t - BEND_LOOK).max(0.0)));
             }
             own.push(stops.len());
             stops.push(m.stop);
@@ -721,9 +716,10 @@ fn share_of_length(curve: SpaceCurve, behind: f64, length: f64) -> f64 {
     low
 }
 
-fn stop_at(curve: SpaceCurve, t: f64, share: f64) -> Station {
+fn stop_at(curve: SpaceCurve, on: OnCurve, share: f64) -> Station {
+    let t = on.t;
     let heading = curve.tangent(t).vector();
-    Station::of_path(curve.at(t), [heading; 2], share)
+    Station::of_path(curve.at(t), [heading; 2], share, on)
 }
 
 /// The poles of an outline at a height of the flat surface, moved down to the plane of the sketch

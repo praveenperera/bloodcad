@@ -6,9 +6,8 @@ use super::error::SweepError;
 use super::rings::{check_walls, twist_steps};
 use crate::budget::step;
 use crate::error::ShapeErrorKind::TooFine;
-use crate::faces::{SMOOTH, SmoothPatch, SurfaceAccuracy};
+use crate::faces::{SmoothPatch, SurfaceAccuracy};
 use crate::tolerance::{MOST_POINTS, Tolerance, whole_steps};
-use crate::trig::cos;
 use crate::trimmed::fit::fit_v_over_u_controls;
 use crate::vector::{ORIGIN, V3};
 
@@ -144,10 +143,10 @@ impl SmoothWalls {
     }
 
     /// Builds exact open B-spline surface strips from this smooth loft's own cubic `poles` and
-    /// `at` knots, split at sharp profile corners and into two open halves for smooth closed loops
+    /// `at` knots, split at drawn profile corners and into two open halves for smooth closed loops
     pub(super) fn smooth_patches(
         &self,
-        outline: &[usize],
+        corners: &[Vec<bool>],
         places: &[Vec<V3>],
         tolerance: Tolerance,
     ) -> Vec<SmoothLoftStrip> {
@@ -180,29 +179,19 @@ impl SmoothWalls {
             all_poles.push(p3);
         }
 
-        let cos_smooth = cos(SMOOTH.to_radians());
         let mut strips = Vec::new();
         let mut loop_start = 0usize;
-        for (loop_idx, &n) in outline.iter().enumerate() {
+        for (loop_idx, flags) in corners.iter().enumerate() {
+            let n = flags.len();
             if n < 2 {
                 loop_start += n;
                 continue;
             }
-            // detect sharp profile corners in any section ring so flat/creased walls split cleanly
-            let mut sharp = Vec::new();
-            for i in 0..n {
-                let prev = (i + n - 1) % n;
-                let next = (i + 1) % n;
-                let is_sharp = self.rings.iter().any(|ring| {
-                    let a = ring[loop_start + i] - ring[loop_start + prev];
-                    let b = ring[loop_start + next] - ring[loop_start + i];
-                    let (la, lb) = (a.len(), b.len());
-                    la > 1e-12 && lb > 1e-12 && a.dot(b) < cos_smooth * la * lb
-                });
-                if is_sharp {
-                    sharp.push(i);
-                }
-            }
+            let sharp: Vec<_> = flags
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &corner)| corner.then_some(i))
+                .collect();
             // build open side-index runs (never a closed periodic loop)
             let mut runs: Vec<Vec<usize>> = Vec::new();
             if sharp.is_empty() {

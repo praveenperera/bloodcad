@@ -17,11 +17,10 @@ use crate::surface::Surface;
 use crate::sweep::Soup;
 use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, SPECK};
 use crate::trig::{acos, atan, cos, sin, sin_cos, tan};
-use crate::trimmed::fit::{fit_curve, helical_surface};
+use crate::trimmed::fit::{helical_error, helical_surface, hermite_error};
 use crate::vector::{V2, V3, v2, v3};
 
 /// The flank of a thread, an involute in a cut across the worm
-#[derive(Clone, Copy)]
 struct Flank {
     half: f64,
     along: f64,
@@ -29,10 +28,67 @@ struct Flank {
     base: f64,
 }
 
+/// Sampled half-thread profile paired with its exact defining involute flank
+pub(super) struct WormThread {
+    half: Vec<V2>,
+    flank: Flank,
+}
+
 impl Flank {
     /// Half the thickness of the thread along the worm at this radius
     fn at(&self, r: f64) -> f64 {
         self.half + self.along * (involute(self.angle) - involute(acos(self.base / r)))
+    }
+
+    /// Derivative of the half thickness with respect to radius
+    fn slope(&self, r: f64) -> f64 {
+        -self.along * ((r - self.base) * (r + self.base)).sqrt() / (self.base * r)
+    }
+
+    /// Cubic Hermite remainder over the full interval, largest near the root
+    fn error(&self, r: f64, width: f64) -> f64 {
+        // the magnitude of the fourth derivative decreases for r > base
+        let d = (r - self.base) * (r + self.base);
+        let r2 = r * r;
+        let fourth =
+            self.along * self.base / d.sqrt() * (6.0 / (r2 * r2) + 3.0 / (r2 * d) + 3.0 / (d * d));
+        hermite_error(width, fourth)
+    }
+}
+
+/// A radial cubic spline and its deviation from the defining involute
+struct FlankFit {
+    knots: Vec<f64>,
+    controls: Vec<V3>,
+    error: f64,
+}
+
+impl WormThread {
+    /// The lower flank runs from root to tip. Reflection and reversal give the upper one
+    fn lower_flank(&self) -> FlankFit {
+        let mut knots = vec![0.0; 4];
+        let mut controls = vec![v3(self.half[0].y, 0.0, -self.half[0].x)];
+        let mut error = 0.0_f64;
+        let tangent = |r| v3(1.0, 0.0, -self.flank.slope(r));
+        for (i, pair) in self.half.windows(2).enumerate() {
+            let [a, b] = [pair[0], pair[1]];
+            let width = b.y - a.y;
+            error = error.max(self.flank.error(a.y, width));
+            let start = v3(a.y, 0.0, -a.x);
+            let end = v3(b.y, 0.0, -b.x);
+            controls.extend([
+                start + tangent(a.y) * (width / 3.0),
+                end - tangent(b.y) * (width / 3.0),
+                end,
+            ]);
+            knots.extend([(i + 1) as f64 / (self.half.len() - 1) as f64; 3]);
+        }
+        knots.push(1.0);
+        FlankFit {
+            knots,
+            controls,
+            error,
+        }
     }
 }
 
@@ -43,13 +99,13 @@ fn shares(count: usize, by: usize) -> usize {
 
 impl WormSpec {
     /// Half a thread from its flank at the root to its tip, as the distance from the middle along
-    /// the worm and the radius
+    /// the worm and the radius, together with its exact defining involute flank
     pub(super) fn thread(
         &self,
         lead_angle: f64,
         radius: f64,
         pitch: f64,
-    ) -> Result<Vec<V2>, GearError> {
+    ) -> Result<WormThread, GearError> {
         let m = self.module;
         let (inner, outer) = (radius - m * (1.0 + self.clearance), radius + m);
         // in a cut across its axis, a worm is a gear with very few and very slanted teeth
@@ -91,12 +147,13 @@ impl WormSpec {
             }
             steps *= 2;
         }
-        Ok((0..=steps)
+        let half = (0..=steps)
             .map(|i| {
                 let r = inner + (outer - inner) * f64::from(i) / f64::from(steps);
                 v2(flank.at(r), r)
             })
-            .collect())
+            .collect();
+        Ok(WormThread { half, flank })
     }
 
     /// A worm that is longer than `length` on both ends, with the middle of a thread on the x axis
@@ -104,7 +161,13 @@ impl WormSpec {
     ///
     /// The points of its columns, one above the other, follow the thread upwards from one column to
     /// the next. After each start, they jump back by one thread
-    pub(super) fn screw(&self, half: &[V2], pitch: f64, length: f64) -> Result<Solid, ShapeError> {
+    pub(super) fn screw(
+        &self,
+        worm_thread: &WormThread,
+        pitch: f64,
+        length: f64,
+    ) -> Result<Solid, ShapeError> {
+        let half = &worm_thread.half;
         let starts = self.starts;
         let around = self.tolerance.facets(half[half.len() - 1].y, 2.0 * PI);
         if around > MOST_POINTS || starts > MOST_POINTS {
@@ -190,16 +253,18 @@ impl WormSpec {
             }
         }
 
-        // lower (1..m) and upper (m+1..2*m) involute helicoid flanks, split into open <= 90 deg
-        // chunks within each start so no patch crosses a start jump or wraps onto itself
-        let lower_pts: Vec<V3> = half.iter().map(|p| v3(p.y, 0.0, -p.x)).collect();
-        let upper_pts: Vec<V3> = half.iter().rev().map(|p| v3(p.y, 0.0, p.x)).collect();
-        let lower_fit = fit_curve(&lower_pts);
-        let upper_fit = fit_curve(&upper_pts);
+        // both flanks use the same uniform radial intervals, in opposite directions
+        let fit = worm_thread.lower_flank();
+        let upper: Vec<_> = fit
+            .controls
+            .iter()
+            .rev()
+            .map(|p| v3(p.x, 0.0, -p.z))
+            .collect();
         let chunks_per_start = 4usize.div_ceil(starts).min(steps);
         let z_per_rad = hand * (starts as f64 * pitch) / (2.0 * PI);
 
-        for (fit, r_start, r_end) in [(&lower_fit, 1usize, m), (&upper_fit, m + 1, 2 * m)] {
+        for (controls, r_start, r_end) in [(&fit.controls, 1usize, m), (&upper, m + 1, 2 * m)] {
             for th in 0..count {
                 let base = th * rows;
                 for st in 0..starts {
@@ -214,10 +279,11 @@ impl WormSpec {
                         let theta_from = hand * 2.0 * PI * k0 as f64 / columns as f64;
                         let sweep = hand * 2.0 * PI * (k1 - k0) as f64 / columns as f64;
                         let z_from = pitch * (c0 as f64 / steps as f64) + pitch * (th as f64 - 2.0);
-                        let spline = fit.as_ref().and_then(|(deg, knots, controls)| {
-                            helical_surface(
-                                *deg,
-                                knots.clone(),
+                        let max_error = fit.error + helical_error(outer, sweep, z_per_rad);
+                        if max_error <= self.tolerance.chord
+                            && let Some(spline) = helical_surface(
+                                3,
+                                fit.knots.clone(),
                                 controls,
                                 outer,
                                 theta_from,
@@ -225,12 +291,11 @@ impl WormSpec {
                                 z_from,
                                 z_per_rad,
                             )
-                        });
-                        if let Some(spline) = spline {
+                        {
                             soup.begin_patch(SmoothPatch::from_spline(
                                 Arc::new(spline),
                                 true,
-                                SurfaceAccuracy::Approximate { max_error: 1e-6 },
+                                SurfaceAccuracy::Approximate { max_error },
                             ));
                         } else {
                             soup.begin(Surface::Free);
