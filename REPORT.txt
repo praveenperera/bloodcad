@@ -1,0 +1,131 @@
+Refined types
+
+Code revision immediately below this report
+75c13081bc7ed0ff6894b1c8283e739cfabc2471
+
+Base revision from origin/master
+76c4bb30e005fcffd06706a98150f26024da132e
+
+Reviewed input-rules revision
+7f40a49ae7bf883b630b95f7f56f2aca6dbabccc
+
+Design
+
+    type Wall = Length where value >= 0.8mm
+
+A refinement gives a numeric scalar a distinct type. A predicate can
+use its scalar as value, scalar literals, arithmetic, comparisons and
+Boolean operators. The checker uses the ordinary expression rules
+and runs the predicate in its own frame. Both type and where are
+contextual words, so they also work as names in ordinary expressions.
+
+Wall(size) checks its condition and gives Wall. A false condition
+ends the run with refinement_failed, the value, and source locations
+for the call and the condition. Refined function parameters and
+returns, record fields and containers carry the checked type. Plain
+scalars require construction before use in those places. A Wall
+widens to Length. Arithmetic and numeric functions give base values,
+so any new value that needs a refinement goes through construction.
+
+Refined inputs keep the base units and range syntax. The checker
+validates the default under the declaration budget. Each supplied
+override spends a step in the build's machine before it can enter
+the model. The report records the base scalar in its existing format.
+
+The input-rules branch uses require to express relationships among
+multiple inputs. Refined types reuse the scalar evaluator and attach
+a condition to one value, including values made inside a function.
+
+Files
+
+rust/DESIGN.md
+  Describe the nominal type and budgeted predicate execution.
+rust/crates/cli/tests/sizes.rs
+  Exercise input listing, override conversion and fmt round-tripping.
+rust/crates/lang/src/check.rs
+  Collect and resolve model types and detect constructor name conflicts.
+rust/crates/lang/src/check/call.rs
+  Resolve explicit constructors and fit refined values in scalar calls.
+rust/crates/lang/src/check/core.rs
+  Use base types for numeric calls and scalar list sums.
+rust/crates/lang/src/check/fit.rs
+  Allow widening to the base and suggest checked construction on errors.
+rust/crates/lang/src/check/input.rs
+  Check defaults and keep the scalar range and input metadata.
+rust/crates/lang/src/check/operator.rs
+  Use base types for numeric operators.
+rust/crates/lang/src/check/refined.rs
+  Check and compile conditions and enforce them at value boundaries.
+rust/crates/lang/src/check/show.rs
+  Print and interpolate the scalar with its existing units.
+rust/crates/lang/src/diagnostic.rs
+  Name errors for invalid declarations and failed conditions.
+rust/crates/lang/src/explain.rs
+  Explain both errors with FerusCAD examples.
+rust/crates/lang/src/format.rs
+  Format contextual where clauses and preserve ordinary names.
+rust/crates/lang/src/parser.rs
+  Read contextual type declarations and recover at item boundaries.
+rust/crates/lang/src/run.rs
+  Validate overrides and share their budget with the model build.
+rust/crates/lang/src/syntax.rs
+  Describe refinement declarations and their clause spans.
+rust/crates/lang/src/types.rs
+  Represent declaration identity and the scalar kind.
+rust/crates/lang/tests/language/main.rs
+  Register the refinement integration tests.
+rust/crates/lang/tests/language/model.rs
+  Place diagnostic examples beginning with type at the file level.
+rust/crates/lang/tests/language/refined.rs
+  Exercise construction, signatures, fields, numeric types, diagnostics,
+  input defaults and overrides, non-finite values and budget limits.
+rust/docs/language.md
+  Document declarations, conversion and input behavior.
+rust/docs/quick.md
+  Show how to reuse a minimum wall thickness.
+rust/docs/roadmap.md
+  Remove the shipped language item.
+rust/proofs/language/reference/README.md
+  Document refinement coverage and the current volume report IDs.
+rust/proofs/language/reference/tests/evaluator.rs
+  Match existing distinct volume report IDs in two stale fixtures.
+rust/proofs/language/semantics/stamps.txt
+  Refresh the run and build stamps for the changed execution path.
+
+Verification
+
+Run from rust/ with CARGO_INCREMENTAL=0,
+CARGO_PROFILE_DEV_DEBUG=line-tables-only and CARGO_BUILD_JOBS=2.
+
+    cargo fmt --check
+    cargo clippy --locked --workspace --all-targets -- -D warnings
+
+Both passed.
+
+    cargo test --locked -p feruscad-units -p feruscad-lang \
+        -p feruscad-cli --no-fail-fast
+
+    Suite            Passed  Failed  Ignored
+    feruscad-units       21       0        0
+    feruscad-lang       334       0        1
+    feruscad-cli        169       0        1
+    Total               524       0        2
+
+The successful rerun used RUST_TEST_THREADS=1 to reduce contention
+in geometry cases with deadlines.
+
+    (cd proofs/language/reference && cargo test --locked --no-fail-fast)
+
+29 passed, 0 failed, 0 ignored. The built-in call and parameter
+snapshots match the previous catalogue because constructors are
+local to each model. The reference evaluator covers the base
+language. Refinement coverage comes from the production tests.
+
+The semantics stamp command verified all 55 functions, with zero
+out-of-date stamps. The semantics binary's two unit tests passed.
+The additional standalone semantics cargo test cannot build its
+duplicate CLI target, which lacks the CLI build script and direct
+dependencies. Replaying its integration cases with the workspace
+CLI gave 20 passed, 3 failed and 5 ignored. The failing cases were
+on-a-plate (older debug formatting), designs-in-a-list and
+many-limits (duplicate questions now produce asked_twice).
