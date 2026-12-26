@@ -1,0 +1,108 @@
+Rules between inputs
+====================
+
+Merge: 7f40a49ae7bf883b630b95f7f56f2aca6dbabccc (branch cloud/input-rules)
+Base:  76c4bb3 (origin/master, unmoved at the last fetch, so there was nothing to merge)
+This commit adds this file alone and is not to be merged.
+
+
+What it does
+------------
+
+    require diameter > 2 * wall, "the walls leave no hole"
+
+- Stands at the outermost level beside the inputs, in any number and order. The reason is optional
+- Is checked as a Bool with the usual units, and judged before a file is read or a line of the model runs
+- `list`, `check` and `export` show the rules beside the inputs, in text and in JSON
+- `check --ends` builds nothing that a rule does not allow
+
+
+Design decisions
+----------------
+
+- What a rule may contain: inputs, plain values, cases without values inside, arithmetic, comparisons, && || !, and 24 pure functions
+  (abs min max clamp sqrt squared cubed hypot atan2 floor ceil round pow exp ln div asin acos atan sin cos tan radians len). It is a list of
+  what is allowed, so a new geometry call is refused without anybody thinking of it. Anything else is `bad_rule` at the offending expression
+- Two codes. `bad_rule` is a mistake of the model: something that no rule can have, no input in it, or defaults that break it.
+  `broken_rule` is about the sizes of the caller
+- All broken rules are told at once, each with its text, its reason, the values that it read, and its place
+- A rule without an answer, as after a division by zero, ends the run with the error of that step. If another rule is broken only that one is
+  told, so `require count > 0` can guard `require width / count > 3mm`. An unanswered rule is never counted as "ruled out"
+- An input that only rules read changes nothing that is built, and gets the warning for unread names
+- API: `Checked.rules: Vec<InputRule>` and `Outcome.violations: Vec<InputRuleViolation>`. Validation is a part of `run`, so no caller can
+  forget it. There is no separate `check_inputs`. `check_sizes` gets only some of the sizes and does not judge rules
+- `--ends`: "ruled out by input rule" is an outcome of its own beside holds, model refuses and fails, with counts of its own. If no end is
+  left, the check fails and says so. Ruled out rows do not use up the builds, and have a limit of their own (25 for each build)
+- `require` is a word of the language now, so nothing else can have that name
+- There is no `feruscad show` command. `feruscad list` is the one that shows inputs without building, and has the rules
+
+
+Where things are
+----------------
+
+rust/crates/lang/src/
+  check/rule.rs         new: what may stand in a rule, its check, and `judge`
+  check.rs              order of the checks, defaults
+  lexer.rs parser.rs syntax.rs format.rs
+  run.rs lib.rs         InputRule, InputRuleViolation, judged before files and the model
+  diagnostic.rs explain.rs
+rust/crates/cli/src/
+  list.rs show.rs       rules and broken_rules in text and JSON
+  model.rs              Judged::RuledOut
+  ends.rs ends/search.rs
+rust/crates/lang/tests/language/rules.rs   17 tests
+rust/crates/cli/tests/rules.rs             8 tests, and 4 more in cli/src/ends/tests.rs
+rust/docs/              language, command, quick, agents, recipes, and the roadmap without the item
+rust/proofs/language/reference/            the second evaluator knows rules, as a recipe of the documentation has one now. 126 programs
+                        at the ends of what a rule allows have the same answer in both
+rust/proofs/language/semantics/stamps.txt  two functions looked at again: both only have one more way to end without a design
+editors/                tree-sitter grammar with a corpus test, highlights, TextMate
+
+rust/crates/lang/src/sdk/ is untouched, and there is no new dependency.
+
+
+Checks
+------
+
+cargo fmt --check                                                      clean
+cargo clippy --locked --workspace --all-targets -- -D warnings         clean
+tree-sitter test                                                       14 of 14
+cargo test --locked --workspace --no-fail-fast                         4114 passed, 4 failed, 4 ignored
+
+    feruscad          655 passed, 1 failed    (and 47 doc tests)
+    feruscad-check    212
+    feruscad-cli      178 passed, 2 failed, 1 ignored
+    feruscad-compare   47
+    feruscad-files    204
+    feruscad-kernel  2047
+    feruscad-lang     342 passed, 1 failed, 1 ignored
+    feruscad-models    14
+    feruscad-release   27
+    feruscad-stress   232 passed, 2 ignored
+    feruscad-trig       3
+    feruscad-units     18                     (and 3 doc tests)
+    feruscad-view      84                     (and 1 doc test)
+
+The four failures:
+
+1. feruscad-cli pages::agents_says_what_a_run_tells
+   A mistake of this branch: a command in docs/agents.md had no file name. Fixed in 7f40a49. Afterwards `pages`, `guide` and `reference`
+   ran again and pass (30 of 30). The whole workspace did not run again, as only three pages changed
+2. feruscad print::tests::save::a_failed_or_interrupted_save_loses_nothing
+3. feruscad-cli command::the_formatter_replaces_a_file_whole_or_not_at_all
+   Both make a folder read-only, and the tests ran as root, who may write there anyway. Without that right of root both pass
+4. feruscad-lang broken::every_text_gets_an_answer
+   Not from this branch: origin/master failed it in each of 4 full runs on the same machine. It compares a text with its formatted twin, and
+   one of the two came to the end of its time (5 s, "the time of the budget is over") while the other tests ran beside it. Alone it passes
+
+
+Known limits
+------------
+
+- A rule cannot read a `let` or call a function of the model, also where those are plain values. The hint gives the value to write instead
+- A rule cannot read a Font or a File
+- `--ends` looks at the ends of the ranges. It does not look for the largest size that a rule still allows
+- The generators of random programs in the second evaluator do not write rules yet. Only the programs by hand have them
+- Found on the way and left alone, the same on origin/master: two tests of proofs/language/reference fail
+  (`a_design_judges_the_part_that_it_has`, `expected_volume_dup_does_not_mask_later_unexpected_dup`), and the `feruscad` binary inside of
+  proofs/language/semantics does not compile, so the tests of that folder could not run. Its `stamps` command does
