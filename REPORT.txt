@@ -1,0 +1,98 @@
+PLAY AND DISPLACEMENT VERIFICATION
+
+Branch    cloud/play-displacement
+Code      9eb285180a2032d6096b8e6d84cf32949e342fd4
+Base      76c4bb30e005fcffd06706a98150f26024da132e (origin/master, unmoved, so nothing was merged)
+
+
+WHAT IT DOES
+
+Checks that a gap between parts is still there wherever bearing play, the room of a shaft in its bore
+and loads let the parts go, for parts that stand still and over the whole range of a motion.
+
+  Proven      Holds     gap as modeled - the most that play moves any point - facet error >= gap asked for
+  Collides    Fails     a pose in which it is not, with the place, the drive and how each part is off
+  Sampled     NotClear  the extreme poses that were looked at have room, which is never a proof
+  NotProven   NotClear  nobody can tell, with the reason
+
+The bound comes first, for every pair of parts. Only where it is too wide are extreme poses looked at:
+the parts aimed at each other, each source alone, and all together toward 26 sides. In a motion, each
+pose is a kernel::Motion of its own, followed over the range without steps. Every pose asks
+check_budget(). Without time left the direct calls give an OverBudget fault, and a report says NotClear.
+
+
+API
+
+Rust
+  BearingPlay::new(axis, radial) .with_axial .with_tilt .in_frame
+  ShaftClearance::radial_gap / ::diametral .over(length) .with_tilt .in_frame
+  LoadDisplacement::toward / ::between .with_turn(axis, least, most) .in_frame
+  PlayEnvelope::new(parts, sources) .and .max_point_shift(bounds) .extreme_poses(bounds)
+  Assembly::check_clearance_with_play, Assembly::play_evidence
+  Requirement::clearance_with_play
+  Motion::with_play -> MotionWithPlay .check .evidence .keeps_clear
+  Motion::keeps_clear_with_play
+  PlayEvidence, OffCenterPose, PartOffset, PlayFrame, Subject::PlayClearance
+
+.fcad
+  bearing_play, shaft_clearance, load_displacement, load_displacement_between, play_of,
+  check_play_clearance, keeps_clear_with_play
+
+Reports: answers with the id play-clearance:a+b/loose:b, and an `evidence` object in report.json and in
+the JSON of the command. It is only there for these answers. Designs without play keep their digests.
+
+
+FILES
+
+New
+  rust/crates/feruscad/src/displacement.rs
+  rust/crates/feruscad/src/displacement/{check,envelope,evidence,look,moving,offset,reach,source,still,tests}.rs
+  rust/crates/feruscad/tests/displacement.rs
+  rust/crates/lang/src/sdk/displacement.rs
+  rust/crates/lang/tests/language/displacement.rs
+  rust/docs/displacement.md
+Changed
+  rust/crates/feruscad/src/{design,lib,motion,report,require}.rs, motion/rule.rs, export/report.rs
+  rust/crates/kernel/src/motion/path.rs (PartPath::then)
+  rust/crates/lang/src/{asks,kinds,sdk}.rs, sdk/assemblies.rs
+  rust/crates/lang/tests/language/{docs,hints,main}.rs
+  rust/crates/cli/src/show.rs, rust/crates/cli/tests/command.rs
+  rust/DESIGN.md, rust/docs/{language,roadmap}.md
+  rust/proofs/language/reference/{README.md,calls.txt,names.txt} (the new calls)
+  rust/proofs/language/semantics/stamps.txt (Design::new, after a look at its model)
+verify.rs and assembly.rs needed no change.
+
+
+VERIFICATION, on the code commit above
+
+  1. cargo fmt --check                                               clean
+  2. cargo clippy --locked --workspace --all-targets -- -D warnings  clean
+  3. cargo test .. without stress, lang and cli                      3402 passed, 0 failed, 0 ignored
+  4. cargo test .. -p feruscad-lang -p feruscad-cli                   500 passed, 1 FAILED, 2 ignored
+
+The failure is broken::every_text_gets_an_answer in feruscad-lang. It is not from this change:
+  - the full test binary `language` of unmodified origin/master fails the same test in 3 of 3 runs, and
+    that of this branch in 1 of 3 in the same comparison
+  - alone it passes, also on this commit
+  - the likely cause is that its memory limit of 1 GB counts the whole process, which the other tests
+    take up to 1.6 GB beside it. The test was neither changed nor skipped
+
+Commands 3 and 4 ran without the right of root to pass over file permissions. With it, two tests that
+expect a write to be refused fail (a_failed_or_interrupted_save_loses_nothing and
+the_formatter_replaces_a_file_whole_or_not_at_all).
+
+Not part of the four commands: the second evaluator of the language agrees with the product on all of
+its 10430 programs about calls. Two of its own tests fail, on unmodified origin/master as well
+(a_design_judges_the_part_that_it_has, expected_volume_dup_does_not_mask_later_unexpected_dup).
+
+
+KNOWN LIMITS
+
+  - .fcad has only the checks for parts that stand still, as the language has no motions yet
+  - Pairs in `touching` are compared as modeled, not where play takes them
+  - The bound adds up all sources at their worst, and tilt counts with the farthest point of a part. So
+    long parts with tilt often end as Sampled. Only ShaftClearance::over ties shift and tilt together
+  - A motion of detailed round parts whose bound is too wide takes seconds: about 10 s for 2700 against
+    860 triangles and 44 poses, in the profile for development
+  - A motion ends at the first pose that fails, which need not be the worst one
+  - Parts are rigid. The limits of play and loads are numbers of the user, and nothing works them out
