@@ -207,9 +207,12 @@ impl Checker<'_> {
     }
 
     fn rule_parts(&mut self, arguments: &[Argument], reads: &mut Reads) -> Result<(), Told> {
-        arguments.iter().fold(Ok(()), |so_far, argument| {
-            self.rule_part(&argument.value, reads).and(so_far)
-        })
+        let mut all = Ok(());
+        for argument in arguments {
+            // each one is looked at, so that all mistakes are told at once
+            all = self.rule_part(&argument.value, reads).and(all);
+        }
+        all
     }
 
     fn rule_name(&mut self, name: &Name, reads: &mut Reads) -> Result<(), Told> {

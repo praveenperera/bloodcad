@@ -215,8 +215,8 @@ has to be read somewhere.
 
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
 that do not go together once the model runs, for what no [rule between inputs](#rules-between-inputs) can say, and `return Err(fault("why"))`
-ends a function early, as the last line of an `if`. A value that may be missing, an `Option`, becomes one that can fail with `value.ok_or("why
-it has to be there")?`, or another value with `value.or(other)`. To go on after a fault, `match` it:
+ends a function early, as the last line of an `if`. A value that may be missing, an `Option`, becomes one that can fail with
+`value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a fault, `match` it:
 
 ```text
 match body.cut(room) {
