@@ -52,20 +52,22 @@ const LEAST_SEAT: f64 = 0.5;
 /// A verdict with what came of a look, before it is known which question it is to
 struct Found {
     is_right: bool,
-    measured: Option<f64>,
-    limits: Option<[f64; 1]>,
-    is_most: bool,
+    evidence: Finding,
     at: Option<V3>,
     text: String,
+}
+
+enum Finding {
+    Qualitative,
+    AtLeast { measured: f64, least: f64 },
+    AtMost { measured: f64, most: f64 },
 }
 
 impl Found {
     fn says(is_right: bool, text: String) -> Self {
         Self {
             is_right,
-            measured: None,
-            limits: None,
-            is_most: false,
+            evidence: Finding::Qualitative,
             at: None,
             text,
         }
@@ -74,8 +76,7 @@ impl Found {
     /// Something that is measured to about 0.02 mm, which facets of curves take up
     fn least(measured: f64, least: f64, text: String) -> Self {
         Self {
-            measured: Some(measured),
-            limits: Some([least]),
+            evidence: Finding::AtLeast { measured, least },
             ..Self::says(measured >= least - GAP_WITHIN, text)
         }
     }
@@ -128,7 +129,7 @@ struct Look<'a> {
     /// Every part that is there while the screw goes in
     parts: Vec<Around<'a>>,
     /// The rows of the parts that the screw holds together, from its head to its thread
-    stack: Vec<usize>,
+    stack: Stack,
     frame: kernel::Plane,
     /// The radius of the thread
     screw: f64,
@@ -143,6 +144,46 @@ struct Look<'a> {
     tip: f64,
     pitch: f64,
     is_cone: bool,
+}
+
+struct Stack {
+    first: usize,
+    middle: Vec<usize>,
+    last: usize,
+}
+
+impl Stack {
+    fn bind(names: &[Name], parts: &[Around<'_>]) -> Result<Self> {
+        let row = |name: &Name| {
+            parts
+                .iter()
+                .position(|part| part.name == name)
+                .ok_or_else(|| {
+                    Fault::new(
+                        FaultCode::UnknownPart,
+                        name.as_str(),
+                        "the screw needs this part",
+                    )
+                })
+        };
+        let Some((head, rest)) = names.split_first() else {
+            return Err(Fault::new(
+                FaultCode::BadOptions,
+                "screw",
+                "no part under its head",
+            ));
+        };
+        let first = row(head)?;
+        let (middle, last) = match rest.split_last() {
+            Some((last, middle)) => (middle.iter().map(row).collect::<Result<_>>()?, row(last)?),
+            None => (Vec::new(), first),
+        };
+        Ok(Self {
+            first,
+            middle,
+            last,
+        })
+    }
 }
 
 /// The answers of a screw to all questions about it
@@ -227,20 +268,23 @@ fn answer(
         Some(_) => "the screw is as large as its standard allows, and sits where the design says".into(),
         None => "the tool goes straight to the head. Nothing is said about its handle, or about how the screw itself gets there".into(),
     };
+    let (measured, limits) = match found.evidence {
+        Finding::Qualitative => (None, None),
+        Finding::AtLeast { measured, least } => {
+            (Some(length(measured)), Some(Limits::AtLeast(length(least))))
+        }
+        Finding::AtMost { measured, most } => {
+            (Some(length(measured)), Some(Limits::AtMost(length(most))))
+        }
+    };
     Answer {
         verdict: if found.is_right {
             Verdict::Holds(Basis::Sampled)
         } else {
             Verdict::Fails(Basis::Sampled)
         },
-        measured: found.measured.map(length),
-        limits: found.limits.map(|[limit]| {
-            if found.is_most {
-                Limits::AtMost(length(limit))
-            } else {
-                Limits::AtLeast(length(limit))
-            }
-        }),
+        measured,
+        limits,
         place: Some(place.into()),
         text: format!("{}. The screw is {}", found.text, install.fastener),
         assumptions: vec![assumption],
@@ -376,8 +420,7 @@ impl<'a> Look<'a> {
                 layers,
             });
         }
-        let row = |name: &Name| around.iter().position(|own| own.name == name);
-        let stack = install.stack.iter().filter_map(row).collect();
+        let stack = Stack::bind(&install.stack, &around)?;
         Ok(Self {
             install,
             stack,
@@ -395,17 +438,19 @@ impl<'a> Look<'a> {
     }
 
     fn under_head(&self) -> &Around<'a> {
-        &self.parts[self.stack[0]]
+        &self.parts[self.stack.first]
     }
 
     fn last(&self) -> &Around<'a> {
-        &self.parts[self.stack[self.stack.len() - 1]]
+        &self.parts[self.stack.last]
     }
 
     /// The parts that the screw clamps, and that its thread must not hold on to
     fn clamped(&self) -> impl Iterator<Item = &Around<'a>> {
-        let count = self.stack.len() - 1;
-        self.stack[..count].iter().map(|&row| &self.parts[row])
+        (self.stack.first != self.stack.last)
+            .then_some(self.under_head())
+            .into_iter()
+            .chain(self.stack.middle.iter().map(|&row| &self.parts[row]))
     }
 
     /// The least material around the screw
@@ -543,7 +588,7 @@ impl<'a> Look<'a> {
         let samples = 64;
         let step = deep / f64::from(samples);
         let levels = || (0..samples).map(|k| -step * (f64::from(k) + 0.5));
-        // Only the seat can let the head stand out. Other parts must clear the cone as placed.
+        // only the seat can let the head stand out. Other parts must clear the cone as placed
         for other in self.parts.iter().filter(|own| own.name != part.name) {
             for height in levels() {
                 let radius = self.head + height;
@@ -630,9 +675,10 @@ impl<'a> Look<'a> {
         if !is_flush && !self.install.rules.may_stand_out {
             let text = format!("is how far the head stands out, {sizes}. Make that deeper");
             return Found {
-                measured: Some(out),
-                limits: Some([FLUSH]),
-                is_most: true,
+                evidence: Finding::AtMost {
+                    measured: out,
+                    most: FLUSH,
+                },
                 ..Found::says(false, text).at(at)
             };
         }
@@ -680,7 +726,7 @@ impl<'a> Look<'a> {
             .clamped()
             .map(|part| (part, part.layers_in(self.tip, self.neck)));
         let last = self.last();
-        // The last part is also clamped ahead of the nut or a recessed insert.
+        // the last part is also clamped ahead of the nut or a recessed insert
         let behind = match self.install.medium {
             Medium::Nut { grip, .. } if -grip.in_mm() < self.neck => {
                 Some((last, last.layers_in(-grip.in_mm(), self.neck)))
@@ -1323,4 +1369,35 @@ fn near_of(screw: f64, pitch: f64) -> f64 {
 /// The place that far from the axis, at a height
 fn beside(way: V2, radius: f64, height: f64) -> V3 {
     v3(way.x * radius, way.y * radius, height)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Direction, Fastener, MetricSize, Point3, Solid};
+
+    #[test]
+    fn a_missing_middle_part_leaves_the_whole_stack_unresolved() {
+        let solid = Solid::block(mm(10.0), mm(10.0), mm(10.0), Point3::ORIGIN).unwrap();
+        let part = |name| Part::new(name, &solid).unwrap();
+        let parts = [part("lid"), part("base")];
+        let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M3, mm(16.0)).unwrap();
+        let install = FastenerInstall::new(
+            screw,
+            Point3::ORIGIN,
+            -Direction::Z,
+            &parts[0],
+            &parts[1],
+            Medium::Plastic,
+        )
+        .unwrap()
+        .through(&[&part("spacer")])
+        .unwrap();
+        let found = answers(&install, &parts);
+        assert_eq!(found.len(), 4);
+        for answer in found {
+            assert_eq!(answer.verdict, Verdict::NotClear);
+            assert!(answer.text.contains("spacer"));
+            assert_eq!((answer.measured, answer.limits), (None, None));
+        }
+    }
 }

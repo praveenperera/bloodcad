@@ -21,6 +21,7 @@ pub struct Halves {
 ///
 /// The other axes keep their sizes, unless they follow [in proportion](Self::in_proportion)
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
 pub struct Resize(kernel::Resize);
 
 impl Resize {
@@ -81,7 +82,8 @@ impl Solid {
 
     /// Stretches it so that its bounds have a size along one axis or more
     ///
-    /// Holes and rounds stretch with it, so this is for a part from a file in a wrong size.
+    /// Holes and rounds stretch with it, so this is for a part from a file in a wrong size
+    ///
     /// [`stretched`](Self::stretched) makes a part longer and keeps its holes. The origin stays
     /// where it is
     pub fn resized(&self, to: Resize) -> Result<Self> {

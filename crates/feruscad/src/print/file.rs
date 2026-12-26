@@ -59,6 +59,7 @@ impl File {
     /// The same file, which has to be new for as long as any other one is
     ///
     /// An export puts it into place before all others, and puts it back after them if one fails
+    #[must_use]
     pub(crate) fn guarding(self) -> Self {
         Self {
             role: Role::Guard,
@@ -73,6 +74,7 @@ impl File {
 
     /// The same file as a copy of somebody's work. It goes into place before all others, and no later
     /// export takes it for its own
+    #[must_use]
     pub(crate) fn kept(self) -> Self {
         Self {
             role: Role::Kept,
@@ -86,6 +88,7 @@ impl File {
     }
 
     /// The same file, which may replace one with this hash though somebody changed that one
+    #[must_use]
     pub(crate) fn replacing(self, sha256: String) -> Self {
         Self {
             replaces: Some(sha256),
@@ -100,6 +103,7 @@ impl File {
 
     /// The same file as one that nothing needs, such as a picture. Where it cannot be written, the
     /// others still are
+    #[must_use]
     pub fn spare(self) -> Self {
         Self {
             role: Role::Spare,

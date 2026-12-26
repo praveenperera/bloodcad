@@ -3,9 +3,9 @@
 use feruscad::{
     BallBearing, Basis, Design, Direction, DriveTool, Exceptions, Fastener, FastenerInstall,
     FastenerKind, FastenerRules, FaultCode, HeatSetInsert, HexNut, HoleFit, HoleOptions, Length,
-    Medium, MetricSize, Move, NemaFrame, NemaMotor, Part, Point3, Printer, Report, Requirement,
-    Solid, SpringInstall, StandardSpring, Subject, ThreadOptions, ThreadSize, Verdict, Washer,
-    degrees, mm, thread_flank_clearance,
+    Limits, Medium, MetricSize, Move, NemaFrame, NemaMotor, Part, Point3, Printer, Report,
+    Requirement, Solid, SpringInstall, StandardSpring, Subject, ThreadOptions, ThreadSize, Verdict,
+    Washer, degrees, mm, thread_flank_clearance,
 };
 use feruscad_kernel::Interference;
 
@@ -400,12 +400,13 @@ fn a_shallow_countersink_lets_the_head_stand_out() {
         text.contains("and 6.9") && text.contains("of the countersink in lid"),
         "{text}"
     );
-    let measured = found
+    let head = found
         .answers
         .iter()
         .find(|own| own.id().ends_with("/head"))
-        .and_then(|own| own.measured)
         .unwrap();
+    assert_eq!(head.limits, Some(Limits::AtMost(mm(0.05).into())));
+    let measured = head.measured.unwrap();
     let out: Length = measured.typed().unwrap();
     assert!((out - mm(1.0)).abs() < mm(0.03), "{out}");
 
@@ -467,7 +468,7 @@ fn a_base_under_a_thin_lid_has_to_clear_the_head_cone() {
     let (verdict, text) = head(&base);
     assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert!(text.contains("second"), "{text}");
-    // Extend the cone into the base while keeping the pilot bore for the thread.
+    // extend the cone into the base while keeping the pilot bore for the thread
     let cone = Solid::cone(mm(0.0), mm(4.48), mm(4.48), at(0.0, 0.0, -2.48)).unwrap();
     assert_eq!(
         head(&base.cut(&cone).unwrap()).0,
@@ -628,7 +629,7 @@ fn a_pointed_blind_hole_needs_tip_room_off_axis() {
         let (parts, install) = joint.with_holes(&lid, &base);
         report(&parts, vec![install.into()])
     };
-    // The screw ends at -10 mm. Its center has 1 mm to spare, but its sides have less than 0.7 mm.
+    // the screw ends at -10 mm. Its center has 1 mm to spare, but its sides have less than 0.7 mm
     let found = tip(-11.0);
     assert_fails(&found, &["tip"]);
     assert_measured(&found, "/tip", 0.26, 0.03);
@@ -660,6 +661,12 @@ fn a_thin_ring_between_the_radii_of_a_clearance_hole_is_measured() {
     let (verdict, text) = told(&found, Subject::Fastener, "/wall");
     assert_eq!(verdict, Verdict::Fails(Basis::Sampled), "{text}");
     assert_measured(&found, "/wall", 0.29, 0.02);
+    let wall = found
+        .answers
+        .iter()
+        .find(|own| own.id().ends_with("/wall"))
+        .unwrap();
+    assert_eq!(wall.limits, Some(Limits::AtLeast(mm(1.6).into())));
 }
 
 #[test]

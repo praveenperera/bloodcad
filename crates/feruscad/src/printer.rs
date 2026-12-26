@@ -365,6 +365,7 @@ impl Printer {
     }
 
     /// The same with a name, for the report
+    #[must_use]
     pub fn named(self, name: &str) -> Self {
         Self {
             name: Some(name.trim().into()),
@@ -390,7 +391,8 @@ impl Printer {
     /// The same for a wall of a filament, whose material may need another gap
     ///
     /// The bias of the material goes on top of each class, and an exact gap stays as it is. The
-    /// checks ask for the same, so a model whose parts name a material takes its gaps from here.
+    /// checks ask for the same, so a model whose parts name a material takes its gaps from here
+    ///
     /// Between two walls of different filaments they ask for the larger one of both gaps
     ///
     /// ```
@@ -621,7 +623,8 @@ impl Printer {
             .collect()
     }
 
-    /// The names of the values that a profile may have and this one leaves out, such as `nozzle_mm`.
+    /// The names of the values that a profile may have and this one leaves out, such as `nozzle_mm`
+    ///
     /// The checks go by their usual numbers then, and `report.json` marks them as defaults
     pub fn left_out(&self) -> Vec<String> {
         let all = self.settings().into_iter();
