@@ -149,8 +149,10 @@ impl Solid {
     /// returning a damaged surface. Solids thinner than about two specks may count as nothing in
     /// all three, and this can depend on the order of the two
     ///
-    /// In all three, where a wall thinner than a speck vanishes between two flush faces, a triangle can
-    /// cover places of both and have the number of only one. The shape is right there
+    /// In all three, a wall thinner than a speck can vanish between two flush faces. Both keep their
+    /// numbers, and the border between them stays where it was, give or take two specks. Only where
+    /// several corners lie within a speck of each other, a border can get lost, and a triangle that
+    /// covers places of both has the number of only one. The shape is right there
     pub fn union(&self, other: &Self) -> Result<Self, ShapeError> {
         self.combine(other, Operation::Union, Look::Changed)
     }

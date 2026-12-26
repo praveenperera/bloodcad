@@ -9,6 +9,11 @@ use feruscad_kernel::{
 use feruscad_stress::hostile::judge::{HostileVerdict, MOST_ASTRAY};
 use feruscad_stress::hostile::recipes::{Hostile, Recipe};
 
+/// Whether each triangle has the name of a face that reaches to its middle but for 0.0004 mm
+fn is_named_right(v: &HostileVerdict) -> bool {
+    v.misnamed.is_none_or(|(off, _)| off < 4e-4)
+}
+
 /// The verdicts of the first seeds of a family
 fn verdicts(family: Hostile, seeds: u64) -> Vec<HostileVerdict> {
     let all: Vec<HostileVerdict> = (1..=seeds)
@@ -71,9 +76,10 @@ fn hostile_solids_go_wrong_by_less_than_a_thin_wall() {
             assert!(!v.is_wrong(), "{family:?}: {v:?}");
         }
     }
-    // long chains of nearly flush planes can carry a neighbor's name after a sub-speck step vanishes
+    // steps that each move a border by less than a speck add up over a long chain
     for v in assert_sound(Hostile::LongPlanes, 1500) {
         assert!(v.astray_by() < MOST_ASTRAY, "LongPlanes: {v:?}");
+        assert!(is_named_right(&v), "LongPlanes: {v:?}");
     }
 }
 
@@ -85,20 +91,18 @@ fn shapes_of_every_other_family_go_wrong_by_no_more_either() {
         (Hostile::Far, 20),
         (Hostile::Shapes, 40),
         (Hostile::Same, 4),
+        (Hostile::Curves, 6),
+        (Hostile::Many, 40),
     ] {
         for v in assert_sound(family, seeds) {
             assert!(!v.is_wrong(), "{family:?}: {v:?}");
         }
     }
-    // refilling flat faces or shallow-angle nudges can shift a triangle's face name past MOST_ASTRAY
-    for (family, seeds) in [
-        (Hostile::Fine, 20),
-        (Hostile::Curves, 6),
-        (Hostile::Ramps, 200),
-        (Hostile::Many, 40),
-    ] {
+    // a border can move a bit farther than any surface
+    for (family, seeds) in [(Hostile::Fine, 20), (Hostile::Ramps, 200)] {
         for v in assert_sound(family, seeds) {
             assert!(v.astray_by() < MOST_ASTRAY, "{family:?}: {v:?}");
+            assert!(is_named_right(&v), "{family:?}: {v:?}");
         }
     }
     // probe the previously worst Fine seeds with 300 samples as well
@@ -287,7 +291,6 @@ fn a_result_does_not_cross_itself_along_edges() {
 }
 
 #[test]
-#[ignore = "open: a vanishing sub-speck step can leave a triangle carrying a neighbor face name"]
 fn a_named_face_keeps_only_its_own_triangles() {
     let a = between(
         v3(2.999_997, 1.0, 2.000_001),

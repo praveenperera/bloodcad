@@ -1,21 +1,20 @@
 //! Fills flat faces again whose triangles lie on top of each other
 
 use std::collections::{HashMap, HashSet};
+use std::iter::repeat_n;
 use std::ops::Range;
 
+use super::borders::Borders;
 use super::merge::Slide;
-use super::outline::{Outline, Piece, Spot, facing_up, uncross};
+use super::old_faces::{Named, OldFaces};
+use super::outline::{Corner, Outline, Piece, Spot, Strand, reconnect};
+use super::rings::{Part, Rings};
 use super::{Looks, Workshop};
 use crate::boolean::cutout::ROUNDING;
-use crate::bounds::Bounds;
 use crate::budget::{Limit, step};
 use crate::clip::{Clipper, SCANNED, Seam, Weave, settle_joins};
 use crate::faces::FaceNumber;
-use crate::facet::part_above;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
-use crate::region::{line_box, segment_gap};
-use crate::tolerance::SPECK;
-use crate::tree::BoxTree;
 use crate::vector::{V2, V3, v2};
 
 /// What came of the search for folds in flat faces
@@ -40,17 +39,24 @@ enum Crease {
 }
 
 /// The triangles of one flat patch
-struct Patch<'a> {
-    members: &'a [Triangle],
+pub(super) struct Patch<'a> {
+    pub(super) members: &'a [Triangle],
     /// The number of the last patch that each triangle was in
     marks: &'a Table<Triangle, u32>,
     number: u32,
     normal: V3,
+    /// How far the plane lies from the origin along the normal
+    height: f64,
 }
 
 impl Patch<'_> {
-    fn holds(&self, t: Triangle) -> bool {
+    pub(super) fn holds(&self, t: Triangle) -> bool {
         self.marks[t] == self.number
+    }
+
+    /// The place in the plane closest to a point
+    fn beneath(&self, p: V3) -> V3 {
+        p + self.normal * (self.height - p.dot(self.normal))
     }
 }
 
@@ -58,10 +64,84 @@ impl Patch<'_> {
 struct Filling {
     /// Their sides count from the first free number on
     weave: Weave,
-    /// Whether some of them look the wrong way
-    has_turned: bool,
+    /// Those of each part, in order
+    triangles: Vec<Range<usize>>,
+    overlap: Overlap,
+}
+
+#[derive(Default)]
+struct Overlap {
+    turns: Turns,
     /// Twice the area
     area: f64,
+}
+
+#[derive(Default)]
+enum Turns {
+    #[default]
+    None,
+    Thin,
+    /// Only corners on folds higher than a speck need their borders repaired
+    Folded(HashSet<PointId>),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BorderFit<'a> {
+    Ready,
+    Repair(&'a HashSet<PointId>),
+    Stalled,
+}
+
+impl Overlap {
+    fn border_fit(&self, area: f64) -> BorderFit<'_> {
+        match &self.turns {
+            Turns::Folded(points) => BorderFit::Repair(points),
+            _ if self.overlaps_like(area) => BorderFit::Stalled,
+            _ => BorderFit::Ready,
+        }
+    }
+
+    fn record(&mut self, t: [PointId; 3], [a, b, c]: [V3; 3], normal: V3, is_up: bool, speck: f64) {
+        let n = (b - a).cross(c - a);
+        let area = n.len();
+        self.area += area;
+        let facing = n.dot(normal);
+        let agrees = if is_up { facing > 0.0 } else { facing < 0.0 };
+        if agrees || area <= speck * speck {
+            return;
+        }
+        let long = (b - a).len().max((c - b).len()).max((a - c).len());
+        if area > speck * long {
+            match &mut self.turns {
+                Turns::Folded(points) => points.extend(t),
+                _ => self.turns = Turns::Folded(t.into()),
+            }
+        } else if matches!(self.turns, Turns::None) {
+            self.turns = Turns::Thin;
+        }
+    }
+
+    /// Whether the triangles overlap as much as others with this area did
+    fn overlaps_like(&self, area: f64) -> bool {
+        !matches!(self.turns, Turns::None) && self.area >= area * (1.0 - 1e-9)
+    }
+}
+
+/// The sides of a patch that border on other triangles
+struct Rim {
+    sides: Vec<Side>,
+    /// The side that comes after each one
+    follower: Vec<usize>,
+}
+
+/// What takes the place of the triangles of a patch
+struct Refill {
+    /// Those of the outline come first
+    pieces: Vec<Piece>,
+    /// The pieces of each side of the outline
+    rows: Vec<Range<usize>>,
+    weave: Weave,
+    named: Named,
 }
 
 impl Workshop<'_> {
@@ -69,7 +149,8 @@ impl Workshop<'_> {
     ///
     /// When two faces agree only up to rounding, the line where they cut each other has no true
     /// place. It wanders over the common plane, and the pieces between can overlap. The outline of
-    /// the whole flat face is still right, so this keeps the outline and drops what is inside
+    /// the whole flat face is still right, so this keeps the outline and drops what is inside, but
+    /// for the borders between faces
     pub(super) fn flatten(&mut self) -> Result<Folds, Limit> {
         let mut found = Folds::None;
         let mut marks: Table<Triangle, u32> = Table::new();
@@ -98,7 +179,7 @@ impl Workshop<'_> {
             if crease == Crease::Close {
                 continue;
             }
-            marks.extend(std::iter::repeat_n(0, self.gone.len() - marks.len()));
+            marks.extend(repeat_n(0, self.gone.len() - marks.len()));
             // the larger triangle gives the more reliable plane
             let seeds = if self.area_vector(mine).len() >= self.area_vector(other).len() {
                 [mine, other]
@@ -114,6 +195,7 @@ impl Workshop<'_> {
                     marks: &marks,
                     number,
                     normal,
+                    height: self.at(seed.side(0)).dot(normal),
                 };
                 if self.refill(&patch)? {
                     found = Folds::Filled;
@@ -161,6 +243,11 @@ impl Workshop<'_> {
         (b - a).cross(c - a)
     }
 
+    /// Twice the area of all triangles of a patch
+    fn area_of(&self, patch: &Patch<'_>) -> f64 {
+        (patch.members.iter()).fold(0.0, |sum, &t| sum + self.area_vector(t).len())
+    }
+
     /// The square of the longest side of a triangle
     fn reach2(&self, t: Triangle) -> f64 {
         let [a, b, c] = self.places(t);
@@ -204,55 +291,46 @@ impl Workshop<'_> {
     ///
     /// An outline can cross itself where a face that looks up meets one that looks down. It is cut
     /// there, so each part gets filled in its own direction and they share only a point
+    ///
+    /// The borders between the faces of the patch stay where they were, so that no triangle covers
+    /// two of them. Only where they are so tangled that a triangle would turn over, the outline goes
+    /// without them
     fn refill(&mut self, patch: &Patch<'_>) -> Result<bool, Limit> {
-        let normal = patch.normal;
-        let old_area = patch
-            .members
-            .iter()
-            .fold(0.0, |sum, &t| sum + self.area_vector(t).len());
-        let mut sides: Vec<Side> = patch
-            .members
-            .iter()
-            .flat_map(|t| t.sides())
-            .filter(|&h| !patch.holds(self.pair[h].triangle()))
-            .collect();
-        sides.sort_unstable();
-        let follower: Vec<usize> = sides
-            .iter()
-            .map(|&h| {
-                // turning around the end of the side inside the patch leads to the next side of the
-                // outline
-                let mut k = h.after();
-                while patch.holds(self.pair[k].triangle()) {
-                    k = self.pair[k].after();
-                }
-                sides.binary_search(&k).expect("an outline goes around")
-            })
-            .collect();
-        // a side that starts and ends in one point has no triangle to go on
-        if follower.iter().enumerate().any(|(i, &next)| next == i) {
+        let Some(rim) = self.rim_of(patch) else {
             return Ok(false);
-        }
-        let at: Vec<V2> = sides
-            .iter()
-            .map(|&h| self.at(h).without_axis_of(normal))
-            .collect();
-        let outline = Outline::new(&at, &follower, self.speck)?;
+        };
+        let Rim { sides, .. } = &rim;
         let point_count = self.points.len();
-        let (mut pieces, rows) = self.outline_pieces(&sides, &follower, &outline, normal);
-
-        reconnect(&outline, &rows, &mut pieces);
-        let filling = self.filling(&pieces, normal)?;
-        if filling.has_turned && filling.area >= old_area * (1.0 - 1e-9) {
+        let old = OldFaces::new(
+            (patch.members.iter())
+                .map(|&t| {
+                    let at = self.places(t).map(|p| p.without_axis_of(patch.normal));
+                    (self.face[t], at)
+                })
+                .collect(),
+            self.speck,
+        );
+        let made = if old.only().is_some() {
+            self.filled_whole(patch, &rim, &old)?
+        } else {
+            self.filled_between(patch, &rim, &old)?
+        };
+        let Some(Refill {
+            pieces,
+            rows,
+            weave,
+            named,
+        }) = made
+        else {
             self.points.truncate(point_count);
             return Ok(false);
-        }
+        };
+        self.smudged |= named.is_smudged;
 
         // the new triangles go behind the old ones, so their sides already have their final numbers
         let Weave {
             corners, mut joins, ..
-        } = filling.weave;
-        let names = self.numbers_of(patch, &corners)?;
+        } = weave;
         let refill_move = sides
             .iter()
             .zip(&rows)
@@ -272,7 +350,7 @@ impl Workshop<'_> {
             .map(|&t| self.strayed[t])
             .fold(0.0, f64::max)
             + refill_move;
-        for (triangle, name) in corners.into_iter().zip(names) {
+        for (triangle, name) in corners.into_iter().zip(named.faces) {
             self.push_triangle(triangle, name, strayed);
         }
         for &t in patch.members {
@@ -280,7 +358,7 @@ impl Workshop<'_> {
         }
 
         let mut outside_move: HashMap<Triangle, f64> = HashMap::new();
-        let outside = self.cut_outside(&sides, &rows, &pieces, &mut outside_move);
+        let outside = self.cut_outside(sides, &rows, &pieces, &mut outside_move);
         for o in &outside {
             joins.push((Seam::Side(o.side), Seam::edge(o.piece, true)));
         }
@@ -311,79 +389,245 @@ impl Workshop<'_> {
         Ok(true)
     }
 
-    /// Cuts the sides of an outline into pieces, in order along the outline. Also gives the
-    /// pieces of each side
-    fn outline_pieces(
-        &mut self,
-        sides: &[Side],
-        follower: &[usize],
-        outline: &Outline,
-        normal: V3,
-    ) -> (Vec<Piece>, Vec<Range<usize>>) {
-        let mut vertex: Table<Spot, Option<PointId>> = Table::filled(outline.spots, None);
-        for (&h, &spot) in sides.iter().zip(&outline.spot) {
-            vertex[spot].get_or_insert(self.corners[h]);
-        }
-        let mut pieces: Vec<Piece> = Vec::new();
-        let mut rows = Vec::with_capacity(sides.len());
-        let mut notches = outline.notches.iter().peekable();
-        for (i, &h) in sides.iter().enumerate() {
-            let start = vertex[outline.spot[i]].expect("the place of a corner has a point");
-            let mut points = vec![start];
-            while let Some(notch) = notches.next_if(|n| n.side == i) {
-                let id = *vertex[notch.spot].get_or_insert_with(|| {
-                    self.points.push(self.at(h) + self.edge(h) * notch.along)
-                });
-                points.push(id);
-            }
-            let first = pieces.len();
-            for id in points {
-                pieces.push(Piece {
-                    at: self.points[id].without_axis_of(normal),
-                    vertex: id,
-                    next: pieces.len() + 1,
-                });
-            }
-            rows.push(first..pieces.len());
-        }
-        for (row, &next) in rows.iter().zip(follower) {
-            pieces[row.end - 1].next = rows[next].start;
-        }
-        (pieces, rows)
+    /// The outline of a patch. None when a side starts and ends in one point, as it then has no
+    /// triangle to go on
+    fn rim_of(&self, patch: &Patch<'_>) -> Option<Rim> {
+        let mut sides: Vec<Side> = patch
+            .members
+            .iter()
+            .flat_map(|t| t.sides())
+            .filter(|&h| !patch.holds(self.pair[h].triangle()))
+            .collect();
+        sides.sort_unstable();
+        let follower: Vec<usize> = sides
+            .iter()
+            .map(|&h| {
+                // turning around the end of the side inside the patch leads to the next side of the
+                // outline
+                let mut k = h.after();
+                while patch.holds(self.pair[k].triangle()) {
+                    k = self.pair[k].after();
+                }
+                sides.binary_search(&k).expect("an outline goes around")
+            })
+            .collect();
+        let is_open = follower.iter().enumerate().all(|(i, &next)| next != i);
+        is_open.then_some(Rim { sides, follower })
     }
 
-    /// New triangles for the parts of an outline that look up and those that look down
-    fn filling(&self, pieces: &[Piece], normal: V3) -> Result<Filling, Limit> {
-        let up = facing_up(pieces)?;
-        let follower: Vec<usize> = pieces.iter().map(|p| p.next).collect();
+    /// Fills an outline without a look at the borders inside of it. None when the new triangles
+    /// overlap as much as the old ones
+    fn filled_whole(
+        &mut self,
+        patch: &Patch<'_>,
+        rim: &Rim,
+        old: &OldFaces,
+    ) -> Result<Option<Refill>, Limit> {
+        let normal = patch.normal;
+        let Rim { sides, follower } = rim;
+        let corners: Vec<PointId> = sides.iter().map(|&h| self.corners[h]).collect();
+        let at: Vec<V2> = self.seen_from(&corners, normal);
+        let outline = Outline::new(&at, follower, &[], self.speck)?;
+        let along = self.corners_along(&corners, &outline, normal);
+        let (mut pieces, rows) = rim_pieces(&along, follower);
+        reconnect(outline.spots, &mut pieces);
+        let parts = Rings::new(&pieces)?.by_way();
+        let filling = self.filling(&pieces, &parts, normal)?;
+        if filling.overlap.overlaps_like(self.area_of(patch)) {
+            return Ok(None);
+        }
+        let named = if let Some(face) = old.only() {
+            Named {
+                faces: vec![face; filling.weave.corners.len()],
+                is_smudged: false,
+            }
+        } else {
+            let new = filling.weave.corners.iter();
+            old.named(new.map(|t| (t.map(|p| self.points[p].without_axis_of(normal)), None)))?
+        };
+        Ok(Some(Refill {
+            pieces,
+            rows,
+            weave: filling.weave,
+            named,
+        }))
+    }
+
+    /// Fills an outline with several face names. If a folded border must move or go away,
+    /// only keep a replacement that still respects the old faces
+    fn filled_between(
+        &mut self,
+        patch: &Patch<'_>,
+        rim: &Rim,
+        old: &OldFaces,
+    ) -> Result<Option<Refill>, Limit> {
+        let normal = patch.normal;
+        let Rim { sides, follower } = rim;
+        let point_count = self.points.len();
+        let mut corners: Vec<PointId> = sides.iter().map(|&h| self.corners[h]).collect();
+        let mut number_of: HashMap<PointId, usize> = HashMap::new();
+        for (i, &p) in corners.iter().enumerate() {
+            number_of.entry(p).or_insert(i);
+        }
+        let mut ends: Vec<[usize; 2]> = Vec::new();
+        for h in self.borders_in(patch) {
+            ends.push([h, h.after()].map(|k| {
+                let p = self.corners[k];
+                *number_of.entry(p).or_insert_with(|| {
+                    // a corner beside the plane could turn a narrow triangle over
+                    corners.push(self.points.push(patch.beneath(self.points[p])));
+                    corners.len() - 1
+                })
+            }));
+        }
+        let at: Vec<V2> = self.seen_from(&corners, normal);
+        let outline = Outline::new(&at, follower, &ends, self.speck)?;
+        let along = self.corners_along(&corners, &outline, normal);
+        let (along_rim, along_borders) = along.split_at(sides.len());
+        let (pieces, _) = rim_pieces(along_rim, follower);
+        let mut borders = Borders::inside(&pieces, along_borders, &outline, self.speck)?;
+        let old_area = self.area_of(patch);
+        let mut had_fold = false;
+        // each time takes at least one border away, or moves one that did not move before
+        while !borders.is_empty() {
+            let (mut pieces, rows) = rim_pieces(&borders.without_loose_ends(along_rim), follower);
+            borders.add_to(&mut pieces);
+            reconnect(outline.spots, &mut pieces);
+            let parts = Rings::new(&pieces)?.by_part()?;
+            let filling = self.filling(&pieces, &parts, normal)?;
+            let new: Vec<[V2; 3]> = (filling.weave.corners.iter())
+                .map(|t| t.map(|p| self.points[p].without_axis_of(normal)))
+                .collect();
+            let mut faces = Vec::with_capacity(parts.len());
+            for range in &filling.triangles {
+                faces.push(old.of_largest(&new[range.clone()])?);
+            }
+            let fit = filling.overlap.border_fit(old_area);
+            had_fold |= fit != BorderFit::Ready;
+            if let BorderFit::Repair(points) = fit
+                && borders.move_from(points, &pieces)?
+            {
+                continue;
+            }
+            if borders.move_open(&pieces, &parts)? {
+                continue;
+            }
+            if let BorderFit::Repair(points) = fit
+                && borders.drop_at(points)
+            {
+                continue;
+            }
+            if borders.drop_needless(&pieces, &parts, &faces, self.speck) {
+                continue;
+            }
+            if fit != BorderFit::Ready {
+                break;
+            }
+            let wanted = (filling.triangles.iter().zip(faces))
+                .flat_map(|(range, face)| repeat_n(face, range.len()));
+            let named = old.named(new.iter().copied().zip(wanted))?;
+            if had_fold && named.is_smudged {
+                return Ok(None);
+            }
+            return Ok(Some(Refill {
+                pieces,
+                rows,
+                weave: filling.weave,
+                named,
+            }));
+        }
+        // dropping the last border can hide a fold by putting two faces into one triangle.
+        // In that case keep the old patch and let the other seed try
+        self.points.truncate(point_count);
+        let whole = self.filled_whole(patch, rim, old)?;
+        Ok(whole.filter(|r| !had_fold || !r.named.is_smudged))
+    }
+
+    /// Points in the plane of a patch
+    fn seen_from(&self, points: &[PointId], normal: V3) -> Vec<V2> {
+        (points.iter())
+            .map(|&p| self.points[p].without_axis_of(normal))
+            .collect()
+    }
+
+    /// The corners along each line of an outline, with those at both ends. `corners` are the points
+    /// that it was made of
+    fn corners_along(
+        &mut self,
+        corners: &[PointId],
+        outline: &Outline,
+        normal: V3,
+    ) -> Vec<Vec<Corner>> {
+        let mut vertex: Table<Spot, Option<PointId>> = Table::filled(outline.spots, None);
+        for (&p, &spot) in corners.iter().zip(&outline.spot) {
+            vertex[spot].get_or_insert(p);
+        }
+        let mut notches = outline.notches.iter().peekable();
+        let mut along = Vec::with_capacity(outline.lines.len());
+        for (i, ends) in outline.lines.iter().enumerate() {
+            let [start, end] = ends.map(|k| outline.spot[k]);
+            let [from, to] = ends.map(|k| self.points[corners[k]]);
+            let mut spots = vec![start];
+            while let Some(notch) = notches.next_if(|n| n.side == i) {
+                vertex[notch.spot]
+                    .get_or_insert_with(|| self.points.push(from + (to - from) * notch.along));
+                spots.push(notch.spot);
+            }
+            spots.push(end);
+            let corner = |spot: Spot| {
+                let vertex = vertex[spot].expect("a place on a line has a point");
+                Corner {
+                    at: self.points[vertex].without_axis_of(normal),
+                    vertex,
+                    spot,
+                }
+            };
+            along.push(spots.into_iter().map(corner).collect());
+        }
+        along
+    }
+
+    /// New triangles for the parts of an outline
+    fn filling(&self, pieces: &[Piece], parts: &[Part], normal: V3) -> Result<Filling, Limit> {
         let mut made = Filling {
             weave: Weave {
                 first: self.gone.len(),
                 ..Weave::default()
             },
-            has_turned: false,
-            area: 0.0,
+            triangles: Vec::with_capacity(parts.len()),
+            overlap: Overlap::default(),
         };
-        let mut edges = pieces.len();
-        for is_up in [true, false] {
-            let mut clipper = Clipper::new();
-            clipper.next_edge = edges;
-            for (i, p) in pieces.iter().enumerate() {
-                // swapping the axes looks at the plane from behind
-                let at = if is_up { p.at } else { v2(p.at.y, p.at.x) };
-                clipper.add(at, p.vertex, Seam::edge(i, false), p.next);
+        let mut clipper = Clipper::new();
+        clipper.next_edge = pieces.len();
+        // the number of each piece among those of its part
+        let mut place = vec![0; pieces.len()];
+        for part in parts {
+            for (i, &piece) in part.pieces.iter().enumerate() {
+                place[piece] = i;
             }
-            clipper.close_loops(&follower, |i| up[i] == is_up);
+            clipper.clear();
+            let follower: Vec<usize> = (part.pieces.iter())
+                .map(|&i| place[pieces[i].next])
+                .collect();
+            for (&i, &next) in part.pieces.iter().zip(&follower) {
+                let p = pieces[i];
+                // swapping the axes looks at the plane from behind
+                let at = if part.is_up { p.at } else { v2(p.at.y, p.at.x) };
+                clipper.add(at, p.vertex, p.across, next);
+            }
+            clipper.close_loops(&follower, |_| true);
             let from = made.weave.corners.len();
             clipper.clip(&mut made.weave, SCANNED)?;
-            edges = clipper.next_edge;
             for t in &made.weave.corners[from..] {
-                let [a, b, c] = t.map(|p| self.points[p]);
-                let n = (b - a).cross(c - a);
-                made.area += n.len();
-                made.has_turned |=
-                    (n.dot(normal) > 0.0) != is_up && n.len() > self.speck * self.speck;
+                made.overlap.record(
+                    *t,
+                    t.map(|p| self.points[p]),
+                    normal,
+                    part.is_up,
+                    self.speck,
+                );
             }
+            made.triangles.push(from..made.weave.corners.len());
         }
         Ok(made)
     }
@@ -498,64 +742,32 @@ impl Workshop<'_> {
             self.rouse_around(&fan);
         }
     }
-
-    /// Face numbers for new triangles that cover the same patch as its members
-    ///
-    /// Where the patch had several numbers, each triangle takes the one that covered its middle.
-    /// Notes when that one did not cover all of it
-    fn numbers_of(
-        &mut self,
-        patch: &Patch<'_>,
-        triangles: &[[PointId; 3]],
-    ) -> Result<Vec<FaceNumber>, Limit> {
-        let members = patch.members;
-        let area = |t: Triangle| self.area_vector(t).len();
-        let largest = members.iter().fold(members[0], |largest, &t| {
-            if area(t) > area(largest) { t } else { largest }
-        });
-        if members.iter().all(|&t| self.face[t] == self.face[largest]) {
-            return Ok(vec![self.face[largest]; triangles.len()]);
-        }
-        let flat = |places: [V3; 3]| places.map(|p| p.without_axis_of(patch.normal));
-        let old = OldFaces::new(
-            members
-                .iter()
-                .map(|&t| (self.face[t], flat(self.places(t))))
-                .collect(),
-        );
-        let new = triangles.iter().map(|t| flat(t.map(|p| self.points[p])));
-        let mut out = Vec::with_capacity(triangles.len());
-        let mut is_smudged = self.smudged;
-        for at in new {
-            let best = old.face_at(at)?;
-            out.push(best);
-            is_smudged = is_smudged || old.leaves_bare(at, best)?;
-        }
-        self.smudged = is_smudged;
-        Ok(out)
-    }
 }
 
-/// Connects the pieces that meet at the places where an outline touches or crosses itself
-fn reconnect(outline: &Outline, rows: &[Range<usize>], pieces: &mut [Piece]) {
-    let mut visits: Table<Spot, Vec<usize>> = Table::filled(outline.spots, Vec::new());
-    let mut notches = outline.notches.iter().peekable();
-    for (i, row) in rows.iter().enumerate() {
-        let mut piece = row.start;
-        visits[outline.spot[i]].push(piece);
-        while let Some(notch) = notches.next_if(|n| n.side == i) {
-            piece += 1;
-            visits[notch.spot].push(piece);
+/// The pieces of an outline from the corners along each of its sides, in order along it. Also gives
+/// the pieces of each side
+fn rim_pieces(along: &[Vec<Corner>], follower: &[usize]) -> (Vec<Piece>, Vec<Range<usize>>) {
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut rows = Vec::with_capacity(along.len());
+    for line in along {
+        let first = pieces.len();
+        // the last corner is the first one of the side that follows
+        for c in &line[..line.len() - 1] {
+            pieces.push(Piece {
+                at: c.at,
+                vertex: c.vertex,
+                spot: c.spot,
+                next: pieces.len() + 1,
+                across: Seam::edge(pieces.len(), false),
+                strand: Strand::Rim,
+            });
         }
+        rows.push(first..pieces.len());
     }
-    let before = pieces.to_vec();
-    let mut leader = vec![0; before.len()];
-    for (i, p) in before.iter().enumerate() {
-        leader[p.next] = i;
+    for (row, &next) in rows.iter().zip(follower) {
+        pieces[row.end - 1].next = rows[next].start;
     }
-    for v in visits.iter().filter(|v| v.len() > 1) {
-        uncross(&before, &leader, v, pieces);
-    }
+    (pieces, rows)
 }
 
 /// A side of a triangle outside of an outline, along one of its pieces
@@ -574,156 +786,6 @@ fn resolve(moved: &HashMap<Side, Side>, h: Side) -> Side {
     k
 }
 
-/// The steps that it takes to find out what two triangles share
-const SHARED: usize = 16;
-
-/// The triangles that covered a flat patch, with their faces
-struct OldFaces {
-    faces: Vec<(FaceNumber, [V2; 3])>,
-    boxes: BoxTree,
-}
-
-/// How a face covers a spot: once forward for every time back, when its pieces are folded
-struct Layer {
-    face: FaceNumber,
-    times: i32,
-    /// Twice the area of its largest triangle there
-    largest: f64,
-}
-
-impl OldFaces {
-    fn new(faces: Vec<(FaceNumber, [V2; 3])>) -> Self {
-        let boxes = BoxTree::new(
-            faces
-                .iter()
-                .map(|(_, at)| around(*at).grown(SPECK))
-                .collect(),
-        );
-        Self { faces, boxes }
-    }
-
-    fn near(&self, room: Bounds) -> Result<impl Iterator<Item = (FaceNumber, [V2; 3])>, Limit> {
-        let mut found = Vec::new();
-        self.boxes.neighbors(room, &mut Vec::new(), &mut found);
-        step(1 + SHARED * found.len())?;
-        Ok(found.into_iter().map(|i| self.faces[i as usize]))
-    }
-
-    /// The face that covered the middle of a triangle
-    fn face_at(&self, at: [V2; 3]) -> Result<FaceNumber, Limit> {
-        let middle = (at[0] + at[1] + at[2]) * (1.0 / 3.0);
-        let turns_left = triangle_turn(at) > 0.0;
-        let mut layers: Vec<Layer> = Vec::new();
-        for (face, flat) in self.near(line_box(middle, middle))? {
-            if triangle_gap(middle, flat) > 0.0 {
-                continue;
-            }
-            let turn = triangle_turn(flat);
-            let step = if (turn > 0.0) == turns_left { 1 } else { -1 };
-            match layers.iter_mut().find(|l| l.face == face) {
-                Some(l) => {
-                    l.times += step;
-                    l.largest = l.largest.max(turn.abs());
-                }
-                None => layers.push(Layer {
-                    face,
-                    times: step,
-                    largest: turn.abs(),
-                }),
-            }
-        }
-        // a middle that nothing covers lies on a border, and the closest face will do
-        let Some(first) = layers.first() else {
-            step(self.faces.len())?;
-            return Ok(self.nearest(middle));
-        };
-        // slivers of a neighbor can lie in the plane too, so of two faces the one with the larger
-        // triangle counts
-        let (best, _) =
-            layers
-                .iter()
-                .filter(|l| l.times > 0)
-                .fold((first.face, 0.0), |(best, most), l| {
-                    if l.largest > most {
-                        (l.face, l.largest)
-                    } else {
-                        (best, most)
-                    }
-                });
-        Ok(best)
-    }
-
-    /// The first of the faces closest to a point
-    fn nearest(&self, p: V2) -> FaceNumber {
-        let (_, face) = self.faces.iter().fold(
-            (f64::INFINITY, self.faces[0].0),
-            |(least, nearest), &(face, flat)| {
-                let gap = triangle_gap(p, flat);
-                if gap < least {
-                    (gap, face)
-                } else {
-                    (least, nearest)
-                }
-            },
-        );
-        face
-    }
-
-    /// Whether `face` did not cover all of a triangle
-    fn leaves_bare(&self, at: [V2; 3], face: FaceNumber) -> Result<bool, Limit> {
-        let turns_left = triangle_turn(at) > 0.0;
-        let own = self.near(around(at))?.filter(|&(f, _)| f == face);
-        let covered = own.fold(0.0, |sum, (_, flat)| {
-            let shared = shared_area(at, flat);
-            sum + if (triangle_turn(flat) > 0.0) == turns_left {
-                shared
-            } else {
-                -shared
-            }
-        });
-        // a border can wander by a speck, and each member adds its rounding
-        let long = (at[1] - at[0])
-            .len()
-            .max((at[2] - at[1]).len())
-            .max((at[0] - at[2]).len());
-        Ok(triangle_turn(at).abs() / 2.0 - covered > 8.0 * SPECK * long)
-    }
-}
-
-fn around(at: [V2; 3]) -> Bounds {
-    line_box(at[0], at[1]).join(line_box(at[1], at[2]))
-}
-
-/// The area that two triangles of a plane share, whichever way they turn
-fn shared_area(a: [V2; 3], b: [V2; 3]) -> f64 {
-    let turn = if triangle_turn(b) < 0.0 { -1.0 } else { 1.0 };
-    let whole = a.map(|p| p.at_height(0.0)).to_vec();
-    let shared = (0..3).fold(whole, |p, k| {
-        let side = b[(k + 1) % 3] - b[k];
-        part_above(&p, |x| turn * side.cross(v2(x.x, x.y) - b[k]))
-    });
-    let doubled = shared.windows(2).skip(1).fold(0.0, |sum, w| {
-        sum + (w[0] - shared[0]).cross(w[1] - shared[0]).z
-    });
-    doubled.abs() / 2.0
-}
-
-/// Twice the area, negative when the corners run clockwise
-fn triangle_turn(at: [V2; 3]) -> f64 {
-    (at[1] - at[0]).cross(at[2] - at[0])
-}
-
-/// Distance from a point of the plane to a triangle that turns either way. Zero inside
-fn triangle_gap(p: V2, at: [V2; 3]) -> f64 {
-    let turns = [0, 1, 2].map(|k| triangle_turn([at[k], at[(k + 1) % 3], p]));
-    if turns.iter().all(|&t| t >= 0.0) || turns.iter().all(|&t| t <= 0.0) {
-        return 0.0;
-    }
-    segment_gap(p, at[0], at[1])
-        .min(segment_gap(p, at[1], at[2]))
-        .min(segment_gap(p, at[2], at[0]))
-}
-
 /// Distance from `p` to the 3D line segment between `a` and `b`
 fn off_segment(p: V3, a: V3, b: V3) -> f64 {
     let edge = b - a;
@@ -734,4 +796,48 @@ fn off_segment(p: V3, a: V3, b: V3) -> f64 {
         a
     };
     (p - on_edge).len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BorderFit, Overlap};
+    use crate::ids::{Id, PointId};
+    use crate::vector::{ORIGIN, v3};
+
+    fn turned(height: f64) -> Overlap {
+        let mut filling = Overlap::default();
+        filling.record(
+            [0, 1, 2].map(PointId::new),
+            [ORIGIN, v3(10.0, 0.0, 0.0), v3(0.0, -height, 0.0)],
+            v3(0.0, 0.0, 1.0),
+            true,
+            0.1,
+        );
+        filling
+    }
+
+    #[test]
+    fn a_perpendicular_triangle_needs_repair_on_either_side() {
+        let corners = [0, 1, 2].map(PointId::new);
+        let points = corners.into();
+        let triangle = [v3(0.0, 0.0, -0.1), v3(10.0, 0.0, -0.1), v3(5.0, 0.0, 0.1)];
+        for is_up in [true, false] {
+            let mut filling = Overlap::default();
+            filling.record(corners, triangle, v3(0.0, 0.0, 1.0), is_up, 0.1);
+            assert_eq!(filling.border_fit(2.0), BorderFit::Repair(&points));
+        }
+    }
+
+    #[test]
+    fn a_large_fold_needs_repair_even_when_the_total_area_decreases() {
+        let points = [0, 1, 2].map(PointId::new).into();
+        assert_eq!(turned(1.0).border_fit(20.0), BorderFit::Repair(&points));
+    }
+
+    #[test]
+    fn a_thin_fold_must_reduce_the_overlap() {
+        let thin = turned(0.05);
+        assert_eq!(thin.border_fit(0.5), BorderFit::Stalled);
+        assert_eq!(thin.border_fit(1.0), BorderFit::Ready);
+    }
 }

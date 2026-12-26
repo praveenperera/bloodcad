@@ -1,9 +1,14 @@
 //! Takes specks, slivers, folds and needless points out of a surface
 
+mod borders;
 mod crumbs;
 mod flatten;
 mod merge;
+mod old_faces;
 mod outline;
+mod rings;
+#[cfg(test)]
+mod tests;
 mod untangle;
 
 use crate::budget::{Limit, step};
