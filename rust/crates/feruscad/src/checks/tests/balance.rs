@@ -189,8 +189,12 @@ fn supports_count_only_where_they_stand_on_the_bed() {
     let leaning_post = prism(&side, 20.0).moved(Affine::turn_x(90.0)).unwrap();
     let room = span((49.0, 53.0), (-21.0, -5.0), (70.0, 80.0));
     let pocket = without(&leaning_post, &room);
-    assert!(pocket.overhang(overhang_angle()) > 1.0);
-    assert!(pocket.held_from_bed(overhang_angle()).is_empty());
+    assert!(pocket.overhang(overhang_angle(&Printer::unmeasured())) > 1.0);
+    assert!(
+        pocket
+            .held_from_bed(overhang_angle(&Printer::unmeasured()))
+            .is_empty()
+    );
     let pocket = thing(&pocket);
     for p in [
         pocket.clone(),

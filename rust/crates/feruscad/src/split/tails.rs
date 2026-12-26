@@ -5,7 +5,7 @@ use feruscad_units::Length;
 
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::joint::Dovetails;
-use crate::printer::Printer;
+use crate::printer::{Fit, Gap, Printer};
 use crate::require::{GAP_WITHIN, GapLimits};
 
 use super::pins::near_plane;
@@ -32,9 +32,14 @@ pub(super) struct Tail {
 }
 
 impl TailTool {
-    pub(super) fn new(t: &Dovetails, cutter: &Cutter, printer: &Printer) -> Result<Self> {
-        let (gap, wall) = (printer.gap(t.gap).in_mm(), t.wall.in_mm());
-        if gap <= 0.0 || gap >= wall {
+    pub(super) fn new(
+        t: &Dovetails,
+        cutter: &Cutter,
+        printer: &Printer,
+        bias: Length,
+    ) -> Result<Self> {
+        let (gap, wall) = (printer.gap_with(t.gap, bias).in_mm(), t.wall.in_mm());
+        if gap >= wall || (gap <= 0.0 && t.gap == Gap::Fit(Fit::Press)) {
             let reason = format!(
                 "the gap of {} does not go with the dovetails of seam {}, which have to slide",
                 Length::mm(gap),
@@ -42,7 +47,7 @@ impl TailTool {
             );
             return Err(cutter.refused(FaultCode::BadOptions, reason));
         }
-        GapLimits::new(gap, 0.0, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
+        GapLimits::for_gap(printer, t.gap, bias, 0.0, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
         Ok(Self {
             half: t.width.in_mm() / 2.0,
             gap,

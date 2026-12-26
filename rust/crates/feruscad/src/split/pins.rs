@@ -47,13 +47,13 @@ pub(super) struct Pin {
 }
 
 impl PinTool {
-    pub(super) fn new(p: &Pins, cutter: &Cutter, printer: &Printer) -> Result<Self> {
+    pub(super) fn new(p: &Pins, cutter: &Cutter, printer: &Printer, bias: Length) -> Result<Self> {
         let allowance = if p.upright_holes {
             printer.hole(Length::ZERO).in_mm() / 2.0
         } else {
             0.0
         };
-        let gap = printer.gap(p.gap).in_mm() + allowance;
+        let gap = printer.gap_with(p.gap, bias).in_mm() + allowance;
         let diameter = p.diameter.in_mm();
         if gap.abs() >= diameter / 4.0 {
             let reason = format!(
@@ -64,7 +64,8 @@ impl PinTool {
             return Err(cutter.refused(FaultCode::BadOptions, reason));
         }
         if !presses(p.gap, gap) {
-            GapLimits::new(gap, allowance, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
+            GapLimits::for_gap(printer, p.gap, bias, allowance, GAP_WITHIN)
+                .map_err(|e| cutter.no_gap(&e))?;
         }
         Ok(Self {
             radius: diameter / 2.0,

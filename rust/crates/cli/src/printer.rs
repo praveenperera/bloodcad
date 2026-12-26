@@ -3,7 +3,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use feruscad::Printer;
+use feruscad::{BedMargin, Printer};
 use feruscad_lang::diagnostic::Code;
 use feruscad_lang::json::Json;
 
@@ -18,6 +18,8 @@ pub const FILE: &str = "printer.json";
 pub struct Chosen {
     pub printer: Printer,
     from: Origin,
+    /// Whether the margin of the bed is from the command line
+    is_margin_given: bool,
 }
 
 /// What a printer is wanted for
@@ -41,10 +43,32 @@ enum Origin {
 }
 
 impl Chosen {
+    /// The printer of [`Self::of`], with the margin of the caller in place of its own
+    pub fn new(
+        named: Option<&Path>,
+        margin: Option<BedMargin>,
+        wanted: &For<'_>,
+        json: bool,
+    ) -> Result<Self, Answer> {
+        let found = Self::of(named, wanted, json)?;
+        let Some(margin) = margin else {
+            return Ok(found);
+        };
+        let printer = found.printer.with_bed_margin(margin).map_err(|fault| {
+            let hint = "give a smaller --bed-margin, or leave it out";
+            failure(Code::BadProfile, &fault.reason, hint, json)
+        })?;
+        Ok(Self {
+            printer,
+            is_margin_given: true,
+            ..found
+        })
+    }
+
     /// The printer that the caller names, or that of the folder of the model, or one that nobody has measured
     ///
     /// A profile that is there and cannot be used is an error. With the defaults in its place, parts would fit another printer
-    pub fn new(named: Option<&Path>, wanted: &For<'_>, json: bool) -> Result<Self, Answer> {
+    fn of(named: Option<&Path>, wanted: &For<'_>, json: bool) -> Result<Self, Answer> {
         let from = match (named, wanted) {
             (Some(path), _) => Origin::Caller(path.into()),
             (None, For::Plate) => Origin::ToMeasure,
@@ -62,6 +86,7 @@ impl Chosen {
                 return Ok(Self {
                     printer: Printer::unmeasured(),
                     from,
+                    is_margin_given: false,
                 });
             }
             Origin::Caller(path) => (
@@ -75,7 +100,11 @@ impl Chosen {
         };
         let printer =
             profile(path).map_err(|message| failure(Code::BadProfile, &message, hint, json))?;
-        Ok(Self { printer, from })
+        Ok(Self {
+            printer,
+            from,
+            is_margin_given: false,
+        })
     }
 
     /// One line for a person
@@ -85,7 +114,7 @@ impl Chosen {
             .name()
             .map(|own| format!(" {own:?}"))
             .unwrap_or_default();
-        match &self.from {
+        let from = match &self.from {
             Origin::Caller(path) => format!("printer{name} from {}", path.display()),
             Origin::Beside(path) => {
                 format!(
@@ -99,7 +128,35 @@ impl Chosen {
             Origin::ToMeasure => {
                 "printer with defaults, as this plate is there to measure it".into()
             }
+        };
+        let margin = self.printer.bed_margin();
+        if margin.is_zero() && !self.is_margin_given {
+            return from;
         }
+        let by = if self.is_margin_given {
+            " by --bed-margin"
+        } else {
+            ""
+        };
+        format!("{from}. The bed keeps {margin} free{by}")
+    }
+
+    fn margin_json(&self) -> Json {
+        let margin = self.printer.bed_margin();
+        let from = if self.is_margin_given {
+            "by_caller"
+        } else if self.printer.has_own_bed_margin() {
+            "profile"
+        } else {
+            "none"
+        };
+        Json::Object(vec![
+            ("chosen", from.into()),
+            ("left_mm", Json::Number(margin.left().in_mm())),
+            ("right_mm", Json::Number(margin.right().in_mm())),
+            ("front_mm", Json::Number(margin.front().in_mm())),
+            ("back_mm", Json::Number(margin.back().in_mm())),
+        ])
     }
 
     pub fn json(&self) -> Json {
@@ -115,6 +172,7 @@ impl Chosen {
                 Json::text_or_null(path.map(|own| own.display().to_string())),
             ),
             ("name", Json::text_or_null(self.printer.name())),
+            ("bed_margin", self.margin_json()),
         ])
     }
 }

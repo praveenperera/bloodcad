@@ -3,7 +3,7 @@
 //! Any program that has parts can write such a folder, and any that prints can read it, so the
 //! list says no more than what a 3MF file needs
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -21,6 +21,7 @@ use super::project::{
     Bed, Body, Faces, MOST_BODIES, MOST_PARTS, Overlap, Part, PartId, Plate, Project, Reference,
 };
 use super::stl::{HEAD, TRIANGLE};
+use super::tuned::Asked;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::part::{Brim, Supports};
@@ -586,6 +587,28 @@ fn read_bodies(
 }
 
 const MESH_RULE: &str = "a part has either mesh and sha256, or bodies that have them";
+
+/// What the files in a folder ask of the slicer, by part. Empty for a folder whose list nobody can
+/// read, as then nothing is known about it
+pub(crate) fn asked_in(folder: &Path) -> BTreeMap<String, Asked> {
+    let path = folder.join("parts.json");
+    let read = || -> Result<RawProject> {
+        let bytes = read_limited(&path, MOST_BYTES)?;
+        decoded(&path, &String::from_utf8_lossy(&bytes))
+    };
+    let parts = read().map_or_else(|_| Vec::new(), |raw| raw.parts);
+    let slot = |mesh: &RawMesh| mesh.material.as_ref().map(|m| m.slot);
+    let asked = parts.iter().map(|part| {
+        let bodies = part.bodies.iter().flatten();
+        let own = Asked {
+            extras: read_extras(&part.id, part).unwrap_or_default(),
+            slot: slot(&part.mesh),
+            bodies: bodies.map(|b| (b.id.clone(), slot(&b.mesh))).collect(),
+        };
+        (part.id.clone(), own)
+    });
+    asked.collect()
+}
 
 /// A word that nobody knows is refused, since a part without its supports fails on the printer
 fn read_extras(name: &str, r: &RawPart) -> Result<Extras> {

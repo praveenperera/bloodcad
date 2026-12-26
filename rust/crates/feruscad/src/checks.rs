@@ -30,8 +30,8 @@ use crate::report::{Answer, Basis, Subject, Verdict};
 use crate::require::PartFit;
 use crate::text::{point_text, size_text};
 
-/// Faces that lean less than this from level count as hanging over, in degrees. Slopes of 45
-/// degrees do not
+/// Faces that lean less than this from level count as hanging over, in degrees, unless the printer
+/// has an angle of its own. Slopes of 45 degrees do not
 pub(crate) const OVERHANG_DEGREES: f64 = 40.0;
 
 /// Overlaps less deep than this count as contact, in mm
@@ -77,8 +77,11 @@ fn count(n: usize) -> Quantity {
     Quantity::number(n as f64)
 }
 
-pub(crate) fn overhang_angle() -> OverhangAngle {
-    OverhangAngle::new(OVERHANG_DEGREES).expect("the angle is in range")
+/// From which angle on faces hang over for a printer. A profile counts it from upright, and the
+/// kernel from level
+pub(crate) fn overhang_angle(printer: &Printer) -> OverhangAngle {
+    let from_level = 90.0 - printer.max_overhang().in_degrees();
+    OverhangAngle::new(from_level).expect("the profile keeps its angle in range")
 }
 
 /// Says where something is
@@ -158,8 +161,8 @@ impl PieceSet {
         let checks: [Check; 3] = [
             |f, printer, answers| f.check_lying(printer, answers),
             |f, printer, answers| f.check_body_gaps(printer, answers),
-            |f, _, answers| {
-                f.check_widths(answers);
+            |f, printer, answers| {
+                f.check_widths(printer, answers);
                 Ok(())
             },
         ];

@@ -323,7 +323,12 @@ impl<'a> Package<'a> {
         let mut body_names = String::new();
         let (object, alone_slot) = if let [body] = part.bodies() {
             let object = self.push_mesh(id, body, None, reader);
-            push_body_name(&mut body_names, object, body.id.as_str(), "");
+            push_body_name(
+                &mut body_names,
+                object,
+                body.id.as_str(),
+                &tuned_marks(part, body),
+            );
             // OrcaSlicer drops the slot of a body that is alone, and keeps the one of its object
             (object, slot_mark("  ", body))
         } else {
@@ -333,7 +338,8 @@ impl<'a> Package<'a> {
                 let name = body.id.as_str();
                 let number = self.push_mesh(name, body, Some(around), reader);
                 push_component(&mut components, number, Pose::STILL);
-                push_body_name(&mut body_names, number, name, &slot_mark("   ", body));
+                let marks = slot_mark("   ", body) + &tuned_marks(part, body);
+                push_body_name(&mut body_names, number, name, &marks);
             }
             (self.push_group(id, &components), String::new())
         };
@@ -342,12 +348,16 @@ impl<'a> Package<'a> {
             self.names,
             " <object id=\"{object}\">\n  <metadata key=\"name\" value=\"{id}\"/>\n"
         );
-        for (key, value) in part.extras.orca_settings() {
+        let asked = part.extras.orca_settings();
+        for (key, value) in &asked {
             push!(
                 self.names,
                 "  <metadata key=\"{key}\" value=\"{value}\"/>\n"
             );
         }
+        // what the design asks for wins over what somebody chose
+        let is_free = |(key, _): &(&String, &String)| asked.iter().all(|(own, _)| own != key);
+        self.names += &setting_marks("  ", part.tuned.part.iter().filter(is_free));
         push!(self.names, "{alone_slot}{body_names} </object>\n");
         Ok(object)
     }
@@ -496,6 +506,28 @@ fn slot_mark(indent: &str, body: &Body) -> String {
     body.material.as_ref().map_or_else(String::new, line)
 }
 
+/// The lines for what somebody chose for a body in the slicer
+fn tuned_marks(part: &Part, body: &Body) -> String {
+    let own = part.tuned.bodies.get(body.id.as_str());
+    setting_marks("   ", own.into_iter().flatten())
+}
+
+fn setting_marks<'s>(
+    indent: &str,
+    settings: impl Iterator<Item = (&'s String, &'s String)>,
+) -> String {
+    let mut out = String::new();
+    for (key, value) in settings {
+        // a reader takes a plain line break in an attribute for a space
+        let value = escaped(value)
+            .replace('\n', "&#10;")
+            .replace('\r', "&#13;")
+            .replace('\t', "&#9;");
+        push!(out, "{indent}<metadata key=\"{key}\" value=\"{value}\"/>\n");
+    }
+    out
+}
+
 fn push_component(out: &mut String, object: u32, pose: Pose) {
     let place = transform(pose);
     push!(
@@ -504,10 +536,10 @@ fn push_component(out: &mut String, object: u32, pose: Pose) {
     );
 }
 
-fn push_body_name(out: &mut String, object: u32, id: &str, slot: &str) {
+fn push_body_name(out: &mut String, object: u32, id: &str, marks: &str) {
     push!(
         out,
-        "  <part id=\"{object}\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"{id}\"/>\n{slot}  </part>\n"
+        "  <part id=\"{object}\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"{id}\"/>\n{marks}  </part>\n"
     );
 }
 

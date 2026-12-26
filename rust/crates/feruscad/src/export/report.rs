@@ -11,6 +11,7 @@ use crate::json::pretty;
 use crate::name::Name;
 use crate::part::{Brim, Part, PartRole, Supports};
 use crate::piece::{PrintedPiece, measure_walls};
+use crate::plates::{MovedPart, PartPlace};
 use crate::point::Point3;
 use crate::print::{Body, File, Listed, Project};
 use crate::printer::Printer;
@@ -52,10 +53,32 @@ struct RawReport<'a> {
     part_counts: RawCounts,
     /// Everything that prints in the order of the files, and then the parts that nobody prints
     parts: Vec<RawEntry<'a>>,
+    /// Those that lie in another place than in the files that this export replaced
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    moved: Vec<RawMoved<'a>>,
     answers: Vec<RawAnswer<'a>>,
     /// The answers that somebody went on without
     exceptions: &'a [String],
     notes: Vec<RawNote<'a>>,
+}
+
+/// A part in another place than before. It is the same one to OrcaSlicer, as its place in the list
+/// stays
+#[derive(Serialize)]
+struct RawMoved<'a> {
+    id: &'a str,
+    /// Its place in the list, from 1
+    slot: usize,
+    from: RawPlace,
+    to: RawPlace,
+}
+
+#[derive(Serialize)]
+struct RawPlace {
+    plate: usize,
+    /// From the middle of the bed to the origin of the part. Null when only the plate is known
+    spot_mm: Option<[f64; 2]>,
+    is_turned: bool,
 }
 
 #[derive(Serialize)]
@@ -89,8 +112,17 @@ struct RawPrinter<'a> {
 #[derive(Serialize)]
 struct RawSetting {
     name: String,
-    mm: f64,
+    #[serde(flatten)]
+    size: RawSize,
     from: &'static str,
+}
+
+/// A number under the name of its unit, such as `"mm": 0.4`
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum RawSize {
+    Mm(f64),
+    Deg(f64),
 }
 
 #[derive(Serialize)]
@@ -280,6 +312,27 @@ struct RawNote<'a> {
     text: &'a str,
 }
 
+impl<'a> From<&'a MovedPart> for RawMoved<'a> {
+    fn from(own: &'a MovedPart) -> Self {
+        Self {
+            id: &own.part,
+            slot: own.slot,
+            from: own.from.into(),
+            to: own.to.into(),
+        }
+    }
+}
+
+impl From<PartPlace> for RawPlace {
+    fn from(place: PartPlace) -> Self {
+        Self {
+            plate: place.plate,
+            spot_mm: place.spot.map(|spot| spot.map(Length::in_mm)),
+            is_turned: place.is_turned,
+        }
+    }
+}
+
 impl From<Quantity> for RawQuantity {
     fn from(q: Quantity) -> Self {
         // always the same unit for a kind, as a program reads this. The value of a unit without a
@@ -294,17 +347,25 @@ pub(super) fn file(
     verified: &Verified,
     report: &Report,
     project: &Project,
+    moved: &[MovedPart],
     others: &[File],
     part_counts: RawCounts,
 ) -> Result<File> {
     measure_walls(verified.pieces());
     kernel::check_budget().step("report")?;
-    written(verified, report, project, Some(others))
+    written(verified, report, project, Some(others), moved, part_counts)
 }
 
 /// The report beside a viewer alone
 pub(super) fn preview(verified: &Verified, report: &Report, project: &Project) -> Result<File> {
-    written(verified, report, project, None)
+    written(
+        verified,
+        report,
+        project,
+        None,
+        &[],
+        counts(verified.design().parts()),
+    )
 }
 
 /// A preview has no other files
@@ -313,6 +374,8 @@ fn written(
     report: &Report,
     project: &Project,
     others: Option<&[File]>,
+    moved: &[MovedPart],
+    part_counts: RawCounts,
 ) -> Result<File> {
     let design = verified.design();
     let raw = RawReport {
@@ -327,6 +390,7 @@ fn written(
         filaments: filaments(project),
         part_counts,
         parts: parts(project, verified, others.is_some())?,
+        moved: moved.iter().map(RawMoved::from).collect(),
         answers: report
             .answers
             .iter()
@@ -368,19 +432,18 @@ fn input(input: &Input) -> RawInput<'_> {
 }
 
 fn printer(printer: &Printer) -> RawPrinter<'_> {
-    let defaults = printer.defaults();
-    let values = printer
-        .values()
-        .into_iter()
-        .map(|(name, value)| RawSetting {
-            from: if defaults.contains(&name) {
-                "default"
-            } else {
-                "profile"
-            },
-            mm: tidy(value.in_mm()),
-            name,
-        });
+    let values = printer.settings().into_iter().map(|own| {
+        let number = RawQuantity::from(own.value);
+        let size = match number.unit.as_str() {
+            "mm" => RawSize::Mm,
+            _ => RawSize::Deg,
+        };
+        RawSetting {
+            name: own.name,
+            size: size(tidy(number.value)),
+            from: if own.is_given { "profile" } else { "default" },
+        }
+    });
     RawPrinter {
         name: printer.name(),
         values: values.collect(),

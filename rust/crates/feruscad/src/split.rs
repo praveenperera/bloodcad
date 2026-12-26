@@ -100,11 +100,13 @@ enum Joints {
 }
 
 impl Joints {
-    fn new(joint: &Joint, cutter: &Cutter, printer: &Printer) -> Result<Self> {
+    fn new(joint: &Joint, cutter: &Cutter, printer: &Printer, bias: Length) -> Result<Self> {
         Ok(match joint {
             Joint::Flat => Self::Flat,
-            Joint::Pins(p) => Self::Pins(PinTool::new(p, cutter, printer)?, Vec::new()),
-            Joint::Dovetails(t) => Self::Tails(TailTool::new(t, cutter, printer)?, Vec::new()),
+            Joint::Pins(p) => Self::Pins(PinTool::new(p, cutter, printer, bias)?, Vec::new()),
+            Joint::Dovetails(t) => {
+                Self::Tails(TailTool::new(t, cutter, printer, bias)?, Vec::new())
+            }
         })
     }
 
@@ -199,10 +201,14 @@ impl Cutter {
 
     /// The fault of a joint whose gap is too small
     fn no_gap(&self, fault: &Fault) -> Fault {
-        self.refused(
+        let mut told = self.refused(
             fault.code,
             format!("in seam {}, {}", self.number, fault.reason),
-        )
+        );
+        for hint in &fault.hints {
+            told = told.hint(hint);
+        }
+        told
     }
 
     /// Where a place on the seam lies in the part
@@ -456,6 +462,7 @@ impl Whole<'_> {
             }])
         };
 
+        let bias = printer.bias_for([self.filament]);
         // first without joints, to see which places touch and how much room is there
         let mut plain = one();
         for c in &cutters {
@@ -468,7 +475,7 @@ impl Whole<'_> {
                 .map(|(other, its)| other.fence_for(c, its.reach()))
                 .collect();
             fences.extend(cutters[k + 1..].iter().map(|other| other.fence_for(c, 0.0)));
-            let mut own = Joints::new(self.seams[k].joint(), c, printer)?;
+            let mut own = Joints::new(self.seams[k].joint(), c, printer, bias)?;
             c.plan(&mut own, &plain, &fences)?;
             joints.push(own);
         }

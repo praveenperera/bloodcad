@@ -3,7 +3,8 @@
 use std::io::{Cursor, Write};
 
 use feruscad_files::{
-    FilePlace::Line, ImportError, ImportErrorKind as Kind, ThreeMf, ThreeMfPart, read_threemf,
+    FilePlace::Line, ImportError, ImportErrorKind as Kind, ThreeMf, ThreeMfPart,
+    read_slicer_objects, read_threemf,
 };
 use feruscad_kernel::{
     Color, Id,
@@ -737,4 +738,67 @@ fn a_corner_out_of_reach_is_refused_also_where_the_triangle_covers_nothing() {
     }
     // within reach such a triangle is left out, and its neighbors meet without it
     assert_eq!(read(&with(["5", "5", "1"])).unwrap().parts.len(), 1);
+}
+
+#[test]
+fn what_somebody_set_for_an_object_in_a_slicer_is_read_with_its_parts() {
+    let config = concat!(
+        r#"<config><object id="2"><metadata key="name" value="lid"/><metadata face_count="12"/>"#,
+        r#"<metadata key="wall_loops" value="5"/>"#,
+        r#"<part id="1" subtype="normal_part"><metadata key="name" value="a &amp; b"/>"#,
+        r#"<metadata key="note" value="x &lt; y"/></part>"#,
+        r#"<part id="2" subtype="modifier_part"><metadata key="name" value="denser"/></part></object>"#,
+        r#"<object id="3"/><plate><metadata key="plater_id" value="1"/></plate></config>"#
+    );
+    let all = read_slicer_objects(&archive(&[(CONFIG, config)])).unwrap();
+    let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].name, "lid");
+    assert_eq!(all[0].settings, [pair("wall_loops", "5")]);
+    let [a, b] = &all[0].parts[..] else {
+        panic!("{:?}", all[0].parts)
+    };
+    assert_eq!((a.name.as_str(), a.is_solid), ("a & b", true));
+    assert_eq!(a.settings, [pair("note", "x < y")]);
+    assert_eq!((b.name.as_str(), b.is_solid), ("denser", false));
+    // what a plate says is not about the object before it
+    assert_eq!((all[1].name.as_str(), all[1].settings.len()), ("", 0));
+
+    // a file without settings has none, and a broken one says where
+    let plain = archive(&[(MAIN, &model("", ""))]);
+    assert_eq!(read_slicer_objects(&plain).unwrap(), []);
+    let error = read_slicer_objects(&archive(&[(CONFIG, "<config>\n<object")])).unwrap_err();
+    assert_eq!(error.file.as_deref(), Some(CONFIG));
+    assert!(read_slicer_objects(b"no archive").is_err());
+}
+
+#[test]
+fn only_what_stands_in_an_object_of_the_list_itself_is_about_it() {
+    // a plate may hold elements with the same names
+    let stray = concat!(
+        r#"<plate><object id="1"><metadata key="name" value="stray"/><metadata key="note" value="x"/>"#,
+        r#"<metadata key="extruder" value="4"/>"#,
+        r#"<part id="1"><metadata key="name" value="stray"/><metadata key="note" value="x"/>"#,
+        r#"<metadata key="extruder" value="4"/></part></object></plate>"#
+    );
+    let own = concat!(
+        r#"<object id="1"><metadata key="name" value="lid"/><metadata key="extruder" value="2"/>"#,
+        r#"<part id="1"><metadata key="name" value="top"/></part></object>"#
+    );
+    let config = format!("<config>{own}{stray}</config>");
+    let all = read_slicer_objects(&archive(&[(CONFIG, &config)])).unwrap();
+    let [lid] = &all[..] else { panic!("{all:?}") };
+    assert_eq!((lid.name.as_str(), lid.settings.len()), ("lid", 1));
+    let [top] = &lid.parts[..] else {
+        panic!("{lid:?}")
+    };
+    assert_eq!((top.name.as_str(), top.settings.len()), ("top", 0));
+
+    // the same goes for the names and filaments of the parts themselves
+    let main = model(
+        &format!(r#"<object id="1">{}</object>"#, brick(1.0, 1.0, 1.0)),
+        r#"<item objectid="1"/>"#,
+    );
+    let own = r#"<object id="1"><metadata key="extruder" value="2"/></object>"#;
+    assert_eq!(slots(&main, &format!("{own}{stray}")), [2]);
 }

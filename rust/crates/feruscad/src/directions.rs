@@ -69,10 +69,9 @@ impl DirectionOptions {
             least_lean,
             margin,
         } = self;
-        let bed = printer.bed();
-        let [width, depth, height] = [bed.width, bed.depth, bed.height].map(|x| x.in_mm());
+        let (inside, height) = (printer.area().size(), printer.bed().height.in_mm());
         Ok(DirectionRules {
-            room: PrintRoom::new(width, depth, height).step(STEP)?,
+            room: PrintRoom::new(inside.x, inside.y, height).step(STEP)?,
             margin: within("`margin`", margin.in_mm(), REACH, margin.to_string())?,
             overhang: kernel::OverhangAngle::new(overhang.in_degrees()).step(STEP)?,
             layer: printer.thin_layer(),

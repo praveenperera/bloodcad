@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use feruscad::{
-    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Leftovers, Look, LookError,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, LayoutPolicy, Look, LookError,
     Looked, Name, ReadyExport, Refused, Report, Verified, WrittenStep,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
@@ -268,21 +268,22 @@ pub struct Written {
 impl Written {
     /// Files of an earlier export that are still in the folder though the design no longer has them, and what that means
     pub fn left(&self) -> impl Iterator<Item = (PathBuf, &'static str)> {
-        // without `--anew` nothing is taken away, and with it only what nobody touched
-        let meaning = match self.scope {
-            Scope::Anew => {
-                "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
-            }
-            Scope::Next => "it is of an earlier export, and this design no longer has it",
-            Scope::Viewer => {
-                "it is of an earlier export, and a preview does not replace it. Export again before you print"
-            }
-        };
-        let files = self
-            .result
-            .iter()
-            .flat_map(|own| &own.export.saved.leftover);
-        files.map(move |file| (self.folder.join(file), meaning))
+        let saved = self.result.iter().map(|own| &own.export.saved);
+        let files = saved.flat_map(|own| own.leftover.iter().map(move |file| (file, own)));
+        files.map(|(file, saved)| {
+            let is_edited = saved.edited.contains(file);
+            let meaning = match self.scope {
+                Scope::Viewer => "it is of an earlier export, and a preview does not replace it. Export again before you print",
+                Scope::Export(LayoutPolicy::RepackKeepingIdentity) if is_edited => {
+                    "somebody changed it, so it stays. It has the parts as they lay before, and the new layout has no such file, so do not print it together with the new ones"
+                }
+                _ if is_edited => {
+                    "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
+                }
+                _ => "it is of an earlier export, and this design no longer has it",
+            };
+            (self.folder.join(file), meaning)
+        })
     }
 }
 
@@ -303,10 +304,8 @@ pub struct StepWritten {
 /// Which files a caller wants in a folder
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// All of them, where parts keep the places of the export before
-    Next,
-    /// All of them, as for a first export
-    Anew,
+    /// All files with the requested plate layout
+    Export(LayoutPolicy),
     /// The viewer and the report alone
     Viewer,
 }
@@ -337,8 +336,7 @@ impl ReadyFiles {
             None => None,
         };
         let export = match wanted.scope {
-            Scope::Next => verified.ready_export(folder, Leftovers::Keep),
-            Scope::Anew => verified.ready_export(folder, Leftovers::Remove),
+            Scope::Export(policy) => verified.ready_export_with(folder, policy),
             Scope::Viewer => verified.ready_preview(folder),
         }?;
         Ok(Self {
@@ -444,7 +442,7 @@ impl Session {
     }
 
     fn of(source: Source, wanted: &For<'_>, args: &ModelArgs) -> Result<Self, Answer> {
-        let printer = Chosen::new(args.printer.as_deref(), wanted, args.json)?;
+        let printer = Chosen::new(args.printer.as_deref(), args.bed_margin, wanted, args.json)?;
         let folder = match wanted {
             For::Model(folder) => folder.to_path_buf(),
             // it reads no file
@@ -1025,10 +1023,10 @@ pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer>
         return Ok(session.answer(results, Command::Export, json, End::Refused));
     }
     let wanted = Wanted {
-        scope: match (args.viewer_only, args.anew) {
-            (true, _) => Scope::Viewer,
-            (false, true) => Scope::Anew,
-            (false, false) => Scope::Next,
+        scope: if args.viewer_only {
+            Scope::Viewer
+        } else {
+            Scope::Export(args.layout.policy().unwrap_or_default())
         },
         step: args.step.as_deref(),
     };

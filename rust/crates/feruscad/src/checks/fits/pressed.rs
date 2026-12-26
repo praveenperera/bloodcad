@@ -50,6 +50,7 @@ impl Wanted {
             is_press: true,
             is_seat: false,
             class: None,
+            bias: 0.0,
             pull: ORIGIN,
         }
     }

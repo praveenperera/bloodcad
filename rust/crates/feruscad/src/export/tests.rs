@@ -84,11 +84,8 @@ fn an_export_that_is_ready_has_written_nothing() {
 
     // one folder takes the files and the other has work of somebody, so neither gets any
     fs::write(&project, "mine").unwrap();
-    let ready = verified.ready_export(&first, Leftovers::Keep).unwrap();
-    let refused = verified
-        .ready_export(&second, Leftovers::Keep)
-        .err()
-        .unwrap();
+    let ready = verified.ready_export(&first).unwrap();
+    let refused = verified.ready_export(&second).err().unwrap();
     assert_eq!(refused.code, FaultCode::NotOurs);
     assert_eq!(fs::read_dir(&first).unwrap().count(), 0);
 

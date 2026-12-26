@@ -62,7 +62,9 @@ pub(crate) enum End {
 }
 
 fn main() -> ExitCode {
-    let answer = match Args::try_parse() {
+    let parsed = Args::try_parse();
+    let conflict = parsed.as_ref().ok().and_then(|own| own.command.conflict());
+    let answer = match conflict.map_or(parsed, Err) {
         Ok(Args { command }) => {
             let (files, json) = (command.files(), command.is_json());
             crash::guarded(&files, json, || answer(command))

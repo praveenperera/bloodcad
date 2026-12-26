@@ -1553,3 +1553,136 @@ fn a_check_lists_the_holes_of_each_part_when_asked() {
     let wall = body["thinnest_wall"]["size_mm"].as_f64().expect("a size");
     assert!((wall - 3.0).abs() < 1e-6, "{wall}");
 }
+
+/// Two plates of 112 mm, which lie on one bed side by side without a margin
+const WIDE: &str = r#"//! Two wide blocks
+
+fn build() -> Result<Design> {
+    let a = part("a", box(width: 112mm, depth: 200mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?)?
+    let b = part("b", box(width: 112mm, depth: 200mm, height: 5mm, center: (200mm, 0mm, 2.5mm))?)?
+    design(parts: [a, b])
+}
+"#;
+
+#[test]
+fn a_new_margin_needs_a_new_layout_and_says_what_moved() {
+    let folder = Folder::new("layout", &[("wide.fcad", WIDE)]);
+    let export = |more: &[&str]| {
+        let start = ["export", "wide.fcad", "--out", "made"];
+        folder.told(&[&start[..], more].concat())
+    };
+    let ids = || {
+        let order = fs::read_to_string(folder.0.join("made/part-order.json")).expect("a file");
+        let order: Value = serde_json::from_str(&order).expect("JSON");
+        let parts = order["parts"].as_array().expect("a list").iter();
+        let parts = parts.map(|p| (p["id"].to_string(), p["plate"].to_string()));
+        parts.collect::<Vec<_>>()
+    };
+    let pairs = |plates: [&str; 2]| {
+        let all = [("\"a\"", plates[0]), ("\"b\"", plates[1])];
+        all.map(|(id, plate)| (id.to_owned(), plate.to_owned()))
+    };
+    let (exit, text) = export(&["--json"]);
+    assert_eq!(
+        (exit, field(&text, "layout")),
+        (0, "\"preserve\""),
+        "{text}"
+    );
+    assert_has(&text, &["\"moved\":[]"]);
+    assert_eq!(ids(), pairs(["1", "1"]));
+
+    let margin = ["--bed-margin", "15"];
+    for more in [&[][..], &["--layout", "preserve"]] {
+        let (exit, text) = export(&[&margin[..], more].concat());
+        assert_eq!(exit, 2, "{text}");
+        assert_has(&text, &["export with the layout repack"]);
+        assert_eq!(ids(), pairs(["1", "1"]));
+    }
+    let (exit, text) = export(&[&margin[..], &["--layout", "repack"]].concat());
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &["layout repack: 2 parts moved, and each kept its place in the list\n"],
+    );
+    assert_eq!(text.matches("\nmoved ").count(), 2, "{text}");
+    assert_eq!(ids(), pairs(["1", "2"]));
+    // the margin stays with the caller, and without it all goes back
+    let (exit, text) = export(&["--layout", "repack", "--json"]);
+    assert_eq!((exit, field(&text, "layout")), (0, "\"repack\""), "{text}");
+    let told: Value = serde_json::from_str(&text).expect("JSON");
+    let moved = told["export"]["moved"].as_array().expect("a list");
+    assert_eq!(moved.len(), 2);
+    assert_eq!(moved[1]["part"], "b");
+    assert_eq!(moved[1]["slot"], 2);
+    assert_eq!(moved[1]["from"]["plate"], 2);
+    assert_eq!(moved[1]["to"]["plate"], 1);
+
+    // both names of a fresh start go together, and nothing else goes with it
+    for more in [&["--anew"][..], &["--anew", "--layout", "regenerate"]] {
+        let (exit, text) = export(&[more, &["--json"]].concat());
+        assert_eq!(
+            (exit, field(&text, "layout")),
+            (0, "\"regenerate\""),
+            "{text}"
+        );
+    }
+    for other in ["preserve", "repack"] {
+        for command in ["export", "ready"] {
+            let args = [command, "wide.fcad", "--anew", "--layout", other];
+            let refused = folder.run(&args);
+            assert_eq!(refused.status.code(), Some(2));
+            let text = String::from_utf8(refused.stderr).expect("text");
+            let wanted = format!("'--anew' cannot be used with '--layout {other}'");
+            assert_has(&text, &[&wanted]);
+            let (exit, text) = folder.told(&[&args[..], &["--json"]].concat());
+            assert_eq!((exit, field(&text, "ok")), (2, "false"), "{text}");
+        }
+    }
+    let (exit, _) = export(&["--layout", "shuffle", "--json"]);
+    assert_eq!(exit, 2);
+}
+
+#[test]
+fn a_new_layout_tells_the_same_places_as_its_report_and_which_plate_somebody_changed() {
+    let folder = Folder::new("layout-left", &[("wide.fcad", WIDE)]);
+    let export = |more: &[&str]| {
+        let start = ["export", "wide.fcad", "--out", "made"];
+        folder.told(&[&start[..], more].concat())
+    };
+    let repack = ["--layout", "repack"];
+    assert_eq!(export(&["--bed-margin", "15"]).0, 0);
+    let plate = folder.0.join("made/plate-2.3mf");
+    fs::write(&plate, "mine").expect("a file");
+    let (exit, text) = export(&[&repack[..], &["--json"]].concat());
+    assert_eq!(exit, 0, "{text}");
+    let told: Value = serde_json::from_str(&text).expect("JSON");
+    let report = fs::read_to_string(folder.0.join("made/report.json")).expect("a file");
+    let report: Value = serde_json::from_str(&report).expect("JSON");
+    let moved = told["export"]["moved"].as_array().expect("a list");
+    assert_eq!(moved.len(), 2);
+    for (own, other) in moved
+        .iter()
+        .zip(report["moved"].as_array().expect("a list"))
+    {
+        assert_eq!((&own["part"], &own["slot"]), (&other["id"], &other["slot"]));
+        for at in ["from", "to"] {
+            let (own, other) = (&own[at], &other[at]);
+            assert_eq!(
+                (&own["plate"], &own["is_turned"]),
+                (&other["plate"], &other["is_turned"])
+            );
+            // one of them writes 0 and the other 0.0
+            let spot = |at: &Value| [0, 1].map(|i| at["spot_mm"][i].as_f64().expect("a number"));
+            assert_eq!(spot(own).map(f64::to_bits), spot(other).map(f64::to_bits));
+        }
+    }
+    // the plate is gone from the design, and stays only since somebody changed it
+    let left = told["export"]["left"].as_array().expect("a list");
+    assert_eq!(left.len(), 1, "{left:?}");
+    let meaning = left[0]["text"].as_str().expect("text");
+    assert!(
+        meaning.starts_with("somebody changed it, so it stays"),
+        "{meaning}"
+    );
+    assert_eq!(fs::read(&plate).expect("a file"), b"mine");
+}

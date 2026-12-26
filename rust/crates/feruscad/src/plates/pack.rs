@@ -27,7 +27,7 @@ pub(super) enum Home {
 
 impl Home {
     /// The only plate for the part, if it has one
-    fn only(self) -> Option<usize> {
+    pub(super) fn only(self) -> Option<usize> {
         match self {
             Self::On(plate) | Self::Stay(Spot { plate, .. }) | Self::At(Spot { plate, .. }) => {
                 Some(plate)
@@ -52,11 +52,11 @@ pub(super) struct Parcel {
 }
 
 impl Parcel {
-    /// The turns that fit on an empty bed. Unless it `may_turn`, a part only turns when it must
-    fn allowed(&self, bed: V2, may_turn: bool) -> Vec<Shape> {
+    /// The turns that fit into the room of an empty bed. Unless it `may_turn`, a part only turns when it must
+    fn allowed(&self, room: V2, may_turn: bool) -> Vec<Shape> {
         let fits = |s: &&Shape| {
             let size = s.patch.size();
-            size.x <= bed.x + SLACK && size.y <= bed.y + SLACK
+            size.x <= room.x + SLACK && size.y <= room.y + SLACK
         };
         let most = if may_turn { self.shapes.len() } else { 1 };
         self.shapes
@@ -128,7 +128,7 @@ struct Found {
 
 /// The plates while they fill up
 struct Stack {
-    bed: V2,
+    room: Patch,
     decks: Vec<Deck>,
     found: Vec<Option<Found>>,
 }
@@ -137,7 +137,7 @@ impl Stack {
     /// The plate with this number, after adding those that are missing
     fn deck(&mut self, plate: usize) -> &mut Deck {
         let count = self.decks.len().max(plate);
-        self.decks.resize_with(count, || Deck::new(self.bed));
+        self.decks.resize_with(count, || Deck::new(self.room));
         &mut self.decks[plate - 1]
     }
 
@@ -167,9 +167,10 @@ struct Chosen {
 }
 
 impl Way {
-    pub(super) fn pack(self, parcels: &[Parcel], bed: V2) -> Packed {
+    /// Puts all parts into the `area` of each plate
+    pub(super) fn pack(self, parcels: &[Parcel], area: Patch) -> Packed {
         let mut stack = Stack {
-            bed,
+            room: area,
             decks: Vec::new(),
             found: vec![None; parcels.len()],
         };
@@ -204,12 +205,12 @@ impl Way {
         let mut order: Vec<usize> = (0..parcels.len())
             .filter(|&i| stack.found[i].is_none())
             .collect();
-        let area = |i: usize| {
+        let footprint = |i: usize| {
             let size = parcels[i].shapes[0].patch.size();
             size.x * size.y
         };
         if self.turns == Turns::LargestFirst {
-            order.sort_by(|&a, &b| area(b).total_cmp(&area(a)));
+            order.sort_by(|&a, &b| footprint(b).total_cmp(&footprint(a)));
         }
         // parts with a plate of their own come first, and equal ones stay in the order of the
         // design
@@ -219,7 +220,7 @@ impl Way {
         let mut next = 1;
         for i in order {
             let parcel = &parcels[i];
-            let shapes = parcel.allowed(bed, self.may_turn);
+            let shapes = parcel.allowed(area.size(), self.may_turn);
             let only = parcel.home.only();
             let least = match parcel.home {
                 Home::From(plate) => plate.max(next),
@@ -234,7 +235,7 @@ impl Way {
                 let plate = only.or(empty).unwrap_or(count + 1);
                 stack.deck(plate).close();
                 let Shape { turn, patch } = parcel.shapes[0];
-                let to = (patch.low + patch.high) * -0.5;
+                let to = (patch.middle() - area.middle()) * -1.0;
                 let spot = Spot { plate, turn, to };
                 stack.found[i] = Some(Found { spot, room: None });
                 plate
@@ -246,7 +247,7 @@ impl Way {
                     Chosen {
                         plate: only.unwrap_or(least),
                         shape,
-                        low: shape.patch.size() * -0.5,
+                        low: area.middle() - shape.patch.size() * 0.5,
                     }
                 });
                 let Chosen { plate, shape, low } = chosen;
@@ -274,7 +275,7 @@ impl Way {
         let plates = stack.decks.len();
         let mut found: Vec<Found> = stack.found.into_iter().flatten().collect();
         for plate in (1..=plates).filter(|plate| !settled.contains(plate)) {
-            center(&mut found, plate);
+            center(&mut found, plate, area.middle());
         }
         Packed {
             spots: found.into_iter().map(|f| f.spot).collect(),
@@ -284,15 +285,15 @@ impl Way {
     }
 }
 
-/// Moves the parts of a plate to its middle
-fn center(found: &mut [Found], plate: usize) {
+/// Moves the parts of a plate to the middle of its room
+fn center(found: &mut [Found], plate: usize, middle: V2) {
     let on_it = |f: &&mut Found| f.spot.plate == plate && f.room.is_some();
     let all = found.iter_mut().filter(on_it).filter_map(|f| f.room);
     let Some(all) = all.reduce(Patch::join) else {
         return;
     };
-    let middle = (all.low + all.high) * 0.5;
+    let by = all.middle() - middle;
     for f in found.iter_mut().filter(on_it) {
-        f.spot.to = f.spot.to - middle;
+        f.spot.to = f.spot.to - by;
     }
 }

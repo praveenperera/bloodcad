@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use feruscad::{
-    Answer as Found, Fault, FaultCode, Length, Limits, Name, OffCenterPose, PlayEvidence,
-    PrintedPiece, Quantity, Report, Solid, Subject, Verdict,
+    Answer as Found, Fault, FaultCode, LayoutPolicy, Length, Limits, MovedPart, Name,
+    OffCenterPose, PartPlace, PlayEvidence, PrintedPiece, Quantity, Report, Solid, Subject,
+    Verdict,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
@@ -417,6 +418,11 @@ impl Shown<'_> {
                             .collect(),
                     ),
                 ),
+                ("layout", export.layout.as_str().into()),
+                (
+                    "moved",
+                    Json::List(export.moved.iter().map(moved_json).collect()),
+                ),
                 (
                     "notes",
                     Json::List(export.notes.iter().map(|own| own.clone().into()).collect()),
@@ -449,12 +455,41 @@ fn refused(problems: &[Diagnostic]) -> String {
     format!("refused: {errors} {}", counted(errors, "error", "errors"))
 }
 
+/// A part that an export put into another place
+fn moved_json(own: &MovedPart) -> Json {
+    let place = |at: &PartPlace| {
+        let spot = |spot: [Length; 2]| Json::List(spot.map(|x| Json::Number(x.in_mm())).to_vec());
+        Json::Object(vec![
+            ("plate", at.plate.into()),
+            ("spot_mm", at.spot.map_or(Json::Null, spot)),
+            ("is_turned", Json::Bool(at.is_turned)),
+        ])
+    };
+    Json::Object(vec![
+        ("part", own.part.as_str().into()),
+        ("slot", own.slot.into()),
+        ("from", place(&own.from)),
+        ("to", place(&own.to)),
+    ])
+}
+
 fn files_text(out: &mut String, written: &Written, files: &Files) {
     for file in &files.export.files {
         let _ = writeln!(out, "wrote {}", file.display());
     }
     for (file, meaning) in written.left() {
         let _ = writeln!(out, "left {}: {meaning}", file.display());
+    }
+    if files.export.layout == LayoutPolicy::RepackKeepingIdentity {
+        let what = match files.export.moved.len() {
+            0 => "every part lies where it was".into(),
+            1 => "1 part moved and kept its place in the list".into(),
+            count => format!("{count} parts moved, and each kept its place in the list"),
+        };
+        let _ = writeln!(out, "layout repack: {what}");
+    }
+    for moved in &files.export.moved {
+        let _ = writeln!(out, "moved {moved}");
     }
     for note in &files.export.notes {
         let _ = writeln!(out, "note: {note}");

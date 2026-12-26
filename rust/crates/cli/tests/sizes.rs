@@ -172,9 +172,10 @@ fn a_printer_beside_the_model_is_used_and_named() {
         &["printer with defaults, as no printer.json lies beside the model\n"],
     );
     let (printer, plain) = digest(&[]);
+    let none = json!({"chosen": "none", "left_mm": 0, "right_mm": 0, "front_mm": 0, "back_mm": 0});
     assert_eq!(
         printer,
-        json!({"chosen": "defaults", "file": null, "name": null})
+        json!({"chosen": "defaults", "file": null, "name": null, "bed_margin": none})
     );
 
     fs::write(folder.0.join("printer.json"), PRINTER).expect("a file");
@@ -192,7 +193,7 @@ fn a_printer_beside_the_model_is_used_and_named() {
     let (printer, beside) = digest(&[]);
     assert_eq!(
         printer,
-        json!({"chosen": "beside_model", "file": "printer.json", "name": "mine"})
+        json!({"chosen": "beside_model", "file": "printer.json", "name": "mine", "bed_margin": none})
     );
     assert_ne!(beside, plain);
     assert_eq!(digest(&["--printer", "printer.json"]).1, beside);
@@ -201,7 +202,7 @@ fn a_printer_beside_the_model_is_used_and_named() {
     let (printer, other) = digest(&["--printer", "other.json"]);
     assert_eq!(
         printer,
-        json!({"chosen": "by_caller", "file": "other.json", "name": "other"})
+        json!({"chosen": "by_caller", "file": "other.json", "name": "other", "bed_margin": none})
     );
     assert_ne!(other, beside);
     fs::write(folder.0.join("printer.json"), "{").expect("a file");
@@ -1058,4 +1059,70 @@ fn check_reports_evidence_in_text_and_deterministic_json() {
             "[evidence: none]",
         ],
     );
+}
+
+#[test]
+fn the_margin_of_the_bed_comes_from_the_caller_or_the_profile() {
+    let folder = Folder::new("margin", &[("tag.fcad", TAG)]);
+    let edges = r#""bed_margin_mm":{"left":20,"right":10,"front":25,"back":10}}"#;
+    let uneven = PRINTER.replace("}}", &format!("}},{edges}"));
+    fs::write(folder.0.join("uneven.json"), uneven).expect("a file");
+    let check = |more: &[&str]| folder.told(&[&["check", "tag.fcad"], more].concat());
+    let (exit, text) = check(&["--bed-margin", "15"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &["The bed keeps 15 mm along each edge free by --bed-margin\n"],
+    );
+    let (exit, text) = check(&["--printer", "uneven.json"]);
+    assert_eq!(exit, 0, "{text}");
+    let told = "The bed keeps 20 mm on the left, 10 mm on the right, 25 mm in front and 10 mm behind free\n";
+    assert_has(&text, &[told]);
+    let margin = |more: &[&str]| {
+        let told = parsed(&check(&[more, &["--json"]].concat()).1);
+        (
+            told["printer"]["bed_margin"].clone(),
+            told["report"]["digest"].clone(),
+        )
+    };
+    let (own, first) = margin(&["--printer", "uneven.json"]);
+    assert_eq!(
+        own,
+        json!({"chosen": "profile", "left_mm": 20, "right_mm": 10, "front_mm": 25, "back_mm": 10})
+    );
+    // the caller wins over the profile, also with none at all
+    let (own, second) = margin(&["--printer", "uneven.json", "--bed-margin", "7.5mm"]);
+    assert_eq!(
+        own,
+        json!({"chosen": "by_caller", "left_mm": 7.5, "right_mm": 7.5, "front_mm": 7.5, "back_mm": 7.5})
+    );
+    assert_ne!(first, second);
+    let (own, _) = margin(&["--printer", "uneven.json", "--bed-margin", "0"]);
+    assert_eq!(
+        (&own["chosen"], &own["left_mm"]),
+        (&json!("by_caller"), &json!(0))
+    );
+
+    // a profile that says that there is none is told apart from one that says nothing
+    let zero = PRINTER.replace("}}", r#"},"bed_margin_mm":0}"#);
+    fs::write(folder.0.join("zero.json"), zero).expect("a file");
+    fs::write(folder.0.join("plain.json"), PRINTER).expect("a file");
+    for (file, chosen) in [("zero.json", "profile"), ("plain.json", "none")] {
+        let (own, _) = margin(&["--printer", file]);
+        assert_eq!(
+            own,
+            json!({"chosen": chosen, "left_mm": 0, "right_mm": 0, "front_mm": 0, "back_mm": 0})
+        );
+    }
+
+    for bad in ["wide", "128", "--bed-margin=-1"] {
+        let args = match bad.starts_with("--") {
+            true => vec![bad],
+            false => vec!["--bed-margin", bad],
+        };
+        let (exit, text) = check(&[&args[..], &["--json"]].concat());
+        assert_eq!(exit, 2, "{bad}: {text}");
+    }
+    let (_, text) = check(&["--bed-margin", "128"]);
+    assert_has(&text, &["256 mm", "hint: give a smaller --bed-margin"]);
 }

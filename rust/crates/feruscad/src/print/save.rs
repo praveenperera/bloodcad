@@ -6,6 +6,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use feruscad_files::MOST_BYTES;
 use serde::{Deserialize, Serialize};
 
 use super::disk::{
@@ -63,8 +64,11 @@ pub struct Saved {
     /// With [`Leftovers::Remove`] these are the ones that somebody changed. They belong to the layout
     /// before, so the numbers of parts in them do not fit the new order
     pub leftover: Vec<String>,
+    /// Those of `leftover` that would have been taken away if nobody had changed them. With
+    /// [`Leftovers::Keep`] there are none, as nobody looks at files that stay anyway
+    pub edited: Vec<String>,
     /// Files of an earlier run that this one no longer has and took away, with
-    /// [`Leftovers::Remove`]
+    /// [`Leftovers::Remove`] or [`Leftovers::RemovePlates`]
     pub removed: Vec<String>,
     /// Files that nothing needs and that could not be written or taken away, as [`File::spare`]
     /// allows
@@ -91,6 +95,29 @@ pub enum Leftovers {
     /// Those that nobody changed since are taken away. A changed one stays, since it may be
     /// somebody's work, and [`Saved::leftover`] names it
     Remove,
+    /// Files and pictures of plates that are no longer there are taken away in the same way, and all
+    /// others stay
+    RemovePlates,
+}
+
+impl Leftovers {
+    /// Whether a file that is no longer made goes away
+    fn takes(self, path: &str) -> bool {
+        match self {
+            Self::Keep => false,
+            Self::Remove => true,
+            Self::RemovePlates => {
+                let file = path.strip_suffix(".3mf");
+                let picture = path
+                    .strip_prefix("pictures/")
+                    .and_then(|name| name.strip_suffix(".png"));
+                let number = file
+                    .or(picture)
+                    .and_then(|name| name.strip_prefix("plate-"));
+                number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            }
+        }
+    }
 }
 
 /// Why a file that nothing needs is not replaced
@@ -150,6 +177,12 @@ pub(crate) struct Lock<'a, D: Disk = Host> {
     _held: Held,
 }
 
+/// What somebody made of a file of an export
+pub(crate) struct ChangedFile {
+    pub(crate) sha256: String,
+    pub(crate) bytes: Vec<u8>,
+}
+
 impl<'a> Lock<'a> {
     /// Locks a folder, and makes it if it is not there
     pub(crate) fn of(folder: &Path) -> Result<Self> {
@@ -177,6 +210,21 @@ impl<'a, D: Disk> Lock<'a, D> {
     /// Whether the folder takes these files, without writing any
     pub(crate) fn check(&self, files: &[File], leftovers: Leftovers) -> Result<()> {
         Plan::new(&self.folder, files, leftovers).map(drop)
+    }
+
+    /// A file that an export wrote here and somebody changed since, with its hash
+    pub(crate) fn changed(&self, path: &str) -> Result<Option<ChangedFile>> {
+        let record = Record::read(&self.folder)?;
+        let there = self.folder.join(path);
+        let Some(now) = current(&self.folder, path)? else {
+            return Ok(None);
+        };
+        if record.has(path, &now) || !record.files.iter().any(|e| e.path == path) {
+            return Ok(None);
+        }
+        let bytes = read_limited(&there, MOST_BYTES)?;
+        let sha256 = hash(&bytes);
+        Ok(Some(ChangedFile { sha256, bytes }))
     }
 
     /// Writes the files into the folder, or none of them when one is refused
@@ -215,7 +263,7 @@ impl<'a> Plan<'a> {
     fn new(folder: &Path, files: &'a [File], leftovers: Leftovers) -> Result<Self> {
         let record = Record::read(folder)?;
         check_staging(&folder.join(STAGING), !record.files.is_empty())?;
-        if record.is_mixed && leftovers == Leftovers::Keep {
+        if record.is_mixed && leftovers != Leftovers::Remove {
             return Err(mixed(folder));
         }
         let mut saved = Saved::default();
@@ -233,7 +281,8 @@ impl<'a> Plan<'a> {
             let new = hash(file.bytes());
             let entry = known.get(path).copied();
             let old = current(folder, path).and_then(|old| {
-                if let Some(now) = old.as_ref().filter(|now| **now != new) {
+                let other = old.as_ref().filter(|now| **now != new);
+                if let Some(now) = other.filter(|now| !file.may_replace(now)) {
                     check_ours(&folder.join(path), now, entry)?;
                 }
                 Ok(old)
@@ -259,13 +308,17 @@ impl<'a> Plan<'a> {
                 saved.unchanged.push(path.into());
             } else {
                 let is_there = old.is_some();
-                hashes.extend(old);
+                // one of somebody never counts as ours, also when this run is cut off
+                hashes.extend(old.filter(|old| !file.may_replace(old)));
                 saved.written.push(path.into());
                 changes.push(Change {
                     file,
                     number,
                     is_there,
                 });
+            }
+            if file.is_kept() {
+                continue;
             }
             during.push(file, hashes);
             after.push(file, vec![new]);
@@ -278,14 +331,14 @@ impl<'a> Plan<'a> {
             .filter(|e| !paths.contains(e.path.as_str()))
         {
             during.files.push(e.clone());
-            if leftovers == Leftovers::Remove {
+            if leftovers.takes(&e.path) {
                 match current(folder, &e.path) {
                     Ok(None) => continue,
                     Ok(Some(now)) if e.sha256.contains(&now) => {
                         saved.removed.push(e.path.clone());
                         continue;
                     }
-                    Ok(Some(_)) => {}
+                    Ok(Some(_)) => saved.edited.push(e.path.clone()),
                     Err(fault) if e.is_spare => {
                         saved.skipped.push(stays(&e.path, &fault.reason));
                         after.files.push(e.clone());
@@ -611,6 +664,11 @@ impl Unsaved {
                 path: path.into(),
                 reason: reason.clone(),
             });
+        // an old one may still be there, and it is no leftover of a part that is gone
+        let needed = |all: &[String]| -> Vec<String> {
+            let is_spare = |path: &String| spare.clone().any(|own| own == path);
+            all.iter().filter(|path| !is_spare(path)).cloned().collect()
+        };
         Saved {
             written: paths.filter(is_new).collect(),
             unchanged: second
@@ -619,13 +677,8 @@ impl Unsaved {
                 .filter(|path| !is_new(path))
                 .cloned()
                 .collect(),
-            // an old one may still be there, and it is no leftover of a part that is gone
-            leftover: second
-                .leftover
-                .iter()
-                .filter(|path| !spare.clone().any(|own| own == *path))
-                .cloned()
-                .collect(),
+            leftover: needed(&second.leftover),
+            edited: needed(&second.edited),
             removed: net.removed().into_iter().map(str::to_owned).collect(),
             // what the second try says of a spare one is about the old one
             skipped: second

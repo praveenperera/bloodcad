@@ -36,8 +36,8 @@ impl Design {
     /// At least one part prints, and any number of others are [`Part::reference`] parts. Names are
     /// unique, also beside those that the pieces of a split part have, a slot stands for one filament,
     /// and every fit and requirement is about a part of this design. A motion has a part of this
-    /// design, and all of its parts with such a name are the same solids. A clearance is large enough
-    /// on this printer to tell it from parts that touch. Each question is asked once: a part has one
+    /// design, and all of its parts with such a name are the same solids. Clearances and gaps between pieces printed together are large enough
+    /// on this printer with these filaments to tell them from contact. Each question is asked once: a part has one
     /// limit of each kind, and two parts have one gap for each way that the second one is pulled, so
     /// that every answer has a name of its own
     pub fn new(
@@ -97,7 +97,17 @@ impl Design {
         for fit in &fits {
             resolved.push(fit.is_about(&parts)?);
             fit.check_seat(&parts)?;
-            fit.limits(printer)?;
+            let bodies: Vec<Body> = parts
+                .iter()
+                .filter(|p| fit.parts().contains(&p.name()))
+                .flat_map(Part::bodies)
+                .collect();
+            let filaments = bodies.iter().map(Body::filament);
+            fit.limits(printer, printer.bias_for(filaments))?;
+        }
+        for part in &parts {
+            let bodies = part.bodies();
+            part.options().gap_apart(part.name(), &bodies, printer)?;
         }
         for motion in requirements.iter().filter_map(Requirement::motion) {
             motion.check_parts(&parts, &fits)?;

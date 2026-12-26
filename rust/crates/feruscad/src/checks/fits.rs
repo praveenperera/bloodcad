@@ -16,6 +16,7 @@ use super::{Outcome, box_gap, inside, mm, unclear};
 use crate::fault::Result;
 use crate::item::PartItem;
 use crate::name::Name;
+use crate::part::Body;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::require::{FitRule, FitSide, PartFit, SLIDE_ERROR};
@@ -37,14 +38,26 @@ pub(super) struct Wanted {
     is_seat: bool,
     /// The class of the fit, unless the design asked for a number
     class: Option<Fit>,
+    /// How much wider the class is for the filaments of both parts, in mm
+    bias: f64,
     /// Moves the second part before the gap is measured
     pull: V3,
 }
 
 impl Wanted {
     /// None for parts that rest on each other
-    pub(super) fn of(fit: &PartFit, printer: &Printer) -> Result<Option<Self>> {
-        let limits = fit.limits(printer)?;
+    pub(super) fn of(
+        filed: &[Filed<'_>],
+        fit: &PartFit,
+        printer: &Printer,
+    ) -> Result<Option<Self>> {
+        let sides = fit.sides();
+        let bodies = filed
+            .iter()
+            .filter(|f| sides.iter().any(|side| *side.item() == f.piece.item))
+            .flat_map(|f| &f.piece.bodies);
+        let bias = printer.bias_for(bodies.map(Body::filament));
+        let limits = fit.limits(printer, bias)?;
         Ok(match (fit.rule, limits) {
             (FitRule::Clearance { gap, pull, .. }, Some(limits)) => Some(Self {
                 gap: limits.gap,
@@ -57,10 +70,12 @@ impl Wanted {
                     Gap::Fit(fit) => Some(fit),
                     Gap::Exact(_) => None,
                 },
+                bias: bias.in_mm(),
                 pull: pull.into(),
             }),
             (FitRule::Press { pull, .. }, Some(limits)) => Some(Self {
                 class: Some(Fit::Press),
+                bias: bias.in_mm(),
                 pull: pull.into(),
                 ..Self::overlap(limits)
             }),
@@ -94,6 +109,11 @@ impl Wanted {
         let class = self
             .class
             .map_or(String::new(), |fit| format!(" for a {fit} fit"));
+        let filament = match self.bias {
+            by if self.class.is_none() || by == 0.0 => String::new(),
+            by if by > 0.0 => format!(", {} mm more than usual for the filament", plain(by)),
+            by => format!(", {} mm less than usual for the filament", plain(-by)),
+        };
         let hole = if self.allowance == 0.0 {
             String::new()
         } else {
@@ -116,7 +136,7 @@ impl Wanted {
         } else {
             String::new()
         };
-        format!("wanted {size}{class}{hole}{left}{pulled}")
+        format!("wanted {size}{class}{filament}{hole}{left}{pulled}")
     }
 
     fn answer(&self, outcome: Outcome, parts: [&Name; 2], gap: f64, more: &str) -> Answer {
@@ -228,7 +248,7 @@ pub(super) fn check<'a>(
         .clone()
         .filter(|f| f.is_press() || f.rule == FitRule::Seats)
         .filter_map(|fit| {
-            let wanted = Wanted::of(fit, printer).ok()??;
+            let wanted = Wanted::of(filed, fit, printer).ok()??;
             Some(Press { fit, wanted })
         })
         // a model with a gap in the hole has no overlap that could be too deep
@@ -266,7 +286,7 @@ pub(super) fn check<'a>(
             let rests = rest::check(&both, options);
             return both.told(rests.unwrap_or_else(|e| cannot_compare(subject, parts, e)));
         }
-        let found = match Wanted::of(fit, printer) {
+        let found = match Wanted::of(filed, fit, printer) {
             Ok(Some(wanted)) => {
                 let items = fit.sides().map(FitSide::item);
                 let measured = sunk.iter().find(|(pair, limits, _)| {

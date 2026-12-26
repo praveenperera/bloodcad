@@ -56,7 +56,8 @@ values of the profile in use that are defaults, and `next` has the commands to g
 
 `printer.json` beside the model is the profile of a measured printer and is used by itself. `--printer FILE` names another one, which wins.
 The first line of the answer names the printer in use, as does `printer` in the JSON: `chosen` is `by_caller`, `beside_model` or `defaults`,
-beside `file` and `name`. A profile that is there and cannot be read is an error, so a part never comes out for the defaults in silence.
+beside `file` and `name`. `--bed-margin 15` keeps 15 mm free along each edge of the bed in place of the
+[margin of the profile](printers.md#the-bed-margin-and-what-the-printer-can-do), and `bed_margin` in `printer` has the one in use. A profile that is there and cannot be read is an error, so a part never comes out for the defaults in silence.
 
 `calibrate` writes the [plate that measures a printer](printers.md#print-the-calibration-plate) into `out/calibration`, with the checks,
 the JSON and the exit codes of `export`. It takes `rod`, `--out`, `--anew`, `--seconds` and `--printer`. It looks for no `printer.json`, as it is
@@ -283,10 +284,18 @@ The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` 
 as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`: `nothing`,
 `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason` and `hint`. The
 lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as projects of OrcaSlicer
-know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is
-never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
-has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
-`--anew` such a file no longer fits the new ones, so do not open it together with them.
+know them by it. `--layout repack` [packs all parts again](printers.md#lay-the-plates-out-again) and still keeps
+each one's place in the list, with `layout` and `moved` in `export` of the JSON. `--layout regenerate`, or `--anew` for short, lays them out as for the
+first time and removes the files of parts that are gone.
+
+An export never replaces a file that somebody changed. It is refused, also where `check` had only called the files stale, as that does not
+know of files that no export has named. There are two exceptions: a changed picture just stays, and `--layout repack` takes over the settings
+of a changed project and keeps yours as a copy beside the new one.
+
+Lines that begin with `left` name files of an earlier export that are still there, and `left` in `export` of the JSON has them too. `repack`
+removes the files of plates that are no longer needed, and `regenerate` all files that are no longer made, but neither removes one that
+somebody changed. Such a file has the parts as they lay before, so do not use it together with the new ones. After `--layout regenerate` or
+`--anew` its part numbers do not fit either.
 
 `--viewer-only` checks the model as always and then writes only `viewer.html` and `report.json`, without files for a slicer and without
 pictures. It does not look at the places of parts from before, and it goes neither with `--anew`, `--step` nor `--certificate`. `is_preview` in `report.json`

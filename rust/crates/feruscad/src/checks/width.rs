@@ -13,7 +13,8 @@ use feruscad_kernel::{
 use super::file::Filed;
 use super::{Outcome, TOUCH, mm, unclear};
 use crate::part::Body;
-use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
+use crate::printer::{Printer, USUAL_NOZZLE};
+use crate::report::{Answer, Basis, Detail, Limits, Subject};
 use crate::text::{place_text, settled};
 use beside::beside_text;
 
@@ -69,11 +70,14 @@ pub(super) struct Least {
 }
 
 impl Least {
-    /// What a nozzle of 0.4 mm needs
-    pub(super) const STANDARD: Self = Self {
-        above: LEAST_STROKE,
-        on_bed: LEAST_STROKE_ON_BED,
-    };
+    /// What the nozzle of a printer needs, whose lines are as much wider as it is
+    pub(super) fn of(printer: &Printer) -> Self {
+        let wider = printer.nozzle().in_mm() / USUAL_NOZZLE;
+        Self {
+            above: LEAST_STROKE * wider,
+            on_bed: LEAST_STROKE_ON_BED * wider,
+        }
+    }
 }
 
 /// The width of a stroke, and where it is
@@ -148,7 +152,7 @@ impl Filed<'_> {
     ///
     /// It looks at them as they were made. Rounded points turn flat faces a little, and then they
     /// are in one plane no more
-    pub(super) fn check_widths(&self, answers: &mut Vec<Answer>) {
+    pub(super) fn check_widths(&self, printer: &Printer, answers: &mut Vec<Answer>) {
         let asked = self.piece.options.least_width.map(|x| x.in_mm());
         // an asked limit is about the walls as modeled, not the narrower first layer; without one,
         // the slicer's line width judges what actually prints
@@ -159,12 +163,18 @@ impl Filed<'_> {
         let is_only = bodies.len() == 1;
         answers.extend(bodies.iter().map(|b| Answer {
             detail: (!is_only).then(|| Detail::Body(b.name().clone())),
-            ..self.check_width(b, asked, is_only)
+            ..self.check_width(b, asked, is_only, printer)
         }));
     }
 
-    fn check_width(&self, lying: &Body, asked: Option<f64>, is_only: bool) -> Answer {
-        let least = asked.map_or(Least::STANDARD, |x| Least {
+    fn check_width(
+        &self,
+        lying: &Body,
+        asked: Option<f64>,
+        is_only: bool,
+        printer: &Printer,
+    ) -> Answer {
+        let least = asked.map_or(Least::of(printer), |x| Least {
             above: x,
             on_bed: x,
         });

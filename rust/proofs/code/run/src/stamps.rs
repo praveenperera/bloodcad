@@ -10,7 +10,7 @@ use std::path::Path;
 use color_eyre::eyre::{Context, Result, bail};
 
 /// Functions with a model: its name, the file, and how the function starts
-const MODELED: [(&str, &str, &str); 14] = [
+const MODELED: [(&str, &str, &str); 15] = [
     (
         "tree",
         "crates/kernel/src/tree.rs",
@@ -42,8 +42,9 @@ const MODELED: [(&str, &str, &str); 14] = [
     (
         "lists",
         "crates/feruscad/src/plates.rs",
-        "fn of(pieces: &[Piece], bed: Bed, before: &Order)",
+        "fn of(pieces: &[Piece], area: PrintArea, before: &Order)",
     ),
+    ("lists", "crates/feruscad/src/plates.rs", "fn laid_out("),
     (
         "lists",
         "crates/feruscad/src/plates/order.rs",

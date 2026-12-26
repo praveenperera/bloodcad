@@ -196,3 +196,42 @@ fn the_pieces_of_tubes_pass_every_check_however_the_cut_leans() {
         }
     }
 }
+
+#[test]
+fn the_material_of_a_split_part_changes_the_gap_of_its_joints() {
+    let bias = mm(0.1);
+    let plain = Printer::unmeasured();
+    let set = plain.clone();
+    let set = set.with_material_clearance_bias(crate::Material::Petg, bias);
+    let set = set.unwrap();
+    let tails = Dovetails {
+        count: 2,
+        ..Dovetails::along(toward(0.0, 0.0, -3.0))
+    };
+    let color = crate::Color::rgb(1, 2, 3);
+    let petg = crate::Filament::new(1, "PETG", color).unwrap();
+    let fill = |printer: &Printer, joint: &Joint, is_petg| {
+        let seams = Seam::evenly(&beam().into(), crate::Direction::X, 3, *joint).unwrap();
+        let part = match joint {
+            Joint::Dovetails(_) => Part::split("beam", &beam().into(), seams).unwrap(),
+            _ => lying("beam", &beam(), seams, 600.0),
+        };
+        let part = if is_petg {
+            part.with_filament(&petg)
+        } else {
+            part
+        };
+        // the check of every gap still passes, as it wants what the joints have
+        let done = sound(printer, part);
+        assert!(told(&done, Subject::Clearance) > 0);
+        let pieces = done.pieces();
+        pieces.iter().map(|p| p.volume.in_mm3()).sum::<f64>()
+    };
+    for joint in [Joint::Pins(pins(8.0, 12.0)), Joint::Dovetails(tails)] {
+        let usual = fill(&plain, &joint, false);
+        assert_eq!(fill(&plain, &joint, true), usual);
+        assert_eq!(fill(&set, &joint, false), usual);
+        // wider gaps leave less plastic
+        assert!(fill(&set, &joint, true) < usual - 1.0);
+    }
+}

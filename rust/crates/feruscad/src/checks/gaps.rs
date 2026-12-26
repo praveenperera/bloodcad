@@ -5,14 +5,11 @@ use feruscad_kernel::{
 };
 
 use super::file::Filed;
-use super::{Outcome, box_gap, mm, unclear};
+use super::{Outcome, about, box_gap, mm, unclear};
 use crate::printer::{Gap, LEAST_GAP, Printer};
-use crate::report::{Answer, Basis, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject, Verdict};
+use crate::require::GapLimits;
 use crate::text::{place_text, plain, settled, tidy};
-
-/// How much smaller than asked for a gap between bodies may be, in mm. Facets of curves take that
-/// much
-const BODY_GAP_ERROR: f64 = 0.02;
 
 /// So many pairs of bodies that are too close get an answer of their own
 const PAIRS_SHOWN: usize = 8;
@@ -93,12 +90,24 @@ impl Filed<'_> {
         printer: &Printer,
         answers: &mut Vec<Answer>,
     ) -> Result<(), Limit> {
-        if self.piece.options.pieces < 2 {
-            return Ok(());
-        }
+        let piece = self.piece;
+        let limits = piece.options.gap_apart(&piece.name, &piece.bodies, printer);
+        let limits = match limits {
+            Ok(Some(limits)) => limits,
+            Ok(None) => return Ok(()),
+            Err(fault) => {
+                let failed = Answer::new(
+                    Subject::BodyGap,
+                    Verdict::Fails(Basis::Exhaustive),
+                    fault.reason.clone(),
+                );
+                answers.push(about(failed, &[&piece.name]));
+                return Ok(());
+            }
+        };
         let bodies = self.placed.bodies()?;
         let labels = self.body_labels(&bodies);
-        answers.extend(self.check_apart(&bodies, &labels, printer)?);
+        answers.extend(self.check_apart(&bodies, &labels, limits)?);
         self.check_first_layer(&labels, printer, answers)
     }
 
@@ -119,15 +128,13 @@ impl Filed<'_> {
         &self,
         bodies: &[Solid],
         labels: &[String],
-        printer: &Printer,
+        limits: GapLimits,
     ) -> Result<Vec<Answer>, Limit> {
-        let asked = self.piece.options.body_gap;
-        let wanted = printer.gap(asked).in_mm();
-        let class = match asked {
+        let class = match self.piece.options.body_gap {
             Gap::Fit(fit) => format!(" for a {fit} fit"),
             Gap::Exact(_) => String::new(),
         };
-        let least = tidy((wanted - BODY_GAP_ERROR).max(0.0));
+        let (wanted, least) = (limits.gap, limits.least());
         let pairs = close_pairs(bodies, least)?;
         let answer = |(k, c): (usize, &BodyPair)| {
             let (outcome, help) = if tidy(c.gap) >= least {

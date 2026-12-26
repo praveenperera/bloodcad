@@ -520,6 +520,32 @@ fn a_cut_without_room_for_its_joints_is_refused_with_the_place() {
 }
 
 #[test]
+fn a_seam_dovetail_gap_hint_accounts_for_negative_material_bias() {
+    let filament = crate::Filament::new(1, "PETG", crate::Color::rgb(1, 2, 3)).unwrap();
+    let joint = Joint::Dovetails(Dovetails {
+        gap: Fit::Sliding.into(),
+        ..Dovetails::along(toward(0.0, 0.0, 1.0))
+    });
+    let cut = seam(ORIGIN, X, joint);
+    let part = Part::split("thing", &beam().into(), vec![cut])
+        .unwrap()
+        .with_filament(&filament);
+    for (bias, minimum, reason) in [
+        (-0.19, "0.21mm", "parts that touch would pass"),
+        (-0.21, "0.23mm", "clearance bias"),
+    ] {
+        let printer = Printer::unmeasured()
+            .with_material_clearance_bias(crate::Material::Petg, mm(bias))
+            .unwrap();
+        let fault = part.pieces(&printer).expect_err("the seam is refused");
+        assert_eq!(fault.code, FaultCode::NoGap);
+        assert!(fault.reason.starts_with("in seam 1, "), "{fault}");
+        assert!(fault.reason.contains(reason), "{fault}");
+        assert_eq!(fault.hints, [format!("ask for more than {minimum}")]);
+    }
+}
+
+#[test]
 fn seams_that_cannot_work_are_refused() {
     let press = Dovetails {
         gap: Fit::Press.into(),

@@ -475,10 +475,7 @@ pub(super) const FAULTS: &[Fault] = &[
     fault(
         "a limit further out is not asked",
         "crates/kernel/src/budget.rs",
-        (
-            "w.look_at(triangles)",
-            "w.look_at(0 * triangles)",
-        ),
+        ("w.look_at(triangles)", "w.look_at(0 * triangles)"),
         Kani(KERNEL, "too_many_triangles_are_told_and_never_forgotten"),
         "assertion failed",
     ),
@@ -635,7 +632,10 @@ pub(super) const FAULTS: &[Fault] = &[
     fault(
         "the left edge of the bed is not looked at",
         "crates/feruscad/src/checks/layout.rs",
-        ("(-b.low.x - width / 2.0)", "(b.low.x - width / 2.0)"),
+        (
+            "(BedEdge::Left, low.x - b.low.x)",
+            "(BedEdge::Left, low.x + b.low.x)",
+        ),
         Kani(SDK, "a_box_has_room_exactly_when_it_lies_on_the_bed"),
         "assertion failed",
     ),
@@ -809,7 +809,10 @@ pub(super) const FAULTS: &[Fault] = &[
     fault(
         "the code forgets a part that a version left out",
         "crates/feruscad/src/plates/order.rs",
-        (".skip(all.len())", ".skip(all.len() + 1)"),
+        (
+            "parts.extend(self.parts.iter().skip(parts.len()).cloned());",
+            "parts.extend(self.parts.iter().skip(parts.len() + 1).cloned());",
+        ),
         Test(SDK, "orders_follow_each_other_as_in_the_model_for_verus"),
         "assertion `left == right` failed",
     ),

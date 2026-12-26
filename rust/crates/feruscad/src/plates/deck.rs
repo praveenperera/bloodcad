@@ -31,6 +31,10 @@ impl Patch {
         self.high - self.low
     }
 
+    pub(super) fn middle(self) -> V2 {
+        (self.low + self.high) * 0.5
+    }
+
     pub(super) fn moved(self, by: V2) -> Self {
         Self {
             low: self.low + by,
@@ -47,18 +51,18 @@ impl Patch {
 }
 
 /// A bed that fills up. `free` are the largest empty rectangles, which overlap each other. They
-/// reach `SPACING` over the right and back edge, since every part takes that much with it
+/// reach `SPACING` over the right and back end of the room, since every part takes that much with it
 pub(super) struct Deck {
     free: Vec<Patch>,
 }
 
 impl Deck {
-    pub(super) fn new(bed: V2) -> Self {
-        let half = v2(bed.x / 2.0, bed.y / 2.0);
+    /// A bed where parts may lie in the `room`
+    pub(super) fn new(room: Patch) -> Self {
         let more = v2(SPACING + SLACK, SPACING + SLACK);
         let whole = Patch {
-            low: half * -1.0,
-            high: half + more,
+            low: room.low,
+            high: room.high + more,
         };
         Self { free: vec![whole] }
     }

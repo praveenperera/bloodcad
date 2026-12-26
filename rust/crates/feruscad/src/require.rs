@@ -235,6 +235,26 @@ pub(crate) struct GapLimits {
 impl GapLimits {
     /// Fails for a gap that is not larger than what it may be off, as no gap at all would pass then
     pub(crate) fn new(gap: f64, allowance: f64, within: f64) -> Result<Self> {
+        Self::with_bias(gap, allowance, within, 0.0)
+    }
+
+    /// The limits for a requested gap on this printer, with any hole allowance and material bias
+    pub(crate) fn for_gap(
+        printer: &Printer,
+        wanted: Gap,
+        bias: Length,
+        allowance: f64,
+        within: f64,
+    ) -> Result<Self> {
+        let gap = printer.gap_with(wanted, bias).in_mm() + allowance;
+        let bias = match wanted {
+            Gap::Fit(_) => bias.in_mm(),
+            Gap::Exact(_) => 0.0,
+        };
+        Self::with_bias(gap, allowance, within, bias)
+    }
+
+    fn with_bias(gap: f64, allowance: f64, within: f64, bias: f64) -> Result<Self> {
         let limits = Self {
             gap,
             allowance,
@@ -244,17 +264,20 @@ impl GapLimits {
             return Ok(limits);
         }
         let mm = |x: f64| Length::mm(tidy(x));
-        let reason = if gap > 0.0 {
+        let reason = if gap <= 0.0 && allowance < 0.0 && gap > allowance {
+            "the hole allowance of the printer leaves nothing of the gap".into()
+        } else if gap <= 0.0 && bias < 0.0 {
+            "the clearance bias of the printer for the filament leaves nothing of the gap".into()
+        } else {
             format!(
                 "the gap of {} may be off by {}, so parts that touch would pass",
                 mm(gap),
                 mm(within)
             )
-        } else {
-            "the hole allowance of the printer leaves nothing of the gap".into()
         };
         let fault = Fault::new(FaultCode::NoGap, "clearance", reason);
-        Err(fault.hint(format!("ask for more than {}", mm(within - allowance))))
+        let minimum = (within - bias - allowance).max(0.0);
+        Err(fault.hint(format!("ask for more than {}", mm(minimum))))
     }
 
     /// The least that may be measured, as a report rounds it
@@ -360,8 +383,8 @@ impl PartFit {
     }
 
     /// The gap that it asks for on a printer, below zero for an overlap. None for parts that rest on
-    /// each other
-    pub(crate) fn limits(&self, printer: &Printer) -> Result<Option<GapLimits>> {
+    /// each other. The `bias` is what the filaments of both parts add to a class of fit
+    pub(crate) fn limits(&self, printer: &Printer, bias: Length) -> Result<Option<GapLimits>> {
         let allowance = |in_round_hole| match in_round_hole {
             true => printer.hole(Length::ZERO).in_mm() / 2.0,
             false => 0.0,
@@ -374,8 +397,7 @@ impl PartFit {
                 ..
             } => {
                 let allowance = allowance(in_round_hole);
-                let gap = printer.gap(gap).in_mm() + allowance;
-                GapLimits::new(gap, allowance, within.gap().in_mm())
+                GapLimits::for_gap(printer, gap, bias, allowance, within.gap().in_mm())
                     .map(Some)
                     .map_err(|e| self.names(e))
             }
@@ -394,7 +416,7 @@ impl PartFit {
             FitRule::Press { in_round_hole, .. } => {
                 let allowance = allowance(in_round_hole);
                 Ok(Some(GapLimits {
-                    gap: printer.gap(Fit::Press).in_mm() + allowance,
+                    gap: printer.gap_with(Fit::Press.into(), bias).in_mm() + allowance,
                     allowance,
                     within: GAP_WITHIN,
                 }))

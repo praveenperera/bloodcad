@@ -881,3 +881,55 @@ fn a_disk_that_fails_at_any_step_leaves_no_change_that_nobody_tells() {
         }
     }
 }
+
+#[test]
+fn a_changed_project_is_never_lost_wherever_the_export_that_replaces_it_stops() {
+    let mine = b"my project";
+    let own = hash(mine);
+    let new = || {
+        let copy = File::new("tuned.3mf", mine.to_vec()).unwrap().kept();
+        let project = file("a.3mf", "new a.3mf").replacing(own.clone());
+        vec![copy, project, file("b.stl", "new b.stl")]
+    };
+    let end = (0..100).find(|&at| {
+        after_old(&["a.3mf", "b.stl"], |out| {
+            fs::write(out.join("a.3mf"), mine).unwrap();
+            let is_done = stopped(out, &new(), at, Meddle::Stop);
+            let now = fs::read(out.join("a.3mf")).unwrap();
+            let is_copied = fs::read(out.join("tuned.3mf")).is_ok_and(|copy| copy == mine);
+            assert!(now == mine || is_copied, "lost at step {at}");
+            assert!(now == mine || now == b"new a.3mf");
+            // the next export goes on from there
+            save(out, &new(), KEEP).unwrap();
+            assert_eq!(text(out, "a.3mf"), "new a.3mf");
+            assert_eq!(fs::read(out.join("tuned.3mf")).unwrap(), mine);
+            is_done
+        })
+    });
+    assert!(end.is_some_and(|steps| steps > 5), "{end:?}");
+
+    // it only replaces the bytes that were read
+    after_old(&["a.3mf", "b.stl"], |out| {
+        fs::write(out.join("a.3mf"), "changed once more").unwrap();
+        assert_eq!(code(save(out, &new(), KEEP)), FaultCode::NotOurs);
+        assert_eq!(text(out, "a.3mf"), "changed once more");
+    });
+}
+
+#[test]
+fn a_file_that_stays_only_since_somebody_changed_it_is_told_apart() {
+    let all = ["a.3mf", "plate-2.3mf", "plate-3.3mf", "old.stl"].map(|name| file(name, name));
+    let end = |leftovers: Leftovers| {
+        let folder = TempDir::new().unwrap();
+        save(folder.path(), &all, KEEP).unwrap();
+        fs::write(folder.path().join("plate-3.3mf"), "mine").unwrap();
+        let saved = save(folder.path(), &all[..1], leftovers).unwrap();
+        (saved.leftover.join(" "), saved.edited.join(" "))
+    };
+    let told = |left: &str, edited: &str| (left.to_owned(), edited.to_owned());
+    assert_eq!(end(KEEP), told("plate-2.3mf plate-3.3mf old.stl", ""));
+    let plates = end(Leftovers::RemovePlates);
+    assert_eq!(plates, told("plate-3.3mf old.stl", "plate-3.3mf"));
+    let every = end(Leftovers::Remove);
+    assert_eq!(every, told("plate-3.3mf", "plate-3.3mf"));
+}

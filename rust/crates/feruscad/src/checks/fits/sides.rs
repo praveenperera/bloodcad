@@ -83,7 +83,8 @@ impl<'a> Asked<'a> {
             let answer = Answer::new(Subject::SideGap, Verdict::NotClear, why);
             Box::new(about(answer, &parts))
         };
-        let wanted = Wanted::of(fit, printer).map_err(|fault| fails(fault.reason.clone()))?;
+        let wanted =
+            Wanted::of(filed, fit, printer).map_err(|fault| fails(fault.reason.clone()))?;
         let wanted = wanted.ok_or_else(|| fails("it asks for no gap".into()))?;
         let unlike = |e| Box::new(cannot_compare(Subject::SideGap, parts, e));
         let [_, second] = both.solids();

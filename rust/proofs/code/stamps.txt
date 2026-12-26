@@ -8,7 +8,8 @@ tree crates/kernel/src/bounds.rs fn join 3551e1a80d5b18ed
 sides crates/kernel/src/solid.rs fn of d46426983fa96866
 sides crates/kernel/src/solid.rs fn part_fans 36bdd3615a4edbf3
 joins crates/kernel/src/clip.rs fn settle_joins e6e6f98296ad4837
-lists crates/feruscad/src/plates/pack.rs fn pack 5eb0117f238999a2
-lists crates/feruscad/src/plates/pack.rs fn center 8b8d8d5cb23e1049
-lists crates/feruscad/src/plates.rs fn of 7d9f26dbb743110e
-lists crates/feruscad/src/plates/order.rs fn followed_by 368eccea961602ce
+lists crates/feruscad/src/plates/pack.rs fn pack 75f34e313f234bc8
+lists crates/feruscad/src/plates/pack.rs fn center 10b6f4f0fc7ff5a8
+lists crates/feruscad/src/plates.rs fn of b2d39b2de183c885
+lists crates/feruscad/src/plates.rs fn laid_out 4a40b67caa8c4102
+lists crates/feruscad/src/plates/order.rs fn followed_by 1f0338c53b15da2b

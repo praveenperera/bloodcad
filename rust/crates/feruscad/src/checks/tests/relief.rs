@@ -566,6 +566,25 @@ fn the_gap_between_bodies_is_a_class_or_a_length() {
 }
 
 #[test]
+fn a_body_gap_hint_accounts_for_negative_material_bias() {
+    let printer = Printer::unmeasured()
+        .with_material_clearance_bias(crate::Material::Petg, mm(-0.19))
+        .unwrap();
+    let filament = Filament::new(1, "PETG", crate::Color::rgb(1, 2, 3)).unwrap();
+    let body = |x| cube(10.0, 10.0, 10.0, v3(x, 0.0, 5.0));
+    let part = thing(&joined(&body(0.0), &body(10.2)))
+        .with_pieces(2)
+        .unwrap()
+        .with_body_gap(Fit::Sliding)
+        .unwrap()
+        .with_filament(&filament);
+    let fault = Design::new(&printer, vec![part], vec![], vec![]).unwrap_err();
+    assert_eq!(fault.code, FaultCode::NoGap);
+    assert_eq!(fault.subject, "part thing, body gap");
+    assert_eq!(fault.hints, ["ask for more than 0.21mm"]);
+}
+
+#[test]
 fn a_fit_is_judged_in_the_finished_object_with_the_narrower_layer() {
     let at = |x: f64| cube(10.0, 10.0, 10.0, v3(x, 0.0, 5.0));
     let left = part("left", &at(0.0));

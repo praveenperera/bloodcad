@@ -15,9 +15,6 @@ What the [language](language.md) may get after the first release. The order of f
   clearly distinguishing sampled combinations from proven bounds
 - **Rigid assembly groups.** Subassemblies that bind attached pins, screws, brackets and moving components together so transforms, motion
   checks, insertion checks and tests move the whole group as one unit
-- **Print plate layout and margins.** Configurable minimum bed-edge margins and explicit options to preserve or regenerate plate layout while
-  retaining part identity and slicer settings, alongside extended `printer.json` profiles for nozzle diameter (minimum wall), max overhang
-  angle, max bridge length and material clearance bias (PLA, PETG, ABS, ASA)
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
 - **Geometry certificates for stationary checks.** An opt-in mode that produces an independently checkable certificate for supported clearance

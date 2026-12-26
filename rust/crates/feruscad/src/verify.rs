@@ -147,7 +147,7 @@ impl Design {
     /// each of [`Exceptions::Named`] is about one of them
     pub fn verify(self, exceptions: &Exceptions) -> std::result::Result<Verified, Box<Refused>> {
         let set = self.piece_set();
-        let plates = set.plates(self.printer.bed(), &Order::default());
+        let plates = set.plates(self.printer.area(), &Order::default());
         let (mut report, overlaps) = self.report(&set, &plates, exceptions);
         let is_known = |id: &String| report.answers.iter().any(|a| a.id() == *id);
         let strange = exceptions.ids().iter().filter(|id| !is_known(id));
@@ -200,10 +200,10 @@ impl Design {
             }) => {
                 answers.extend(found);
                 overlaps = allowed;
-                let bed = self.printer.bed();
+                let area = self.printer.area();
                 answers.extend(match plates {
-                    Ok(plates) => check_layout(&filed, plates.iter(), bed),
-                    Err(fault) => check_without_layout(&filed, fault, bed),
+                    Ok(plates) => check_layout(&filed, plates.iter(), area),
+                    Err(fault) => check_without_layout(&filed, fault, area),
                 });
             }
             Err(limit) => answers.push(not_judged(set, limit)),

@@ -114,8 +114,17 @@ Inputs (declared sizes with ranges) + Printer
 
 - Only `Verified` can be exported, and it cannot be changed. Changing a part starts from a new `Design`. So a report about
   an older shape cannot travel with a newer one
-- `Verified` also holds which piece lies on which plate. A folder that has files already keeps its plates, since OrcaSlicer
-  knows a part by its place in the list: `part-order.json` remembers every part it ever had, and another order is refused
+- `Verified` also holds which piece lies on which plate. OrcaSlicer knows a part by its place in the list, so `part-order.json`
+  remembers every part that a folder ever had, and a `LayoutPolicy` says how an export goes on from there. `Preserve` keeps the plates and
+  refuses another order. `RepackKeepingIdentity` packs all parts again and keeps the place of each one in the list, also where that is no
+  longer the order of the design, which `is_repacked` notes. `Regenerate` starts anew. In a folder without files all three write the same
+- A project that somebody saved over `<design>.3mf` is only replaced by a repack. It reads the settings of single parts and bodies, writes
+  them into the new project and keeps them in `part-order.json` for later exports. The saved file stays as `<design>-tuned-<hash>.3mf`,
+  which is there before the new one takes its place. Names, filaments and what the slicer notes for itself are no settings
+- A `BedMargin` is never below zero and always leaves room on the bed, which `Printer` checks for every bed and margin. Packing and the
+  check of the bed share one `PrintArea`. An edge without a margin has none that a part or its brim could reach into
+- The clearance bias of a material goes on top of each class of fit, and every body between two sides has a say in it, also one without a
+  known material, which counts as zero. `Design::new` refuses a gap of which the bias leaves nothing
 - `Verified` and `Refused` list every `PrintedPiece` with what its files ask of the slicer and its thinnest wall. That number comes
   from the exact search through all walls, measured on demand under an inner time limit so an early search yields `Walls::NotKnown`
   without refusing a verified design (while still honoring any outer budget's stop or shorter deadline without caching that stop)
@@ -129,7 +138,7 @@ Inputs (declared sizes with ranges) + Printer
 - `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
   also when the program is killed. It may then know a part that no project has. A fresh export that is cut off is followed
   only by another one
-- All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
+- All files are made before the first one is written. Files that somebody changed are never replaced without a copy, two exports never mix,
   and one that is stopped leaves each file whole, old or new. A loss of power is not covered. The same design gives the same bytes
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both. The one
   difference in the list is what Blood does not know: `role` of each part, `part_counts`, and `overlaps` when parts press or sit in a seat.

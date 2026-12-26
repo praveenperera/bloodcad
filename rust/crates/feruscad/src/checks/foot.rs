@@ -6,6 +6,7 @@ use super::balance::Weight;
 use super::file::Filed;
 use super::{Outcome, inside_lying, mm, root};
 use crate::part::Brim;
+use crate::printer::Printer;
 use crate::report::{Answer, Basis, Limits, Subject};
 use crate::text::{brief, settled};
 use feruscad_kernel::Id;
@@ -151,12 +152,12 @@ impl Filed<'_> {
     ///
     /// There is one warning at most. Weight beside the foot comes first, since a part that is only
     /// tall may still print
-    pub(super) fn check_standing(&self) -> Option<Answer> {
+    pub(super) fn check_standing(&self, printer: &Printer) -> Option<Answer> {
         // the piece that stands the least firmly for its height
         let foot = feet(&self.lying).into_iter().reduce(|worst, f| {
             if worst.share() <= f.share() { worst } else { f }
         });
-        let (weight, basis) = match self.weight() {
+        let (weight, basis) = match self.weight(printer) {
             Weight::Beside {
                 balance,
                 supports,

@@ -1,6 +1,6 @@
 //! Which overhangs print without help
 
-use feruscad_kernel::{Affine, SMALL_OVERHANG, Solid, v3};
+use feruscad_kernel::{Affine, LongestBridge, SMALL_OVERHANG, Solid, v3};
 
 use super::super::*;
 
@@ -8,7 +8,7 @@ use super::super::*;
 #[track_caller]
 fn in_need(s: &Solid) -> f64 {
     assert!(s.overhang(angle(STANDARD)) > SMALL_OVERHANG);
-    s.overhang_in_need(angle(STANDARD), Some(layer(0.2)))
+    s.overhang_in_need(angle(STANDARD), Some(layer(0.2)), LongestBridge::USUAL)
         .iter()
         .map(|p| p.area)
         .sum()
@@ -134,7 +134,7 @@ fn a_bridge_needs_help_when_it_is_long_sags_or_has_a_loose_end() {
     let post = slab([0.0, 10.0], [0.0, 10.0], [0.0, 40.0]);
     let arm = union(&post, &slab([0.0, 18.0], [0.0, 10.0], [35.0, 40.0]));
     let hook = union(&arm, &slab([14.0, 18.0], [0.0, 10.0], [20.0, 40.0]));
-    let found = hook.overhang_in_need(angle(STANDARD), Some(layer(0.2)));
+    let found = hook.overhang_in_need(angle(STANDARD), Some(layer(0.2)), LongestBridge::USUAL);
     assert_eq!(found.len(), 2);
 }
 
@@ -146,7 +146,7 @@ fn the_largest_place_that_needs_help_comes_first_and_the_others_are_left_out() {
         .fold(ledge(0.5, 60.0), |part, (y, wide)| {
             union(&part, &slab([-wide, 10.0], [y, y + 10.0], [25.0, 30.0]))
         });
-    let found = part.overhang_in_need(angle(STANDARD), Some(layer(0.2)));
+    let found = part.overhang_in_need(angle(STANDARD), Some(layer(0.2)), LongestBridge::USUAL);
     assert_eq!(found.len(), 2);
     assert_near(found[0].area, 60.0, 1e-6);
     assert_near(found[1].area, 30.0, 1e-6);
