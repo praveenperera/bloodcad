@@ -4,16 +4,18 @@ use std::sync::Arc;
 
 use feruscad_kernel::trig::hypot;
 use feruscad_kernel::{
-    self as kernel, Affine, Limit, ORIGIN, ShapeError, Solid, V3, check_budget, v3,
+    self as kernel, Affine, Limit, ORIGIN, Plane, SPECK, ShapeError, Solid, V3, check_budget, v3,
 };
 
+use super::facets::Facets;
 use super::geometric::{Own, Which};
 use super::range::Range;
 use super::report::{BoundMethod, NotProvenReason};
 use super::sample::{Choice, Value};
-use super::solids::{Apart, Facets, Support, apart, beside, support, up_of};
+use super::solids::{Apart, Support, apart, beside, support, up_of};
 use super::source::{OnSolid, Ways};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::name::Name;
 use crate::part::Part;
 
 /// Why a stack gets no bound
@@ -21,6 +23,8 @@ pub(super) enum Missed {
     Over(String),
     Meet(V3),
     Shape(String),
+    /// Nobody knows how far the facets of this part are off
+    Curve(Name),
 }
 
 impl From<Limit> for Missed {
@@ -51,6 +55,7 @@ impl From<Missed> for NotProvenReason {
             Missed::Over(limit) => Self::OverBudget(limit),
             Missed::Meet(_) => Self::PartsMeet,
             Missed::Shape(why) => Self::NoShape(why),
+            Missed::Curve(part) => Self::UnknownCurve(part),
         }
     }
 }
@@ -58,7 +63,7 @@ impl From<Missed> for NotProvenReason {
 /// Both parts where the finished object has them
 pub(super) struct Pair {
     pub(super) solids: [Arc<Solid>; 2],
-    pub(super) facets: [Facets; 2],
+    pub(super) facets: [Arc<Facets>; 2],
     /// Which way was up while each one printed
     pub(super) ups: [Option<V3>; 2],
 }
@@ -68,10 +73,97 @@ impl Pair {
         check_budget()?;
         let solids = [parts[0].placed_whole()?, parts[1].placed_whole()?];
         Ok(Self {
-            facets: solids.each_ref().map(|s| Facets::of(s)),
+            facets: solids.each_ref().map(|s| Arc::new(Facets::of(s))),
             ups: parts.map(up_of),
             solids,
         })
+    }
+
+    /// The error of all facets together
+    pub(super) fn error(&self) -> f64 {
+        self.facets.iter().map(|own| own.most()).sum()
+    }
+}
+
+/// A solid, or what lies on one side of the top of its first layer
+#[derive(Clone)]
+pub(super) struct Slice {
+    solid: Arc<Solid>,
+    facets: Arc<Facets>,
+    /// How far the cut may have moved its corners
+    cut: f64,
+    /// Whether all of it is the first layer
+    is_low: bool,
+}
+
+impl Slice {
+    fn whole(pair: &Pair, side: Which) -> Self {
+        Self {
+            solid: Arc::clone(side.of(&pair.solids)),
+            facets: Arc::clone(side.of(&pair.facets)),
+            cut: 0.0,
+            is_low: false,
+        }
+    }
+
+    /// What tells the first layer of a part from the rest of it: each is a solid of its own, so that a
+    /// tolerance of the first layer moves all of the one and nothing of the other
+    fn parted(solid: &Solid, up: V3, height: f64) -> std::result::Result<Vec<Self>, Missed> {
+        let each = solid.points().iter().map(|p| p.dot(up));
+        let bed = each.fold(f64::INFINITY, f64::min);
+        let top = Plane::facing(up * (bed + height), kernel::Direction::new(up)?)?;
+        let halves = solid.halved(top)?;
+        let count = solid.face_count();
+        let slice = |solid: Solid, is_low: bool| Self {
+            facets: Arc::new(Facets::up_to(&solid, count)),
+            solid: Arc::new(solid),
+            cut: SPECK,
+            is_low,
+        };
+        let low = halves.back.map(|s| slice(s, true));
+        let rest = halves.front.map(|s| slice(s, false));
+        Ok(low.into_iter().chain(rest).collect())
+    }
+
+    /// How far any place of its shape is from its facets
+    fn error(&self) -> f64 {
+        self.facets.most() + self.cut
+    }
+
+    /// Whether a tolerance that moves a surface in these ways moves that of this slice
+    fn is_moved(&self, ways: Ways) -> bool {
+        self.is_low || !matches!(ways, Ways::FirstLayer(..))
+    }
+
+    fn moved(&self, taken: Option<Affine>) -> Result<Arc<Solid>> {
+        let Some(taken) = taken else {
+            return Ok(Arc::clone(&self.solid));
+        };
+        let what = "moved by its tolerances";
+        let moved = self.solid.moved(taken);
+        Ok(Arc::new(moved.map_err(|e| Fault::of_shape(what, e))?))
+    }
+
+    /// How far it reaches along a direction after a turn and a shift
+    fn reach(&self, taken: Option<Affine>, way: V3) -> Support {
+        let own = match taken {
+            None => support(&self.solid, &self.facets, way),
+            Some(taken) => {
+                // that is how far it reached the way that turns into this one
+                let [x, y, z, origin] = taken.columns();
+                let back = v3(x.dot(way), y.dot(way), z.dot(way));
+                let own = support(&self.solid, &self.facets, back);
+                Support {
+                    at: taken.point(own.at),
+                    ..own.farther(origin.dot(way))
+                }
+            }
+        };
+        Support {
+            least: own.least - self.cut,
+            most: own.most + self.cut,
+            ..own
+        }
     }
 }
 
@@ -93,6 +185,13 @@ pub(super) struct View<'a> {
     pub(super) seen: Seen,
     /// How far each tolerance can take any point
     pub(super) most: Vec<f64>,
+    slices: [Slices; 2],
+}
+
+/// One part in one piece, and in two where a tolerance is about its first layer alone
+struct Slices {
+    whole: Slice,
+    parted: Vec<Slice>,
 }
 
 /// A proven range, with what each tolerance adds to it
@@ -104,11 +203,33 @@ pub(super) struct Bounded {
 
 /// One combination that was tried
 pub(super) struct Sample {
-    /// What the facets give, or none where only a range is known
-    pub(super) length: Option<f64>,
+    /// What the facets give. It is wider than one length where only a range is known, and has no end
+    /// where nothing is
+    pub(super) length: Range,
     /// What the shape behind them can give
     pub(super) range: Range,
     pub(super) place: Option<V3>,
+}
+
+impl Sample {
+    /// Whether anything is known about its length
+    pub(super) fn is_clear(&self) -> bool {
+        self.length.is_finite()
+    }
+
+    /// The shorter of two gaps between pieces of the same two parts
+    fn or_shorter(self, other: Self) -> Self {
+        let least = |a: Range, b: Range| Range::new(a.low.min(b.low), a.high.min(b.high));
+        Self {
+            length: least(self.length, other.length),
+            range: least(self.range, other.range),
+            place: if other.length.high < self.length.high {
+                other.place
+            } else {
+                self.place
+            },
+        }
+    }
 }
 
 fn largest_offset(line: kernel::Axis, ends: [V3; 2]) -> (f64, V3) {
@@ -129,7 +250,45 @@ fn share_of(ways: Ways, way: V3) -> f64 {
     }
 }
 
-impl View<'_> {
+impl<'a> View<'a> {
+    pub(super) fn new(
+        own: &'a [Own],
+        pair: &'a Pair,
+        choices: &'a [OnSolid],
+        seen: Seen,
+        most: Vec<f64>,
+    ) -> std::result::Result<Self, Missed> {
+        let slices = |side: Which| {
+            let of_first_layer = own.iter().zip(choices).find_map(|(own, on)| match *on {
+                OnSolid::Grow {
+                    by,
+                    ways: Ways::FirstLayer(up, height),
+                } if own.side == side && by != Range::ZERO => Some((up, height)),
+                _ => None,
+            });
+            // only the size of a part has to do with its layers
+            let is_about_size = !matches!(seen, Seen::Offset { .. });
+            Ok::<_, Missed>(Slices {
+                whole: Slice::whole(pair, side),
+                parted: match of_first_layer.filter(|_| is_about_size) {
+                    Some((up, height)) => {
+                        let solid: &Arc<Solid> = side.of(&pair.solids);
+                        Slice::parted(solid, up, height)?
+                    }
+                    None => Vec::new(),
+                },
+            })
+        };
+        Ok(Self {
+            slices: [slices(Which::First)?, slices(Which::Second)?],
+            own,
+            pair,
+            choices,
+            seen,
+            most,
+        })
+    }
+
     pub(super) fn nominal(&self) -> f64 {
         match &self.seen {
             Seen::Gap { first, second } => first.distance_to(*second),
@@ -144,11 +303,6 @@ impl View<'_> {
             Seen::Offset { line, ends } => largest_offset(*line, *ends).1,
             Seen::Step { tops, .. } => tops[1].at,
         }
-    }
-
-    /// The error of all facets together
-    fn facets(&self) -> f64 {
-        self.pair.facets.iter().map(Facets::most).sum()
     }
 
     /// How far a tolerance moves the surface of its part along a direction
@@ -221,7 +375,7 @@ impl View<'_> {
     /// The best of two ways to bound a gap from below, and of two from above
     fn gap_bounded(&self, first: V3, second: V3) -> Bounded {
         let gap = first.distance_to(second);
-        let error = self.facets();
+        let error = self.pair.error();
         // a surface that moves out takes at most that much from the gap, and one that moves in adds as
         // much at most
         let effects = self.effects(|i| match self.choices[i] {
@@ -260,10 +414,14 @@ impl View<'_> {
                 .low;
             // rounding alone is no reason for another way to say the same
             if low > best.bound.low + 1e-9 {
+                // the planes only say how short the gap can get. What makes it longer goes on as before
+                let both = effects.iter().zip(&best.effects);
                 best = Bounded {
                     bound: Range::new(low, best.bound.high),
                     method: BoundMethod::SeparatingPlane,
-                    effects,
+                    effects: both
+                        .map(|(plane, points)| Range::new(plane.low, points.high))
+                        .collect(),
                 };
             }
         }
@@ -383,35 +541,39 @@ impl View<'_> {
         taken
     }
 
+    /// The pieces of a part that these values move apart. It stays whole where its first layer goes with
+    /// the rest
+    fn slices(&self, side: Which, values: &[Value]) -> &[Slice] {
+        let own = side.of(&self.slices);
+        let grown = self.grown(side, values);
+        let of_first_layer = grown.filter(|(ways, _)| matches!(ways, Ways::FirstLayer(..)));
+        if of_first_layer.map(|(_, by)| by).sum::<f64>() == 0.0 || own.parted.is_empty() {
+            std::slice::from_ref(&own.whole)
+        } else {
+            &own.parted
+        }
+    }
+
+    /// How far the surface of a part moves out by each tolerance of its size
+    fn grown<'v>(
+        &self,
+        side: Which,
+        values: &'v [Value],
+    ) -> impl Iterator<Item = (Ways, f64)> + use<'v, 'a> {
+        let each = self.own.iter().zip(self.choices).zip(values);
+        each.filter_map(move |((own, on), value)| match (on, value) {
+            (OnSolid::Grow { ways, .. }, Value::Grow(by)) if own.side == side => Some((*ways, *by)),
+            _ => None,
+        })
+    }
+
     pub(super) fn sample(&self, values: &[Value]) -> std::result::Result<Sample, Missed> {
         check_budget()?;
         let taken = [Which::First, Which::Second].map(|side| self.taken(side, values));
-        let moved = |side: usize, p: V3| taken[side].map_or(p, |t| t.point(p));
         match &self.seen {
-            Seen::Gap { first, second } => {
-                if taken == [None, None] {
-                    return Ok(self.grown_gap(values, taken, *first, *second));
-                }
-                let solids = [self.solid(0, taken[0])?, self.solid(1, taken[1])?];
-                Ok(match apart(&solids[0], &solids[1])? {
-                    Apart::Gap { first, second } => self.grown_gap(values, taken, first, second),
-                    Apart::Meet(at) => {
-                        // surfaces that stand back as well may still leave a gap
-                        let back = shrunk(values);
-                        Sample {
-                            length: (back == 0.0).then_some(0.0),
-                            range: Range::new(0.0, back + self.facets()),
-                            place: Some(at),
-                        }
-                    }
-                    Apart::Unclear => Sample {
-                        length: None,
-                        range: Range::new(0.0, f64::INFINITY),
-                        place: None,
-                    },
-                })
-            }
+            Seen::Gap { first, second } => self.gap_sample(values, taken, [*first, *second]),
             Seen::Offset { line, ends } => {
+                let moved = |side: usize, p: V3| taken[side].map_or(p, |t| t.point(p));
                 let through = moved(0, line.through);
                 let way = taken[0].map_or(line.direction.vector(), |t| {
                     t.vector(line.direction.vector()).unit()
@@ -420,91 +582,121 @@ impl View<'_> {
                 let offset = far.map(|p| beside(p - through, way).len());
                 let row = usize::from(offset[1] > offset[0]);
                 Ok(Sample {
-                    length: Some(offset[row]),
+                    length: Range::only(offset[row]),
                     range: Range::only(offset[row]),
                     place: Some(far[row]),
                 })
             }
             Seen::Step { along, tops } => {
-                let reach = |side: Which| match side.of(&taken) {
-                    None => *side.of(tops),
-                    Some(_) => self.reach(side, &taken, *along),
+                let top = |side: Which| {
+                    let taken = *side.of(&taken);
+                    let slices = self.slices(side, values);
+                    let each = slices.iter().map(|slice| {
+                        let is_as_modeled = taken.is_none() && slices.len() == 1 && !slice.is_low;
+                        let own = if is_as_modeled {
+                            *side.of(tops)
+                        } else {
+                            slice.reach(taken, *along)
+                        };
+                        let grown = self.grown(side, values);
+                        let grown = grown.filter(|(ways, _)| slice.is_moved(*ways));
+                        let by =
+                            grown.map(|(ways, by)| by * share_of(turned_ways(ways, taken), *along));
+                        own.farther(by.sum())
+                    });
+                    each.reduce(Support::or_farther)
+                        .expect("a part has a slice")
                 };
-                let (low, high) = (reach(Which::First), reach(Which::Second));
-                let ends = [low.at, high.at];
-                let (mut grown, mut maybe) = (0.0, Range::ZERO);
-                for (i, value) in values.iter().enumerate() {
-                    let (OnSolid::Grow { ways, .. }, Value::Grow(by)) = (self.choices[i], *value)
-                    else {
-                        continue;
-                    };
-                    let side = self.own[i].side;
-                    let ways = turned_ways(ways, *side.of(&taken));
-                    let by = by * share_of(ways, *along) * side.sign();
-                    // a face above the first layer stays, but one in it may get past that
-                    if let Ways::FirstLayer(..) = ways
-                        && !self.is_in_first_layer(i, &taken, *side.of(&ends))
-                    {
-                        maybe = maybe.plus(Range::ZERO.holding(by));
-                    } else {
-                        grown += by;
-                    }
-                }
-                let range = Range::new(high.least - low.most, high.most - low.least);
+                let (low, high) = (top(Which::First), top(Which::Second));
                 Ok(Sample {
-                    length: Some(high.reach - low.reach + grown),
-                    range: range.plus(Range::only(grown)).plus(maybe),
+                    length: Range::only(high.reach - low.reach),
+                    range: Range::new(high.least - low.most, high.most - low.least),
                     place: Some(high.at),
                 })
             }
         }
     }
 
-    /// How far a part reaches along a direction after a turn and a shift
-    fn reach(&self, side: Which, taken: &[Option<Affine>; 2], way: V3) -> Support {
-        let solid: &Arc<Solid> = side.of(&self.pair.solids);
-        let facets = side.of(&self.pair.facets);
-        let Some(taken) = side.of(taken) else {
-            return support(solid, facets, way);
-        };
-        // that is how far it reached the way that turns into this one
-        let [x, y, z, origin] = taken.columns();
-        let own = support(solid, facets, v3(x.dot(way), y.dot(way), z.dot(way)));
-        let by = origin.dot(way);
-        Support {
-            at: taken.point(own.at),
-            reach: own.reach + by,
-            least: own.least + by,
-            most: own.most + by,
+    /// The gap between two parts in one combination, which is the shortest one between their slices
+    fn gap_sample(
+        &self,
+        values: &[Value],
+        taken: [Option<Affine>; 2],
+        nearest: [V3; 2],
+    ) -> std::result::Result<Sample, Missed> {
+        let slices = [Which::First, Which::Second].map(|side| self.slices(side, values));
+        if let ([None, None], [[first], [second]]) = (taken, slices)
+            && !first.is_low
+            && !second.is_low
+        {
+            return Ok(self.grown_gap(values, taken, [first, second], nearest));
         }
+        let moved = |side: usize| {
+            let each = slices[side]
+                .iter()
+                .map(|own| Ok((own, own.moved(taken[side])?)));
+            each.collect::<Result<Vec<_>>>()
+        };
+        let (firsts, seconds) = (moved(0)?, moved(1)?);
+        let mut found: Option<Sample> = None;
+        for (first, a) in &firsts {
+            for (second, b) in &seconds {
+                let both = [*first, *second];
+                let own = match apart(a, b)? {
+                    Apart::Gap { first, second } => {
+                        self.grown_gap(values, taken, both, [first, second])
+                    }
+                    Apart::Meet(at) => {
+                        // surfaces that stand back as well may still leave a gap
+                        let back = self.shrunk(values, both);
+                        let error = first.error() + second.error();
+                        Sample {
+                            length: Range::new(0.0, back),
+                            range: Range::new(0.0, back + error),
+                            place: Some(at),
+                        }
+                    }
+                    Apart::Unclear => Sample {
+                        length: Range::new(0.0, f64::INFINITY),
+                        range: Range::new(0.0, f64::INFINITY),
+                        place: None,
+                    },
+                };
+                found = Some(match found {
+                    None => own,
+                    Some(best) => best.or_shorter(own),
+                });
+            }
+        }
+        Ok(found.expect("each part has a slice"))
+    }
+
+    /// How far the surfaces of two slices stand back in a combination, all together
+    fn shrunk(&self, values: &[Value], [first, second]: [&Slice; 2]) -> f64 {
+        let of = |side: Which, slice: &Slice| -> f64 {
+            let grown = self.grown(side, values);
+            let own = grown.filter(|(ways, _)| slice.is_moved(*ways));
+            own.map(|(_, by)| (-by).max(0.0)).sum()
+        };
+        of(Which::First, first) + of(Which::Second, second)
     }
 
     /// A gap that is left for certain: what lies between two planes at right angles to a direction
-    fn room(&self, values: &[Value], taken: &[Option<Affine>; 2], way: V3) -> f64 {
-        let first = self.reach(Which::First, taken, way).most;
-        let second = self.reach(Which::Second, taken, -way).most;
-        let mut room = 0.0 - second - first;
-        for (i, value) in values.iter().enumerate() {
-            if let (OnSolid::Grow { ways, .. }, Value::Grow(by)) = (self.choices[i], *value) {
-                let ways = turned_ways(ways, *self.own[i].side.of(taken));
-                // what only the first layer loses leaves the rest where it was
-                let is_only_low = matches!(ways, Ways::FirstLayer(..)) && by < 0.0;
-                if !is_only_low {
-                    room -= by * share_of(ways, way);
-                }
-            }
-        }
-        room
-    }
-
-    fn solid(&self, side: usize, taken: Option<Affine>) -> Result<Arc<Solid>> {
-        let own = &self.pair.solids[side];
-        let Some(taken) = taken else {
-            return Ok(Arc::clone(own));
+    fn room(
+        &self,
+        values: &[Value],
+        taken: [Option<Affine>; 2],
+        [first, second]: [&Slice; 2],
+        way: V3,
+    ) -> f64 {
+        let reach = |side: Which, slice: &Slice, way: V3| {
+            let taken = *side.of(&taken);
+            let grown = self.grown(side, values);
+            let own = grown.filter(|(ways, _)| slice.is_moved(*ways));
+            let by = own.map(|(ways, by)| by * share_of(turned_ways(ways, taken), way));
+            slice.reach(taken, way).most + by.sum::<f64>()
         };
-        let what = "moved by its tolerances";
-        let moved = own.moved(taken).map_err(|e| Fault::of_shape(what, e))?;
-        Ok(Arc::new(moved))
+        0.0 - reach(Which::Second, second, -way) - reach(Which::First, first, way)
     }
 
     /// The gap that is left between two nearest points as the surfaces around them move out or stand
@@ -513,37 +705,29 @@ impl View<'_> {
         &self,
         values: &[Value],
         taken: [Option<Affine>; 2],
-        first: V3,
-        second: V3,
+        slices: [&Slice; 2],
+        [first, second]: [V3; 2],
     ) -> Sample {
         let gap = second - first;
-        let ends = [first, second];
         // how the way from the first point to the second one changes
         let (mut back, mut out) = (ORIGIN, ORIGIN);
         let mut most_out = 0.0;
-        for (i, value) in values.iter().enumerate() {
-            let (OnSolid::Grow { ways, .. }, Value::Grow(by)) = (self.choices[i], *value) else {
-                continue;
-            };
-            most_out += by.max(0.0);
-            let side = self.own[i].side;
+        for side in [Which::First, Which::Second] {
             let toward = gap.unit() * -side.sign();
-            let step = match turned_ways(ways, *side.of(&taken)) {
-                Ways::Every => toward,
-                Ways::Along(up) => flat(up * up.dot(toward)),
-                Ways::Across(up) => flat(beside(toward, up)),
-                Ways::FirstLayer(up, _) => {
-                    if !self.is_in_first_layer(i, &taken, *side.of(&ends)) {
-                        continue;
-                    }
-                    flat(beside(toward, up))
+            let grown = self.grown(side, values);
+            for (ways, by) in grown.filter(|(ways, _)| side.of(&slices).is_moved(*ways)) {
+                most_out += by.max(0.0);
+                let step = match turned_ways(ways, *side.of(&taken)) {
+                    Ways::Every => toward,
+                    Ways::Along(up) => flat(up * up.dot(toward)),
+                    Ways::Across(up) | Ways::FirstLayer(up, _) => flat(beside(toward, up)),
+                };
+                let change = step * (by * side.sign());
+                if by < 0.0 {
+                    back = back + change;
+                } else {
+                    out = out + change;
                 }
-            };
-            let change = step * (by * side.sign());
-            if by < 0.0 {
-                back = back + change;
-            } else {
-                out = out + change;
             }
         }
         // a surface that moves out passes every place on its way, so the nearest of them counts
@@ -555,39 +739,15 @@ impl View<'_> {
             0.0
         };
         let length = (left + out * share).len();
-        let error = self.facets();
-        let least = (gap.len() - most_out - error).max(self.room(values, &taken, gap.unit()));
+        let error = slices[0].error() + slices[1].error();
+        let room = self.room(values, taken, slices, gap.unit());
+        let least = (gap.len() - most_out - error).max(room);
         Sample {
-            length: Some(length),
+            length: Range::only(length),
             range: Range::new(least.clamp(0.0, length + error), length + error),
             place: Some((first + second) * 0.5),
         }
     }
-
-    /// Whether a place on a part that was moved lies in what printed first
-    fn is_in_first_layer(&self, i: usize, taken: &[Option<Affine>; 2], at: V3) -> bool {
-        let OnSolid::Grow {
-            ways: Ways::FirstLayer(up, height),
-            ..
-        } = self.choices[i]
-        else {
-            return false;
-        };
-        let side = self.own[i].side;
-        let at = side.of(taken).map_or(at, |t| unmoved(t, at));
-        let solid: &Arc<Solid> = side.of(&self.pair.solids);
-        let lowest = support(solid, side.of(&self.pair.facets), -up);
-        at.dot(up) + lowest.reach <= height
-    }
-}
-
-/// How far the surfaces of a combination stand back, all together
-fn shrunk(values: &[Value]) -> f64 {
-    let each = values.iter().map(|value| match value {
-        Value::Grow(by) => (-by).max(0.0),
-        Value::Shift(_) | Value::Turn(_) => 0.0,
-    });
-    each.sum()
 }
 
 /// The same directions on a part that was turned
@@ -599,13 +759,6 @@ fn turned_ways(ways: Ways, taken: Option<Affine>) -> Ways {
         Ways::Along(up) => Ways::Along(turned(up)),
         Ways::FirstLayer(up, height) => Ways::FirstLayer(turned(up), height),
     }
-}
-
-/// Where a point was before a turn and a shift
-fn unmoved(taken: Affine, p: V3) -> V3 {
-    let [x, y, z, origin] = taken.columns();
-    let p = p - origin;
-    v3(x.dot(p), y.dot(p), z.dot(p))
 }
 
 /// The way that a vector runs, or nothing for one that rounding left

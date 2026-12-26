@@ -80,6 +80,8 @@ impl Stack {
             })?;
             own = own.samples(count, seed)?;
         }
+        // here the fault is about the call that lacks tolerances, and not about one that takes the stack
+        own.check()?;
         Ok(Self { own, parts })
     }
 }
@@ -271,7 +273,7 @@ fn limits(all: &mut Registry) {
     );
     all.case::<Limits, _, _>(
         "Fit",
-        "the gap stays in a class of fit, as the printer has it: closer to its gap than to that of the next class",
+        "the gap stays in a class of fit, as the printer has it: closer to its gap than to that of the next class. A `clearance_stack` takes no `.Press`, as parts that overlap have no gap",
         ["class"],
         |class: Fit| Limits(Ok(class.into())),
     );
@@ -280,7 +282,7 @@ fn limits(all: &mut Registry) {
 fn chains(all: &mut Registry) {
     all.function(
         "tolerance_contributor",
-        "one length of a `tolerance_chain` with how far it may be off. One below zero runs backward. It runs `along` a direction, x unless you say otherwise, and counts `times` that often. `of` names the part that it is about",
+        "one length of a `tolerance_chain` with how far it may be off. It runs `along` a direction, x unless you say otherwise, and counts `times` that often. For a size that takes away, give it as it is with `times: -1`, which turns its tolerance around too. A length below zero runs backward and leaves its tolerance as it is. `of` names the part that it is about",
         ["name", "nominal", "tolerance", "!of", "!along", "!times"],
         |name: String,
          nominal: Length,
@@ -317,8 +319,14 @@ fn chains(all: &mut Registry) {
                 Some(along) => own.measured_along(along),
                 None => own,
             };
-            let parts = parts.into_iter().flatten().collect();
-            Ok::<_, Fault>(Chain { own, parts })
+            // each part once, however many lengths are about it
+            let mut named: Vec<Part> = Vec::new();
+            for part in parts.into_iter().flatten() {
+                if !named.iter().any(|own| own.name() == part.name()) {
+                    named.push(part);
+                }
+            }
+            Ok::<_, Fault>(Chain { own, parts: named })
         },
     );
     all.function(

@@ -23,6 +23,11 @@ const MOST_LEAN: f64 = 45.0;
 /// In a [`ToleranceChain`](crate::ToleranceChain) a size tolerance is about the length of its
 /// contributor. In a [`GeometricStack`](crate::GeometricStack) it is about the surface of a whole
 /// part: every point of it ends up between `minus` inside and `plus` outside of where it was modeled
+///
+/// That is a profile tolerance, which moves each point of a surface by itself, so a sharp corner that
+/// grows comes out round. Where whole flat faces move out instead, their corner goes farther: by 1.73
+/// times as much where three faces meet at right angles. A proof does not cover that, and the
+/// assumptions of its answer say so
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PartTolerance(PartRule);
 

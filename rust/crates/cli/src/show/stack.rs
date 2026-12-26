@@ -38,6 +38,7 @@ pub fn json(own: &StackReport) -> Json {
                     ("observed_max_mm", mm(own.observed_max)),
                     ("corners_checked", own.corners_checked.into()),
                     ("random_samples", own.random_samples.into()),
+                    ("unclear_samples", own.unclear_samples.into()),
                 ])
             }),
         ),
@@ -50,6 +51,7 @@ pub fn json(own: &StackReport) -> Json {
             or_null(own.witness(), |own| {
                 Json::Object(vec![
                     ("length_mm", mm(own.length)),
+                    ("is_at_most", Json::Bool(own.is_at_most)),
                     ("values", Json::List(own.values.iter().map(value).collect())),
                 ])
             }),

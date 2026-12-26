@@ -51,69 +51,103 @@ impl StackLimits {
         Ok(Self(Asked::Between(low, high)))
     }
 
-    /// The lengths that belong to this class of fit on a printer. A gap that lies nearer to that of
-    /// another class counts as that one, so the limits lie halfway between two classes
-    pub(super) fn of(self, printer: &Printer) -> Self {
-        let Asked::Fit(fit) = self.0 else {
-            return self;
-        };
-        let place = fit as usize;
+    /// The limits in mm on a printer. For a fit these are the lengths that belong to its class: a gap
+    /// that lies nearer to that of another class counts as that one, so they lie halfway between two
+    /// classes
+    pub(super) fn resolve(self, printer: &Printer) -> ResolvedLimits {
         let halfway = |tight: Fit, loose: Fit| {
             f64::midpoint(printer.gap(tight).in_mm(), printer.gap(loose).in_mm())
         };
-        let least = (place > 0).then(|| halfway(Fit::ALL[place - 1], fit));
-        let most = Fit::ALL.get(place + 1).map(|&next| halfway(fit, next));
-        Self(match (least, most) {
-            (Some(least), Some(most)) => Asked::Between(least, most),
-            (Some(least), None) => Asked::AtLeast(least),
-            (None, Some(most)) => Asked::AtMost(most),
-            (None, None) => self.0,
-        })
-    }
-
-    /// The least and the most in mm
-    fn ends(self) -> (Option<f64>, Option<f64>) {
         match self.0 {
-            Asked::AtLeast(least) => (Some(least), None),
-            Asked::AtMost(most) => (None, Some(most)),
-            Asked::Between(least, most) => (Some(least), Some(most)),
-            Asked::Fit(_) => (None, None),
+            Asked::AtLeast(least) => ResolvedLimits::AtLeast(least),
+            Asked::AtMost(most) => ResolvedLimits::AtMost(most),
+            Asked::Between(least, most) => ResolvedLimits::Between(least, most),
+            Asked::Fit(Fit::Press) => ResolvedLimits::AtMost(halfway(Fit::Press, Fit::Snug)),
+            Asked::Fit(Fit::Snug) => ResolvedLimits::Between(
+                halfway(Fit::Press, Fit::Snug),
+                halfway(Fit::Snug, Fit::Sliding),
+            ),
+            Asked::Fit(Fit::Sliding) => ResolvedLimits::Between(
+                halfway(Fit::Snug, Fit::Sliding),
+                halfway(Fit::Sliding, Fit::Loose),
+            ),
+            Asked::Fit(Fit::Loose) => ResolvedLimits::AtLeast(halfway(Fit::Sliding, Fit::Loose)),
         }
     }
 
-    /// How far a length is below the least one or above the most, and zero or less within
-    fn lack(self, x: f64) -> f64 {
-        let (least, most) = self.ends();
-        let below = least.map_or(f64::NEG_INFINITY, |least| least - x);
-        let above = most.map_or(f64::NEG_INFINITY, |most| x - most);
-        below.max(above)
+    /// Requires that a length that is never below zero can keep them
+    pub(super) fn for_distance(self, what: &str) -> Result<Self> {
+        let reason = match self.0 {
+            Asked::AtMost(most) | Asked::Between(_, most) if most < 0.0 => {
+                "it is never below zero, so nothing can keep a most length below zero"
+            }
+            Asked::Fit(Fit::Press) => "parts that press into each other overlap and have no gap",
+            Asked::AtLeast(_) | Asked::AtMost(_) | Asked::Between(..) | Asked::Fit(_) => {
+                return Ok(self);
+            }
+        };
+        Err(Fault::new(FaultCode::BadOptions, what, reason).hint(
+            "add up the sizes of an overlap in a chain, or ask for a press fit of the two parts",
+        ))
+    }
+}
+
+/// The limits of a stack in mm, with nothing left to look up
+///
+/// A side without a limit has no number here, so no end that is missing can pass for one that is kept
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ResolvedLimits {
+    AtLeast(f64),
+    AtMost(f64),
+    Between(f64, f64),
+}
+
+impl ResolvedLimits {
+    /// The least and the most in mm
+    fn ends(self) -> (Option<f64>, Option<f64>) {
+        match self {
+            Self::AtLeast(least) => (Some(least), None),
+            Self::AtMost(most) => (None, Some(most)),
+            Self::Between(least, most) => (Some(least), Some(most)),
+        }
     }
 
     /// Whether every length of a range is allowed
+    ///
+    /// A range with an end that is no finite number says nothing for certain, so it never is
     fn hold(self, all: Range) -> bool {
-        self.lack(all.low).max(self.lack(all.high)) <= SLACK
+        let (least, most) = self.ends();
+        all.is_finite()
+            && least.is_none_or(|least| least - all.low <= SLACK)
+            && most.is_none_or(|most| all.high - most <= SLACK)
     }
 
-    /// How far even the best length of a range is outside, if none of them is allowed
+    /// How far even the best length of a range is outside, if none of them is allowed. An end that is
+    /// no finite number breaks nothing
     pub(super) fn missed_by(self, all: Range) -> Option<f64> {
         let (least, most) = self.ends();
-        let below = least.map_or(f64::NEG_INFINITY, |least| least - all.high);
-        let above = most.map_or(f64::NEG_INFINITY, |most| all.low - most);
-        Some(below.max(above)).filter(|&by| by > SLACK)
+        let below = least.map(|least| least - all.high);
+        let above = most.map(|most| all.low - most);
+        let each = below.into_iter().chain(above);
+        each.filter(|by| by.is_finite() && *by > SLACK)
+            .reduce(f64::max)
     }
 
     /// Whether the low end of a range is farther outside than the high one, or closer to it
     pub(super) fn is_worse_at_low(self, all: Range) -> bool {
-        self.lack(all.low) >= self.lack(all.high)
+        match self {
+            Self::AtLeast(_) => true,
+            Self::AtMost(_) => false,
+            Self::Between(least, most) => least - all.low >= all.high - most,
+        }
     }
 
-    fn told(self) -> Option<Limits> {
+    fn told(self) -> Limits {
         let mm = |x: f64| Quantity::from(Length::mm(tidy(x)));
-        match self.ends() {
-            (Some(least), Some(most)) => Some(Limits::Between(mm(least), mm(most))),
-            (Some(least), None) => Some(Limits::AtLeast(mm(least))),
-            (None, Some(most)) => Some(Limits::AtMost(mm(most))),
-            (None, None) => None,
+        match self {
+            Self::AtLeast(least) => Limits::AtLeast(mm(least)),
+            Self::AtMost(most) => Limits::AtMost(mm(most)),
+            Self::Between(least, most) => Limits::Between(mm(least), mm(most)),
         }
     }
 }
@@ -196,6 +230,9 @@ pub enum NotProvenReason {
     PartsMeet,
     /// A part does not have the face that the stack is about, or cannot be put in its place
     NoShape(String),
+    /// Some facets of this part stand for a curve that nobody recorded, so nothing tells how far they
+    /// lie off it
+    UnknownCurve(Name),
 }
 
 impl fmt::Display for NotProvenReason {
@@ -206,6 +243,10 @@ impl fmt::Display for NotProvenReason {
                 "the parts meet or share material as modeled, so there is no gap to start from",
             ),
             Self::NoShape(why) => f.write_str(why),
+            Self::UnknownCurve(part) => write!(
+                f,
+                "some facets of {part} stand for a curve that nobody recorded, so nothing tells how far they lie off it"
+            ),
         }
     }
 }
@@ -344,11 +385,16 @@ pub struct StackWitness {
     pub values: Vec<(Name, ToleranceValue)>,
     /// The length that it gives
     pub length: Length,
+    /// Whether that is only the most that it can give. A gap of surfaces that meet and then stand back
+    /// is not longer than what they stand back by, and may still be zero
+    pub is_at_most: bool,
     /// Where that is
     pub place: Option<Point3>,
 }
 
 /// What combinations came to that were tried one by one
+///
+/// Where only a range is known for one of them, both of its ends count
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StackSamples {
@@ -360,6 +406,9 @@ pub struct StackSamples {
     pub corners_checked: usize,
     /// How many combinations in between
     pub random_samples: usize,
+    /// How many of both kinds came to no length, as nothing can tell there whether the parts meet. The
+    /// two counts are without them
+    pub unclear_samples: usize,
 }
 
 /// A range that no combination leaves
@@ -392,7 +441,7 @@ pub(super) struct Head {
     pub(super) parts: Vec<Name>,
     /// What the length is, such as `the gap between lid and box`
     pub(super) what: String,
-    pub(super) limits: StackLimits,
+    pub(super) limits: ResolvedLimits,
 }
 
 /// The length as modeled and what each tolerance does to it
@@ -404,6 +453,8 @@ pub(super) struct Sum {
     pub(super) statistics: StackStatistics,
     /// The largest first
     pub(super) shares: Vec<StackShare>,
+    /// What the bound takes for granted, each as a sentence
+    pub(super) assumptions: Vec<String>,
 }
 
 /// What was found, with only what that kind of evidence has
@@ -512,7 +563,9 @@ impl StackReport {
                 as_modeled: None,
             } => match reason {
                 NotProvenReason::NoShape(_) => Verdict::NotSupported,
-                NotProvenReason::OverBudget(_) | NotProvenReason::PartsMeet => Verdict::NotClear,
+                NotProvenReason::OverBudget(_)
+                | NotProvenReason::PartsMeet
+                | NotProvenReason::UnknownCurve(_) => Verdict::NotClear,
             },
         }
     }
@@ -630,12 +683,15 @@ impl StackReport {
                 samples,
                 witness,
             } => {
-                let tried = format!(
+                let mut tried = format!(
                     "{} corners and {} random combinations gave {what} {}",
                     samples.corners_checked,
                     samples.random_samples,
                     from(samples.observed_min, samples.observed_max)
                 );
+                if samples.unclear_samples > 0 {
+                    tried += &format!(" ({} more were not clear)", samples.unclear_samples);
+                }
                 match witness {
                     Some(witness) => format!("{mark} {tried}, and {witness}"),
                     None => format!(
@@ -689,14 +745,15 @@ impl StackReport {
             };
             assumptions.push(told);
         }
-        if self.sum().is_some() {
+        if let Some(sum) = self.sum() {
+            assumptions.extend(sum.assumptions.iter().cloned());
             assumptions.push("the estimate takes each tolerance as independent, centered in its range and six standard deviations wide".into());
         }
         Answer {
             parts: self.head.parts.clone(),
             detail: Some(Detail::Stack(self.head.name.clone())),
             measured: self.telling().map(|x| Length::mm(tidy(x.in_mm())).into()),
-            limits: self.head.limits.told(),
+            limits: Some(self.head.limits.told()),
             place: self.witness().and_then(|w| w.place),
             assumptions,
             ..Answer::new(Subject::ToleranceStack, self.verdict(), self.text())
@@ -721,7 +778,8 @@ impl fmt::Display for StackWitness {
             .map(|(name, value)| format!("{name} = {value}"))
             .collect();
         let length = plain(self.length.in_mm());
-        write!(f, "it is {length} mm with {}", values.join(", "))
+        let is = if self.is_at_most { "is at most" } else { "is" };
+        write!(f, "it {is} {length} mm with {}", values.join(", "))
     }
 }
 
@@ -768,4 +826,102 @@ pub(super) fn compared(nominal: f64, effects: Vec<Effect>) -> (StackStatistics, 
         three_sigma: Length::mm(3.0 * sigma),
     };
     (statistics, shares)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAN: f64 = f64::NAN;
+    const INFINITY: f64 = f64::INFINITY;
+
+    /// A number that is none has to stop a proof, also where the other end is fine
+    #[test]
+    fn an_end_that_is_no_number_keeps_and_breaks_nothing() {
+        let all = [
+            ResolvedLimits::AtLeast(1.0),
+            ResolvedLimits::AtMost(3.0),
+            ResolvedLimits::Between(1.0, 3.0),
+        ];
+        for limits in all {
+            assert!(limits.hold(Range::new(1.0, 3.0)), "{limits:?}");
+            for (low, high) in [
+                (NAN, 2.0),
+                (2.0, NAN),
+                (NAN, NAN),
+                (-INFINITY, 2.0),
+                (2.0, INFINITY),
+                (-INFINITY, INFINITY),
+                (INFINITY, INFINITY),
+                (-INFINITY, -INFINITY),
+            ] {
+                let range = Range { low, high };
+                assert!(!limits.hold(range), "{limits:?} {range:?}");
+                assert_eq!(limits.missed_by(range), None, "{limits:?} {range:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_side_is_compared_on_its_own() {
+        let between = ResolvedLimits::Between(1.0, 3.0);
+        assert!(!between.hold(Range::new(0.5, 2.0)));
+        assert!(!between.hold(Range::new(2.0, 3.5)));
+        assert_eq!(between.missed_by(Range::new(0.5, 2.0)), None);
+        assert_eq!(between.missed_by(Range::new(0.25, 0.5)), Some(0.5));
+        assert_eq!(between.missed_by(Range::new(4.0, 5.0)), Some(1.0));
+        // a nanometer is no miss
+        assert!(between.hold(Range::new(1.0 - 1e-7, 3.0 + 1e-7)));
+        // a gap of parts that overlap is not too wide, however little is known about it
+        let press = ResolvedLimits::AtMost(-0.075);
+        assert_eq!(press.missed_by(Range::new(-INFINITY, 0.0)), None);
+        assert_eq!(
+            ResolvedLimits::AtLeast(0.5).missed_by(Range::new(-INFINITY, 0.0)),
+            Some(0.5)
+        );
+    }
+
+    #[test]
+    fn each_fit_has_the_limits_between_its_neighbors() {
+        // the default gaps are 0, 0.1, 0.2 and 0.3 mm
+        let printer = Printer::unmeasured();
+        let of = |fit: Fit| match StackLimits::from(fit).resolve(&printer) {
+            ResolvedLimits::AtLeast(least) => [least, INFINITY],
+            ResolvedLimits::AtMost(most) => [-INFINITY, most],
+            ResolvedLimits::Between(least, most) => [least, most],
+        };
+        let wanted = [
+            [-INFINITY, 0.05],
+            [0.05, 0.15],
+            [0.15, 0.25],
+            [0.25, INFINITY],
+        ];
+        for (fit, wanted) in Fit::ALL.into_iter().zip(wanted) {
+            for (found, wanted) in of(fit).into_iter().zip(wanted) {
+                let is_near = found == wanted || (found - wanted).abs() < 1e-12;
+                assert!(is_near, "{fit}: {found} {wanted}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_witness_says_where_its_length_is_only_the_most() {
+        let own = |is_at_most: bool| StackWitness {
+            values: vec![(
+                Name::new("lid-size").unwrap(),
+                ToleranceValue::Size(Length::mm(-0.05)),
+            )],
+            length: Length::mm(0.05),
+            is_at_most,
+            place: None,
+        };
+        assert_eq!(
+            own(true).to_string(),
+            "it is at most 0.05 mm with lid-size = -0.05 mm"
+        );
+        assert_eq!(
+            own(false).to_string(),
+            "it is 0.05 mm with lid-size = -0.05 mm"
+        );
+    }
 }

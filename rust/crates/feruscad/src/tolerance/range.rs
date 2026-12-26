@@ -56,6 +56,11 @@ impl Range {
         self.plus(Self::around_zero(by))
     }
 
+    /// Whether both ends are finite numbers
+    pub(super) fn is_finite(self) -> bool {
+        self.low.is_finite() && self.high.is_finite()
+    }
+
     pub(super) fn width(self) -> f64 {
         self.high - self.low
     }

@@ -45,6 +45,14 @@ fn the_page_about_tolerances_shows_models_that_hold() {
         .map(|rest| rest.split("```").next().expect("its end"))
         .collect();
     assert_eq!(models.len(), 3);
+    // a minus on a length leaves its tolerance as it is, which is seldom what a drawing means
+    let lines = page.lines();
+    let is_minus = |line: &&str| {
+        let own = line.split_once("tolerance_contributor(\"");
+        let own = own.or_else(|| line.split_once("Contributor::new(\""));
+        own.is_some_and(|(_, rest)| rest.contains("\", -") || rest.contains("mm(-"))
+    };
+    assert_eq!(lines.filter(is_minus).collect::<Vec<_>>(), [""; 0]);
     for model in models {
         let source = Source::new("tolerance.md", model);
         assert_eq!(format(&source).as_deref(), Ok(model));

@@ -1,139 +1,16 @@
 //! What a stack measures on the solids of two parts
 
-use std::collections::HashMap;
+use feruscad_kernel::{self as kernel, Limit, Meeting, Solid, V3, v3};
 
-use feruscad_kernel::trig::tan;
-use feruscad_kernel::{
-    self as kernel, FaceNumber, Id, Limit, Meeting, Side, Solid, Triangle, V3, closest_on_triangle,
-    v3,
-};
-
+use super::facets::Facets;
 use crate::part::Part;
-
-/// How far the facets of a shape that curves both ways can lie off it, in mm, by what the shapes of
-/// the kernel promise
-const CURVED: f64 = 0.02;
 
 /// Surfaces that come this close count as meeting, in mm
 const MEETING: f64 = 1e-5;
 
-/// How far a face may lie from the shape that it stands for
-#[derive(Clone, Copy, Debug)]
-struct FaceError {
-    /// How far its facets cut into a curve or stand out of it
-    chord: f64,
-    /// How far its points are off, from a grid or the digits of a file
-    points: f64,
-    /// The way in which its facets are exact, which a cylinder has along its axis
-    exact_along: Option<V3>,
-}
-
-/// The faces of a solid with their errors
-pub(super) struct Facets(HashMap<usize, FaceError>);
-
-impl Facets {
-    pub(super) fn of(solid: &Solid) -> Self {
-        let mut found: HashMap<usize, FaceError> = HashMap::new();
-        for (row, (corners, &face)) in solid.places().zip(solid.face_numbers()).enumerate() {
-            let surface = solid.surface(face);
-            let chord = chord_error(solid, surface, corners, Triangle::new(row));
-            let points = solid.grid_error(face)
-                + match surface {
-                    Some(kernel::Surface::Unknown { within, .. }) => within,
-                    _ => 0.0,
-                };
-            let exact_along = match surface {
-                Some(kernel::Surface::Cylinder { axis, .. }) => Some(axis.direction.vector()),
-                _ => None,
-            };
-            found
-                .entry(face.index())
-                .and_modify(|own| own.chord = own.chord.max(chord))
-                .or_insert(FaceError {
-                    chord,
-                    points,
-                    exact_along,
-                });
-        }
-        Self(found)
-    }
-
-    fn at(&self, face: FaceNumber) -> FaceError {
-        self.0[&face.index()]
-    }
-
-    /// The most that any face is off, in any direction
-    pub(super) fn most(&self) -> f64 {
-        let each = self.0.values().map(|own| own.chord + own.points);
-        each.fold(0.0, f64::max)
-    }
-}
-
-/// How far a facet lies from the surface that it follows
-fn chord_error(
-    solid: &Solid,
-    surface: Option<kernel::Surface>,
-    corners: [V3; 3],
-    triangle: Triangle,
-) -> f64 {
-    match surface {
-        Some(kernel::Surface::Flat { .. } | kernel::Surface::Unknown { .. }) => 0.0,
-        Some(kernel::Surface::Cylinder { axis, radius, .. }) => {
-            let way = axis.direction.vector();
-            let seen = corners.map(|p| beside(p - axis.through, way));
-            let nearest = (0..3)
-                .map(|i| to_segment(seen[i], seen[(i + 1) % 3]))
-                .fold(f64::INFINITY, f64::min);
-            let farthest = seen.map(V3::len).into_iter().fold(0.0, f64::max);
-            (radius - nearest).abs().max((farthest - radius).abs())
-        }
-        Some(kernel::Surface::Sphere { center, radius, .. }) => {
-            let nearest = closest_on_triangle(center, corners).distance_to(center);
-            let farthest = corners.map(|p| p.distance_to(center));
-            let farthest = farthest.into_iter().fold(0.0, f64::max);
-            (radius - nearest).abs().max((farthest - radius).abs())
-        }
-        _ => CURVED.max(turn_error(solid, triangle)),
-    }
-}
-
-/// How far a curve can rise over a facet, from how much its neighbors on the same face turn away
-///
-/// A stretch can leave facets that are coarser than those that the kernel makes
-fn turn_error(solid: &Solid, triangle: Triangle) -> f64 {
-    let faces = solid.face_numbers();
-    let each = triangle.sides().into_iter().filter_map(|side: Side| {
-        let other = solid.pair()[side].triangle();
-        if faces[other] != faces[triangle] {
-            return None;
-        }
-        let (own, next) = (solid.normal(triangle), solid.normal(other));
-        let turn = feruscad_kernel::trig::atan2(own.cross(next).len(), own.dot(next));
-        let points = solid.points();
-        let at = |s: Side| points[solid.corners()[s]];
-        let (start, end) = (at(side), at(side.after()));
-        let tip = at(side.after().after());
-        let along = (end - start).unit();
-        let across = beside(tip - start, along).len();
-        Some(across / 2.0 * tan((turn / 2.0).min(1.5)))
-    });
-    each.fold(0.0, f64::max)
-}
-
 /// The part of a vector at right angles to a direction
 pub(super) fn beside(v: V3, way: V3) -> V3 {
     v - way * way.dot(v)
-}
-
-/// The distance from the origin to a segment, which may be a point
-fn to_segment(a: V3, b: V3) -> f64 {
-    let along = b - a;
-    let long = along.dot(along);
-    if long == 0.0 {
-        return a.len();
-    }
-    let share = (-a.dot(along) / long).clamp(0.0, 1.0);
-    (a + along * share).len()
 }
 
 /// How far a solid reaches along a direction
@@ -149,28 +26,46 @@ pub(super) struct Support {
     pub(super) most: f64,
 }
 
+impl Support {
+    /// The same after everything moved on along the direction
+    pub(super) fn farther(self, by: f64) -> Self {
+        Self {
+            at: self.at,
+            reach: self.reach + by,
+            least: self.least + by,
+            most: self.most + by,
+        }
+    }
+
+    /// How far two solids reach together
+    pub(super) fn or_farther(self, other: Self) -> Self {
+        let farther = if other.reach > self.reach {
+            other
+        } else {
+            self
+        };
+        Self {
+            least: self.least.max(other.least),
+            most: self.most.max(other.most),
+            ..farther
+        }
+    }
+}
+
 pub(super) fn support(solid: &Solid, facets: &Facets, way: V3) -> Support {
     let mut found = Support {
         at: v3(0.0, 0.0, 0.0),
         reach: f64::NEG_INFINITY,
         least: f64::NEG_INFINITY,
-        most: f64::NEG_INFINITY,
+        most: facets.most_along(solid, way),
     };
-    for (corners, &face) in solid.places().zip(solid.face_numbers()) {
-        let error = facets.at(face);
-        let chord = match error.exact_along {
-            Some(along) => error.chord * beside(way, along).len(),
-            None => error.chord,
-        };
-        for p in corners {
-            let reach = p.dot(way);
-            if reach > found.reach {
-                found.reach = reach;
-                found.at = p;
-            }
-            found.least = found.least.max(reach - error.points);
-            found.most = found.most.max(reach + error.points + chord);
+    for (&p, off) in solid.points().iter().zip(facets.off()) {
+        let reach = p.dot(way);
+        if reach > found.reach {
+            found.reach = reach;
+            found.at = p;
         }
+        found.least = found.least.max(reach - off);
     }
     found
 }

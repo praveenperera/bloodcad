@@ -7,8 +7,8 @@ use feruscad_units::{Angle, Length};
 use super::chain::check_names;
 use super::range::Range;
 use super::report::{
-    Effect, Head, NotProvenReason, StackLimits, StackReport, StackSamples, StackWitness, Sum,
-    ToleranceValue, Trial, compared,
+    Effect, Head, NotProvenReason, ResolvedLimits, StackLimits, StackReport, StackSamples,
+    StackWitness, Sum, ToleranceValue, Trial, compared,
 };
 use super::sample::{Chance, Value, between, corners};
 use super::solids::{Apart, apart, beside, round_ends, support};
@@ -128,13 +128,20 @@ impl GeometricStack {
 
     /// The gap between two parts. Take a [`Fit`](crate::Fit) for the limits to ask that the gap stays
     /// in its class
+    ///
+    /// A gap is never below zero: parts that touch and parts that overlap have none. So `Fit::Press`
+    /// and a most length below zero are refused. [`PartFit::press`](crate::PartFit::press) asks for an
+    /// overlap, and a [`ToleranceChain`](crate::ToleranceChain) adds up how large it gets
     pub fn clearance(
         name: &str,
         first: &Part,
         second: &Part,
         limits: impl Into<StackLimits>,
     ) -> Result<Self> {
-        Self::new(name, [first, second], Measure::Clearance, limits.into())
+        let limits = limits
+            .into()
+            .for_distance(&format!("stack {name}, limits of a gap"))?;
+        Self::new(name, [first, second], Measure::Clearance, limits)
     }
 
     /// The axis of a round face of the second part stays within `most` of the axis of one of the first
@@ -142,7 +149,7 @@ impl GeometricStack {
     ///
     /// Both axes are where the finished object has them. A part without a cylinder or cone around its
     /// axis gives no answer that holds. The size of a part does not move its axis, so only tolerances of
-    /// a place or an angle count
+    /// a place or an angle count. An offset is never below zero, so neither is `most`
     pub fn coaxial(
         name: &str,
         (first, of_first): (&Part, impl Into<Axis>),
@@ -150,7 +157,8 @@ impl GeometricStack {
         most: Length,
     ) -> Result<Self> {
         let axes = [of_first.into(), of_second.into()];
-        let limits = StackLimits::at_most(most)?;
+        let limits = StackLimits::at_most(most)?
+            .for_distance(&format!("stack {name}, limits of an offset"))?;
         Self::new(name, [first, second], Measure::Coaxial(axes), limits)
     }
 
@@ -217,8 +225,10 @@ impl GeometricStack {
         self.parts.each_ref()
     }
 
-    /// Requires a tolerance, without which it would be a plain clearance
-    pub(super) fn check(&self) -> Result<()> {
+    /// Requires a tolerance, without which it would be a plain clearance. A design and
+    /// [`ToleranceStack::judged`](crate::ToleranceStack::judged) ask this too, so it is for a caller that
+    /// wants to know where the stack is made
+    pub fn check(&self) -> Result<()> {
         check_names(&self.name, self.tolerances.iter().map(|own| &own.name))
     }
 
@@ -242,7 +252,7 @@ impl GeometricStack {
             name: self.name.clone(),
             parts: self.parts.to_vec(),
             what: self.what(),
-            limits: self.limits.of(printer),
+            limits: self.limits.resolve(printer),
         };
         let [Some(first), Some(second)] = self
             .parts
@@ -264,12 +274,15 @@ impl GeometricStack {
         match self.view(&pair, &choices) {
             Ok(view) => self.judged_in(head, &view),
             Err(missed) => {
-                let is_too_small = head.limits.missed_by(Range::ZERO).is_some();
+                // an overlap has no length, so all that is known is that there is no gap. Only a limit
+                // that asks for one is broken by that
+                let no_gap = Range::new(f64::NEG_INFINITY, pair.error());
+                let is_too_small = head.limits.missed_by(no_gap).is_some();
                 let as_modeled = match missed {
                     Missed::Meet(at) if is_too_small => {
-                        Some(self.witness(&zeros(&choices), 0.0, Some(at)))
+                        Some(self.witness(&zeros(&choices), Range::ZERO, Some(at)))
                     }
-                    Missed::Meet(_) | Missed::Over(_) | Missed::Shape(_) => None,
+                    Missed::Meet(_) | Missed::Over(_) | Missed::Shape(_) | Missed::Curve(_) => None,
                 };
                 StackReport::nothing(head, missed.into(), as_modeled)
             }
@@ -317,14 +330,15 @@ impl GeometricStack {
                     .map(|side| support(&pair.solids[side], &pair.facets[side], along.0.vector())),
             },
         };
+        // an axis is where its face says, and the size of anything else rests on its facets
+        if !matches!(seen, Seen::Offset { .. }) {
+            let mut each = self.parts.iter().zip(&pair.facets);
+            if let Some((part, _)) = each.find(|(_, facets)| !facets.most().is_finite()) {
+                return Err(Missed::Curve(part.clone()));
+            }
+        }
         let most = self.most_moves(pair, choices, &seen);
-        Ok(View {
-            own: &self.tolerances,
-            pair,
-            choices,
-            seen,
-            most,
-        })
+        View::new(&self.tolerances, pair, choices, seen, most)
     }
 
     /// The farthest that each tolerance can take any point that matters, in mm
@@ -411,15 +425,37 @@ impl GeometricStack {
             method: bounded.method,
             statistics,
             shares,
+            assumptions: self.assumptions(view),
         };
         let limits = head.limits;
         let zeros = zeros(view.choices);
-        let as_modeled = || self.witness(&zeros, nominal, Some(view.place()));
+        let as_modeled = || self.witness(&zeros, Range::only(nominal), Some(view.place()));
         StackReport::of_bound(head, sum, as_modeled, || self.tried(view, limits, &zeros))
     }
 
+    /// What the bound takes for granted about the solids
+    fn assumptions(&self, view: &View<'_>) -> Vec<String> {
+        let mut found = Vec::new();
+        if matches!(view.seen, Seen::Offset { .. }) {
+            return found;
+        }
+        let is_size = |on: &OnSolid| matches!(on, OnSolid::Grow { by, .. } if *by != Range::ZERO);
+        if view.choices.iter().any(is_size) {
+            found.push("each point of a surface moves by no more than its tolerance, so a sharp corner grows round. Where flat faces move out as a whole, their corner reaches farther than that".into());
+        }
+        for (part, facets) in self.parts.iter().zip(&view.pair.facets) {
+            if facets.is_mesh() {
+                found.push(format!("the triangles of {part} are its exact shape where nobody recorded what they follow, as for a mesh from a file or a thread, up to the digits of its points"));
+            }
+            if facets.has_smooth_edges() {
+                found.push(format!("the curved faces of {part} that run into another one smoothly meet it where their facets do"));
+            }
+        }
+        found
+    }
+
     /// Tries combinations, or says why that ended early
-    fn tried(&self, view: &View<'_>, limits: StackLimits, zeros: &[Value]) -> Trial {
+    fn tried(&self, view: &View<'_>, limits: ResolvedLimits, zeros: &[Value]) -> Trial {
         let mut chance = Chance::new(self.seed as u64);
         let picks = view.picks();
         let ends = corners(&picks, |i, value| view.closing(i, value), &mut chance);
@@ -435,16 +471,22 @@ impl GeometricStack {
             Ok(found) => found,
             Err(missed) => return Trial::Stopped(missed.into()),
         };
-        let known = || {
-            found
-                .iter()
-                .enumerate()
-                .filter_map(|(row, own)| Some((row, own.length?)))
-        };
-        let observed = known().fold(
-            Range::new(f64::INFINITY, f64::NEG_INFINITY),
-            |all, (_, length)| all.holding(length),
-        );
+        // both ends count where only a range is known, so a combination that breaks a limit is never
+        // outside of what was observed
+        let mut observed = Range::new(f64::INFINITY, f64::NEG_INFINITY);
+        let (mut corners_checked, mut random_samples, mut unclear_samples) = (0, 0, 0);
+        for (row, own) in found.iter().enumerate() {
+            if !own.is_clear() {
+                unclear_samples += 1;
+                continue;
+            }
+            observed = observed.holding(own.length.low).holding(own.length.high);
+            if row >= first_random {
+                random_samples += 1;
+            } else if row > 0 {
+                corners_checked += 1;
+            }
+        }
         let worst = all
             .iter()
             .zip(&found)
@@ -454,19 +496,16 @@ impl GeometricStack {
         let samples = StackSamples {
             observed_min: Length::mm(observed.low),
             observed_max: Length::mm(observed.high),
-            corners_checked: known()
-                .filter(|(row, _)| (1..first_random).contains(row))
-                .count(),
-            random_samples: known().filter(|(row, _)| *row >= first_random).count(),
+            corners_checked,
+            random_samples,
+            unclear_samples,
         };
-        let witness = worst.map(|(_, values, own)| {
-            let length = own.length.unwrap_or(own.range.high);
-            self.witness(values, length, own.place)
-        });
+        let witness = worst.map(|(_, values, own)| self.witness(values, own.length, own.place));
         Trial::Done(samples, witness)
     }
 
-    fn witness(&self, values: &[Value], length: f64, place: Option<V3>) -> StackWitness {
+    /// A combination that breaks a limit, with what is known about its length
+    fn witness(&self, values: &[Value], length: Range, place: Option<V3>) -> StackWitness {
         let told = |(own, value): (&Own, &Value)| {
             let value = match *value {
                 Value::Grow(by) => ToleranceValue::Size(Length::mm(own.tolerance.as_written(by))),
@@ -477,7 +516,8 @@ impl GeometricStack {
         };
         StackWitness {
             values: self.tolerances.iter().zip(values).map(told).collect(),
-            length: Length::mm(length),
+            length: Length::mm(length.high),
+            is_at_most: length.low < length.high,
             place: place.map(Into::into),
         }
     }

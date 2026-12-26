@@ -34,6 +34,11 @@ pub struct Contributor {
 impl Contributor {
     /// A length that counts once. One below zero runs backward
     ///
+    /// Its tolerance is always about the number as it stands, so `+0.2/-0` on a length of -10 mm gives
+    /// from -10 to -9.8 mm. For a size that takes away from the chain, give it as the drawing has it
+    /// and let it count backward with [`Contributor::times`]. That turns its tolerance around too, and
+    /// 10 mm with `+0.2/-0` takes away from 10 to 10.2 mm
+    ///
     /// Without [`Contributor::along`] it runs the way that the chain measures by default, along x
     pub fn new(name: &str, nominal: Length, tolerance: impl Into<StackTolerance>) -> Result<Self> {
         let name = Name::new(name)?;
@@ -76,7 +81,7 @@ impl Contributor {
     }
 
     /// How often it counts: -1 for a length that is taken away, 0.5 for a diameter of which only the
-    /// radius matters
+    /// radius matters. Its tolerance counts as often, so -1 also swaps its plus and its minus
     pub fn times(self, times: f64) -> Result<Self> {
         if !times.is_finite() || times == 0.0 || times.abs() > 1000.0 {
             let reason = "how often a length counts is a number up to 1000, and not zero";
@@ -214,7 +219,8 @@ fn turned(arm: V3, around: V3, degrees: f64, measured: V3) -> Reached {
         range: if most == 0.0 {
             Range::ZERO
         } else {
-            grown(range, p.abs() + q.abs())
+            // the sum of the two parts beside the axis is never longer than this
+            grown(range, 2.0 * arm.len())
         },
         ends: [least.0, greatest.0].map(|x| ToleranceValue::Turn(Angle::degrees(x.to_degrees()))),
     }
@@ -311,7 +317,7 @@ impl ToleranceChain {
             ends.push((own.name.clone(), reached.ends));
         }
         let (statistics, shares) = compared(nominal.middle(), effects);
-        let limits = limits.into().of(printer);
+        let limits = limits.into().resolve(printer);
         let head = Head {
             name: self.name.clone(),
             parts: self.parts().into_iter().cloned().collect(),
@@ -324,6 +330,7 @@ impl ToleranceChain {
             method: BoundMethod::IntervalSum,
             statistics,
             shares,
+            assumptions: Vec::new(),
         };
         let witness = || {
             let is_low = limits.is_worse_at_low(bound);
@@ -333,6 +340,7 @@ impl ToleranceChain {
                     .map(|(name, [low, high])| (name, if is_low { low } else { high }))
                     .collect(),
                 length: Length::mm(if is_low { bound.low } else { bound.high }),
+                is_at_most: false,
                 place: None,
             }
         };

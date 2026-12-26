@@ -40,6 +40,8 @@ struct RawSamples {
     observed_max_mm: f64,
     corners_checked: usize,
     random_samples: usize,
+    /// Those that came to no length
+    unclear_samples: usize,
 }
 
 #[derive(Serialize)]
@@ -60,6 +62,8 @@ struct RawShare<'a> {
 #[derive(Serialize)]
 struct RawWitness<'a> {
     length_mm: f64,
+    /// Whether the length is only the most that it can be
+    is_at_most: bool,
     values: Vec<RawValue<'a>>,
 }
 
@@ -99,10 +103,12 @@ impl<'a> RawStack<'a> {
                 observed_max_mm: mm(s.observed_max),
                 corners_checked: s.corners_checked,
                 random_samples: s.random_samples,
+                unclear_samples: s.unclear_samples,
             }),
             contributors: own.shares().iter().map(share).collect(),
             witness: own.witness().map(|w| RawWitness {
                 length_mm: mm(w.length),
+                is_at_most: w.is_at_most,
                 values: w.values.iter().map(value).collect(),
             }),
         }

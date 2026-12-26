@@ -1,6 +1,7 @@
 //! How far sizes may be off all together, and whether the finished object then still works
 
 mod chain;
+mod facets;
 mod geometric;
 mod range;
 mod report;

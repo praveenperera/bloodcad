@@ -99,6 +99,9 @@ A line that begins with `warns` holds, and somebody should look at it before the
 `ok, with 2 warnings, ..`, and the exit code stays 0. In `report` of the JSON such an answer has `is_warning`, and `counts` says how many answers there are of
 each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
 
+An answer about a tolerance stack also has `tolerance_stack`, in the JSON as in `report.json`, with the proven range, the share of
+each tolerance and the combination that fails. [Tolerances](tolerance.md#in-reportjson) lists its fields.
+
 A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
 yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.
 

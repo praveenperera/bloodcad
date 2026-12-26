@@ -112,6 +112,7 @@ fn a_stack_that_was_only_tried_never_holds() {
     assert_eq!(stack["evidence"], "sampled");
     assert_eq!(stack["samples"]["corners_checked"], 4);
     assert_eq!(stack["samples"]["random_samples"], 20);
+    assert_eq!(stack["samples"]["unclear_samples"], 0);
     // the least that came up keeps the limit, and what is proven does not
     let least = |own: &Value| own.as_f64().expect("a number");
     assert!(least(&stack["samples"]["observed_min_mm"]) > 0.02);
@@ -133,6 +134,7 @@ fn a_stack_that_breaks_names_its_combination_and_gets_no_files() {
     );
     let witness = &answer["tolerance_stack"]["witness"];
     assert_eq!(witness["length_mm"], 0.0);
+    assert_eq!(witness["is_at_most"], false);
     assert_eq!(witness["values"][0]["name"], "lid-size");
     assert_eq!(witness["values"][0]["size_mm"], 0.2);
     assert_eq!(witness["values"][1]["size_mm"], 0.1);

@@ -9,6 +9,7 @@ use feruscad::{
     StackReport, StackTolerance, Subject, ToleranceChain, ToleranceOrigin, ToleranceStack,
     ToleranceValue, Verdict, degrees, mm,
 };
+use feruscad_kernel as kernel;
 
 fn at(x: f64, y: f64, z: f64) -> Point3 {
     Point3::new(mm(x), mm(y), mm(z))
@@ -649,7 +650,6 @@ fn a_fit_takes_its_limits_from_the_printer() {
     assert_eq!(stack(Fit::Sliding, 0.04), Verdict::Holds);
     assert_eq!(stack(Fit::Sliding, 0.06), Verdict::Fails);
     assert_eq!(stack(Fit::Snug, 0.04), Verdict::Fails);
-    assert_eq!(stack(Fit::Press, 0.04), Verdict::Fails);
     assert_eq!(stack(Fit::Loose, 0.04), Verdict::Fails);
 }
 
@@ -984,4 +984,374 @@ fn the_name_of_a_stack_ends_the_id_of_its_answer() {
     let own = answer(&cubes(1.0), ToleranceStack::of_chain(chain, at_least(0.5)));
     assert_eq!(own.id(), "tolerance-stack/sum");
     assert!(matches!(own.detail, Some(Detail::Stack(ref name)) if name.as_str() == "sum"));
+}
+
+// what the facets of a curve hide
+
+/// A wall of 1 mm that ends at x = 20, far enough away to leave the other part alone
+fn wall() -> Part {
+    let solid = Solid::block(mm(1.0), mm(1.0), mm(40.0), at(19.5, 100.0, 0.0)).unwrap();
+    Part::new("wall", &solid).unwrap()
+}
+
+/// How far a solid of the kernel reaches along x from the wall, asked with these limits and a
+/// tolerance that changes nothing
+fn reach_of(solid: &kernel::Solid, limits: StackLimits) -> StackReport {
+    let parts = [
+        wall(),
+        Part::new("shape", &Solid::from(solid.clone())).unwrap(),
+    ];
+    let [wall, shape] = &parts;
+    let stack = GeometricStack::step("reach", wall, shape, Direction::X, limits)
+        .unwrap()
+        .tolerance("shape-size", shape, plus_minus(0.0))
+        .unwrap();
+    judged(stack, &parts)
+}
+
+/// What is left of a solid between two heights in a strip of `wide` around the plane y = 0, on the
+/// side of positive x
+fn strip(solid: &kernel::Solid, wide: f64, [low, high]: [f64; 2]) -> kernel::Solid {
+    let size = kernel::v3(500.0, wide, high - low);
+    let corner = kernel::v3(0.1, -0.5 * wide, low);
+    let bar = kernel::block(size, kernel::BoxPosition::Corner(corner)).unwrap();
+    solid.intersect(&bar).unwrap()
+}
+
+/// Turns eight facets around z so that the middle of one is where x is largest
+fn turned_to_a_facet(solid: &kernel::Solid) -> kernel::Solid {
+    let z = kernel::Axis {
+        through: kernel::ORIGIN,
+        direction: kernel::Direction::Z,
+    };
+    solid.moved(kernel::Affine::turn(22.5, z)).unwrap()
+}
+
+/// Requires that a limit that the true shape passes is no proof, although the facets keep it, and that
+/// the true length still is one
+fn needs_its_true_reach(solid: &kernel::Solid, broken: f64, kept: f64) {
+    let at_most = |most: f64| StackLimits::at_most(mm(most)).unwrap();
+    let report = reach_of(solid, at_most(broken));
+    assert!(
+        report.nominal().is_none_or(|own| own < mm(broken)),
+        "{report:?}"
+    );
+    assert_ne!(report.verdict(), Verdict::Holds, "{report:?}");
+    assert_eq!(
+        reach_of(solid, at_most(kept)).verdict(),
+        Verdict::Holds,
+        "{kept}"
+    );
+}
+
+/// One flat facet of a cone has no neighbor that would tell how far it bends
+#[test]
+fn a_strip_of_a_coarse_cone_counts_its_true_error() {
+    let options = kernel::RoundOptions {
+        tolerance: kernel::Tolerance::new(10.0, 45.0).unwrap(),
+        ..kernel::RoundOptions::default()
+    };
+    let cone = turned_to_a_facet(&kernel::cone(30.0, 25.0, 10.0, options).unwrap());
+    let own = strip(&cone, 2.0, [-1.0, 11.0]);
+    // the facet ends at 30 mm times the cosine of 22.5 degrees, which is 2.28 mm too short
+    needs_its_true_reach(&own, 9.9, 10.01);
+}
+
+#[test]
+fn a_strip_of_a_coarse_ring_counts_its_true_error() {
+    let options = kernel::RingOptions {
+        tolerance: kernel::Tolerance::new(10.0, 45.0).unwrap(),
+        ..kernel::RingOptions::default()
+    };
+    let ring = turned_to_a_facet(&kernel::torus(40.0, 5.0, options).unwrap());
+    let own = strip(&ring, 2.0, [1.0, 2.0]);
+    // at a height of 1 mm the true ring ends at 40 mm and the root of 24
+    let true_reach = 40.0 + 24.0_f64.sqrt() - 20.0;
+    needs_its_true_reach(&own, true_reach - 0.1, true_reach + 0.5);
+}
+
+/// An outline with a free curve on its right, which reaches 22.5 mm at y = 0
+fn bulge() -> kernel::Profile {
+    let mut path = kernel::Path::start(kernel::v2(0.0, -10.0)).unwrap();
+    path.line_to(kernel::v2(15.0, -10.0)).unwrap();
+    path.cubic_to(
+        kernel::v2(25.0, -5.0),
+        kernel::v2(25.0, 5.0),
+        kernel::v2(15.0, 10.0),
+    )
+    .unwrap();
+    path.line_to(kernel::v2(0.0, 10.0)).unwrap();
+    kernel::Profile::new(path.close().unwrap()).unwrap()
+}
+
+/// Where a slanted cut ends a round wall, the edge of the true shape is farther up than that of the
+/// facets, although the facets of a cylinder are exact along its axis
+#[test]
+fn a_slanted_cut_through_a_round_wall_counts_how_far_its_edge_moves() {
+    let options = kernel::RoundOptions {
+        tolerance: kernel::Tolerance::new(10.0, 45.0).unwrap(),
+        ..kernel::RoundOptions::default()
+    };
+    let round = turned_to_a_facet(&kernel::cylinder(10.0, 50.0, options).unwrap());
+    // z rises with x, so the true edge ends at z = 30 mm and that of the facets at 29.24 mm
+    let up = kernel::Direction::new(kernel::v3(-1.0, 0.0, 1.0)).unwrap();
+    let cut = kernel::Plane::facing(kernel::v3(0.0, 0.0, 20.0), up).unwrap();
+    let shape = round.halved(cut).unwrap().back.unwrap();
+    let parts = [wall(), Part::new("shape", &Solid::from(shape)).unwrap()];
+    let [wall, shape] = &parts;
+    let verdict = |most: f64| {
+        let limits = StackLimits::at_most(mm(most)).unwrap();
+        let stack = GeometricStack::step("height", wall, shape, Direction::Z, limits)
+            .unwrap()
+            .tolerance("shape-size", shape, plus_minus(0.0))
+            .unwrap();
+        judged(stack, &parts).verdict()
+    };
+    // the wall ends at z = 20 mm
+    assert_ne!(verdict(9.9), Verdict::Holds);
+    assert_eq!(verdict(10.01), Verdict::Holds);
+}
+
+/// A solid that was made fine and then scaled has facets that are as much farther off
+#[test]
+fn a_scaled_free_wall_takes_its_facet_error_along() {
+    let large = kernel::Affine::scale(10.0, 10.0, 10.0, kernel::ORIGIN);
+    let free = kernel::extrude(&bulge(), 1.0, kernel::Tolerance::STANDARD).unwrap();
+    let free = strip(&free.moved(large).unwrap(), 0.5, [-1.0, 11.0]);
+    let nominal = reach_of(&free, between(-500.0, 500.0)).nominal().unwrap();
+    // its facets may be 0.1 mm off, and the walls of a loft twice as much
+    needs_its_true_reach(&free, nominal.in_mm() + 0.05, nominal.in_mm() + 0.21);
+}
+
+#[test]
+fn a_strip_of_a_coarse_vase_counts_the_error_that_it_was_made_with() {
+    let coarse = kernel::Tolerance::new(0.2, 45.0).unwrap();
+    let vase = kernel::revolve(&bulge(), 360.0, coarse).unwrap();
+    let own = strip(&vase, 0.2, [0.4, 0.5]);
+    let nominal = reach_of(&own, between(-500.0, 500.0)).nominal().unwrap();
+    needs_its_true_reach(&own, nominal.in_mm() + 0.1, nominal.in_mm() + 0.41);
+}
+
+/// A stretch pulls the facets of a wall apart, so what they were made with says nothing any more
+#[test]
+fn a_face_without_a_known_facet_error_proves_nothing() {
+    let wave = kernel::extrude(&bulge(), 10.0, kernel::Tolerance::STANDARD).unwrap();
+    let middle = kernel::Plane::facing(kernel::ORIGIN, kernel::Direction::Y).unwrap();
+    let wave = wave.stretched(middle, 5.0).unwrap();
+    let block = Solid::block(mm(2.0), mm(2.0), mm(5.0), at(30.0, 0.0, 5.0)).unwrap();
+    let parts = [
+        Part::new("wave", &Solid::from(wave)).unwrap(),
+        Part::new("block", &block).unwrap(),
+    ];
+    let stack = GeometricStack::clearance("gap", &parts[0], &parts[1], at_least(1.0))
+        .unwrap()
+        .tolerance("block-size", &parts[1], plus_minus(0.1))
+        .unwrap();
+    let report = judged(stack, &parts);
+    assert_eq!(report.verdict(), Verdict::NotClear, "{report:?}");
+    let told = report.to_string();
+    assert!(told.starts_with("[NOT PROVEN]"), "{told}");
+    assert!(told.contains("some facets of wave"), "{told}");
+}
+
+/// Nobody can tell what a file was made from, so its triangles are the shape, and the answer says so
+#[test]
+fn a_mesh_from_a_file_counts_as_its_triangles_and_the_answer_says_so() {
+    let told = |peg: Part| {
+        let parts = [cube("tray", 0.0), peg];
+        let own = answer(&parts, lid_gap(&parts, at_least(0.2), 0.1));
+        assert_eq!(own.verdict, Verdict::Holds, "{own}");
+        own.assumptions.join("\n")
+    };
+    let round = Solid::cylinder(mm(5.0), mm(10.0), at(15.6, 0.0, 0.0)).unwrap();
+    let read = round.kernel().to_mesh().to_solid().unwrap();
+    let known = told(Part::new("lid", &round).unwrap());
+    assert!(!known.contains("the triangles of"), "{known}");
+    let from_file = told(Part::new("lid", &Solid::from(read)).unwrap());
+    assert!(
+        from_file.contains("the triangles of lid are its exact shape"),
+        "{from_file}"
+    );
+    assert!(!from_file.contains("the triangles of tray"), "{from_file}");
+}
+
+// the first layer
+
+fn first_layer(plus: f64, minus: f64) -> ManufacturingTolerance {
+    ManufacturingTolerance::given(PrintEffect::FirstLayer, mm(plus), mm(minus)).unwrap()
+}
+
+/// What only the lowest 0.2 mm lose leaves the rest of a wall where it was
+#[test]
+fn a_first_layer_that_stands_back_moves_no_wall_above_it() {
+    let parts = cubes(0.3);
+    let [tray, lid] = &parts;
+    let step = GeometricStack::step("side", tray, lid, Direction::X, at_least(10.2))
+        .unwrap()
+        .tolerance("lid-foot", lid, first_layer(0.0, 0.2))
+        .unwrap();
+    let report = judged(step, &parts);
+    assert_ne!(report.verdict(), Verdict::Fails, "{report:?}");
+    if let Some(samples) = report.samples() {
+        close(samples.observed_min, 10.3);
+        close(samples.observed_max, 10.3);
+    }
+    let gap = GeometricStack::clearance("gap", tray, lid, between(0.2, 0.4))
+        .unwrap()
+        .tolerance("lid-foot", lid, first_layer(0.0, 0.2))
+        .unwrap();
+    let report = judged(gap, &parts);
+    assert_ne!(report.verdict(), Verdict::Fails, "{report:?}");
+    if let Some(samples) = report.samples() {
+        close(samples.observed_min, 0.3);
+        close(samples.observed_max, 0.3);
+    }
+}
+
+/// The nearest places can be high up as modeled, and at the bed once the first layer spreads
+#[test]
+fn a_first_layer_that_spreads_closes_a_gap_below_the_nearest_place() {
+    let [tray, _] = cubes(0.3);
+    let foot = Solid::block(mm(10.0), mm(10.0), mm(10.0), at(15.3, 0.0, 5.0)).unwrap();
+    // a nose at half the height, which alone comes 0.05 mm closer
+    let nose = Solid::block(mm(1.0), mm(2.0), mm(2.0), at(10.75, 0.0, 5.0)).unwrap();
+    let lid = Part::new("lid", &foot.join(&nose).unwrap()).unwrap();
+    let parts = [tray, lid];
+    let [tray, lid] = &parts;
+    let stack = GeometricStack::clearance("gap", tray, lid, at_least(0.1))
+        .unwrap()
+        .tolerance("tray-foot", tray, first_layer(0.15, 0.0))
+        .unwrap()
+        .tolerance("lid-foot", lid, first_layer(0.15, 0.0))
+        .unwrap();
+    let report = judged(stack, &parts);
+    close(report.nominal().unwrap(), 0.25);
+    assert_eq!(report.verdict(), Verdict::Fails, "{report:?}");
+    let witness = report.witness().unwrap();
+    close(witness.length, 0.0);
+    assert!(
+        witness.place.unwrap().z <= mm(0.2 + 1e-6),
+        "{:?}",
+        witness.place
+    );
+}
+
+// what limits mean for a gap
+
+/// A gap is never below zero, so parts that overlap as wanted would fail
+#[test]
+fn a_clearance_that_would_have_to_be_negative_is_refused() {
+    let parts = cubes(-0.1);
+    let [tray, lid] = &parts;
+    let clearance =
+        |limits: StackLimits| GeometricStack::clearance("press", tray, lid, limits).map(drop);
+    assert_eq!(code(clearance(Fit::Press.into())), FaultCode::BadOptions);
+    let below = StackLimits::at_most(mm(-0.075)).unwrap();
+    assert_eq!(code(clearance(below)), FaultCode::BadOptions);
+    assert_eq!(code(clearance(between(-0.3, -0.1))), FaultCode::BadOptions);
+    // a least length below zero only says that nothing is asked
+    clearance(between(-0.1, 0.0)).unwrap();
+    clearance(Fit::Snug.into()).unwrap();
+    let axis = Axis::from(Direction::Z);
+    let coaxial = GeometricStack::coaxial("axis", (tray, axis), (lid, axis), mm(-0.1));
+    assert_eq!(code(coaxial), FaultCode::BadOptions);
+}
+
+// what each tolerance adds
+
+/// A move beside the gap takes nothing from it, but can make it longer
+#[test]
+fn a_tolerance_that_only_widens_a_gap_has_a_share_of_it() {
+    let parts = cubes(0.5);
+    let [tray, lid] = &parts;
+    let aside = PartTolerance::shift(Direction::Y, mm(15.0), mm(15.0)).unwrap();
+    let stack = GeometricStack::clearance("gap", tray, lid, StackLimits::at_most(mm(1.0)).unwrap())
+        .unwrap()
+        .tolerance("lid-y", lid, aside)
+        .unwrap();
+    let report = judged(stack, &parts);
+    assert_eq!(report.verdict(), Verdict::Fails);
+    let [low, high] = bound(&report);
+    close(low, 0.5);
+    assert!(high > mm(14.0), "{high}");
+    let share = &report.shares()[0];
+    close(share.least, 0.0);
+    assert!(share.most > mm(14.0), "{share:?}");
+    assert!((share.share - 1.0).abs() < 1e-9, "{share:?}");
+    assert!(report.statistics().unwrap().sigma > mm(1.0));
+}
+
+/// A surface that moves out by 0.5 mm keeps a sharp corner round. Planes that move out as far meet
+/// farther away, and the answer says which of the two is proven
+#[test]
+fn the_answer_says_that_a_size_is_about_each_point_of_a_surface() {
+    let tray = cube("tray", 0.0);
+    let solid = Solid::block(mm(10.0), mm(10.0), mm(10.0), at(16.0, 11.0, 16.0)).unwrap();
+    let parts = [tray, Part::new("lid", &solid).unwrap()];
+    let [tray, lid] = &parts;
+    let stack = |by: PartTolerance| {
+        GeometricStack::clearance("corner", tray, lid, at_least(0.6))
+            .unwrap()
+            .tolerance("lid-size", lid, by)
+            .unwrap()
+    };
+    let report = judged(stack(plus_minus(0.5)), &parts);
+    close(report.nominal().unwrap(), 3.0_f64.sqrt());
+    close(bound(&report)[0], 3.0_f64.sqrt() - 0.5);
+    let told = answer(&parts, stack(plus_minus(0.5)))
+        .assumptions
+        .join("\n");
+    assert!(told.contains("sharp corner"), "{told}");
+    // a move has no such question
+    let shift = PartTolerance::shift(Direction::X, mm(0.1), mm(0.1)).unwrap();
+    let told = answer(&parts, stack(shift)).assumptions.join("\n");
+    assert!(!told.contains("sharp corner"), "{told}");
+}
+
+/// Where parts meet as modeled and a surface stands back, only the most that is left is known. Such a
+/// combination was still tried
+#[test]
+fn a_combination_that_meets_counts_among_those_that_were_tried() {
+    let parts = cubes(0.1);
+    let [tray, lid] = &parts;
+    let stack = |least: f64| {
+        GeometricStack::clearance("gap", tray, lid, at_least(least))
+            .unwrap()
+            .tolerance(
+                "lid-place",
+                lid,
+                PartTolerance::shift(Direction::X, mm(0.3), mm(0.3)).unwrap(),
+            )
+            .unwrap()
+            .tolerance("lid-size", lid, plus_minus(0.05))
+            .unwrap()
+            .samples(10, 0)
+            .unwrap()
+    };
+    let report = judged(stack(0.05), &parts);
+    assert_eq!(report.verdict(), Verdict::Fails);
+    let samples = report.samples().unwrap();
+    assert_eq!((samples.corners_checked, samples.random_samples), (4, 10));
+    let witness = report.witness().unwrap();
+    assert!(
+        witness.length >= samples.observed_min && witness.length <= samples.observed_max,
+        "{report:?}"
+    );
+}
+
+/// A minus runs a length backward and leaves its tolerance as it is. To count one backward turns both
+#[test]
+fn only_a_length_that_counts_backward_turns_its_tolerance_around() {
+    let by = PartTolerance::unilateral(mm(0.2), mm(0.0)).unwrap();
+    let range = |own: Contributor| {
+        let chain = ToleranceChain::new("sum", vec![own]).unwrap();
+        bound(&chain.judged(at_least(-20.0), &Printer::unmeasured()))
+    };
+    let [low, high] = range(Contributor::new("tab", mm(-10.0), by).unwrap());
+    near(low, -10.0);
+    near(high, -9.8);
+    let taken = Contributor::new("tab", mm(10.0), by).unwrap();
+    let [low, high] = range(taken.times(-1.0).unwrap());
+    near(low, -10.2);
+    near(high, -10.0);
 }

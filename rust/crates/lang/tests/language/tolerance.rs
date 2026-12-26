@@ -50,7 +50,7 @@ fn a_chain_tells_its_worst_case_its_estimate_and_who_is_to_blame() {
     let lines = "
 let chain = tolerance_chain(\"end-gap\", [
     tolerance_contributor(\"room\", 20.5mm, 0.2mm)?,
-    tolerance_contributor(\"block\", -20mm, .Unilateral(plus: 0mm, minus: 0.1mm))?,
+    tolerance_contributor(\"block\", 20mm, .Unilateral(plus: 0mm, minus: 0.1mm), times: -1)?,
 ])?
 let found = check_tolerance_stack(chain, .Between(least: 0.1mm, most: 0.9mm))?
 dbg(found.holds)
@@ -74,8 +74,8 @@ match found.evidence {
         [
             "true",
             "Some(0.5mm)",
-            "Some(0.2mm)",
-            "Some(0.7mm)",
+            "Some(0.3mm)",
+            "Some(0.8mm)",
             "room",
             "0.8",
             "IntervalSum"
@@ -170,6 +170,18 @@ fn a_tolerance_or_a_limit_that_is_no_size_is_refused_where_it_is_taken() {
             "let _own = clearance_stack(\"gap\", tray, lid, .AtLeast(0mm), tolerances: [part_tolerance(\"lid\", lid, 0.1mm)], seed: -1)?",
             "seed",
         ),
+        (
+            "let _own = clearance_stack(\"gap\", tray, lid, .AtLeast(0mm), tolerances: [])?",
+            "from 1 to 100 tolerances, and this one has 0",
+        ),
+        (
+            "let _own = step_stack(\"top\", tray, lid, .AtLeast(0mm), along: Z, tolerances: [])?",
+            "bad_count",
+        ),
+        (
+            "let _own = clearance_stack(\"gap\", tray, lid, .Fit(.Press), tolerances: [part_tolerance(\"lid\", lid, 0.1mm)])?",
+            "press into each other",
+        ),
     ] {
         let text = refusal(lines);
         assert!(text.contains(words), "no {words} in\n{text}");
@@ -199,4 +211,46 @@ fn build() -> Result<Design> {
         text.contains("lacks the tolerance stack two, so nothing would check it"),
         "{text}"
     );
+}
+
+/// A step from the tray to the lid is not one from the lid to the tray
+#[test]
+fn a_stack_the_other_way_around_does_not_stand_for_the_first() {
+    let source = model(
+        "fn ask(first: Part, second: Part) -> Result<Requirement> {
+    let off = part_tolerance(\"off\", first, 0.1mm)
+    tolerance_stack(step_stack(\"top\", first, second, .AtLeast(-20mm), along: Z, tolerances: [off])?)
+}
+fn build() -> Result<Design> {
+    let all = [ask(first: tray()?, second: lid()?)?, ask(first: lid()?, second: tray()?)?]
+    design(parts: [tray()?, lid()?], requirements: [all[1]])
+}",
+    );
+    let outcome = run_with(&source, &[]);
+    let texts: Vec<String> = errors(&outcome)
+        .iter()
+        .map(|own| own.render(&source))
+        .collect();
+    let text = texts.join("\n");
+    assert!(outcome.design.is_none(), "{text}");
+    assert!(
+        text.contains("lacks the tolerance stack top, so nothing would check it"),
+        "{text}"
+    );
+}
+
+/// Several lengths can be about one part, which the chain then names once
+#[test]
+fn a_chain_with_two_lengths_of_one_part_is_about_it_once() {
+    let found = answers(
+        "let chain = tolerance_chain(\"sum\", [
+    tolerance_contributor(\"low\", 5mm, 0.1mm, of: tray)?,
+    tolerance_contributor(\"lid\", 5mm, 0.1mm, of: lid)?,
+    tolerance_contributor(\"high\", 5mm, 0.1mm, of: tray)?,
+])?
+design(parts: [tray, lid], requirements: [tolerance_stack(chain, .AtMost(16mm))?])",
+    );
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id(), "tolerance-stack:tray+lid/sum");
+    assert_eq!(found[0].verdict, Verdict::Holds);
 }

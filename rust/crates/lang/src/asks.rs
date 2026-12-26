@@ -41,6 +41,22 @@ pub enum Sort {
     ToleranceStack,
 }
 
+impl Sort {
+    /// Whether it matters which part comes first. A gap is the same from both sides. What lies on the
+    /// other one is not, and neither is a step or an axis that a stack measures from its first part
+    fn has_order(self) -> bool {
+        match self {
+            Self::RestsOn | Self::ToleranceStack => true,
+            Self::Clearance
+            | Self::Press
+            | Self::VolumeAtMost
+            | Self::VolumeAtLeast
+            | Self::MassAtMost
+            | Self::FitsIn => false,
+        }
+    }
+}
+
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
 #[derive(Clone)]
 pub struct Asked<T> {
@@ -200,8 +216,7 @@ impl Made {
     /// What it is about, whatever its limit is and whatever shape the parts had
     fn about(&self) -> (Sort, Option<&Name>, Vec<&Name>) {
         let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
-        // which one lies on the other matters, and a gap is the same from both sides
-        if self.sort != Sort::RestsOn {
+        if !self.sort.has_order() {
             names.sort();
         }
         // several stacks can be about the same parts, and their names tell them apart
