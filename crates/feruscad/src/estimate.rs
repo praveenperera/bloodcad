@@ -100,6 +100,17 @@ pub struct SolidEstimate {
 }
 
 impl SolidEstimate {
+    /// Estimate the volume and mass of bodies with their resolved filaments
+    ///
+    /// Use [`Part::bodies`] to include the filament inherited from the part
+    pub fn from_bodies<'a>(bodies: impl IntoIterator<Item = &'a Body>) -> Self {
+        Self::of(
+            bodies
+                .into_iter()
+                .map(|b| (b.filament().map(Filament::name), b.solid().volume())),
+        )
+    }
+
     /// Adds up bodies, each with the name of its filament and its volume
     pub(crate) fn of<'a>(bodies: impl IntoIterator<Item = (Option<&'a str>, Volume)>) -> Self {
         let mut plastics = BTreeMap::new();
@@ -173,14 +184,14 @@ pub(crate) fn rough(x: f64) -> String {
 impl Body {
     /// Its volume, and roughly what it would weigh full of plastic. Paint on its faces does not count
     pub fn solid_estimate(&self) -> SolidEstimate {
-        estimate_of([self])
+        SolidEstimate::from_bodies([self])
     }
 }
 
 impl Part {
     /// The volume of its bodies, and roughly what they would weigh full of plastic
     pub fn solid_estimate(&self) -> SolidEstimate {
-        estimate_of(&self.bodies())
+        SolidEstimate::from_bodies(&self.bodies())
     }
 }
 
@@ -189,13 +200,8 @@ impl Design {
     /// plastic
     pub fn solid_estimate(&self) -> SolidEstimate {
         let bodies: Vec<Body> = self.parts().iter().flat_map(Part::bodies).collect();
-        estimate_of(&bodies)
+        SolidEstimate::from_bodies(&bodies)
     }
-}
-
-fn estimate_of<'a>(bodies: impl IntoIterator<Item = &'a Body>) -> SolidEstimate {
-    let bodies = bodies.into_iter();
-    SolidEstimate::of(bodies.map(|b| (b.filament().map(Filament::name), b.solid().volume())))
 }
 
 #[cfg(test)]

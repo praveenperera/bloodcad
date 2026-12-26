@@ -207,7 +207,7 @@ pub use repair::{
 };
 pub use report::{
     Answer, Basis, Detail, Evidence, HardwareAsk, Limits, Note, PlayLimit, PlayWay, Report,
-    Subject, Tally, Verdict,
+    ReportValue, Subject, Tally, Verdict,
 };
 pub use require::{FitSide, PartFit, Requirement, RestOptions, Sides};
 pub use shell::{WallWay, Walled};
@@ -368,5 +368,5 @@ struct ToleranceGuide;
 #[doc = include_str!("../../../docs/sketches.md")]
 struct SketchesGuide;
 
-/// Data and independent checker for continuous motion clearance certificates.
+/// Data and independent checker for continuous motion clearance certificates
 pub use feruscad_kernel::motion_certificate;

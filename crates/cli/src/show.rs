@@ -1,15 +1,12 @@
 //! Results as text for people and as JSON for programs, with the same content
 
-mod stack;
-
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use feruscad::{
-    Answer as Found, Fault, FaultCode, LayoutPolicy, Length, Limits, MovedPart, Name,
-    OffCenterPose, PartPlace, PlayEvidence, PrintedPiece, Quantity, Report, Solid, Subject,
-    Verdict,
+    Answer as Found, Fault, FaultCode, LayoutPolicy, Length, Limits, MovedPart, Name, PartPlace,
+    PrintedPiece, Report, ReportValue, Solid, SolidEstimate, Subject, Verdict,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
@@ -978,6 +975,7 @@ pub fn pieces_json(pieces: &[PrintedPiece]) -> Json {
 fn parts_json(design: &feruscad::Design) -> Json {
     let parts = design.parts().iter().map(|part| {
         let bodies = part.bodies();
+        let estimate = SolidEstimate::from_bodies(&bodies);
         let bodies = bodies.iter().map(|body| {
             let solid: &Solid = body.solid();
             let bounds = solid.bounds();
@@ -1007,7 +1005,7 @@ fn parts_json(design: &feruscad::Design) -> Json {
             ("name", part.name().as_str().into()),
             ("role", part.role().as_str().into()),
             ("bodies", Json::List(bodies.collect())),
-            mass_field(&part.solid_estimate()),
+            mass_field(&estimate),
         ])
     });
     Json::List(parts.collect())
@@ -1039,111 +1037,29 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
         ("assumptions", texts(&own.assumptions)),
     ];
     if let Some(evidence) = &own.evidence {
-        fields.push(("play_evidence", evidence_json(evidence)));
+        fields.push(("play_evidence", report_value(evidence.into())));
     }
     if let Some(stack) = &own.stack {
-        fields.push(("tolerance_stack", stack::json(stack)));
+        fields.push(("tolerance_stack", report_value(stack.as_ref().into())));
     }
     fields
 }
 
-/// Without the last digits, which come from the math
-fn tidy(value: f64) -> Json {
-    Json::Number((value * 1e6).round() / 1e6 + 0.0)
-}
-
-/// How sure a clearance with play is, field for field as `report.json` has it, so that a program can read
-/// both alike. What does not go with its kind is left out
-fn evidence_json(own: &PlayEvidence) -> Json {
-    let mm = |length: &Length| tidy(length.in_mm());
-    let between =
-        |a: &String, b: &String| Json::List([a, b].map(|name| Json::from(name.as_str())).into());
-    let mut fields: Vec<(&'static str, Json)> = vec![
-        ("kind", own.kind().into()),
-        ("is_proven", Json::Bool(own.verdict().is_proven())),
-    ];
-    let mut tell = |name, value: Option<Json>| fields.extend(value.map(|value| (name, value)));
-    match own {
-        PlayEvidence::Proven {
-            first,
-            second,
-            nominal_min_gap,
-            max_displacement_margin,
-            shape_error,
-            path_error,
-            proven_min_gap,
-            ..
-        } => {
-            tell("between", Some(between(first, second)));
-            tell("nominal_min_gap_mm", Some(mm(nominal_min_gap)));
-            tell(
-                "max_displacement_margin_mm",
-                Some(mm(max_displacement_margin)),
-            );
-            tell("shape_error_mm", Some(mm(shape_error)));
-            tell("path_error_mm", Some(mm(path_error)));
-            tell("proven_min_gap_mm", Some(mm(proven_min_gap)));
-        }
-        PlayEvidence::Sampled {
-            first,
-            second,
-            nominal_min_gap,
-            worst_sampled_gap,
-            poses_checked,
-            worst_pose,
-            at_drive,
-            ..
-        } => {
-            tell("between", Some(between(first, second)));
-            tell("nominal_min_gap_mm", nominal_min_gap.as_ref().map(mm));
-            tell("worst_gap_mm", Some(mm(worst_sampled_gap)));
-            tell("poses_checked", Some((*poses_checked).into()));
-            tell("drive", at_drive.map(quantity_json));
-            tell("pose", Some(pose_json(worst_pose)));
-        }
-        PlayEvidence::Collides {
-            first,
-            second,
-            at_drive,
-            off_center_pose,
-            penetration_or_gap,
-            shared,
-            ..
-        } => {
-            tell("between", Some(between(first, second)));
-            tell("worst_gap_mm", Some(mm(penetration_or_gap)));
-            tell("shared_mm3", shared.map(|both| tidy(both.in_mm3())));
-            tell("drive", at_drive.map(quantity_json));
-            tell("pose", Some(pose_json(off_center_pose)));
-        }
-        PlayEvidence::NotProven { reason, .. } => tell("reason", Some(reason.as_str().into())),
-        _ => {}
+fn report_value(value: ReportValue<'_>) -> Json {
+    match value {
+        ReportValue::Null => Json::Null,
+        ReportValue::Bool(flag) => Json::Bool(flag),
+        ReportValue::Number(n) => Json::Number(n),
+        ReportValue::Count(n) => n.into(),
+        ReportValue::Text(text) => text.into_owned().into(),
+        ReportValue::List(items) => Json::List(items.into_iter().map(report_value).collect()),
+        ReportValue::Object(fields) => Json::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, report_value(value)))
+                .collect(),
+        ),
     }
-    Json::Object(fields)
-}
-
-/// A value with its unit, which is always the same one for a kind
-fn quantity_json(own: Quantity) -> Json {
-    let (value, unit) = own.in_usual_unit();
-    Json::Object(vec![("value", Json::Number(value)), ("unit", unit.into())])
-}
-
-/// The parts that are not where they are modeled
-fn pose_json(pose: &OffCenterPose) -> Json {
-    let triple = |all: [f64; 3]| Json::List(all.map(tidy).into());
-    let parts = pose.parts.iter().map(|own| {
-        let axis = own.turn_axis.map(|way| triple([way.x(), way.y(), way.z()]));
-        Json::Object(vec![
-            ("part", own.part.as_str().into()),
-            (
-                "shift_mm",
-                triple([own.shift.x, own.shift.y, own.shift.z].map(Length::in_mm)),
-            ),
-            ("turn_axis", axis.unwrap_or(Json::Null)),
-            ("turn_degrees", tidy(own.turn.in_degrees())),
-        ])
-    });
-    Json::List(parts.collect())
 }
 
 /// How many answers there are of each kind
@@ -1257,7 +1173,7 @@ mod tests {
     };
     use serde_json::Value;
 
-    use super::evidence_json;
+    use super::{answer_fields, line, parts_json};
 
     fn block(name: &str, size: [f64; 3], middle: [f64; 3]) -> Part {
         let [x, y, z] = size.map(mm);
@@ -1267,7 +1183,7 @@ mod tests {
     }
 
     /// The evidence of a design with one clearance with play, and the same as its report has it
-    fn both(parts: &[&Part], rule: Requirement) -> (PlayEvidence, Value) {
+    fn both(parts: &[&Part], rule: Requirement) -> (PlayEvidence, Value, Value) {
         let parts = parts.iter().map(|&p| p.clone()).collect();
         let made =
             Design::new(&Printer::unmeasured(), parts, vec![], vec![rule]).expect("a design");
@@ -1276,18 +1192,28 @@ mod tests {
             Err(refused) => refused.report.open().map(|a| a.id()).collect(),
         };
         let done = made.verify(&Exceptions::named(open)).expect("files");
-        let own = done
+        let answer = done
             .report()
             .answers
             .iter()
-            .find_map(|a| a.evidence.clone());
+            .find(|a| a.evidence.is_some())
+            .unwrap();
+        let own = answer.evidence.clone().unwrap();
+        let shown: Value = serde_json::from_str(&line(answer_fields(answer))).unwrap();
+        assert!(shown.get("tolerance_stack").is_none());
+        assert!(shown.get("at_least").is_none());
+        assert!(shown["limits"].is_null() || shown["limits"].is_string());
         let folder = tempfile::tempdir().expect("a folder");
         done.export(folder.path()).expect("files");
         let text = fs::read_to_string(folder.path().join("report.json")).expect("a report");
         let report: Value = serde_json::from_str(&text).expect("JSON");
         let answers = report["answers"].as_array().expect("answers");
         let written = answers.iter().find_map(|a| a.get("play_evidence")).cloned();
-        (own.expect("evidence"), written.expect("evidence"))
+        (
+            own,
+            shown["play_evidence"].clone(),
+            written.expect("evidence"),
+        )
     }
 
     /// The same with every number as an `f64`, as one file writes 0 and the other one 0.0
@@ -1298,6 +1224,20 @@ mod tests {
             Value::Object(all) => all.into_iter().map(|(name, v)| (name, alike(v))).collect(),
             other => other,
         }
+    }
+
+    #[test]
+    fn mass_uses_the_filament_inherited_by_the_body() {
+        use feruscad::{Color, Filament};
+
+        let petg = Filament::new(1, "White PETG", Color::rgb(255, 255, 255)).unwrap();
+        let part = block("cube", [10.0; 3], [5.0; 3])
+            .with_filament(&petg)
+            .unwrap();
+        let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+        let parts: Value = serde_json::from_str(&parts_json(&design).to_string()).unwrap();
+        assert_eq!(parts[0]["bodies"][0]["filament"], "White PETG");
+        assert_eq!(parts[0]["rough_solid_mass_g"], 1.27);
     }
 
     #[test]
@@ -1335,10 +1275,17 @@ mod tests {
         let turned = LoadDisplacement::toward(Point3::ORIGIN)
             .and_then(|l| l.with_turn(Direction::Z, degrees(0.0), degrees(2.0)))
             .expect("a load");
+        let a = block("a", [4.0; 3], [0.0; 3]);
+        let b = block("b", [4.0; 3], [5.0, 0.0, 0.0]);
+        let parts = [&a, &b];
+        let loose = [PlayEnvelope::new(&a, shaft(0.1)).unwrap()];
+        let excluded =
+            Requirement::clearance_with_play(&parts, mm(0.1), &[["a", "b"]], &loose).unwrap();
         // each with a field that it is here for
         let cases = [
+            (both(&parts, excluded), "not-proven", "reason"),
             (
-                still(0.1, bearing(0.1, 0.0), 100.0),
+                still(0.1, bearing(0.100_000_6, 0.0), 100.0),
                 "proven",
                 "path_error_mm",
             ),
@@ -1355,11 +1302,44 @@ mod tests {
             (moving(0.1, shaft(0.6)), "collides", "drive"),
             (moving(0.4, turned.into()), "collides", "drive"),
         ];
-        for ((own, written), kind, field) in cases {
-            let shown = evidence_json(&own).to_string();
-            let shown: Value = serde_json::from_str(&shown).expect("JSON");
+        for ((own, shown, written), kind, field) in cases {
             assert_eq!(shown["kind"], kind, "{own}");
             assert!(shown.get(field).is_some(), "{field}: {shown}");
+            assert_eq!(shown.get("reason").is_some(), kind == "not-proven");
+            assert_eq!(shown.get("between").is_some(), kind != "not-proven");
+            assert_eq!(
+                shown.get("pose").is_some(),
+                matches!(kind, "collides" | "sampled")
+            );
+            assert_eq!(shown.get("drive").is_some(), field == "drive");
+            assert_eq!(shown.get("poses_checked").is_some(), kind == "sampled");
+            assert_eq!(
+                shown.get("shared_mm3").is_some(),
+                matches!(
+                    &own,
+                    PlayEvidence::Collides {
+                        shared: Some(_),
+                        ..
+                    }
+                )
+            );
+            if let PlayEvidence::Collides {
+                at_drive: Some(at), ..
+            } = &own
+            {
+                let (value, unit) = at.in_usual_unit();
+                assert_eq!(shown["drive"]["value"].as_f64(), Some(value));
+                assert_eq!(shown["drive"]["unit"], unit);
+            }
+            if kind == "proven" {
+                assert_eq!(shown["max_displacement_margin_mm"], 0.100_001);
+                assert_eq!(shown["proven_min_gap_mm"], 0.299_999);
+                assert_eq!(shown["path_error_mm"].as_f64(), Some(0.0));
+                assert!(shown.get("worst_gap_mm").is_none());
+            }
+            if kind == "not-proven" {
+                assert_eq!(shown.as_object().unwrap().len(), 3);
+            }
             assert_eq!(alike(shown), alike(written), "{own}");
         }
     }

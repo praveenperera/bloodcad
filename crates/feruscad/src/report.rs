@@ -1,5 +1,9 @@
 //! What the checks found
 
+mod value;
+
+pub use value::ReportValue;
+
 use std::fmt;
 
 use feruscad_units::Quantity;
@@ -190,24 +194,24 @@ impl Group {
     }
 }
 
-/// What supports a decided answer, ordered from samples to proof.
+/// What supports a decided answer, ordered from samples to proof
 ///
 /// The ordering is for minimum-evidence gates and for combining answers. The kind
-/// describes the check within its stated assumptions.
+/// describes the check within its stated assumptions
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Basis {
-    /// Finite probes of a larger domain.
+    /// Finite probes of a larger domain
     Sampled,
-    /// A conservative numerical or geometric bound.
+    /// A conservative numerical or geometric bound
     Bounded,
-    /// Every discrete case of the stated check was covered.
+    /// Every discrete case of the stated check was covered
     Exhaustive,
-    /// An analytic or certified result within the stated model.
+    /// An analytic or certified result within the stated model
     Proof,
 }
 
 impl Basis {
-    /// The report evidence for this basis.
+    /// The report evidence for this basis
     pub const fn evidence(self) -> Evidence {
         match self {
             Self::Sampled => Evidence::Sampled,
@@ -218,23 +222,23 @@ impl Basis {
     }
 }
 
-/// What supports a report answer, including the absence of evidence.
+/// What supports a report answer, including the absence of evidence
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Evidence {
-    /// An analytic or certified result within the stated model.
+    /// An analytic or certified result within the stated model
     Proof,
-    /// Every discrete case of the stated check was covered.
+    /// Every discrete case of the stated check was covered
     Exhaustive,
-    /// A conservative numerical or geometric bound.
+    /// A conservative numerical or geometric bound
     Bounded,
-    /// Finite probes of a larger domain.
+    /// Finite probes of a larger domain
     Sampled,
-    /// The check was inconclusive, unsupported, skipped, or unmeasured.
+    /// The check was inconclusive, unsupported, skipped, or unmeasured
     None,
 }
 
 impl Evidence {
-    /// The stable name in reports.
+    /// The stable name in reports
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Proof => "proof",
@@ -246,7 +250,7 @@ impl Evidence {
     }
 
     /// Whether this evidence meets the requested minimum. Absence of evidence
-    /// never meets a requirement, even when supplied as the minimum.
+    /// never meets a requirement, even when supplied as the minimum
     pub const fn is_at_least(self, minimum: Self) -> bool {
         match minimum {
             Self::Proof => matches!(self, Self::Proof),
@@ -258,23 +262,23 @@ impl Evidence {
     }
 }
 
-/// The answer to a requirement.
+/// The answer to a requirement
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Verdict {
-    /// It holds on this basis.
+    /// It holds on this basis
     Holds(Basis),
-    /// It fails on this basis.
+    /// It fails on this basis
     Fails(Basis),
-    /// The check could not decide.
+    /// The check could not decide
     NotClear,
-    /// The checks do not cover it.
+    /// The checks do not cover it
     NotSupported,
-    /// The design explicitly waived this check.
+    /// The design explicitly waived this check
     Skipped,
 }
 
 impl Verdict {
-    /// The stable name in reports.
+    /// The stable name in reports
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Holds(_) => "holds",
@@ -285,7 +289,7 @@ impl Verdict {
         }
     }
 
-    /// The evidence that supports this verdict.
+    /// The evidence that supports this verdict
     pub const fn evidence(self) -> Evidence {
         match self {
             Self::Holds(basis) | Self::Fails(basis) => basis.evidence(),
@@ -293,22 +297,22 @@ impl Verdict {
         }
     }
 
-    /// Whether the check holds, including on samples.
+    /// Whether the check holds, including on samples
     pub const fn is_holds(self) -> bool {
         matches!(self, Self::Holds(_))
     }
 
-    /// Whether the check holds with at least the requested evidence.
+    /// Whether the check holds with at least the requested evidence
     pub const fn holds_with(self, minimum: Evidence) -> bool {
         self.is_holds() && self.evidence().is_at_least(minimum)
     }
 
-    /// Whether the check holds with a proof.
+    /// Whether the check holds with a proof
     pub const fn is_proven(self) -> bool {
         self.holds_with(Evidence::Proof)
     }
 
-    /// Whether this verdict needs an exception before the design can be exported.
+    /// Whether this verdict needs an exception before the design can be exported
     pub const fn is_open(self) -> bool {
         matches!(self, Self::Fails(_) | Self::NotClear | Self::NotSupported)
     }
@@ -559,8 +563,9 @@ pub struct Answer {
     pub detail: Option<Detail>,
     /// Whether it holds
     pub verdict: Verdict,
-    /// Whether somebody should look at a finding or waiver before the part prints.
-    /// An open answer can carry a warning from one of its other places.
+    /// Whether somebody should look at a finding or waiver before the part prints
+    ///
+    /// An open answer can carry a warning from one of its other places
     pub is_warning: bool,
     /// What was found, if it is a number
     pub measured: Option<Quantity>,
@@ -616,17 +621,17 @@ impl Answer {
         }
     }
 
-    /// What supports this answer.
+    /// What supports this answer
     pub const fn evidence(&self) -> Evidence {
         self.verdict.evidence()
     }
 
-    /// Whether this answer holds with at least the requested evidence.
+    /// Whether this answer holds with at least the requested evidence
     pub const fn holds_with(&self, minimum: Evidence) -> bool {
         self.verdict.holds_with(minimum)
     }
 
-    /// Whether this answer holds with a proof.
+    /// Whether this answer holds with a proof
     pub const fn is_proven(&self) -> bool {
         self.verdict.is_proven()
     }
@@ -672,7 +677,7 @@ pub struct Note {
 }
 
 impl Note {
-    /// Notes are informational and carry no evidence for a verdict.
+    /// Notes are informational and carry no evidence for a verdict
     pub const fn evidence(&self) -> Evidence {
         Evidence::None
     }
@@ -700,7 +705,9 @@ impl Report {
         let others = self.answers.iter().filter(is_other).cloned();
         Self {
             answers: Answers::gather(others.chain(found)),
-            ..self.clone()
+            exceptions: self.exceptions.clone(),
+            notes: self.notes.clone(),
+            digest: self.digest,
         }
     }
 
@@ -745,7 +752,7 @@ pub struct Tally {
     pub holds: usize,
     /// They hold with a warning
     pub warnings: usize,
-    /// The design waived these checks.
+    /// The design waived these checks
     pub skipped: usize,
     /// They do not hold or nobody can tell, and the caller goes on without them
     pub excepted: usize,

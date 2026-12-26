@@ -12,6 +12,7 @@ use feruscad::optimize::{
 };
 use feruscad::{Density, Verdict};
 use feruscad_lang::diagnostic::Code;
+use feruscad_lang::json::Json;
 use feruscad_lang::{FileName, Job, Limits, OptimizeError};
 use serde_json::{Value, json};
 
@@ -92,7 +93,6 @@ pub fn optimize(args: &OptimizeArgs) -> Answer {
     match feruscad_lang::optimize(&job, Some(&name), options, None, None) {
         Err(OptimizeError::Model(problems)) => {
             let text = if args.json {
-                use feruscad_lang::json::Json;
                 let problems = problems
                     .iter()
                     .map(|problem| problem.to_json(&source))
@@ -158,8 +158,20 @@ fn replay(args: &OptimizeArgs, evaluation: &Evaluation) -> Vec<String> {
     command
 }
 
-fn from_report(json: feruscad_lang::json::Json) -> Value {
-    serde_json::from_str(&json.to_string()).expect("report is JSON")
+fn from_report(json: Json) -> Value {
+    match json {
+        Json::Null => Value::Null,
+        Json::Bool(flag) => flag.into(),
+        // the command prints counts without a decimal point
+        Json::Number(n) if n.fract() == 0.0 && n.abs() <= (1_u64 << 53) as f64 => (n as i64).into(),
+        Json::Number(n) => n.into(),
+        Json::Text(text) => text.into(),
+        Json::List(items) => items.into_iter().map(from_report).collect(),
+        Json::Object(fields) => fields
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), from_report(value)))
+            .collect(),
+    }
 }
 
 fn evaluation_json(evaluation: &Evaluation) -> Value {
@@ -313,5 +325,33 @@ fn describe(out: &mut String, label: &str, evaluation: Option<&Evaluation>) {
         );
     } else {
         let _ = writeln!(out, "{label} — objective unavailable ({feasible})");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn report_values_keep_counts_and_missing_measurements() {
+        let fields = Json::Object(vec![
+            ("count", 3_usize.into()),
+            (
+                "data",
+                Json::List(vec![
+                    Json::Number(0.125),
+                    Json::Number(f64::NAN),
+                    Json::Null,
+                ]),
+            ),
+            ("ok", Json::Bool(false)),
+            ("name", "lid".into()),
+        ]);
+        assert_eq!(
+            from_report(fields),
+            json!({
+                "count": 3, "data": [0.125, null, null], "ok": false, "name": "lid"
+            })
+        );
     }
 }

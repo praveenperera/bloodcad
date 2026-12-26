@@ -1,11 +1,12 @@
-//! Continuous motion certificates through the language and command.
+//! Continuous motion certificates through the language and command
 
 #[path = "shared/folder.rs"]
 mod folder;
 
 use feruscad::motion_certificate::{Certificate, verify};
 use folder::{Folder, assert_has};
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 const MODEL: &str = r#"
 fn build() -> Result<Design> {
@@ -21,6 +22,18 @@ const SLIDE: &str =
 const TURN: &str =
     "turn_clearance(moving: arm, still: guide, around: Z, from: -80deg, to: 10deg, gap: 1mm)?";
 
+#[derive(Deserialize)]
+struct Output<'a> {
+    #[serde(borrow)]
+    motion_certificates: Vec<Motion<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Motion<'a> {
+    status: &'a str,
+    certificate: &'a RawValue,
+}
+
 #[test]
 fn cli_proofs_round_trip_through_json() {
     for (name, motion) in [("certify-slide", SLIDE), ("certify-turn", TURN)] {
@@ -28,12 +41,16 @@ fn cli_proofs_round_trip_through_json() {
         let folder = Folder::new(name, &[("motion.fcad", &model)]);
         let (exit, output) = folder.told(&["check", "motion.fcad", "--certify-motion", "--json"]);
         assert_eq!(exit, 0, "{output}");
-        let output: Value = serde_json::from_str(&output).unwrap();
-        let motion = &output["motion_certificates"][0];
-        assert_eq!(motion["status"], "certified");
-        let certificate: Certificate =
-            serde_json::from_value(motion["certificate"].clone()).unwrap();
+        let output: Output<'_> = serde_json::from_str(&output).unwrap();
+        let [motion] = output.motion_certificates.as_slice() else {
+            panic!("expected one motion");
+        };
+        assert_eq!(motion.status, "certified");
+        let bytes = motion.certificate.get().as_bytes();
+        let mut certificate: Certificate = serde_json::from_slice(bytes).unwrap();
         assert!(verify(&certificate));
+        certificate.pairs[0].spans.clear();
+        assert!(!verify(&certificate));
     }
 }
 
