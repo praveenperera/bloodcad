@@ -1,0 +1,17 @@
+printer with defaults, as no printer.json lies beside the model
+part bracket: size (44mm, 55mm, 65mm), from (-22mm, -55mm, 0mm), volume 32038.564mm3
+holds closed:bracket: 0 (should be at most 0) open edges and flat triangles in the file
+holds crossing:bracket: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together
+holds bodies:bracket: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 44 x 65 x 55 mm around (0, 32.5, 27.5), with the part turned the way it prints
+holds hollows:bracket: 0 (should be at most 0) sealed, so nobody sees them and no support can leave
+holds contact:bracket: 2828.2821mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side
+holds foot:bracket: 52.5668mm (should be at least 11mm) wide is the square foot that would hold as well as what lies on the bed, inside 44 x 65 x 0 mm around (0, 32.5, 0), with the part turned the way it prints. The part is 55 mm high
+holds overhang:bracket: 17.9532mm2 faces down within 40 degrees of level, and all of it prints without supports, as short ledges, short bridges and small round holes do. Those faces are in 2 places. The largest has 8.9766 mm2 and lies inside 2.739426 x 3.05 x 0.464955 mm around (-12, 1.525, 47.017523), with the part turned the way it prints
+holds mid-air:bracket: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so
+holds body-width:bracket: (should be at least 0.5mm) no wall or stroke is narrower, seen from above
+holds bed:bracket: 0mm (should be at most 0mm) over the edge. The part is 44 x 65 x 55 mm on plate 1, and the bed 256 x 256 mm, 256 mm high
+holds plates: the parts take 1 plate
+note nobody has measured these values of the printer, so they are defaults: bed_mm.width, bed_mm.depth, bed_mm.height, fits_mm.press, fits_mm.snug, fits_mm.sliding, fits_mm.loose, hole_allowance_mm, first_layer.relief_mm, first_layer.height_mm
+digest f337fb1750f34d0298c950324b2ff749268d53cba8507dbd81d1530e8a645be0
+11 hold
+ok, checked in 1.8 ms, built in 11 ms, verified in 7.8 ms

@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FerusCAD: parametric CAD that checks the part before it prints</title>
+<meta name="description" content="Fast parametric CAD in one Rust program, with printability and fit checks in every build and machine-checked proofs behind its core algorithms.">
+<link rel="canonical" href="https://feruscad.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://feruscad.com/">
+<meta property="og:title" content="FerusCAD: parametric CAD that checks the part before it prints">
+<meta property="og:description" content="Fast parametric CAD in one Rust program, with printability and fit checks in every build.">
+<meta property="og:image" content="https://feruscad.com/demos/wall-bracket/preview.png">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top wrap">
+  <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">FerusCAD</a>
+  <nav aria-label="Main">
+    <a href="#parts">Parts</a>
+    <a href="#benchmark">Benchmark</a>
+    <a href="#proofs">Proofs</a>
+    <a href="https://github.com/praveenperera/feruscad">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero wrap">
+  <div class="pitch">
+    <h1>CAD that checks the part before it prints</h1>
+    <p class="lead">FerusCAD is fast parametric CAD in one Rust program, with printability and fit checks in every build and formal verification behind its core algorithms.</p>
+    <p class="aside">The model is a real export. Drag it, pull it apart with <b>Explode</b>, or cut it open with <b>Cross-section</b>.</p>
+  </div>
+
+  <!-- HERO SLOT: for the demo video, replace the iframe below with
+       <video src="hero.mp4" poster="demos/spur-gears/preview.png" controls muted playsinline></video>
+       The frame keeps its place and its proportions -->
+  <div class="stage hero-slot">
+    <iframe src="demos/spur-gears/viewer.html" title="Interactive 3D view of two spur gears on a frame"></iframe>
+  </div>
+</section>
+
+<section class="install wrap" aria-label="Install">
+  <div class="installer" data-tabs>
+    <div class="bar">
+      <h2>Install FerusCAD</h2>
+      <div class="tabs" role="tablist" aria-label="Installation method">
+        <button role="tab" id="t-curl" aria-controls="p-curl" aria-selected="true">curl</button>
+        <button role="tab" id="t-npm" aria-controls="p-npm" aria-selected="false" tabindex="-1">npm</button>
+        <button role="tab" id="t-cargo" aria-controls="p-cargo" aria-selected="false" tabindex="-1">cargo</button>
+        <button role="tab" id="t-ps" aria-controls="p-ps" aria-selected="false" tabindex="-1">PowerShell</button>
+        <button role="tab" id="t-git" aria-controls="p-git" aria-selected="false" tabindex="-1">Source</button>
+      </div>
+    </div>
+    <div class="cmd" role="tabpanel" id="p-curl" aria-labelledby="t-curl"><code>curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh</code><button class="copy" type="button">Copy</button></div>
+    <div class="cmd" role="tabpanel" id="p-npm" aria-labelledby="t-npm" hidden><code>npm i -g feruscad</code><button class="copy" type="button">Copy</button></div>
+    <div class="cmd" role="tabpanel" id="p-cargo" aria-labelledby="t-cargo" hidden><code>cargo install --locked feruscad-cli</code><button class="copy" type="button">Copy</button></div>
+    <div class="cmd" role="tabpanel" id="p-ps" aria-labelledby="t-ps" hidden><code>irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1 | iex</code><button class="copy" type="button">Copy</button></div>
+    <div class="cmd" role="tabpanel" id="p-git" aria-labelledby="t-git" hidden><code>cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli</code><button class="copy" type="button">Copy</button></div>
+    <!-- PRE-RELEASE NOTE: remove this paragraph once the release, the npm package and the crate are published -->
+    <p class="note"><b>FerusCAD 0.1.0 has yet to ship.</b> Use the curl, npm, cargo, or PowerShell commands once their release assets or packages are published. You can <button class="link" type="button" data-open="t-git">install from source</button> today.</p>
+  </div>
+  <div class="installer">
+    <div class="bar"><h2>Install Agent Skill</h2></div>
+    <div class="cmd"><code>npx skills add praveenperera/feruscad --skill feruscad</code><button class="copy" type="button">Copy</button></div>
+    <p class="note">Teaches a coding agent to write a <code>.fcad</code> model, check it and read the answers.</p>
+  </div>
+</section>
+
+<section id="parts" class="wrap" data-tabs>
+  <h2 class="big">Four parts, each with its source and its checks</h2>
+  <p class="intro">Every part here is one text file. The answer below it is what <code>feruscad check</code> printed for that file, and the viewer is the one that <code>feruscad export</code> writes beside the 3MF and STL files.</p>
+
+  <div class="tabs parts-tabs" role="tablist" aria-label="Part">
+    <button role="tab" id="d-wall-bracket" data-demo="wall-bracket" aria-controls="demo" aria-selected="true">Wall bracket</button>
+    <button role="tab" id="d-sensor-enclosure" data-demo="sensor-enclosure" aria-controls="demo" aria-selected="false" tabindex="-1">Snap enclosure</button>
+    <button role="tab" id="d-barrel-hinge" data-demo="barrel-hinge" aria-controls="demo" aria-selected="false" tabindex="-1">Print-in-place hinge</button>
+    <button role="tab" id="d-spur-gears" data-demo="spur-gears" aria-controls="demo" aria-selected="false" tabindex="-1">Spur gears</button>
+  </div>
+
+  <div id="demo" role="tabpanel" aria-labelledby="d-wall-bracket">
+    <p id="demo-about" class="about">An L-bracket with a gusset and four countersunk holes for M4 screws. It prints with its back on the bed and needs no supports.</p>
+    <div class="bench">
+      <div class="stage">
+        <iframe id="demo-view" src="demos/wall-bracket/viewer.html" loading="lazy" title="Interactive 3D view: Wall bracket"></iframe>
+      </div>
+      <div class="source">
+        <pre tabindex="0" aria-label="Source of the model"><code id="demo-source">The source is in <a href="demos/wall-bracket/model.fcad">model.fcad</a>.</code></pre>
+      </div>
+      <div class="actions">
+        <a id="demo-open" class="button" href="demos/wall-bracket/viewer.html" target="_blank" rel="noopener">Open full-screen viewer</a>
+        <a id="demo-get" class="button" href="demos/wall-bracket/model.fcad" download="wall-bracket.fcad">Download .fcad</a>
+        <a id="demo-views" class="plain" href="demos/wall-bracket/preview.png">Drawing with all views</a>
+      </div>
+    </div>
+    <div class="answer">
+      <h3><code id="demo-command">feruscad check wall-bracket.fcad</code></h3>
+      <pre tabindex="0" aria-label="Answer of feruscad check"><code id="demo-check">The answer is in <a href="demos/wall-bracket/check.txt">check.txt</a>.</code></pre>
+    </div>
+  </div>
+</section>
+
+<section id="benchmark" class="wrap">
+  <h2 class="big">27 agent runs against CadQuery and build123d</h2>
+  <p class="intro">Nine functional 3D-printable parts, each made once with each of three CAD tools by a fresh Gemini 4 Neon <code>high</code> agent. All 27 results were independently verified with <code>trimesh</code> as watertight and flat on the print bed.</p>
+
+  <div class="charts">
+    <figure>
+      <figcaption><h3>Clean build and export</h3><span>seconds, 9 parts together</span></figcaption>
+      <dl class="bars">
+        <div class="us"><dt>FerusCAD</dt><dd style="--v:29.16%"><i></i>4.42 s</dd></div>
+        <div><dt>CadQuery</dt><dd style="--v:92.22%"><i></i>13.98 s</dd></div>
+        <div><dt>build123d</dt><dd style="--v:100%"><i></i>15.16 s</dd></div>
+      </dl>
+      <p>3.16× faster than CadQuery 2.8.0 and 3.43× faster than build123d 0.15.0. Against CadQuery, up to 12.5× on embossed text, 9.1× on M8 helical threads and 6.3× on involute spur gears.</p>
+    </figure>
+    <figure>
+      <figcaption><h3>Agent time, start to finish</h3><span>wall clock, 9 parts together</span></figcaption>
+      <dl class="bars">
+        <div class="us"><dt>FerusCAD</dt><dd style="--v:64.28%"><i></i>33.4 min</dd></div>
+        <div><dt>CadQuery</dt><dd style="--v:100%"><i></i>51.9 min</dd></div>
+        <div><dt>build123d</dt><dd style="--v:95.28%"><i></i>49.5 min</dd></div>
+      </dl>
+      <p>35.7% less than CadQuery and 32.5% less than build123d. Spur gears were 2.9× to 4.1× faster, and M8 threads 2.4× to 2.8×.</p>
+    </figure>
+    <figure>
+      <figcaption><h3>Output tokens</h3><span>generated by the agent, 9 parts together</span></figcaption>
+      <dl class="bars">
+        <div class="us"><dt>FerusCAD</dt><dd style="--v:60.33%"><i></i>185,954</dd></div>
+        <div><dt>CadQuery</dt><dd style="--v:98.84%"><i></i>304,640</dd></div>
+        <div><dt>build123d</dt><dd style="--v:100%"><i></i>308,205</dd></div>
+      </dl>
+      <p>39.0% fewer than CadQuery and 39.7% fewer than build123d, and the fewest on each of the nine parts.</p>
+    </figure>
+    <figure>
+      <figcaption><h3>Code written</h3><span>lines, model and verification</span></figcaption>
+      <dl class="bars">
+        <div class="us"><dt>FerusCAD</dt><dd style="--v:18.26%"><i></i>785</dd></div>
+        <div><dt>CadQuery</dt><dd style="--v:95.23%"><i></i>4,095</dd></div>
+        <div><dt>build123d</dt><dd style="--v:100%"><i></i>~4,300+</dd></div>
+      </dl>
+      <p>5.2× less than CadQuery, whose agents wrote 1,500 lines of models and 2,595 to verify them, and 5.5× less than build123d. FerusCAD needed no verification script.</p>
+    </figure>
+  </div>
+
+  <p class="fact"><b>153 to 0 to 0.</b> FerusCAD ran 153 printability and fit checks by itself, and <code>--ends</code> sweeps over the ends of each size range. CadQuery and build123d have none built in.</p>
+
+  <div class="tradeoffs">
+    <h3>Where FerusCAD did worse</h3>
+    <div class="cols">
+      <figure>
+        <figcaption><h4>Total tokens, with cached input</h4><span>millions, 9 parts together</span></figcaption>
+        <dl class="bars">
+          <div class="us"><dt>FerusCAD</dt><dd style="--v:100%"><i></i>9.74M</dd></div>
+          <div><dt>CadQuery</dt><dd style="--v:83.37%"><i></i>8.12M</dd></div>
+          <div><dt>build123d</dt><dd style="--v:94.35%"><i></i>9.19M</dd></div>
+        </dl>
+        <p>The agents had never met <code>.fcad</code> in their training, so each one loaded the docs first. FerusCAD still used the fewest total tokens on the two hardest mechanical parts, M8 threads and spur gears.</p>
+      </figure>
+      <div>
+        <h4>STEP files of smooth lofts</h4>
+        <p>On smooth curved lofts, such as the hose adapter, CadQuery and build123d write compact analytic NURBS STEP. FerusCAD writes faceted STEP.</p>
+        <h4>Strength is not tested yet</h4>
+        <p>A tenth part that has to carry a load, a cantilever hook in PLA under 15 N, is being added with the upcoming release of the strength engine.</p>
+      </div>
+    </div>
+  </div>
+
+  <details>
+    <summary>All numbers in one table</summary>
+    <div class="scroll" tabindex="0" role="region" aria-label="Benchmark numbers">
+    <table>
+      <thead><tr><th scope="col">9 parts together</th><th scope="col">FerusCAD</th><th scope="col">CadQuery 2.8.0</th><th scope="col">build123d 0.15.0</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Clean build and export</th><td>4.42 s</td><td>13.98 s</td><td>15.16 s</td></tr>
+        <tr><th scope="row">Agent wall clock</th><td>2,003 s</td><td>3,116 s</td><td>2,969 s</td></tr>
+        <tr><th scope="row">Output tokens</th><td>185,954</td><td>304,640</td><td>308,205</td></tr>
+        <tr><th scope="row">Total tokens with cached input</th><td>9.74M</td><td>8.12M</td><td>9.19M</td></tr>
+        <tr><th scope="row">Lines of code, model and verification</th><td>785</td><td>4,095</td><td>~4,300+</td></tr>
+        <tr><th scope="row">Built-in printability and fit checks</th><td>153</td><td>0</td><td>0</td></tr>
+        <tr><th scope="row">Watertight and flat on the bed</th><td>9 of 9</td><td>9 of 9</td><td>9 of 9</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </details>
+</section>
+
+<section id="proofs" class="wrap">
+  <h2 class="big">What is proven, and about what</h2>
+  <p class="intro">A test looks at some inputs. These tools look at all of them within stated bounds. Some proofs run on the production Rust code and others on a model of it, and the difference matters, so each entry says which.</p>
+
+  <div class="proofs">
+    <article>
+      <h3>Kani</h3>
+      <p class="on">On the production code</p>
+      <p>Takes <code>f64</code> bit by bit. A size limit holds only when all three axes surely fit. A binary STL is read as it stands or refused. Lengths, angles and pressures never mix.</p>
+      <p class="where"><a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/code">proofs/code</a></p>
+    </article>
+    <article>
+      <h3>Verus</h3>
+      <p class="on">On models of the functions</p>
+      <p>For any number of boxes, a search finds every box that meets the probe, once. No part goes missing from a plate layout. A movement is called free only when each pair of triangles kept its clearance all the way.</p>
+      <p class="where"><a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/code">proofs/code</a> <a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/geometry">proofs/geometry</a></p>
+    </article>
+    <article>
+      <h3>Lean 4</h3>
+      <p class="on">On formulas derived from the Rust implementation</p>
+      <p>With <code>f64</code> rounding modeled, the signs that decide where solids cross all fit one and the same solid, so ties cannot contradict each other. No <code>sorry</code> and no <code>native_decide</code>.</p>
+      <p class="where"><a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/lean">proofs/lean</a> <a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/language">proofs/language</a></p>
+    </article>
+    <article>
+      <h3>WarpSpec</h3>
+      <p class="on">On seven TLA+ models</p>
+      <p>Looks at every order of steps within small bounds: exports that are killed, two programs in one folder, a full disk. An export that says it is done has written all of its files.</p>
+      <p class="where"><a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/models">proofs/models</a></p>
+    </article>
+  </div>
+
+  <div class="cols guards">
+    <div>
+      <h3>Planted faults</h3>
+      <p>A proof that cannot fail says nothing. So the repository puts mistakes into copies of the code and the models, and a proof or a test has to refuse each one for the reason written beside it: 95 for the proofs about the code, 32 for the export models and 37 for the semantics of the language.</p>
+    </div>
+    <div>
+      <h3>Stamps</h3>
+      <p>A model proves little once the code has moved on. A check compares each modeled function’s source hash against its recorded hash and flags any changes. Ordinary tests also run the model and the code on the same inputs.</p>
+    </div>
+    <div>
+      <h3>Not proven</h3>
+      <p>That a whole Boolean, round or shell is right. How strong a part is. What a printer makes of the file. The proof pages list these gaps and the open faults, next to <a href="https://github.com/praveenperera/feruscad/blob/master/rust/docs/limits.md">what no check tells you</a>.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p>FerusCAD is early software. Names may still change, it has known faults, and nothing made with it has been printed yet.</p>
+  <nav aria-label="Footer">
+    <a href="https://github.com/praveenperera/feruscad">GitHub</a>
+    <a href="llms.txt">llms.txt</a>
+    <a href="llms-full.txt">llms-full.txt</a>
+    <a href="https://github.com/praveenperera/feruscad/blob/master/LICENSE">Apache-2.0</a>
+  </nav>
+</footer>
+</body>
+</html>

@@ -1,0 +1,51 @@
+//! A barrel hinge that prints in one piece and turns on hidden cones, with countersunk holes for M4 screws
+
+/// From the axis to the side of each leaf
+input reach: Length = 32mm in 28mm..=60mm
+
+/// Of each knuckle, along the axis
+let section = 9.2mm
+/// Between everything that moves
+let gap = 0.5mm
+/// Of both leaves along the axis
+let length = 5 * section + 4 * gap
+
+fn build() -> Result<Design> {
+    let left = leaf(knuckles: [0, 2, 4], way: -1)?
+    let right = leaf(knuckles: [1, 3], way: 1)?
+    // the cones belong to the left leaf, and point into the knuckles of the right one
+    let cones = for i in [1, 3] { [cone_at(start(i) - gap, up: true)?, cone_at(start(i) + section + gap, up: false)?] }
+    let rooms = for i in [1, 3] { [cone_at(start(i), up: true)?, cone_at(start(i) + section, up: false)?] }
+    let left = left.join_all(cones.flat())?
+    let right = right.cut_all(rooms.flat())?
+    // the check counts the two pieces, and measures the least gap between them
+    design(parts: [part("hinge", left.join(right)?, pieces: 2, body_gap: 0.35mm)?])
+}
+
+/// Where a knuckle begins
+fn start(i: Int) -> Length { -length / 2 + (section + gap) * i }
+
+/// A plate to one side of the axis, with its knuckles and two screw holes
+fn leaf(knuckles: List<Int>, way: Int) -> Result<Solid> {
+    let plate = rounded_rectangle(width: reach - 5.5mm, height: length, radius: 3mm, at: (way * (reach + 5.5mm) / 2, 0mm))?
+    let plate = for y in [-length / 4, length / 4] with plate = plate.extrude(4mm)? {
+        let head = DrillHead.Countersink(radius: 4.2mm, angle: 90deg)
+        plate.drill(at: (way * (reach + 7mm) / 2, y, 4mm), way: -Z, radius: printer.hole(4.3mm) / 2, head)?
+    }
+    // a slope of 45 degrees below the free side, so that it needs no supports and nothing scrapes when it turns
+    let under = [(0mm, 0mm), (-5mm * way, 5mm), (-6mm * way, 5mm), (-6mm * way, -1mm), (0mm, -1mm)]
+    let round = circle(radius: 5mm, at: (0mm, 5mm))?.cut(polygon(under)?)?
+    let barrels = for i in knuckles {
+        let barrel = round.extrude(section, on: FRONT.moved((0mm, start(i) + section, 0mm))?)?
+        // from the axis into the plate
+        barrel.join(box(width: 9mm, depth: section, height: 4mm, center: (way * 4.5mm, start(i) + section / 2, 2mm))?)?
+    }
+    plate.join_all(barrels)
+}
+
+/// A cone on the axis with its foot at this y. It begins 1 mm before it
+fn cone_at(y: Length, up: Bool) -> Result<Solid> {
+    let half = polygon([(0mm, -1mm), (2.8mm, -1mm), (2.8mm, 0mm), (0.8mm, 2mm), (0mm, 2mm)])?
+    let way = if up { -90deg } else { 90deg }
+    half.revolve(around: Z, on: FRONT)?.moved(turn(way, around: X))?.moved((0mm, y, 5mm))
+}
