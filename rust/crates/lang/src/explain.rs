@@ -99,6 +99,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "input depth: Length = 5mm",
             "/// Outside, from front to back\ninput depth: Length = 5mm in 1mm..=9mm",
         ),
+        Code::BadRule => (
+            "A rule says which inputs go together, and is known before anything is built. So it reads inputs and plain values alone, computes with signs and functions such as `min`, and the defaults keep to it. What needs a `let`, a function of the model or the geometry is a matter for `ensure`.",
+            "require width > hypot(3mm, 4mm) && printer.nozzle < width",
+            "require width > 2mm, \"the wall would be too thin\"",
+        ),
         Code::DuplicateName => (
             "Two inputs, functions, types, fields or cases have one name. Inside a function, a later `let` may use a name again.",
             "fn half(x: Length) -> Length { x / 2 }\nfn half(x: Angle) -> Angle { x / 2 }",
@@ -296,6 +301,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
         ),
         Code::SizeOutOfRange => (
             "The model says which sizes work, and this one lies outside.",
+            "",
+            "",
+        ),
+        Code::BrokenRule => (
+            "Each of these sizes works alone, and a rule of the model says that they do not go together. Nothing was built. `feruscad list` shows the rules beside the inputs.",
             "",
             "",
         ),

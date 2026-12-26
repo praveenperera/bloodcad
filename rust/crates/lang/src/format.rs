@@ -195,7 +195,12 @@ impl Writer<'_> {
 
     fn indent(&self, token: &Token) -> usize {
         let Some(open) = self.brackets.last() else {
-            return usize::from(self.goes_on(token));
+            // only a rule has a comma without brackets around it, in front of its reason
+            let comma = Kind::Sign(Sign::Comma);
+            let in_rule = token.kind == comma
+                || self.code == Some(comma)
+                || self.code == Some(Kind::Word(Word::Require));
+            return usize::from(in_rule || self.goes_on(token));
         };
         if closes(token.kind) {
             return open.indent;
