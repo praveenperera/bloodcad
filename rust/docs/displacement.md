@@ -29,7 +29,7 @@ fn build() -> Result<Design> {
 - `bearing_play` is a part that shifts by up to `radial` to every side of an axis and by up to `axial` along it, either way. With `tilt` it leans
   too, around the point that the axis goes through
 - `shaft_clearance` is a shaft in a bore, with the `gap` on each side of it. The `length` of the bore says how far it leans
-- `load_displacement` shifts a part by up to so much toward one side, or between a `least` and a `most` along each axis
+- `load_displacement` shifts a part by up to so much toward one side, and `load_displacement_between` from a `least` to a `most` along each axis
 - `play_of` puts them together for the parts that go to the same place, such as a shaft with its wheel
 - `check_play_clearance` does the same for an `assembly`, and stops the model if the gap is not proven
 - Parts that follow a drive are checked from Rust only, as the language has no motions yet

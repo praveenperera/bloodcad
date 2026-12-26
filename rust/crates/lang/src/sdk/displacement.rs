@@ -92,7 +92,7 @@ fn sources(all: &mut Registry) {
     all.function(
         "bearing_play",
         "the play of a bearing: the part shifts by up to `radial` from the center to every side of the axis and by up to `axial` along it, either way, and leans by up to `tilt` around the point that the axis goes through",
-        ["axis", "!radial", "axial", "tilt"],
+        ["axis", "!radial", "!axial", "tilt"],
         |axis: Axis, radial: Length, axial: Option<Length>, tilt: Option<Angle>| {
             BearingPlay::new(axis, radial)?
                 .with_axial(axial.unwrap_or(Length::ZERO))?
@@ -103,7 +103,7 @@ fn sources(all: &mut Registry) {
     all.function(
         "shaft_clearance",
         "the room of a shaft in its bore. `gap` is that on each side of a shaft in the middle, half of the difference of the diameters. The `length` of the bore tells how far the shaft leans in it, or `tilt` says so. The axis goes through the middle of the bore",
-        ["axis", "!gap", "length", "tilt"],
+        ["axis", "!gap", "!length", "tilt"],
         |axis: Axis, gap: Length, length: Option<Length>, tilt: Option<Angle>| {
             let shaft = ShaftClearance::radial_gap(axis, gap)?;
             let shaft = match (length, tilt) {
@@ -128,8 +128,8 @@ fn sources(all: &mut Registry) {
         },
     );
     all.function(
-        "load_displacement",
-        "the same with a range of its own along x, y and z. Without the load the part is where it is modeled, so 0 mm lies in each of them",
+        "load_displacement_between",
+        "the same as `load_displacement` with a range of its own along x, y and z. Without the load the part is where it is modeled, so 0 mm lies in each of them",
         ["!least", "!most", "!around", "!turn_least", "!turn_most"],
         |low: Point3,
          high: Point3,

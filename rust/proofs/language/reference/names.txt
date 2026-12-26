@@ -189,6 +189,22 @@ seat(axis: Axis, of: Member) -> Seat :: 1 of
 seat(at: Point3, of: Member) -> Seat :: 1 of
 distance(stays: Seat, moves: Seat, gap: Length) -> Result<Mate> :: 2 gap
 angle(stays: Seat, moves: Seat, angle: Angle) -> Result<Mate> :: 2 angle
+bearing_play(axis: Axis, radial: Length, axial: Option<Length>, tilt: Option<Angle>) -> Result<PlaySource> :: 1 radial
+bearing_play(axis: Axis, radial: Length, axial: Option<Length>, tilt: Option<Angle>) -> Result<PlaySource> :: 2 axial
+shaft_clearance(axis: Axis, gap: Length, length: Option<Length>, tilt: Option<Angle>) -> Result<PlaySource> :: 1 gap
+shaft_clearance(axis: Axis, gap: Length, length: Option<Length>, tilt: Option<Angle>) -> Result<PlaySource> :: 2 length
+load_displacement(shift: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 1 around
+load_displacement(shift: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 2 turn_least
+load_displacement(shift: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 3 turn_most
+load_displacement_between(least: Point3, most: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 0 least
+load_displacement_between(least: Point3, most: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 1 most
+load_displacement_between(least: Point3, most: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 2 around
+load_displacement_between(least: Point3, most: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 3 turn_least
+load_displacement_between(least: Point3, most: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource> :: 4 turn_most
+check_play_clearance(assembly: Assembly, least: Length, play: List<PlayEnvelope>, touching: Option<List<MemberPair>>) -> Result<()> :: 1 least
+check_play_clearance(assembly: Assembly, least: Length, play: List<PlayEnvelope>, touching: Option<List<MemberPair>>) -> Result<()> :: 2 play
+keeps_clear_with_play(parts: List<Part>, least: Length, play: List<PlayEnvelope>, touching: Option<List<MemberPair>>) -> Result<Requirement> :: 1 least
+keeps_clear_with_play(parts: List<Part>, least: Length, play: List<PlayEnvelope>, touching: Option<List<MemberPair>>) -> Result<Requirement> :: 2 play
 gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 0 teeth
 gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 1 module
 gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear> :: 2 backlash

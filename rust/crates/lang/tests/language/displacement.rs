@@ -74,7 +74,7 @@ fn every_source_of_play_has_a_call() {
         "X.shaft_clearance(gap: 0.01mm, length: 8mm)?",
         "axis(through: (10.4mm, 0mm, 0mm), along: Z).shaft_clearance(gap: 0.01mm, tilt: 0.1deg)?",
         "axis(through: (10.4mm, 0mm, 0mm), along: Z).bearing_play(radial: 0.01mm, axial: 1mm, tilt: 0.1deg)?",
-        "load_displacement(least: (-0.1mm, 0mm, 0mm), most: (3mm, 0mm, 0mm))?",
+        "load_displacement_between(least: (-0.1mm, 0mm, 0mm), most: (3mm, 0mm, 0mm))?",
         "load_displacement((0mm, 0mm, 0mm), around: axis(through: (10.4mm, 0mm, 0mm), along: Z), turn_most: 0.2deg)?",
     ];
     for source in sources {
