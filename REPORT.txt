@@ -1,0 +1,51 @@
+Design optimization review fixes
+================================
+
+Base  38f12d845d750ba70bdd32fbe07050f0c33e89cb
+Code  3efb9ab50f623aeb4229cf3913829a5a5f51f529
+
+Changes
+-------
+
+1. The SDK and language validate density, price and cost requirements
+   before checking the search deadline. Invalid options with zero time
+   return InvalidMaterial or MissingPrice. The CLI exits with status 2.
+2. The language worker inherits the enclosing kernel budget chain,
+   including deadlines and cancellation flags. A pre-stopped search
+   returns Interrupted without evaluating a candidate.
+3. The CLI reports bad_command for invalid search options. A regression
+   test passes the returned code to feruscad explain.
+4. Refused candidates with valid pieces retain volume and height when
+   a slicer is attached. Mass, cost and print time still require the
+   configured slicer evidence.
+5. Refinement reads compound quantities in stored units and preserves
+   their dimension. The regression covers speed between grid points.
+
+Verification
+------------
+
+Run from rust/ with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+PASS  (cd proofs/language/semantics && cargo run --locked --bin semantics -- stamps)
+      All 55 tracked functions were unchanged.
+PASS  (cd proofs/language/units && cargo test --locked --no-fail-fast)
+      All 16 tests passed.
+
+Package tests and reruns
+------------------------
+
+cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli \
+  --no-fail-fast -- --test-threads=2
+
+The full run had 1,211 passes, one failure and two ignored tests.
+agreement::on_models_and_docs exceeded the 20-second model budget while
+drilling the meter case. It passed alone. The entire language target
+then passed with the original binary, package selection and two test
+threads (304 passed, one ignored). No code or timeout changes were made.
+All 15 optimizer tests passed both in the full run and separately.
+
+The two existing ignored tests cover an optional Docker-based OrcaSlicer
+check and a known dbg(0) unit inference case.
