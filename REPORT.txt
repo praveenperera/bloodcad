@@ -1,0 +1,60 @@
+Launch site review completion
+
+Code commit a4d73b86c2541c127b53bca5a4d236042af13b27
+
+Findings fixed
+
+H1  Attributed the 12.5×, 9.1×, and 6.3× per-part export gains to CadQuery.
+H2  Removed the report from the webroot and removed references to it there.
+M1  Aligned the release installer URL across the landing page, short
+    index, and installation guide. Regenerated the full guide with
+    site/build.sh and added install.sh to the GitHub release draft.
+M2  Scoped the skills install command to --skill feruscad.
+M3  Removed internal benchmark IDs from the hose adapter and hook copy.
+M4  Set the viewer iframe source when location.replace throws.
+M5  Resolved bare FERUSCAD_BIN commands on PATH before the executable check.
+L1  Changed the spur gears description to “An 18-tooth pinion.”
+L2  Applied a muted syntax color to string tokens.
+L3  Cleared each Copy button’s pending reset before starting another timer.
+L5  Polished the install tab label, pre-release instructions, proof
+    description, source hash description, and rebuild instructions.
+
+Pre-release copy now identifies 0.1.0 as the first FerusCAD release.
+
+Verification
+
+CARGO_INCREMENTAL=0 cargo build --locked --release -p feruscad-cli
+    Finished `release` profile [optimized + debuginfo] target(s) in 8m 34s
+feruscad --version
+feruscad 0.1.0
+
+FERUSCAD_BIN=rust/target/release/feruscad site/build.sh
+FERUSCAD_BIN=feruscad site/build.sh (release binary on PATH)
+Both runs exited 0 and printed:
+demo barrel-hinge
+demo sensor-enclosure
+demo spur-gears
+demo wall-bracket
+llms-full.txt
+
+All four demos passed formatting, default and endpoint checks, and
+export with zero warnings. The rebuild changed only the timing lines
+in the demo outputs, so the original timing lines were retained.
+barrel-hinge ok, checked in 1.7 ms, built in 61 ms, verified in 73 ms
+sensor-enclosure ok, checked in 1.7 ms, built in 32 ms, verified in 13 ms
+spur-gears ok, checked in 2.1 ms, built in 56 ms, verified in 294 ms
+wall-bracket ok, checked in 1.6 ms, built in 11 ms, verified in 7.5 ms
+
+shellcheck site/build.sh rust/release/draft.sh: exit 0, no diagnostics
+node --check site/app.js: exit 0, no diagnostics
+git diff --check: exit 0, no diagnostics
+The canonical curl URL and 0.1.0 copy passed across all four documents.
+The code commit contains neither site/REPORT.txt nor root REPORT.txt.
+A mocked GitHub release draft included install.sh and SHA256SUMS for
+both v0.1.0 and v0.1.0-rc.1.
+Chromium HTTP: all four demo tabs navigated without adding browser history entries.
+Chromium HTTP: repeated Copy extended the feedback.
+Node behavior: SecurityError fell back to iframe src for all four tabs. Same-origin navigation used location.replace.
+Node behavior: repeat Copy canceled only the same button’s previous reset timer.
+The test browser blocked file://, so the direct-file fallback was
+verified by simulating the iframe SecurityError.
