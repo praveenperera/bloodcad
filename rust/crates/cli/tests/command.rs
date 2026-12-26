@@ -788,7 +788,7 @@ fn parts_that_overlap_are_told_with_the_place_and_get_no_files() {
     // 10 x 10 x 10 mm are in both
     let (exit, text) = folder.told(&["check", "pair.fcad", "size=60mm"]);
     assert_eq!(exit, 1);
-    let line = "fails overlap:one+two: 1000mm3 (should be at most 0mm3) of shared material in the finished object, inside 10 x 10 x 10 mm around (55, 5, 5)\n";
+    let line = "fails overlap:one+two: 1000mm3 (should be at most 0mm3) of shared material in the finished object, inside 10 x 10 x 10 mm around (55, 5, 5) [evidence: bounded]\n";
     assert_has(&text, &[line, "refused: 1 of "]);
     for size in ["size=60mm", "size=0.5mm"] {
         let export = ["export", "pair.fcad", size, "--out", "bad", "--json"];
@@ -1433,11 +1433,13 @@ fn pre_rename_bloodcad_export_folder_is_recognized_as_current() {
     let report_path = folder.0.join("out-legacy/report.json");
     let report = fs::read_to_string(&report_path).expect("report");
     assert!(report.contains("\"format\": \"feruscad-report\""));
-    let legacy = report.replacen(
-        "\"format\": \"feruscad-report\"",
-        "\"format\": \"bloodcad-report\"",
-        1,
-    );
+    let legacy = report
+        .replacen(
+            "\"format\": \"feruscad-report\"",
+            "\"format\": \"bloodcad-report\"",
+            1,
+        )
+        .replacen("\"version\": 2", "\"version\": 1", 1);
     fs::write(&report_path, &legacy).expect("legacy report");
     // simulate an archive copied without .print-files.json so the report format and digest govern
     fs::remove_file(folder.0.join("out-legacy/.print-files.json")).expect("list");

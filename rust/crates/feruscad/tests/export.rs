@@ -532,7 +532,7 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
     let report = json(&out.join("report.json"));
     for (at, wanted) in [
         ("/format", Value::from("feruscad-report")),
-        ("/version", 1.into()),
+        ("/version", 2.into()),
         ("/design", "holder".into()),
         ("/digest", digest.into()),
         ("/inputs/0/name", "width".into()),
@@ -565,7 +565,10 @@ fn the_report_goes_with_the_files_and_names_the_design_by_its_digest() {
             &serde_json::json!({ "value": 5.0, "unit": "g" })
         )
     );
+    assert_eq!(mass["evidence"], "bounded");
+    assert_eq!(report["parts"][0]["walls"]["evidence"], "exhaustive");
     let size = answer("size:sign");
+    assert_eq!(size["evidence"], "bounded");
     assert_eq!(
         (
             &size["verdict"],
@@ -1116,7 +1119,7 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
     let text = fs::read_to_string(&report).unwrap();
     let changed = [
         ("\"parts/one.stl\"", "\"../one.stl\""),
-        ("\"version\": 1", "\"version\": 2"),
+        ("\"version\": 2", "\"version\": 3"),
         ("feruscad-report", "another-report"),
         ("{", ""),
     ];
@@ -1125,6 +1128,13 @@ fn a_folder_that_nobody_can_judge_is_refused_with_a_hint() {
         fs::write(&report, text.replacen(from, to, 1)).unwrap();
         assert_eq!(refused("move the report away"), FaultCode::BadFile, "{to}");
     }
+    // Old export folders can still be compared.
+    fs::write(
+        &report,
+        text.replacen("\"version\": 2", "\"version\": 1", 1),
+    )
+    .unwrap();
+    assert!(ten.files_in(out).is_ok());
     fs::write(&report, &text).unwrap();
     let list = out.join(".print-files.json");
     let listed = fs::read(&list).unwrap();
@@ -1282,11 +1292,13 @@ fn a_pre_rename_bloodcad_export_folder_is_recognized_as_current() {
     let report = out.join("report.json");
     let current = fs::read_to_string(&report).unwrap();
     assert!(current.contains("\"format\": \"feruscad-report\""));
-    let legacy = current.replacen(
-        "\"format\": \"feruscad-report\"",
-        "\"format\": \"bloodcad-report\"",
-        1,
-    );
+    let legacy = current
+        .replacen(
+            "\"format\": \"feruscad-report\"",
+            "\"format\": \"bloodcad-report\"",
+            1,
+        )
+        .replacen("\"version\": 2", "\"version\": 1", 1);
     fs::write(&report, &legacy).unwrap();
 
     // update the hidden export record to match the pre-rename report bytes as BloodCAD wrote them

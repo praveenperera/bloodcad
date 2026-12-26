@@ -1,5 +1,7 @@
 //! Motions that a design has to hold
 
+use feruscad::{Basis, Evidence};
+
 use std::fs;
 
 use feruscad::{
@@ -76,7 +78,7 @@ fn a_design_says_how_near_its_parts_come_while_they_move() {
         .unwrap();
     assert_eq!(
         (a.id().as_str(), a.verdict),
-        ("motion:flap+wall", Verdict::Holds)
+        ("motion:flap+wall", Verdict::Holds(Basis::Bounded))
     );
     // its lower side is 1 mm from the axis, and the wall 3 mm
     assert_eq!(a.measured, Some(mm(2.0).into()));
@@ -107,7 +109,7 @@ fn a_motion_that_does_not_hold_keeps_a_design_from_its_files() {
         design(vec![flap(), wall()], vec![rule]).unwrap()
     };
     let near = answer(made(2.5), Subject::Motion);
-    assert_eq!(near.verdict, Verdict::Fails);
+    assert_eq!(near.verdict, Verdict::Fails(Basis::Bounded));
     let found = near.measured.unwrap().value;
     assert!((2.0..2.01).contains(&found), "{found}");
     // nothing but its own name lets it pass
@@ -123,7 +125,7 @@ fn a_motion_that_does_not_hold_keeps_a_design_from_its_files() {
     );
     assert_eq!(
         (met.verdict, met.measured),
-        (Verdict::Fails, Some(mm(0.0).into()))
+        (Verdict::Fails(Basis::Bounded), Some(mm(0.0).into()))
     );
     assert!(
         met.place.is_some() && met.text.contains("flap and wall meet"),
@@ -252,7 +254,7 @@ fn loose_parts_that_climb_too_much_are_told() {
     let low = told(0.1, 0.2);
     assert_eq!(
         (low.id().as_str(), low.verdict),
-        ("rest:sled+table/lying", Verdict::Holds)
+        ("rest:sled+table/lying", Verdict::Holds(Basis::Bounded))
     );
     assert_eq!(low.measured, Some(mm(0.1).into()));
     assert_eq!(low.limits, Some(Limits::AtMost(mm(0.2).into())));
@@ -261,7 +263,7 @@ fn loose_parts_that_climb_too_much_are_told() {
         "{}",
         low.text
     );
-    assert_eq!(told(0.1, 0.05).verdict, Verdict::Fails);
+    assert_eq!(told(0.1, 0.05).verdict, Verdict::Fails(Basis::Sampled));
 
     let code = |rule: feruscad::Result<Requirement>| rule.unwrap_err().code;
     assert_eq!(code(rests(0.1, &["floor"], 0.2)), FaultCode::UnknownPart);
@@ -286,7 +288,10 @@ fn a_part_that_falls_or_that_nobody_can_tell_about_fails() {
         design(vec![sled(), table(0.1)], vec![rule]).unwrap(),
         Subject::Rest,
     );
-    assert_eq!((a.verdict, a.measured), (Verdict::Fails, None));
+    assert_eq!(
+        (a.verdict, a.measured),
+        (Verdict::Fails(Basis::Sampled), None)
+    );
     assert!(a.text.contains("nothing is under sled"), "{}", a.text);
 
     // the rib is as high as the climb that is allowed, but for a digit far behind the point
@@ -318,4 +323,22 @@ fn a_part_that_falls_or_that_nobody_can_tell_about_fails() {
     );
     let bad = opens(9.0).keeps_clear(Length::mm(f64::NAN)).unwrap_err();
     assert_eq!(bad.code, FaultCode::OutOfRange);
+}
+
+#[test]
+fn a_custom_motion_path_gives_sampled_clearance() {
+    let moving = block([4.0, 4.0, 4.0], at(0.0, 0.0, 2.0));
+    let part = Part::new("moving", &moving).unwrap();
+    let motion = Motion::new(mm(0.0), mm(10.0))
+        .and_then(|m| m.with_path("moving", &moving, |x| Move::shift(at(x.in_mm(), 0.0, 0.0))))
+        .and_then(|m| m.with_still("stop", &block([4.0, 4.0, 4.0], at(20.0, 0.0, 2.0))))
+        .unwrap();
+    let told = answer(
+        design(vec![part], vec![motion.keeps_clear(mm(0.5)).unwrap()]).unwrap(),
+        Subject::Motion,
+    );
+    assert!(told.holds_with(Evidence::Sampled));
+    assert_eq!(told.evidence(), Evidence::Sampled);
+    assert!(!told.holds_with(Evidence::Bounded));
+    assert!(!told.is_proven());
 }

@@ -3,8 +3,8 @@
 //! `cargo test --test walls -- --ignored` shows which of them still go wrong
 
 use feruscad::{
-    Body, Design, Direction, Exceptions, Move, Part, Point3, Printer, Relief, Solid, Subject,
-    Verdict, degrees, mm,
+    Basis, Body, Design, Direction, Exceptions, Move, Part, Point3, Printer, Relief, Solid,
+    Subject, Verdict, degrees, mm,
 };
 use feruscad_kernel as kernel;
 use feruscad_proofs_files::narrow::Walls;
@@ -114,8 +114,8 @@ fn widths_on_layer(part: Part, height_mm: f64) -> Vec<Verdict> {
     let printer = Printer::parse(&text).unwrap();
     let design = Design::new(&printer, vec![part], vec![], vec![]).unwrap();
     let answers = match design.verify(&Exceptions::none()) {
-        Ok(v) => v.report().answers.clone(),
-        Err(r) => r.report.answers.clone(),
+        Ok(v) => v.report().answers.to_vec(),
+        Err(r) => r.report.answers.to_vec(),
     };
     answers
         .into_iter()
@@ -166,35 +166,44 @@ fn the_shapes_are_as_thin_as_they_are_meant_to_be() {
 #[test]
 fn what_each_check_does_find() {
     // halfway up the block, where the SDK cuts
-    assert_eq!(width(&two_bores(10.0, 0.2)), Verdict::Fails);
-    assert_eq!(width(&corner_to_corner(0.3)), Verdict::Fails);
-    assert_eq!(width(&stair(200)), Verdict::Fails);
+    assert_eq!(width(&two_bores(10.0, 0.2)), Verdict::Fails(Basis::Sampled));
+    assert_eq!(
+        width(&corner_to_corner(0.3)),
+        Verdict::Fails(Basis::Sampled)
+    );
+    assert_eq!(width(&stair(200)), Verdict::Fails(Basis::Sampled));
     assert!(!judge_passes(&two_bores(5.0, 0.2)));
     // without relief the inlaid bar fails as it should
     let bare = Part::of_bodies("thing", inlaid(0.45, 4.0))
         .unwrap()
         .with_least_width(mm(0.7))
         .unwrap();
-    assert_eq!(widths_on_layer(bare, 0.2), [Verdict::Holds, Verdict::Fails]);
+    assert_eq!(
+        widths_on_layer(bare, 0.2),
+        [
+            Verdict::Holds(Basis::Sampled),
+            Verdict::Fails(Basis::Sampled)
+        ]
+    );
     // at a 0.2 mm first layer the relieved wall beside the bevel holds as it should
     let low = part(&wall_beside_shallow_bevel(0.9))
         .with_least_width(mm(0.8))
         .unwrap()
         .with_relief(Relief::ByPrinter)
         .unwrap();
-    assert_eq!(widths_on_layer(low, 0.2), [Verdict::Holds]);
+    assert_eq!(widths_on_layer(low, 0.2), [Verdict::Holds(Basis::Sampled)]);
 }
 
 #[test]
 #[ignore = "open: the SDK cuts halfway between flat faces and beside them, and nowhere else"]
 fn two_level_bores_side_by_side_are_too_close_at_any_height() {
-    assert_eq!(width(&two_bores(5.0, 0.2)), Verdict::Fails);
+    assert_eq!(width(&two_bores(5.0, 0.2)), Verdict::Fails(Basis::Sampled));
 }
 
 #[test]
 #[ignore = "open: the SDK drops all but the 256 largest levels and says nothing"]
 fn a_neck_beside_a_stair_with_many_steps_is_too_thin() {
-    assert_ne!(width(&stair(300)), Verdict::Holds);
+    assert_ne!(width(&stair(300)), Verdict::Holds(Basis::Sampled));
 }
 
 #[test]
@@ -212,13 +221,16 @@ fn pockets_corner_to_corner_leave_a_thin_wall() {
 #[ignore = "open: the SDK cuts halfway between flat faces and beside them, and nowhere else"]
 fn a_groove_for_a_snap_makes_a_wall_too_thin() {
     let asked = part(&notched()).with_least_width(mm(1.2)).unwrap();
-    assert_eq!(about(asked, Subject::BodyWidth)[0].verdict, Verdict::Fails);
+    assert_eq!(
+        about(asked, Subject::BodyWidth)[0].verdict,
+        Verdict::Fails(Basis::Sampled)
+    );
 }
 
 #[test]
 #[ignore = "open: the SDK takes a wall that stands on its thin end for a pointed tip"]
 fn a_wall_beside_a_dovetail_stands_on_a_thin_foot() {
-    assert_eq!(width(&dovetailed(0.25)), Verdict::Fails);
+    assert_eq!(width(&dovetailed(0.25)), Verdict::Fails(Basis::Sampled));
     // without a request it has to warn
     assert!(about(part(&dovetailed(0.25)), Subject::BodyWidth)[0].is_warning);
 }
@@ -233,7 +245,10 @@ fn an_inlaid_body_in_a_relieved_part_still_keeps_its_wall_limit() {
         .unwrap();
     assert_eq!(
         widths_on_layer(narrow, 0.2),
-        [Verdict::Holds, Verdict::Fails]
+        [
+            Verdict::Holds(Basis::Sampled),
+            Verdict::Fails(Basis::Sampled)
+        ]
     );
 
     let hair = Part::of_bodies("thing", inlaid(0.1, 10.0))
@@ -242,7 +257,13 @@ fn an_inlaid_body_in_a_relieved_part_still_keeps_its_wall_limit() {
         .unwrap()
         .with_relief(Relief::By(mm(0.5)))
         .unwrap();
-    assert_eq!(widths_on_layer(hair, 0.2), [Verdict::Holds, Verdict::Fails]);
+    assert_eq!(
+        widths_on_layer(hair, 0.2),
+        [
+            Verdict::Holds(Basis::Sampled),
+            Verdict::Fails(Basis::Sampled)
+        ]
+    );
 
     let trim = Part::of_bodies("thing", flush_trim(0.66))
         .unwrap()
@@ -250,7 +271,13 @@ fn an_inlaid_body_in_a_relieved_part_still_keeps_its_wall_limit() {
         .unwrap()
         .with_relief(Relief::ByPrinter)
         .unwrap();
-    assert_eq!(widths_on_layer(trim, 0.2), [Verdict::Holds, Verdict::Fails]);
+    assert_eq!(
+        widths_on_layer(trim, 0.2),
+        [
+            Verdict::Holds(Basis::Sampled),
+            Verdict::Fails(Basis::Sampled)
+        ]
+    );
 }
 
 #[test]
@@ -260,5 +287,8 @@ fn a_wall_in_a_relieved_first_layer_above_0_2_mm_holds_beside_a_bevel() {
         .unwrap()
         .with_relief(Relief::ByPrinter)
         .unwrap();
-    assert_eq!(widths_on_layer(relieved, 0.3), [Verdict::Holds]);
+    assert_eq!(
+        widths_on_layer(relieved, 0.3),
+        [Verdict::Holds(Basis::Sampled)]
+    );
 }

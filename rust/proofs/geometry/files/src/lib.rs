@@ -30,8 +30,8 @@ pub fn rod(radius: f64, long: f64, from: [f64; 3], way: Direction) -> Solid {
 pub fn answers(part: Part) -> Vec<Answer> {
     let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
     match design.verify(&Exceptions::none()) {
-        Ok(v) => v.report().answers.clone(),
-        Err(r) => r.report.answers.clone(),
+        Ok(v) => v.report().answers.to_vec(),
+        Err(r) => r.report.answers.to_vec(),
     }
 }
 

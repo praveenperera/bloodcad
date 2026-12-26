@@ -11,7 +11,7 @@ fn sound(printer: &Printer, part: Part) -> Verified {
         .verify(&Exceptions::none())
         .unwrap_or_else(|refused| panic!("{refused}"));
     for a in &verified.report().answers {
-        assert!(a.verdict == Verdict::Holds && !a.is_warning, "{a}");
+        assert!(a.verdict.is_holds() && !a.is_warning, "{a}");
     }
     assert_eq!(told(&verified, Subject::Fill), 1);
     verified

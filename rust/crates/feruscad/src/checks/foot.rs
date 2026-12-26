@@ -6,7 +6,7 @@ use super::balance::Weight;
 use super::file::Filed;
 use super::{Outcome, inside_lying, mm, root};
 use crate::part::Brim;
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject};
 use crate::text::{brief, settled};
 use feruscad_kernel::Id;
 
@@ -156,7 +156,7 @@ impl Filed<'_> {
         let foot = feet(&self.lying).into_iter().reduce(|worst, f| {
             if worst.share() <= f.share() { worst } else { f }
         });
-        let weight = match self.weight() {
+        let (weight, basis) = match self.weight() {
             Weight::Beside {
                 balance,
                 supports,
@@ -166,12 +166,13 @@ impl Filed<'_> {
                 let is_tall = foot.is_some_and(|f| !self.is_firm(f));
                 return Some(self.beside(balance, supports && !is_tall, missing));
             }
-            Weight::Supported => {
-                ". Its weight is beside the foot, and the supports that it asks for hold that"
-            }
-            Weight::Over => "",
+            Weight::Supported => (
+                ". Its weight is beside the foot, and the supports that it asks for hold that",
+                Basis::Sampled,
+            ),
+            Weight::Over => ("", Basis::Exhaustive),
         };
-        foot.map(|f| self.check_foot(f, weight))
+        foot.map(|f| self.check_foot(f, weight, basis))
     }
 
     /// Whether the part asks for a brim, which holds a foot that is too small
@@ -184,7 +185,7 @@ impl Filed<'_> {
     }
 
     /// Whether the part stands firmly for its height
-    fn check_foot(&self, f: Foot, weight: &str) -> Answer {
+    fn check_foot(&self, f: Foot, weight: &str, basis: Basis) -> Answer {
         let (outcome, fault) = if self.is_firm(f) {
             (Outcome::Passed, "")
         } else {
@@ -204,7 +205,7 @@ impl Filed<'_> {
             measured: Some(mm(settled(f.side))),
             limits: (!self.has_brim()).then(|| Limits::AtLeast(mm(least))),
             place: Some(f.bounds.center().into()),
-            ..outcome.answer(Subject::Foot, &[&self.piece.name], text)
+            ..outcome.answer(basis, Subject::Foot, &[&self.piece.name], text)
         }
     }
 }

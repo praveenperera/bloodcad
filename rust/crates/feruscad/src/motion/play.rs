@@ -11,7 +11,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::{Axis, Direction};
-use crate::report::{Answer, Detail, Limits, PlayLimit, PlayWay, Subject, Verdict};
+use crate::report::{Answer, Basis, Detail, Limits, PlayLimit, PlayWay, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::text::tidy;
 
@@ -165,10 +165,16 @@ impl<D: Drive> Reach<D> {
             Self::AtLeast(_) => (true, None),
             Self::Free => (!is_stopped, None),
         };
-        let verdict = if is_right {
-            Verdict::Holds
+        let basis = if went.travel.is_none() || went.stopped.as_ref().is_some_and(|s| s.is_pressed)
+        {
+            Basis::Proof
         } else {
-            Verdict::Fails
+            Basis::Bounded
+        };
+        let verdict = if is_right {
+            Verdict::Holds(basis)
+        } else {
+            Verdict::Fails(basis)
         };
         (verdict, limits)
     }
@@ -408,7 +414,7 @@ fn judged<D: Drive>(reach: Reach<D>, went: &Went<'_>, are_several: bool) -> Answ
         stopped: went.stopped.as_ref().map(|s| Stopped { ..*s }),
     };
     let (verdict, limits) = reach.judge(&went);
-    let is_right = verdict == Verdict::Holds;
+    let is_right = verdict.is_holds();
     let text = match (&went.stopped, travel) {
         (Some(s), _) => {
             let who = if are_several { s.who.as_str() } else { "it" };

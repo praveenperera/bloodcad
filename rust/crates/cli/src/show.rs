@@ -730,7 +730,14 @@ fn warnings_of(done: &Done<'_>) -> usize {
         EndsTried::Tried(ends) => ends.new_warnings(),
         EndsTried::NotAsked | EndsTried::LeftOut | EndsTried::Skipped => 0,
     };
-    of_model + report.map_or(0, |own| own.tally().warnings) + of_ends
+    of_model
+        + report.map_or(0, |own| {
+            own.answers
+                .iter()
+                .filter(|a| a.is_warning && !a.verdict.is_open())
+                .count()
+        })
+        + of_ends
 }
 
 /// Behind a word that sounds as if nothing was left to do
@@ -785,7 +792,7 @@ fn open_text(out: &mut String, report: &Report) {
             (Verdict::NotClear, _) if answer.measured.is_some() => {
                 format!("{id} is too close to its limit to tell. Give it more room")
             }
-            (Verdict::Fails, Some(change)) => format!("for {id}, {change}"),
+            (Verdict::Fails(_), Some(change)) => format!("for {id}, {change}"),
             _ => continue,
         };
         if !told.contains(&hint) {
@@ -947,6 +954,7 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
     let mut fields = vec![
         ("id", own.id().into()),
         ("verdict", own.verdict.as_str().into()),
+        ("evidence", own.evidence().as_str().into()),
         ("is_warning", Json::Bool(own.is_warning)),
         ("text", own.text.as_str().into()),
         (
@@ -1071,6 +1079,7 @@ pub fn counts_json(report: &Report) -> Json {
     let counts = [
         ("holds", tally.holds),
         ("warnings", tally.warnings),
+        ("skipped", tally.skipped),
         ("excepted", tally.excepted),
         ("open", tally.open),
     ];
@@ -1079,7 +1088,7 @@ pub fn counts_json(report: &Report) -> Json {
 
 pub fn report_json(report: &Report) -> Json {
     let answers = report.answers.iter().map(|own| {
-        let is_excepted = own.verdict != Verdict::Holds && report.exceptions.contains(&own.id());
+        let is_excepted = report.is_excepted(own);
         let mut fields = answer_fields(own);
         fields.push(("excepted", Json::Bool(is_excepted)));
         Json::Object(fields)
@@ -1091,6 +1100,7 @@ pub fn report_json(report: &Report) -> Json {
                 Json::text_or_null(note.part.as_ref().map(feruscad::Name::as_str)),
             ),
             ("text", note.text.as_str().into()),
+            ("evidence", note.evidence().as_str().into()),
         ])
     });
     Json::Object(vec![

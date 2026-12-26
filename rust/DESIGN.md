@@ -125,7 +125,7 @@ Inputs (declared sizes with ranges) + Printer
 - Pressed and seated parts share material, which a checker of the files alone cannot tell from a mistake. The check of the fits hands on which
   pairs may overlap and how deep, and `parts.json` has them as `overlaps`. The checker measures the depth on its own and only takes the limit
 - An `Input` keeps its kind and its unit (whole counts as exact JSON integers), and a file puts its path in `value` and its SHA-256
-  and byte size under `file` in `report.json` (version 1). The digest still covers `"path sha256:..."` for files and ignores `is_default`
+  and byte size under `file` in `report.json` (version 2). File comparison also reads version 1. The digest still covers `"path sha256:..."` for files and ignores `is_default`
 - `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
   also when the program is killed. It may then know a part that no project has. A fresh export that is cut off is followed
   only by another one
@@ -166,15 +166,20 @@ Inputs (declared sizes with ranges) + Printer
   nothing else. It shows growth and never limits it
 - `SolidEstimate` is the mass of full parts and is always called rough. No verdict rests on it, so a density that is only read from the
   name of a filament is good enough there. `Requirement::mass_at_most` takes one from the model
-- A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
-  `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
-  which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
+- A verdict is `Holds(Basis)`, `Fails(Basis)`, `NotClear` (the check could not decide), `NotSupported` (outside the model),
+  or `Skipped` (the design explicitly waived the check). The four bases are `Proof`, `Exhaustive`, `Bounded` and `Sampled`.
+  `Evidence` exposes the same kinds and `None` for undecided or waived checks. There is no basis for constructing a hold without
+  evidence. `is_proven()` requires `Holds(Proof)`. `holds_with(Evidence::Bounded)` accepts bounded, exhaustive and proven holds.
+  The basis is for the statement the check makes under its assumptions. A proof for a beam model says nothing about the strength
+  of a particular print. Export accepts holds at any evidence level and explicit waivers. Open answers require a named exception,
+  which the report shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
   at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
 - No two answers of a report have the same ID, so an exception is for one answer. The ID tells the whole question: the subject, the
   parts, and behind a `/` which named body, body point or way of pulling it is about, as in `closed:sign/letters`,
   `clearance:base+lid/0,0,2` or `clearance:hinge+hinge/-5,0,2+5,0,2`. It never depends on what else the design asks, and has no numbers from a list. What a check finds in
   several places without a name, such as loose bodies that are too close, is one answer: `Answers::gather`, the only way into a
-  report, takes the worst verdict with its number and place, and its text tells every other one that does not hold or is a warning.
+  report, takes the worst verdict with its number and place. A combined hold carries the weakest basis among its holds, and the
+  text tells every other open answer or warning.
   A design that asks the same question twice is refused, as is a part with a name that a piece or a loose pin of a split part could
   have
 - An answer that holds can be a warning: it keeps nothing from being printed, and a person should look at it, as at a thin wall or

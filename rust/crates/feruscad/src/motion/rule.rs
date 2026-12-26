@@ -18,7 +18,7 @@ use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
 use crate::point::Point3;
-use crate::report::{Answer, Detail, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::solid::Solid;
 use crate::text::tidy;
@@ -243,11 +243,15 @@ impl<D: Drive> Motion<D> {
             }
             (Asked::SkipsRest { reason }, _) => {
                 let text = format!("nobody looks at how the parts rest: {reason}");
-                vec![(String::new(), Answer::warning(Subject::Rest, text))]
+                vec![(
+                    String::new(),
+                    Answer::warning(Subject::Rest, Verdict::Skipped, text),
+                )]
             }
         };
         let [from, to] = self.range;
         let told = bound.as_ref().unwrap_or(self);
+        let has_path = told.made.parts().any(|part| part.is_on_path());
         let complete = |(way, mut answer): (String, Answer)| {
             answer.text = format!("from {from} to {to}, {way}{}", answer.text);
             answer.parts = cast.ours.iter().map(|p| p.name().clone()).collect();
@@ -258,6 +262,13 @@ impl<D: Drive> Motion<D> {
                 Asked::StaysDown { climb, .. } => Some(Limits::AtMost((*climb).into())),
                 Asked::SkipsRest { .. } => None,
             };
+            if has_path {
+                answer.verdict = match answer.verdict {
+                    Verdict::Holds(_) => Verdict::Holds(Basis::Sampled),
+                    Verdict::Fails(Basis::Bounded) => Verdict::Fails(Basis::Sampled),
+                    verdict => verdict,
+                };
+            }
             cast.tell(&mut answer);
             told.tell(asked, &mut answer.assumptions);
             answer
@@ -318,7 +329,7 @@ impl<D: Drive> Motion<D> {
             Err(MotionError::Shape(e)) => return Err((MotionError::Shape(e), gap)),
             Err(e) => Err(e),
         };
-        let holds = |text| Answer::new(Subject::Motion, Verdict::Holds, text);
+        let holds = |text| Answer::new(Subject::Motion, Verdict::Holds(Basis::Bounded), text);
         Ok(match nearest {
             Ok(Some(a)) => Answer {
                 measured: Some(Length::mm(tidy(a.gap)).into()),
@@ -332,7 +343,7 @@ impl<D: Drive> Motion<D> {
             },
             Ok(None) => holds("no parts move against each other but those that may touch".into()),
             Err(_) => {
-                holds("the gap is proven, and how much larger it is could not be told".into())
+                holds("the checked gap holds, and how much larger it is could not be told".into())
             }
         })
     }
@@ -349,12 +360,16 @@ impl<D: Drive> Motion<D> {
         let highest = rests.iter().max_by(|a, b| a.climbs.total_cmp(&b.climbs));
         let Some(top) = highest else {
             let reason = "something holds every part, so none can sink or climb";
-            return Ok(Answer::new(Subject::Rest, Verdict::Fails, reason.into()));
+            return Ok(Answer::new(
+                Subject::Rest,
+                Verdict::Fails(Basis::Exhaustive),
+                reason.into(),
+            ));
         };
         let verdict = if top.climbs <= climb.in_mm() {
-            Verdict::Holds
+            Verdict::Holds(Basis::Bounded)
         } else {
-            Verdict::Fails
+            Verdict::Fails(Basis::Sampled)
         };
         let sunk: Vec<String> = rests
             .iter()
@@ -383,8 +398,18 @@ impl<D: Drive> Motion<D> {
             // a search that ended early has seen nothing wrong
             MotionError::Unproven { .. }
             | MotionError::CloseClimb { .. }
-            | MotionError::Shape(_) => Verdict::NotClear,
-            _ => Verdict::Fails,
+            | MotionError::Shape(_)
+            | MotionError::NoSuchPart { .. } => Verdict::NotClear,
+            MotionError::Falls { .. } | MotionError::BadPath { .. } => {
+                Verdict::Fails(Basis::Sampled)
+            }
+            MotionError::Collision(_) | MotionError::TooClose(_) | MotionError::Torn { .. } => {
+                Verdict::Fails(Basis::Bounded)
+            }
+            MotionError::BadRange
+            | MotionError::BadRatio
+            | MotionError::SameName { .. }
+            | MotionError::BadSize => Verdict::Fails(Basis::Exhaustive),
         };
         let meets = matches!(e, MotionError::Collision(_)) && subject == Subject::Motion;
         let fault = Fault::of_motion::<D>(e, limit);
@@ -429,7 +454,7 @@ impl<D: Drive> Motion<D> {
         }
         for p in self.made.parts().filter(kernel::MotionPart::is_on_path) {
             assumptions.push(format!(
-                "the path of {} is right between the 4,000 places where it was looked at",
+                "the interpolated path of {} stands for the path between the 4,000 places where it was looked at",
                 p.name
             ));
         }

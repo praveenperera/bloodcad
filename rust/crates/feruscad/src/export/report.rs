@@ -26,7 +26,7 @@ pub(super) const FORMAT: &str = "feruscad-report";
 /// Accepted alongside [`FORMAT`] when reading pre-rename export folders
 pub(super) const LEGACY_FORMAT: &str = "bloodcad-report";
 
-pub(super) const VERSION: u64 = 1;
+pub(super) const VERSION: u64 = 2;
 
 /// The most bytes in a report that is read back
 pub(super) const MOST_BYTES: usize = 64_000_000;
@@ -153,6 +153,7 @@ struct RawPart<'a> {
 /// with a relief they are about its shape without that
 #[derive(Serialize)]
 struct RawWalls<'a> {
+    evidence: &'static str,
     /// Without it, both places are null and say nothing about the walls
     is_known: bool,
     /// Why it is not known
@@ -166,6 +167,7 @@ struct RawWalls<'a> {
 impl<'a> RawWalls<'a> {
     fn unknown(reason: &'a str) -> Self {
         Self {
+            evidence: "none",
             is_known: false,
             reason: Some(reason),
             thinnest: None,
@@ -197,6 +199,7 @@ struct RawAnswer<'a> {
     subject: &'static str,
     parts: Vec<&'a str>,
     verdict: &'static str,
+    evidence: &'static str,
     /// Whether it holds and somebody should look at it
     is_warning: bool,
     is_excepted: bool,
@@ -272,6 +275,7 @@ enum RawNumber {
 
 #[derive(Serialize)]
 struct RawNote<'a> {
+    evidence: &'static str,
     part: Option<&'a str>,
     text: &'a str,
 }
@@ -492,6 +496,7 @@ fn walls(walls: &Walls) -> RawWalls<'_> {
     let at = |p: Point3| [p.x, p.y, p.z].map(|x| tidy(settled(x.in_mm())));
     match walls {
         Walls::Measured(found) => RawWalls {
+            evidence: walls.evidence().as_str(),
             is_known: true,
             reason: None,
             thinnest: found.wall.map(|wall| RawWall {
@@ -517,6 +522,7 @@ fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
         subject: a.subject.as_str(),
         parts: a.parts.iter().map(Name::as_str).collect(),
         verdict: a.verdict.as_str(),
+        evidence: a.evidence().as_str(),
         is_warning: a.is_warning,
         measured: a.measured.map(Into::into),
         at_least: at_least.map(Into::into),
@@ -612,6 +618,7 @@ fn offset(own: &PartOffset) -> RawOffset<'_> {
 fn note(n: &Note) -> RawNote<'_> {
     RawNote {
         part: n.part.as_ref().map(Name::as_str),
+        evidence: n.evidence().as_str(),
         text: &n.text,
     }
 }

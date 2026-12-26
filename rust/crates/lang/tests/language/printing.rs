@@ -1,5 +1,7 @@
 //! How a part prints, as the options of its call say it
 
+use feruscad::Basis;
+
 use feruscad::{Exceptions, Verdict};
 use feruscad_lang::source::Source;
 
@@ -35,19 +37,39 @@ fn assert_told(options: &str, id: &str, verdict: Verdict, is_warning: bool) {
 #[test]
 fn a_relief_and_a_gap_between_bodies_are_options_of_a_part() {
     let (gap, first) = ("body-gap:pair", "first-layer:pair");
-    assert_told("", gap, Verdict::Holds, false);
+    assert_told("", gap, Verdict::Holds(Basis::Bounded), false);
     // the first layer of both spreads over the gap
-    assert_told("", first, Verdict::Holds, true);
+    assert_told("", first, Verdict::Holds(Basis::Bounded), true);
     for relief in [
         "relief: .ByPrinter",
         "relief: .By(0.2mm)",
         "relief: .By(printer.first_layer_spread())",
     ] {
-        assert_told(&format!(", {relief}"), first, Verdict::Holds, false);
+        assert_told(
+            &format!(", {relief}"),
+            first,
+            Verdict::Holds(Basis::Bounded),
+            false,
+        );
     }
-    assert_told(", body_gap: .Loose", gap, Verdict::Holds, false);
-    assert_told(", body_gap: 0.3mm", gap, Verdict::Holds, false);
-    assert_told(", body_gap: 0.4mm", gap, Verdict::Fails, false);
+    assert_told(
+        ", body_gap: .Loose",
+        gap,
+        Verdict::Holds(Basis::Bounded),
+        false,
+    );
+    assert_told(
+        ", body_gap: 0.3mm",
+        gap,
+        Verdict::Holds(Basis::Bounded),
+        false,
+    );
+    assert_told(
+        ", body_gap: 0.4mm",
+        gap,
+        Verdict::Fails(Basis::Bounded),
+        false,
+    );
 }
 
 #[test]

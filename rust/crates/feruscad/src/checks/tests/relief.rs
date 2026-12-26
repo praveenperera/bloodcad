@@ -1,5 +1,7 @@
 //! A narrower first layer: what goes, and what the checks say of the rest
 
+use crate::report::Basis;
+
 use std::f64::consts::PI;
 
 use feruscad_kernel::{Affine, ORIGIN, RingOptions, RoundOptions, V3, cylinder, sphere, v3};
@@ -279,7 +281,7 @@ fn a_foot_without_room_for_it_is_refused_with_its_place() {
 
     // the report has it too, and nothing about such a part holds because of it
     let told = look(Subject::Pieces, relieved(&ribbed));
-    assert_eq!(told.verdict, Verdict::Fails);
+    assert_eq!(told.verdict, Verdict::Fails(Basis::Exhaustive));
     assert!(told.place.is_some());
     assert_says(&told, "widen it there, or leave out the relief");
     // a post that the relief would eat whole is a fault, and never a part without its foot
@@ -367,7 +369,7 @@ fn contact_and_requirements_count_what_is_left() {
     assert!(told.assumptions.iter().any(|a| a.starts_with(words)));
     let heavy = Mass::grams(left / 1000.0 + 1e-4);
     let mass = Requirement::mass_at_most(&own, heavy, Density::grams_per_cm3(1.0)).unwrap();
-    assert_eq!(ask(&own, mass).verdict, Verdict::Holds);
+    assert_eq!(ask(&own, mass).verdict, Verdict::Holds(Basis::Bounded));
 
     // nobody knows how much a part has whose first layer could not be narrowed
     let thin = joined(&plate(), &span((20.0, 30.0), (4.0, 4.25), (0.0, 5.0)));
@@ -420,7 +422,13 @@ fn an_inlaid_or_flush_body_in_a_relieved_part_keeps_its_wall_limit() {
         .unwrap()
         .with_relief(Relief::ByPrinter)
         .unwrap();
-    assert_eq!(widths(narrow), [Verdict::Holds, Verdict::Fails]);
+    assert_eq!(
+        widths(narrow),
+        [
+            Verdict::Holds(Basis::Sampled),
+            Verdict::Fails(Basis::Sampled)
+        ]
+    );
 
     let hair = Part::of_bodies("thing", inlaid(0.1, 10.0))
         .unwrap()
@@ -428,7 +436,13 @@ fn an_inlaid_or_flush_body_in_a_relieved_part_keeps_its_wall_limit() {
         .unwrap()
         .with_relief(Relief::By(mm(0.5)))
         .unwrap();
-    assert_eq!(widths(hair), [Verdict::Holds, Verdict::Fails]);
+    assert_eq!(
+        widths(hair),
+        [
+            Verdict::Holds(Basis::Sampled),
+            Verdict::Fails(Basis::Sampled)
+        ]
+    );
 
     // a one-layer trim strip flush on one outer side loses only one side to the relief
     let host = span((0.0, 20.0), (0.0, 20.0), (0.0, 5.0));
@@ -445,7 +459,13 @@ fn an_inlaid_or_flush_body_in_a_relieved_part_keeps_its_wall_limit() {
     .unwrap()
     .with_relief(Relief::ByPrinter)
     .unwrap();
-    assert_eq!(widths(trim), [Verdict::Holds, Verdict::Fails]);
+    assert_eq!(
+        widths(trim),
+        [
+            Verdict::Holds(Basis::Sampled),
+            Verdict::Fails(Basis::Sampled)
+        ]
+    );
 }
 
 #[test]
@@ -485,8 +505,8 @@ fn a_relieved_wall_beside_a_bevel_holds_with_a_tall_first_layer() {
         .map(|a| a.verdict)
         .collect()
     };
-    assert_eq!(check(0.9), [Verdict::Holds]);
-    assert_eq!(check(0.7), [Verdict::Fails]);
+    assert_eq!(check(0.9), [Verdict::Holds(Basis::Sampled)]);
+    assert_eq!(check(0.7), [Verdict::Fails(Basis::Sampled)]);
 }
 
 /// Two walls beside each other in one part, with a class or a length for the gap between them

@@ -9,7 +9,7 @@ use super::cannot_compare;
 use crate::checks::file::Filed;
 use crate::item::{PartItem, Which};
 use crate::name::Name;
-use crate::report::{Answer, Subject, Verdict};
+use crate::report::{Answer, Basis, Subject, Verdict};
 use crate::require::{FitSide, PartFit};
 use crate::text::point_text;
 
@@ -122,11 +122,11 @@ fn missing(filed: &[Filed<'_>], item: &PartItem) -> (Verdict, String) {
         Which::Piece(number) => {
             let text =
                 format!("{part} is cut into {pieces} pieces, and there is no piece {number}");
-            (Verdict::Fails, text)
+            (Verdict::Fails(Basis::Exhaustive), text)
         }
         Which::Pin(number) => {
             let text = format!("{part} has {pins} loose pins, and there is no pin {number}");
-            (Verdict::Fails, text)
+            (Verdict::Fails(Basis::Exhaustive), text)
         }
     }
 }

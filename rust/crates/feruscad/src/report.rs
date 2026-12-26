@@ -173,28 +173,127 @@ impl Group {
     }
 }
 
-/// The answer to a requirement
+/// What supports a decided answer, ordered from samples to proof.
+///
+/// The ordering is for minimum-evidence gates and for combining answers. The kind
+/// describes the check within its stated assumptions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Basis {
+    /// Finite probes of a larger domain.
+    Sampled,
+    /// A conservative numerical or geometric bound.
+    Bounded,
+    /// Every discrete case of the stated check was covered.
+    Exhaustive,
+    /// An analytic or certified result within the stated model.
+    Proof,
+}
+
+impl Basis {
+    /// The report evidence for this basis.
+    pub const fn evidence(self) -> Evidence {
+        match self {
+            Self::Sampled => Evidence::Sampled,
+            Self::Bounded => Evidence::Bounded,
+            Self::Exhaustive => Evidence::Exhaustive,
+            Self::Proof => Evidence::Proof,
+        }
+    }
+}
+
+/// What supports a report answer, including the absence of evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Evidence {
+    /// An analytic or certified result within the stated model.
+    Proof,
+    /// Every discrete case of the stated check was covered.
+    Exhaustive,
+    /// A conservative numerical or geometric bound.
+    Bounded,
+    /// Finite probes of a larger domain.
+    Sampled,
+    /// The check was inconclusive, unsupported, skipped, or unmeasured.
+    None,
+}
+
+impl Evidence {
+    /// The stable name in reports.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Proof => "proof",
+            Self::Exhaustive => "exhaustive",
+            Self::Bounded => "bounded",
+            Self::Sampled => "sampled",
+            Self::None => "none",
+        }
+    }
+
+    /// Whether this evidence meets the requested minimum. Absence of evidence
+    /// never meets a requirement, even when supplied as the minimum.
+    pub const fn is_at_least(self, minimum: Self) -> bool {
+        match minimum {
+            Self::Proof => matches!(self, Self::Proof),
+            Self::Exhaustive => matches!(self, Self::Exhaustive | Self::Proof),
+            Self::Bounded => matches!(self, Self::Bounded | Self::Exhaustive | Self::Proof),
+            Self::Sampled => !matches!(self, Self::None),
+            Self::None => false,
+        }
+    }
+}
+
+/// The answer to a requirement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Verdict {
-    /// It holds
-    Holds,
-    /// It does not
-    Fails,
-    /// The range of the measurement crosses the limit
+    /// It holds on this basis.
+    Holds(Basis),
+    /// It fails on this basis.
+    Fails(Basis),
+    /// The check could not decide.
     NotClear,
-    /// The checks do not cover it
+    /// The checks do not cover it.
     NotSupported,
+    /// The design explicitly waived this check.
+    Skipped,
 }
 
 impl Verdict {
-    /// The name in reports
-    pub fn as_str(self) -> &'static str {
+    /// The stable name in reports.
+    pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Holds => "holds",
-            Self::Fails => "fails",
+            Self::Holds(_) => "holds",
+            Self::Fails(_) => "fails",
             Self::NotClear => "not_clear",
             Self::NotSupported => "not_supported",
+            Self::Skipped => "skipped",
         }
+    }
+
+    /// The evidence that supports this verdict.
+    pub const fn evidence(self) -> Evidence {
+        match self {
+            Self::Holds(basis) | Self::Fails(basis) => basis.evidence(),
+            Self::NotClear | Self::NotSupported | Self::Skipped => Evidence::None,
+        }
+    }
+
+    /// Whether the check holds, including on samples.
+    pub const fn is_holds(self) -> bool {
+        matches!(self, Self::Holds(_))
+    }
+
+    /// Whether the check holds with at least the requested evidence.
+    pub const fn holds_with(self, minimum: Evidence) -> bool {
+        self.is_holds() && self.evidence().is_at_least(minimum)
+    }
+
+    /// Whether the check holds with a proof.
+    pub const fn is_proven(self) -> bool {
+        self.holds_with(Evidence::Proof)
+    }
+
+    /// Whether this verdict needs an exception before the design can be exported.
+    pub const fn is_open(self) -> bool {
+        matches!(self, Self::Fails(_) | Self::NotClear | Self::NotSupported)
     }
 }
 
@@ -376,9 +475,8 @@ pub struct Answer {
     pub detail: Option<Detail>,
     /// Whether it holds
     pub verdict: Verdict,
-    /// Whether somebody should look at something that holds, before the part prints. An answer that
-    /// does not hold has it too when it is about several bodies or places and one of the others is a
-    /// warning, which its text tells
+    /// Whether somebody should look at a finding or waiver before the part prints.
+    /// An open answer can carry a warning from one of its other places.
     pub is_warning: bool,
     /// What was found, if it is a number
     pub measured: Option<Quantity>,
@@ -413,14 +511,29 @@ impl Answer {
         }
     }
 
-    /// An answer that holds, with something that a person should look at
+    /// An answer with something that a person should look at
     ///
     /// It keeps its number and its place, which a [`Note`] has no room for
-    pub(crate) fn warning(subject: Subject, text: String) -> Self {
+    pub(crate) fn warning(subject: Subject, verdict: Verdict, text: String) -> Self {
         Self {
             is_warning: true,
-            ..Self::new(subject, Verdict::Holds, format!("warning: {text}"))
+            ..Self::new(subject, verdict, format!("warning: {text}"))
         }
+    }
+
+    /// What supports this answer.
+    pub const fn evidence(&self) -> Evidence {
+        self.verdict.evidence()
+    }
+
+    /// Whether this answer holds with at least the requested evidence.
+    pub const fn holds_with(&self, minimum: Evidence) -> bool {
+        self.verdict.holds_with(minimum)
+    }
+
+    /// Whether this answer holds with a proof.
+    pub const fn is_proven(&self) -> bool {
+        self.verdict.is_proven()
     }
 
     /// The name to except it by, such as `bed:lid`, `clearance:base+lid` or `plates`
@@ -450,7 +563,7 @@ impl fmt::Display for Answer {
         if let Some(limits) = self.limits {
             write!(f, " ({limits})")?;
         }
-        write!(f, " {}", self.text)
+        write!(f, " {} [evidence: {}]", self.text, self.evidence().as_str())
     }
 }
 
@@ -461,6 +574,13 @@ pub struct Note {
     pub part: Option<Name>,
     /// For a person to read
     pub text: String,
+}
+
+impl Note {
+    /// Notes are informational and carry no evidence for a verdict.
+    pub const fn evidence(&self) -> Evidence {
+        Evidence::None
+    }
 }
 
 /// Every answer about a design, with the digest of what they are about
@@ -494,8 +614,9 @@ impl Report {
         let mut tally = Tally::default();
         for a in &self.answers {
             let count = match (a.verdict, a.is_warning) {
-                (Verdict::Holds, false) => &mut tally.holds,
-                (Verdict::Holds, true) => &mut tally.warnings,
+                (Verdict::Holds(_), false) => &mut tally.holds,
+                (Verdict::Holds(_), true) => &mut tally.warnings,
+                (Verdict::Skipped, _) => &mut tally.skipped,
                 _ if self.is_excepted(a) => &mut tally.excepted,
                 _ => &mut tally.open,
             };
@@ -510,13 +631,15 @@ impl Report {
     /// one that nobody has seen could hide behind the other
     pub fn is_excepted(&self, answer: &Answer) -> bool {
         let id = answer.id();
-        self.exceptions.contains(&id) && self.answers.iter().filter(|a| a.id() == id).count() == 1
+        answer.verdict.is_open()
+            && self.exceptions.contains(&id)
+            && self.answers.iter().filter(|a| a.id() == id).count() == 1
     }
     /// The answers that keep the design from being printed
     pub fn open(&self) -> impl Iterator<Item = &Answer> {
         self.answers
             .iter()
-            .filter(|a| a.verdict != Verdict::Holds && !self.is_excepted(a))
+            .filter(|a| a.verdict.is_open() && !self.is_excepted(a))
     }
 }
 
@@ -527,6 +650,8 @@ pub struct Tally {
     pub holds: usize,
     /// They hold with a warning
     pub warnings: usize,
+    /// The design waived these checks.
+    pub skipped: usize,
     /// They do not hold or nobody can tell, and the caller goes on without them
     pub excepted: usize,
     /// They keep the design from being printed
@@ -538,12 +663,14 @@ impl fmt::Display for Tally {
         let Self {
             holds,
             warnings,
+            skipped,
             excepted,
             open,
         } = self;
         write!(f, "{holds} hold")?;
         for (count, words) in [
             (warnings, "hold with a warning"),
+            (skipped, "skipped"),
             (excepted, "excepted"),
             (open, "open"),
         ] {
@@ -564,7 +691,7 @@ impl fmt::Display for Report {
                 ""
             };
             // its verdict is that it holds, and a reader who looks for trouble at the start of a line would go past it
-            let word = if a.is_warning {
+            let word = if a.is_warning && a.verdict.is_holds() {
                 "warns"
             } else {
                 a.verdict.as_str()
@@ -577,7 +704,12 @@ impl fmt::Display for Report {
                 .as_ref()
                 .map(|p| format!("{p}: "))
                 .unwrap_or_default();
-            writeln!(f, "note {part}{}", note.text)?;
+            writeln!(
+                f,
+                "note {part}{} [evidence: {}]",
+                note.text,
+                note.evidence().as_str()
+            )?;
         }
         write!(f, "digest {}", self.digest)
     }

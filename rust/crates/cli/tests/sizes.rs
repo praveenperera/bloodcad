@@ -119,7 +119,7 @@ fn a_warning_is_marked_and_counted_apart_from_what_holds() {
             .as_array()
             .expect("answers")
             .clone();
-        let sum: u64 = ["holds", "warnings", "excepted", "open"]
+        let sum: u64 = ["holds", "warnings", "skipped", "excepted", "open"]
             .iter()
             .map(|own| told["report"]["counts"][own].as_u64().expect("a count"))
             .sum();
@@ -525,6 +525,15 @@ fn every_other_trouble_at_an_end_is_a_failure() {
     };
     assert!(verdicts(2).contains(&(json!("bed:long"), json!("fails"))));
     assert!(verdicts(3).iter().any(|own| own.1 == "not_supported"));
+    assert_eq!(alone(2)["evidence"], "sampled");
+    assert_eq!(alone(4)["evidence"], "none");
+    let unknown = alone(3)["report"]["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|answer| answer["verdict"] == "not_supported")
+        .unwrap();
+    assert_eq!(unknown["evidence"], "none");
 
     let (exit, text) = folder.told(&["check", "trouble.fcad", "--ends"]);
     assert_eq!(exit, 1);
@@ -968,7 +977,6 @@ fn the_size_that_breaks_a_model_is_named() {
     assert_eq!(answer["ok"], false);
     assert_eq!(answer["blame"], Value::Null);
 }
-
 #[test]
 fn refined_inputs_keep_units_and_round_trip_through_fmt() {
     let model = r#"
@@ -1000,5 +1008,54 @@ fn build()->Result<Design> {
     assert_has(
         &text,
         &["refinement_failed", "Wall", "0.79mm", "value >= 0.8mm"],
+    );
+}
+
+#[test]
+fn check_reports_evidence_in_text_and_deterministic_json() {
+    let folder = Folder::new("evidence", &[("thin.fcad", THIN)]);
+    let check = || {
+        let (exit, text) = folder.told(&["check", "thin.fcad", "--ends", "--json"]);
+        assert_eq!(exit, 0, "{text}");
+        text
+    };
+    fn remove_timings(value: &mut Value) {
+        match value {
+            Value::Object(fields) => {
+                for key in ["check_ms", "build_ms", "verify_ms"] {
+                    fields.remove(key);
+                }
+                fields.values_mut().for_each(remove_timings);
+            }
+            Value::Array(items) => items.iter_mut().for_each(remove_timings),
+            _ => {}
+        }
+    }
+    let mut json = parsed(&check());
+    let mut second = parsed(&check());
+    remove_timings(&mut json);
+    remove_timings(&mut second);
+    assert_eq!(json, second);
+    let answers = json["report"]["answers"].as_array().unwrap();
+    for (id, evidence) in [
+        ("closed:wall", "exhaustive"),
+        ("bed:wall", "bounded"),
+        ("body-width:wall", "sampled"),
+    ] {
+        let answer = answers.iter().find(|a| a["id"] == id).unwrap();
+        assert_eq!(answer["evidence"], evidence, "{answer}");
+    }
+    assert_eq!(json["report"]["notes"][0]["evidence"], "none");
+    assert_eq!(json["ends"]["evidence"], "sampled");
+    assert_eq!(json["ends"]["alone"][0]["evidence"], "sampled");
+    let (_, text) = folder.told(&["check", "thin.fcad"]);
+    assert_has(
+        &text,
+        &[
+            "[evidence: exhaustive]",
+            "[evidence: bounded]",
+            "[evidence: sampled]",
+            "[evidence: none]",
+        ],
     );
 }

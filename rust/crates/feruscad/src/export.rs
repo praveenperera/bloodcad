@@ -21,7 +21,7 @@ use crate::piece::{Bought, Piece, PieceSet};
 use crate::plates::{Laid, Order, Plates, Spot};
 use crate::print::{self, Extras, File, Leftovers, Lock, Mesh, PartId, Pose, Project, Saved};
 use crate::printer::Bed;
-use crate::report::{Report, Subject, Verdict};
+use crate::report::{Report, Subject};
 use crate::text::tidy;
 use crate::verify::Verified;
 
@@ -96,9 +96,8 @@ pub struct Export {
 impl PieceSet {
     /// Refuses to go on while a part is missing, as files would lack it too
     fn check_whole(&self) -> Result<()> {
-        let is_missing = |a: &&crate::report::Answer| {
-            a.subject == Subject::Pieces && a.verdict != Verdict::Holds
-        };
+        let is_missing =
+            |a: &&crate::report::Answer| a.subject == Subject::Pieces && a.verdict.is_open();
         if let Some(missing) = self.answers.iter().find(is_missing) {
             let reason = format!(
                 "a part is missing, and files without it would not be this design: {}",

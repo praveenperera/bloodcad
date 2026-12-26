@@ -26,7 +26,7 @@ pub(crate) use layout::{check_layout, check_without_layout};
 use crate::name::Name;
 use crate::piece::PieceSet;
 use crate::printer::Printer;
-use crate::report::{Answer, Subject, Verdict};
+use crate::report::{Answer, Basis, Subject, Verdict};
 use crate::require::PartFit;
 use crate::text::{point_text, size_text};
 
@@ -47,11 +47,11 @@ enum Outcome {
 }
 
 impl Outcome {
-    fn answer(self, subject: Subject, parts: &[&Name], text: String) -> Answer {
+    fn answer(self, basis: Basis, subject: Subject, parts: &[&Name], text: String) -> Answer {
         let answer = match self {
-            Self::Passed => Answer::new(subject, Verdict::Holds, text),
-            Self::Warned => Answer::warning(subject, text),
-            Self::Failed => Answer::new(subject, Verdict::Fails, text),
+            Self::Passed => Answer::new(subject, Verdict::Holds(basis), text),
+            Self::Warned => Answer::warning(subject, Verdict::Holds(basis), text),
+            Self::Failed => Answer::new(subject, Verdict::Fails(basis), text),
         };
         about(answer, parts)
     }

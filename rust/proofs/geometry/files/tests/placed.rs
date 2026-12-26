@@ -1,8 +1,7 @@
 //! Whether a part that passed is still sound in `assembled/`, where its points are rounded once more
 
 use feruscad::{
-    Answer, Design, Direction, Exceptions, File, Move, Printer, Result, Solid, Subject, Verdict,
-    degrees, mm,
+    Answer, Design, Direction, Exceptions, File, Move, Printer, Result, Solid, Subject, degrees, mm,
 };
 use feruscad_check::{Limits as Reads, Verdict as Told, read_bytes};
 use feruscad_proofs_files::{answers, block, part};
@@ -81,7 +80,7 @@ fn end_of(seed: u64, slot: f64, far: f64) -> End {
     // only the surface matters here, and not whether the part prints well
     let is_other = |a: &&Answer| !matches!(a.subject, Subject::Closed | Subject::Crossing);
     let all = answers(p.clone());
-    let open = all.iter().filter(|a| a.verdict != Verdict::Holds);
+    let open = all.iter().filter(|a| a.verdict.is_open());
     let ids: Vec<String> = open.filter(is_other).map(Answer::id).collect();
     let design = Design::new(&Printer::unmeasured(), vec![p], vec![], vec![]).unwrap();
     let Ok(verified) = design.verify(&Exceptions::named(ids)) else {

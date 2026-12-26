@@ -121,13 +121,17 @@ In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold
 
 ```text
 {"all_ruled_out": false,
- "alone": [{"sizes": [{"name": "width", "value": "300mm"}], "result": "holds", ..}],
+ "evidence": "sampled",
+ "alone": [{"sizes": [{"name": "width", "value": "300mm"}], "result": "holds", "evidence": "sampled", ..}],
  "together": {"builds": 14, "ruled_out": 3, "most_builds": 40, "combinations": 474, "pairs": 50, "pairs_tried": 48, "pairs_ruled_out": 2,
               "warned_again": 0, "sets": [..]},
  "warnings": [{"id": "body-width:wall", "times": 3, "of": 9, "first": {"sizes": "as given", ..}, "worst": {"sizes": "wall=0.2mm", ..}}]}
 ```
 
 `result` is `holds`, `model_refuses`, `ruled_out` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
+The range summary's `evidence` is `sampled` when it has completed samples and `none` when it has no result from the ends.
+A hold, model refusal, or established check failure gives a sample at those sizes. An inconclusive or interrupted build carries
+`none`. The build's `problems` and individual report answers give the details. Even trying every corner leaves sizes between those corners untested.
 `sets` has all sizes low, all high, and each combination that goes wrong or warns about something new. `warned_again` counts those that only
 repeat a warning. `ruled_out` counts the combinations that were looked at and that a rule does not allow, and `pairs_ruled_out` the pairs
 among them. `all_ruled_out` is true when no end could be built. A warning has `times`, the builds with it, `of` as many as came to a
@@ -190,9 +194,15 @@ PCTG, ABS, ASA, HIPS, TPU, PC, PA or nylon, PP and PVA. Where a part has no fila
 a density of your own. In the JSON each of `parts` has `rough_solid_mass_g`, and `solid` has `volume_mm3`, `rough_solid_mass_g`, `plastics`,
 `is_assumed` and `meaning`, or is `null` without a design.
 
-A line that begins with `warns` holds, and somebody should look at it before the print. The last line then says so too, as in
-`ok, with 2 warnings, ..`, and the exit code stays 0. In `report` of the JSON such an answer has `is_warning`, and `counts` says how many answers there are of
-each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
+A line that begins with `warns` flags something to look at before the print. The last line can say `ok, with 2 warnings, ..` and
+still exit 0. JSON marks warnings with `is_warning`. The `report.counts` fields are `holds`, `warnings` (holds with a warning),
+`skipped`, `excepted` and `open`. Each answer counts once.
+
+Every answer in `check`, `check --json` and exported `report.json` version 2 names its evidence. In JSON, `evidence` is one of
+`proof` for an analytic or certified result, `exhaustive` for every discrete case, `bounded` for a conservative bound, `sampled`
+for finite probes or `none` for inconclusive, unsupported or skipped checks. A `holds` verdict is about the check's stated model
+and tolerances. A sampled hold applies to the sampled evidence. An explicit waiver appears as `skipped`, with `none` evidence.
+The notes flag printer defaults that have not been measured.
 
 A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
 yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.

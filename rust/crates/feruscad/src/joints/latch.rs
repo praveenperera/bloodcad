@@ -8,7 +8,7 @@ use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, Result};
 use crate::name::Name;
 use crate::part::Part;
-use crate::report::{Answer, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::require::Requirement;
 use crate::solid::Solid;
 use crate::text::tidy;
@@ -143,9 +143,9 @@ impl LatchRule {
         let [least, most] = self.limits;
         let is_right = (least..=most).contains(&self.tab);
         let verdict = if is_right {
-            Verdict::Holds
+            Verdict::Holds(Basis::Proof)
         } else {
-            Verdict::Fails
+            Verdict::Fails(Basis::Proof)
         };
         let newtons = |x: Force| Force::newtons(tidy((x.in_newtons() * 10.0).round() / 10.0));
         let text = format!(

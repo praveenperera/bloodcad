@@ -230,9 +230,9 @@ fn assert_honest<A, B, C>(
     c: &check::Answer<C>,
 ) {
     let passed = a.has_passed() && b.has_passed() && c.has_passed();
-    assert_eq!(verdict == Verdict::Holds, passed);
+    assert_eq!(verdict.is_holds(), passed);
     let found = a.found().is_some() || b.found().is_some() || c.found().is_some();
-    assert!(found || verdict != Verdict::Fails);
+    assert!(found || !matches!(verdict, Verdict::Fails(_)));
 }
 
 /// These are all combinations there are, but for how many of something were found
@@ -270,10 +270,13 @@ fn what_the_judge_does_not_know_never_passes() {
             let is_left_out = shared.has_passed() && pieces < 2;
             assert_eq!(verdict.is_none(), is_left_out);
             assert_eq!(
-                verdict == Some(Verdict::Holds),
+                verdict.is_some_and(Verdict::is_holds),
                 shared.has_passed() && pieces > 1
             );
-            assert_eq!(verdict == Some(Verdict::Fails), shared.found().is_some());
+            assert_eq!(
+                matches!(verdict, Some(Verdict::Fails(_))),
+                shared.found().is_some()
+            );
             looked += 1;
         }
     }

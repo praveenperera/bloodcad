@@ -23,8 +23,6 @@ What the [language](language.md) may get after the first release. The order of f
   angle, max bridge length and material clearance bias (PLA, PETG, ABS, ASA)
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
-- **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a
-  number, samples, or nothing. An answer from samples can never pass for a proof, and an unknown never for a yes
 - **Geometry certificates for stationary checks.** An opt-in mode that produces an independently checkable certificate for supported clearance
   and contact claims, returning an explicit unsupported result outside that set so standard checks stay fast
 - **Frames.** A point belongs to the frame of its part or its assembly, and points of two frames do not mix without a move between them. That is
@@ -33,7 +31,7 @@ What the [language](language.md) may get after the first release. The order of f
 ## Available
 
 - **[Tests inside a model](language.md#tests-inside-a-model).** Run named sizes and check volumes, places, gaps and refusals with `feruscad test`.
-
+- **[Kinds of evidence](command.md#what-a-check-answers).** Reports name the kind of evidence for each answer, and the Rust SDK can require a proof or minimum evidence level.
 ## Later
 
 - **Motion verification over whole ranges.** Extending geometry certification from stationary positions to continuous motion ranges, with clear

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use color_eyre::eyre::{Result, bail, ensure};
-use feruscad::{Budget, Exceptions, Limits as Bounds, Report, Subject, Verdict};
+use feruscad::{Budget, Exceptions, Limits as Bounds, Report, Subject};
 use feruscad_lang::Limits;
 use feruscad_lang::source::Source;
 
@@ -253,7 +253,7 @@ fn found(report: &Report) -> Vec<Wanted> {
                 Some(Bounds::AtMost(high)) => format!("at most {high}"),
                 Some(Bounds::Between(low, high)) => format!("{low} to {high}"),
             },
-            holds: answer.verdict == Verdict::Holds,
+            holds: answer.verdict.is_holds(),
         })
         .collect()
 }

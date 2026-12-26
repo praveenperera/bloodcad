@@ -10,7 +10,7 @@ use super::foot::{is_on_bed, pieces_of};
 use super::{Outcome, overhang_angle};
 use crate::part::{Brim, Supports};
 use crate::print::MOST_BRIM;
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject};
 use crate::text::{brief, place_text, plain, settled};
 
 /// How far a piece of a part can lean while it prints before it falls over by its own weight
@@ -363,7 +363,16 @@ impl Filed<'_> {
             measured: Some(degrees(settled(b.degrees))),
             limits: Some(Limits::AtLeast(degrees(b.needed()))),
             place: Some(b.middle.into()),
-            ..Outcome::Warned.answer(Subject::Foot, &[&self.piece.name], text)
+            ..Outcome::Warned.answer(
+                if self.asks_supports() {
+                    Basis::Sampled
+                } else {
+                    Basis::Exhaustive
+                },
+                Subject::Foot,
+                &[&self.piece.name],
+                text,
+            )
         }
     }
 }

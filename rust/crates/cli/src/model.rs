@@ -115,9 +115,11 @@ impl Build {
             Judged::Verified(own) => (ends::Outcome::Holds, Some(warnings(own.report()))),
             Judged::ModelRefuses(why) => (ends::Outcome::ModelRefuses(why.clone()), None),
             Judged::RuledOut(broken) => (ends::Outcome::RuledOut(broken.clone()), None),
-            Judged::Refused(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
-            Judged::Misnamed(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
-            Judged::NoDesign | Judged::Stopped(_) => (ends::Outcome::Fails, None),
+            Judged::Refused(own) => failed_at_end(&own.report),
+            Judged::Misnamed(own) => failed_at_end(&own.report),
+            Judged::NoDesign | Judged::Stopped(_) => {
+                (ends::Outcome::Fails { has_finding: false }, None)
+            }
         };
         EndBuild {
             moved,
@@ -152,7 +154,15 @@ impl Build {
     }
 }
 
-/// The answers that hold and that somebody should look at
+/// A refused range end can still contain a finding at the sizes it tried.
+fn failed_at_end(report: &Report) -> (ends::Outcome, Option<Vec<feruscad::Answer>>) {
+    let has_finding = report
+        .open()
+        .any(|answer| matches!(answer.verdict, feruscad::Verdict::Fails(_)));
+    (ends::Outcome::Fails { has_finding }, Some(warnings(report)))
+}
+
+/// The answers that somebody should look at
 fn warnings(report: &Report) -> Vec<feruscad::Answer> {
     let all = report.answers.iter();
     all.filter(|own| own.is_warning).cloned().collect()

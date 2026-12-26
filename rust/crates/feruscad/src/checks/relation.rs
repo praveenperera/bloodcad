@@ -8,7 +8,7 @@ use feruscad_units::Volume;
 
 use super::{Outcome, TOUCH, inside, unclear};
 use crate::name::Name;
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject};
 use crate::text::{plain, point_text, settled, tidy};
 
 /// How two parts sit in relation to each other
@@ -180,7 +180,7 @@ impl Relation {
                 let volume = Volume::mm3(settled(s.volume()));
                 let answer = Answer {
                     measured: Some(volume.into()),
-                    ..Outcome::Failed.answer(subject, &parts, text)
+                    ..Outcome::Failed.answer(Basis::Bounded, subject, &parts, text)
                 };
                 (answer, Some(s.bounds()))
             }

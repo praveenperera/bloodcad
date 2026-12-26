@@ -241,7 +241,10 @@ fn a_lid_can_press_into_its_box() {
     let answers = &made.report().answers;
     let overlap = answers.iter().find(|a| a.subject == Subject::Overlap);
     let overlap = overlap.unwrap();
-    assert_eq!(overlap.verdict, feruscad::Verdict::Holds);
+    assert_eq!(
+        overlap.verdict,
+        feruscad::Verdict::Holds(feruscad::Basis::Bounded)
+    );
     assert!(overlap.text.contains("except for pressed ones"));
     // the lip is as wide as the room, 56 x 36 mm, and the plate is 60 x 40
     let lid = volumes(&made)[1];

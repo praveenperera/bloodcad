@@ -1,3 +1,4 @@
+use crate::report::Basis;
 mod whole;
 
 use std::f64::consts::PI;
@@ -58,7 +59,12 @@ fn split(name: &str, solid: kernel::Solid, seams: Vec<Seam>) -> PieceSet {
 /// object as the joints want them
 fn assert_joined(a: &PieceSet) {
     for answer in &a.answers {
-        assert_eq!(answer.verdict, Verdict::Holds, "{answer:?}");
+        let basis = match answer.subject {
+            Subject::Clearance => Basis::Bounded,
+            Subject::Fill | Subject::Slide => Basis::Exhaustive,
+            subject => panic!("unexpected split answer {subject:?}"),
+        };
+        assert_eq!(answer.verdict, Verdict::Holds(basis), "{answer:?}");
     }
     assert_eq!(count(a, Subject::Fill), 1);
     let printer = Printer::unmeasured();
@@ -467,9 +473,20 @@ fn a_cut_without_room_for_its_joints_is_refused_with_the_place() {
     let there = v3(50.0, 0.0, 0.0);
     let tails = Joint::Dovetails(Dovetails::along(toward(0.0, 0.0, 1.0)));
     let assert_there = |solid: &kernel::Solid, joint: Joint, wanted: &str| {
-        let fault = refusal(solid, vec![seam(there, X, joint)]).expect("it is refused");
+        let seams = vec![seam(there, X, joint)];
+        let fault = refusal(solid, seams.clone()).expect("it is refused");
         assert_eq!(fault.code, FaultCode::NoRoom);
         assert!(fault.reason.contains(wanted), "{fault}");
+        let part = Part::split("thing", &Solid::from(solid.clone()), seams).unwrap();
+        let made = split_part(&part);
+        let [answer] = &made.answers[..] else {
+            panic!("{:?}", made.answers);
+        };
+        assert_eq!(
+            (answer.subject, answer.verdict),
+            (Subject::Pieces, Verdict::Fails(Basis::Sampled))
+        );
+        assert!(answer.text.contains(wanted), "{answer}");
         let Some(FaultPlace::Space(at)) = fault.place else {
             panic!("{fault} has no place");
         };
@@ -592,7 +609,7 @@ fn a_part_that_cannot_be_cut_leaves_no_pieces_and_says_why() {
     assert_eq!(names(&a), "good");
     assert_eq!(a.answers.len(), 1);
     assert_eq!(a.answers[0].id(), "pieces:bad");
-    assert_eq!(a.answers[0].verdict, Verdict::Fails);
+    assert_eq!(a.answers[0].verdict, Verdict::Fails(Basis::Exhaustive));
 }
 
 #[test]

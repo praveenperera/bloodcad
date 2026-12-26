@@ -7,7 +7,7 @@ use feruscad_kernel::{
 use super::file::Filed;
 use super::{Outcome, box_gap, mm, unclear};
 use crate::printer::{Gap, LEAST_GAP, Printer};
-use crate::report::{Answer, Limits, Subject};
+use crate::report::{Answer, Basis, Limits, Subject};
 use crate::text::{place_text, plain, settled, tidy};
 
 /// How much smaller than asked for a gap between bodies may be, in mm. Facets of curves take that
@@ -150,7 +150,7 @@ impl Filed<'_> {
                 measured: Some(mm(settled(c.gap))),
                 limits: Some(Limits::AtLeast(mm(least))),
                 place: Some(c.at.into()),
-                ..outcome.answer(Subject::BodyGap, &[&self.piece.name], text)
+                ..outcome.answer(Basis::Bounded, Subject::BodyGap, &[&self.piece.name], text)
             }
         };
         let shown = pairs.iter().enumerate().take(PAIRS_SHOWN);
@@ -214,7 +214,7 @@ impl Filed<'_> {
                 measured: Some(mm(left)),
                 limits: Some(Limits::AtLeast(mm(LEAST_GAP))),
                 place: Some(at.into()),
-                ..outcome.answer(Subject::FirstLayer, &parts, text)
+                ..outcome.answer(Basis::Bounded, Subject::FirstLayer, &parts, text)
             });
         }
         Ok(())

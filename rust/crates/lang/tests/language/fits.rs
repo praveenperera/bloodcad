@@ -1,6 +1,6 @@
 //! What a model asks about how two parts go together
 
-use feruscad::{Answer, Exceptions, Verdict};
+use feruscad::{Answer, Exceptions};
 use feruscad_lang::source::Source;
 
 use crate::model::{around, errors, run_with};
@@ -36,7 +36,7 @@ fn told(subject: &str, answers: &[Answer]) -> Vec<(String, bool, Option<f64>)> {
     let own = answers.iter().filter(|a| a.subject.as_str() == subject);
     own.map(|a| {
         let number = a.measured.map(|q| q.value);
-        (a.id(), a.verdict == Verdict::Holds, number)
+        (a.id(), a.verdict.is_holds(), number)
     })
     .collect()
 }

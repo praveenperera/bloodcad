@@ -7,7 +7,7 @@ mod warnings;
 
 use std::fmt::Write as _;
 
-use feruscad::Answer as Found;
+use feruscad::{Answer as Found, Evidence};
 use feruscad_lang::diagnostic::Diagnostic;
 use feruscad_lang::json::Json;
 use feruscad_lang::{InputInfo, InputRuleViolation};
@@ -31,8 +31,11 @@ pub enum Outcome {
     ModelRefuses(Box<Diagnostic>),
     /// A rule between the inputs does not allow these sizes, so nothing was built and nothing is known about them
     RuledOut(Vec<InputRuleViolation>),
-    /// Anything else: a step gave no shape, an answer does not hold, nobody can tell, or a limit was reached
-    Fails,
+    /// A build or report refused the check.
+    Fails {
+        /// A report answer established a failure at these sizes.
+        has_finding: bool,
+    },
 }
 
 impl Outcome {
@@ -56,7 +59,7 @@ fn rules_of(broken: &[InputRuleViolation]) -> String {
 pub struct EndBuild {
     pub moved: Moved,
     pub outcome: Outcome,
-    /// All answers that hold with a warning, or nothing if there was no design to judge
+    /// All warnings, or nothing if there was no design to judge
     pub warnings: Option<Vec<Found>>,
     /// What is wrong, for a person
     pub trouble: String,
@@ -65,8 +68,18 @@ pub struct EndBuild {
 }
 
 impl EndBuild {
+    /// A decided result at these sizes is a sample of the input space.
+    fn evidence(&self) -> Evidence {
+        match self.outcome {
+            Outcome::Holds | Outcome::ModelRefuses(_) | Outcome::Fails { has_finding: true } => {
+                Evidence::Sampled
+            }
+            Outcome::Fails { has_finding: false } => Evidence::None,
+        }
+    }
+
     fn fails(&self) -> bool {
-        matches!(self.outcome, Outcome::Fails)
+        matches!(self.outcome, Outcome::Fails { .. })
     }
 
     fn is_refused(&self) -> bool {
@@ -90,7 +103,7 @@ impl EndBuild {
     fn is_same_trouble(&self, other: &Self) -> bool {
         matches!(
             (&self.outcome, &other.outcome),
-            (Outcome::Fails, Outcome::Fails)
+            (Outcome::Fails { .. }, Outcome::Fails { .. })
                 | (Outcome::ModelRefuses(_), Outcome::ModelRefuses(_))
                 | (Outcome::RuledOut(_), Outcome::RuledOut(_))
         )
@@ -120,7 +133,7 @@ impl EndBuild {
                     rules_of(broken)
                 );
             }
-            Outcome::Fails => {
+            Outcome::Fails { .. } => {
                 let _ = writeln!(out, "\nfails with {sizes}\n{}", self.trouble);
             }
         }
@@ -131,7 +144,7 @@ impl EndBuild {
             Outcome::Holds => "holds",
             Outcome::ModelRefuses(_) => "model_refuses",
             Outcome::RuledOut(_) => "ruled_out",
-            Outcome::Fails => "fails",
+            Outcome::Fails { .. } => "fails",
         };
         let sizes = self.moved.iter().map(|(name, value)| {
             Json::Object(vec![
@@ -142,6 +155,7 @@ impl EndBuild {
         let mut fields = vec![
             ("sizes", Json::List(sizes.collect())),
             ("result", result.into()),
+            ("evidence", self.evidence().as_str().into()),
         ];
         fields.extend(self.json.iter().cloned());
         Json::Object(fields)
@@ -248,6 +262,19 @@ fn ends_of(input: &InputInfo, stands: &[(String, String)]) -> Vec<(String, Optio
 }
 
 impl Ends {
+    fn evidence(&self) -> Evidence {
+        // Each input in the combined search has already been sampled alone.
+        if self
+            .alone
+            .iter()
+            .any(|build| build.evidence() == Evidence::Sampled)
+        {
+            Evidence::Sampled
+        } else {
+            Evidence::None
+        }
+    }
+
     pub fn is_good(&self) -> bool {
         !self.is_all_ruled_out()
             && !self
@@ -298,6 +325,7 @@ impl Ends {
             one.text(out);
         }
         let _ = writeln!(out, "{}", counts(&self.alone, "end", "ends"));
+        let _ = writeln!(out, "range ends [evidence: {}]", self.evidence().as_str());
         for one in &self.together.sets {
             one.text(out);
         }
@@ -315,6 +343,7 @@ impl Ends {
         let own = &self.together;
         Json::Object(vec![
             ("all_ruled_out", Json::Bool(self.is_all_ruled_out())),
+            ("evidence", self.evidence().as_str().into()),
             ("alone", builds(&self.alone)),
             (
                 "together",

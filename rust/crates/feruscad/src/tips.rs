@@ -11,7 +11,7 @@ use crate::part::Berth;
 use crate::piece::{Piece, PieceSet, undone};
 use crate::printer::Printer;
 use crate::relief::Step;
-use crate::report::{Answer, Note, Subject, Verdict};
+use crate::report::{Answer, Note, Subject};
 use crate::text::{brief, plain, settled, tidy};
 
 /// A part with more triangles than this gets no search, which would take longer than some tenths of
@@ -146,7 +146,7 @@ impl BetterPrint {
 
 /// Whether an answer finds fault with how its part lies on the bed
 fn is_about_the_way_up(a: &Answer) -> bool {
-    let is_open = a.verdict != Verdict::Holds || a.is_warning;
+    let is_open = a.verdict.is_open() || a.is_warning;
     is_open
         && matches!(
             a.subject,

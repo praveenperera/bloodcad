@@ -1,5 +1,7 @@
 //! What a model gets from broken and dense meshes
 
+use feruscad::Basis;
+
 use feruscad::{
     Answer, Area, Design, Direction, Exceptions, Fault, FaultCode, FaultPlace, Fewer, FileUnit,
     InnerFacing, Length, MeshFile, Part, Plane, Point3, Printer, Repair, Requirement, Result,
@@ -207,7 +209,10 @@ fn a_dense_ball_loses_triangles_and_the_checks_know_what_that_costs() {
         let size = answers.into_iter().find(|a| a.subject == Subject::Size);
         size.unwrap()
     };
-    assert_eq!(verdict(&ball, 20.01).verdict, Verdict::Holds);
+    assert_eq!(
+        verdict(&ball, 20.01).verdict,
+        Verdict::Holds(Basis::Bounded)
+    );
     let Answer {
         verdict: unsure,
         assumptions,
@@ -218,7 +223,10 @@ fn a_dense_ball_loses_triangles_and_the_checks_know_what_that_costs() {
         assumptions[0].contains("fewer triangles"),
         "{assumptions:?}"
     );
-    assert_eq!(verdict(&light.solid, 20.3).verdict, Verdict::Holds);
+    assert_eq!(
+        verdict(&light.solid, 20.3).verdict,
+        Verdict::Holds(Basis::Bounded)
+    );
 }
 
 #[test]

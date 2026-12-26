@@ -13,7 +13,7 @@ use feruscad_kernel::{
 use super::file::Filed;
 use super::{Outcome, TOUCH, mm, unclear};
 use crate::part::Body;
-use crate::report::{Answer, Detail, Limits, Subject};
+use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
 use crate::text::{place_text, settled};
 use beside::beside_text;
 
@@ -174,7 +174,8 @@ impl Filed<'_> {
             let text = "any wall or stroke is wanted, so none was measured".into();
             return Answer {
                 limits: limits(0.0),
-                ..Outcome::Passed.answer(Subject::BodyWidth, &parts, text)
+                parts: vec![self.piece.name.clone()],
+                ..Answer::new(Subject::BodyWidth, Verdict::Skipped, text)
             };
         }
         let of = if is_only {
@@ -192,7 +193,7 @@ impl Filed<'_> {
             }
             Ok(None) => {
                 let text = format!("no wall or stroke{of} is narrower, seen from above");
-                Outcome::Passed.answer(Subject::BodyWidth, &parts, text)
+                Outcome::Passed.answer(Basis::Sampled, Subject::BodyWidth, &parts, text)
             }
             Ok(Some(Narrow { stroke, limit })) => {
                 let (outcome, hint) = match asked {
@@ -211,7 +212,7 @@ impl Filed<'_> {
                     measured: Some(mm(settled(stroke.size))),
                     limits: limits(limit),
                     place: Some(stroke.at.into()),
-                    ..outcome.answer(Subject::BodyWidth, &parts, text)
+                    ..outcome.answer(Basis::Sampled, Subject::BodyWidth, &parts, text)
                 };
             }
         };

@@ -38,8 +38,10 @@ pub fn relation(a: &Solid, b: &Solid) -> Result<Said, Fault> {
         .find(|a| a.subject == Subject::Overlap && a.parts.len() == 2)
         .expect("a design compares its parts");
     Ok(match answer.verdict {
-        Verdict::Holds => Said::ShareNothing,
-        Verdict::Fails => Said::Share,
-        Verdict::NotClear | Verdict::NotSupported => Said::NotClear(answer.text.clone()),
+        Verdict::Holds(_) => Said::ShareNothing,
+        Verdict::Fails(_) => Said::Share,
+        Verdict::NotClear | Verdict::NotSupported | Verdict::Skipped => {
+            Said::NotClear(answer.text.clone())
+        }
     })
 }

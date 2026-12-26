@@ -196,7 +196,8 @@ pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
 pub use report::{
-    Answer, Detail, Limits, Note, PlayLimit, PlayWay, Report, Subject, Tally, Verdict,
+    Answer, Basis, Detail, Evidence, Limits, Note, PlayLimit, PlayWay, Report, Subject, Tally,
+    Verdict,
 };
 pub use require::{FitSide, PartFit, Requirement, RestOptions, Sides};
 pub use shell::{WallWay, Walled};

@@ -15,7 +15,7 @@ use crate::piece::{PieceSet, PrintedPiece};
 use crate::place::Move;
 use crate::plates::{Order, Plates};
 use crate::point::Point3;
-use crate::report::{Answer, Limits, Note, Report, Subject, Verdict};
+use crate::report::{Answer, Basis, Limits, Note, Report, Subject, Verdict};
 use crate::require::{PartRule, Rule};
 
 /// The answers that a caller goes on without, by their names as [`Answer::id`] gives them. The
@@ -373,9 +373,9 @@ fn judge(found: f64, error: f64, limit: f64, is_most: bool) -> Verdict {
         (low >= limit, high < limit)
     };
     if is_sure {
-        Verdict::Holds
+        Verdict::Holds(Basis::Bounded)
     } else if is_out {
-        Verdict::Fails
+        Verdict::Fails(Basis::Bounded)
     } else {
         Verdict::NotClear
     }
@@ -425,11 +425,11 @@ fn judge_sides(sure: [f64; 3], possible: [f64; 3]) -> (Verdict, usize) {
     // a size from a sum of others is off by its rounding
     let slack = 1e-9;
     if sure[is_out] > slack {
-        (Verdict::Fails, is_out)
+        (Verdict::Fails(Basis::Bounded), is_out)
     } else if possible[may_be_out] > slack {
         (Verdict::NotClear, may_be_out)
     } else {
-        (Verdict::Holds, may_be_out)
+        (Verdict::Holds(Basis::Bounded), may_be_out)
     }
 }
 

@@ -108,7 +108,7 @@ fn answers(parts: Vec<Part>) -> Vec<Answer> {
 
 /// The answers that a person has to look at
 fn found(answers: Vec<Answer>) -> Vec<Answer> {
-    let is_open = |a: &Answer| a.verdict != Verdict::Holds || a.is_warning;
+    let is_open = |a: &Answer| a.verdict.is_open() || a.is_warning;
     answers.into_iter().filter(is_open).collect()
 }
 
@@ -142,10 +142,10 @@ fn look(subject: Subject, p: Part) -> Answer {
 
 fn outcome(a: &Answer) -> Option<Outcome> {
     match (a.verdict, a.is_warning) {
-        (Verdict::Holds, false) => Some(Outcome::Passed),
-        (Verdict::Holds, true) => Some(Outcome::Warned),
-        (Verdict::Fails, _) => Some(Outcome::Failed),
-        (Verdict::NotClear | Verdict::NotSupported, _) => None,
+        (Verdict::Holds(_), false) => Some(Outcome::Passed),
+        (Verdict::Holds(_), true) => Some(Outcome::Warned),
+        (Verdict::Fails(_), _) => Some(Outcome::Failed),
+        (Verdict::NotClear | Verdict::NotSupported | Verdict::Skipped, _) => None,
     }
 }
 

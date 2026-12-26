@@ -17,7 +17,7 @@ use crate::part::Body;
 use crate::piece::Piece;
 use crate::plates::Spot;
 use crate::print::{self, Pose};
-use crate::report::{Answer, Detail, Limits as Allowed, Subject};
+use crate::report::{Answer, Basis, Detail, Limits as Allowed, Subject};
 use crate::text::point_text;
 
 /// Every piece of a set as files hold it, in the order of the set. So the number of a piece on a plate
@@ -174,7 +174,7 @@ impl<'a> OfFile<'a> {
     }
 
     fn answer(self, outcome: Outcome, subject: Subject, text: String) -> Answer {
-        self.told(outcome.answer(subject, &[self.part], text))
+        self.told(outcome.answer(Basis::Exhaustive, subject, &[self.part], text))
     }
 
     fn unclear(self, subject: Subject, text: String) -> Answer {
@@ -423,7 +423,7 @@ fn check_overlap(
         );
         answers.push(Answer {
             detail: Some(Detail::Bodies([one.clone(), other.clone()])),
-            ..Outcome::Failed.answer(Subject::Overlap, &parts, text)
+            ..Outcome::Failed.answer(Basis::Exhaustive, Subject::Overlap, &parts, text)
         });
     }
     match unless_limited(piece.part_for_file(bodies, Spot::MIDDLE))? {
@@ -431,6 +431,7 @@ fn check_overlap(
             measured: Some(Volume::ZERO.into()),
             limits: Some(Allowed::AtMost(Volume::ZERO.into())),
             ..Outcome::Passed.answer(
+                Basis::Exhaustive,
                 Subject::Overlap,
                 &parts,
                 "no two bodies of the part share material".into(),
@@ -441,7 +442,12 @@ fn check_overlap(
             let text = format!("{}: {}", e.subject, e.reason);
             match e.code {
                 FaultCode::Overlap => {
-                    answers.push(Outcome::Failed.answer(Subject::Overlap, &parts, text));
+                    answers.push(Outcome::Failed.answer(
+                        Basis::Exhaustive,
+                        Subject::Overlap,
+                        &parts,
+                        text,
+                    ));
                 }
                 // too much to compare is no answer
                 FaultCode::TooLarge => answers.push(unclear(Subject::Overlap, &parts, text)),
