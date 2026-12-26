@@ -58,6 +58,13 @@ One file can hold several sets of sizes. `sizes` goes for all of them:
 `--variant`. In the JSON the answer of each stands in `variants`, in the shape that a single model has and with its name in `variant`,
 beside `ok`, `file`, `values_file` and `problems`.
 
+## Holes and bosses of a model
+
+`check --features` adds a list for each part: its holes with their diameter and depth, whether they go through, and a counterbore or a
+countersink, then slots, pockets, bosses and posts, and the thinnest wall between two faces with its place. A dimension of a drawing is
+compared with it at a glance. In the JSON `features` has the same as numbers, and it is `null` when nobody asked. The list says what is
+there and judges nothing. `measure --features` does it for a file, with rounds and chamfers too.
+
 ## Which size breaks a model
 
 When a step gives no shape and sizes differ from their defaults, the command tries each of them at its default, and says with which one the

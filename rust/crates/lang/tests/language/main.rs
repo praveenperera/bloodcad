@@ -19,6 +19,7 @@ mod free;
 mod free_textures;
 mod gears;
 mod habits;
+mod hardware;
 mod hints;
 mod joined;
 mod large;

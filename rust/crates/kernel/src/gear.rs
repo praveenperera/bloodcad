@@ -356,6 +356,25 @@ impl GearGeometry {
         }
     }
 
+    /// The same external gear with teeth that reach to a radius, or as far as they stay `land` wide at
+    /// their tips
+    fn reaching(self, radius: f64, land: f64) -> Result<Self, GearError> {
+        let is_wide = |tip: f64| 2.0 * tip * self.half_angle(acos(self.base / tip)) >= land;
+        if !is_wide(self.tip) {
+            return Err(GearError::PointedTooth);
+        }
+        let tip = if is_wide(radius) {
+            radius.max(self.tip)
+        } else {
+            turning_point(self.tip, radius, is_wide)
+        };
+        Ok(Self {
+            tip,
+            flank_end: acos(self.base / tip),
+            ..self
+        })
+    }
+
     /// Half the angle of a tooth where the involute has rolled this far
     fn half_angle(&self, roll: f64) -> f64 {
         self.half_tooth + involute(self.angle) - involute(roll)

@@ -14,13 +14,16 @@ use crate::motion::PartMove;
 use crate::path::Loop;
 use crate::placement::Placement;
 use crate::plane::{Axis, Direction};
-use crate::primitive::{BoxPosition, block};
+use crate::primitive::{BoxPosition, RingOptions, block, torus};
 use crate::profile::Profile;
 use crate::solid::Solid;
 use crate::sweep::extrude;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::trig::{asin, cos, hypot, sin, tan};
 use crate::vector::{v2, v3};
+
+/// The least width of a tooth of a throated wheel at its tip, in modules
+const LEAST_LAND: f64 = 0.25;
 
 /// A worm and the wheel that it turns, with axes at a right angle
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +58,9 @@ pub struct WormSpec {
     pub worm_bore: Option<f64>,
     /// The diameter of the hole in the wheel
     pub wheel_bore: Option<f64>,
+    /// Whether the teeth of the wheel grow toward its faces and wrap around the worm, with a round
+    /// throat as wide as the worm there
+    pub throated: bool,
     /// How closely the facets follow the flanks
     pub tolerance: Tolerance,
 }
@@ -87,6 +93,7 @@ impl WormSpec {
             flank_thinning: 0.0,
             worm_bore: None,
             wheel_bore: None,
+            throated: false,
             tolerance: Tolerance::STANDARD,
         }
     }
@@ -94,14 +101,14 @@ impl WormSpec {
 
 /// A worm with its wheel
 ///
-/// The wheel is a helical gear. It prints lying down, and is the first part of `drive`. The worm is
+/// The wheel is a helical gear, whose tips have a hollow around the worm if it is throated. It prints lying down, and is the first part of `drive`. The worm is
 /// the second. Its threads hang over, so whole it needs support. The halves of
 /// [`worm_halves`](Self::worm_halves) do not
 #[derive(Clone, Debug)]
 pub struct WormDrive {
     /// The wheel and the worm
     pub drive: GearDrive,
-    /// The circles and angles of the wheel
+    /// The circles and angles of the wheel, for a throated one those at half its thickness
     pub wheel: GearGeometry,
     /// How far a thread goes along the worm in one turn, in mm
     pub lead: f64,
@@ -117,7 +124,8 @@ pub struct WormDrive {
 /// A worm with involute flanks and a helical gear as its wheel
 ///
 /// Such a pair rolls exactly, and also when the wheel is not quite in the middle. The teeth touch in
-/// points instead of lines, so it is made for light loads
+/// points instead of lines, so it is made for light loads. A throat adds flank beside the worm, which
+/// keeps more of the tooth in reach, but the teeth still touch in points
 pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
     if spec.starts < 1 {
         return Err(GearError::TooFewTeeth);
@@ -183,6 +191,11 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
     let worm = long.intersect(&slab)?;
 
     let distance = g.pitch + radius;
+    let wheel_solid = if spec.throated {
+        spec.throat(&g, distance)?
+    } else {
+        wheel.solid
+    };
     let hand = match spec.hand {
         GearHand::Right => 1.0,
         GearHand::Left => -1.0,
@@ -200,7 +213,7 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
     let approach = (m / sin(g.angle)).min(approach);
     Ok(WormDrive {
         drive: GearDrive {
-            first: wheel.solid,
+            first: wheel_solid,
             second: worm,
             place: Placement::of_rigid(place),
             follow: PartMove::Turn {
@@ -219,6 +232,37 @@ pub fn worm_drive(spec: WormSpec) -> Result<WormDrive, GearError> {
         hole,
         radius,
     })
+}
+
+impl WormSpec {
+    /// The wheel with taller teeth, less a ring around the threads of the worm. The tips are where
+    /// they were at half the thickness, and rise with the worm to both faces
+    fn throat(&self, g: &GearGeometry, distance: f64) -> Result<Solid, GearError> {
+        let m = self.module;
+        // the tips of the teeth end where the root of the worm leaves the clearance
+        let tube = self.worm_diameter / 2.0 - m;
+        if tube <= SPECK {
+            return Err(GearError::BadWorm);
+        }
+        let half = self.wheel_thickness / 2.0;
+        let rise = (tube * tube - half * half).max(0.0).sqrt();
+        let tall = g.reaching(distance - rise, LEAST_LAND * m)?;
+        let blank = tall.wound(
+            self.wheel_thickness,
+            self.wheel_bore.map(|d| d / 2.0),
+            self.tolerance,
+        )?;
+        let around = torus(
+            distance,
+            tube,
+            RingOptions {
+                at: v3(0.0, 0.0, half),
+                axis: Direction::Z,
+                tolerance: self.tolerance,
+            },
+        )?;
+        Ok(blank.cut(&around)?)
+    }
 }
 
 impl WormDrive {

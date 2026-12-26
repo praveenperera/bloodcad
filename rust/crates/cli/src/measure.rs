@@ -370,7 +370,7 @@ fn between_json(found: Interference) -> Json {
 }
 
 /// A length with up to four digits behind the point, as a file rounds its points to about 0.00001 mm
-fn length(mm: f64) -> String {
+pub fn length(mm: f64) -> String {
     without_noise(&Length::mm(rounded(mm)).to_string())
 }
 
@@ -383,16 +383,16 @@ fn volume(own: Volume) -> String {
 }
 
 /// To four digits, and never the negative zero
-fn rounded(own: f64) -> f64 {
+pub fn rounded(own: f64) -> f64 {
     (own * 1e4).round() / 1e4 + 0.0
 }
 
-fn place(at: Point3) -> String {
+pub fn place(at: Point3) -> String {
     let [x, y, z] = [at.x, at.y, at.z].map(|own| rounded(own.in_mm()));
     format!("({x}, {y}, {z}) mm")
 }
 
-fn span(own: Option<Span>) -> String {
+pub fn span(own: Option<Span>) -> String {
     match own {
         None => "none, as no two faces lie across from each other".into(),
         Some(own) => format!(
@@ -404,7 +404,7 @@ fn span(own: Option<Span>) -> String {
     }
 }
 
-fn span_json(own: Option<Span>) -> Json {
+pub fn span_json(own: Option<Span>) -> Json {
     own.map_or(Json::Null, |own| {
         Json::Object(vec![
             ("size_mm", Json::Number(own.size)),

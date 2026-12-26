@@ -1400,3 +1400,69 @@ fn pre_rename_bloodcad_export_folder_is_recognized_as_current() {
     assert_eq!(exit_json, 0, "{json}");
     assert_eq!(field(&json, "state"), "\"of_this_design\"", "{json}");
 }
+
+/// A plate with a counterbored hole through it, a blind one, a slot and a pin
+const FEATURES: &str = r#"//! A plate with holes
+
+fn build() -> Result<Design> {
+    let plate = box(width: 60mm, depth: 30mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let plate = plate.drill(at: (-20mm, 0mm, 10mm), way: -Z, radius: 2.25mm, head: .Counterbore(radius: 4mm, depth: 4.4mm))?
+    let plate = plate.drill(at: (0mm, 0mm, 10mm), way: -Z, radius: 1.5mm, depth: 7mm)?
+    let plate = plate.join(cylinder(radius: 4mm, height: 9mm, at: (20mm, 0mm, 5mm))?)?
+    design(parts: [part("plate", plate)?])
+}
+"#;
+
+#[test]
+fn a_check_lists_the_holes_of_each_part_when_asked() {
+    let folder = Folder::new("features", &[("plate.fcad", FEATURES)]);
+    let (exit, text) = folder.told(&["check", "plate.fcad"]);
+    assert_eq!(exit, 0, "{text}");
+    assert!(!text.contains("features of"), "{text}");
+    let (exit, text) = folder.told(&["check", "plate.fcad", "--features"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "features of plate:\n",
+            "  hole, 4.5 mm, through, 10 mm long, counterbore 8 mm wide and 4.4 mm deep, at (-20, 0, 10) along -z\n",
+            "  hole, 3 mm, blind, 7 mm deep, flat floor, at (0, 0, 10) along -z\n",
+            "  boss, 8 mm, 4 mm high, at (20, 0, 10) along z\n",
+            "  thinnest wall: 3mm from ",
+        ],
+    );
+
+    let read = |args: &[&str]| {
+        let (exit, text) = folder.told(args);
+        assert_eq!(exit, 0, "{text}");
+        serde_json::from_str::<serde_json::Value>(&text).expect("one JSON object")
+    };
+    let all = read(&["check", "plate.fcad", "--json"]);
+    assert!(all["features"].is_null());
+    let all = read(&["check", "plate.fcad", "--features", "--json"]);
+    let body = &all["features"][0]["bodies"][0];
+    assert_eq!(all["features"][0]["name"], "plate");
+    let of = |kind: &str| -> Vec<&serde_json::Value> {
+        let own = body["features"].as_array().expect("a list");
+        own.iter().filter(|own| own["kind"] == kind).collect()
+    };
+    let holes = of("hole");
+    assert_eq!(holes.len(), 2);
+    let wide = holes
+        .iter()
+        .find(|own| own["through"] == true)
+        .expect("the one that goes through");
+    assert_eq!(wide["diameter_mm"], 4.5);
+    assert_eq!(wide["mouth"]["kind"], "counterbore");
+    assert_eq!(wide["mouth"]["diameter_mm"], 8);
+    assert_eq!(wide["mouth"]["depth_mm"], 4.4);
+    let blind = holes
+        .iter()
+        .find(|own| own["through"] == false)
+        .expect("the blind one");
+    assert_eq!(blind["diameter_mm"], 3);
+    assert_eq!(blind["depth_mm"], 7);
+    assert_eq!(of("boss")[0]["diameter_mm"], 8);
+    let wall = body["thinnest_wall"]["size_mm"].as_f64().expect("a size");
+    assert!((wall - 3.0).abs() < 1e-6, "{wall}");
+}

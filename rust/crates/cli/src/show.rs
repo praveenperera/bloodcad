@@ -15,6 +15,7 @@ use feruscad_lang::{
 };
 
 use crate::blame::Blame;
+use crate::features;
 use crate::list::shell_word;
 use crate::model::{
     Build, Compared, Done, EndsTried, Files, FilesThere, Judged, Misnamed, Results, StepWritten,
@@ -92,6 +93,8 @@ pub struct Shown<'a> {
     pub values: Option<&'a Values>,
     pub results: Results<'a>,
     pub command: Command,
+    /// Whether to list the holes and the like of each part
+    pub features: bool,
 }
 
 impl Shown<'_> {
@@ -176,6 +179,9 @@ impl Shown<'_> {
     /// `held` says why the files of a design that holds are not written
     fn one_text(&self, out: &mut String, done: &Done<'_>, held: Option<&str>) {
         self.build_text(out, &done.build);
+        if let Some(design) = self.featured(done) {
+            features::text(out, design);
+        }
         match &done.ends {
             EndsTried::NotAsked => {}
             EndsTried::LeftOut => {
@@ -215,6 +221,11 @@ impl Shown<'_> {
             }
         }
         let _ = writeln!(out, "{}", self.last_line(done, held));
+    }
+
+    /// The design whose features the caller asked for
+    fn featured<'a>(&self, done: &'a Done<'_>) -> Option<&'a feruscad::Design> {
+        done.build.judged.design().filter(|_| self.features)
     }
 
     fn json(&self, end: End) -> String {
@@ -352,6 +363,8 @@ impl Shown<'_> {
             ),
         ];
         fields.extend(build_json(self.source, &done.build));
+        let features = self.featured(done).map(features::json);
+        fields.push(("features", features.unwrap_or(Json::Null)));
         let blame = done.build.blame.as_ref();
         fields.push(("blame", blame.map_or(Json::Null, Blame::json)));
         let ends = match &done.ends {

@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use feruscad::{Design, FitSide, Name, Part, PartFit, Requirement};
+use feruscad::{Design, FitSide, Name, Part, PartFit, Point3, Requirement};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};
@@ -39,6 +39,8 @@ pub enum Sort {
     VolumeAtLeast,
     MassAtMost,
     FitsIn,
+    /// A screw or a spring. Two of them in the same parts differ by where they are, as three numbers
+    Placed([u64; 3]),
 }
 
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
@@ -63,6 +65,17 @@ impl<T> About<T> {
             ask,
             sort,
             parts: parts.map(Shape::of).into(),
+        }
+    }
+
+    /// Hardware that sits at a point of these parts
+    pub fn placed(ask: T, at: Point3, parts: &[&Part]) -> Self {
+        // a zero below zero is the same place
+        let place = [at.x, at.y, at.z].map(|own| (own.in_mm() + 0.0).to_bits());
+        Self {
+            ask,
+            sort: Sort::Placed(place),
+            parts: parts.iter().map(|part| Shape::of(part)).collect(),
         }
     }
 }
@@ -98,7 +111,7 @@ impl Ask {
             }
             Self::Requirement(own) => (
                 own.part().map_or_else(
-                    || "the requirement on a motion".into(),
+                    || "the requirement on several parts".into(),
                     |part| format!("the requirement on `{part}`"),
                 ),
                 "requirements: [..]",

@@ -258,6 +258,60 @@ fn a_worm_drive_takes_the_sizes_of_a_table() {
 }
 
 #[test]
+fn a_throated_wheel_wraps_around_the_worm() {
+    // the thicker wheel reaches beyond the middle of the worm on both sides
+    for (starts, hand, thick) in [(1, GearHand::Right, 8.0), (2, GearHand::Left, 12.0)] {
+        let plain = WormSpec {
+            starts,
+            hand,
+            flank_thinning: 0.1,
+            wheel_thickness: thick,
+            wheel_bore: Some(6.0),
+            ..worm()
+        };
+        let throated = WormSpec {
+            throated: true,
+            ..plain
+        };
+        let (plain, throated) = (worm_drive(plain).unwrap(), worm_drive(throated).unwrap());
+        assert_eq!(plain.wheel, throated.wheel);
+        assert_eq!(plain.drive.second.volume(), throated.drive.second.volume());
+        let wheel = &throated.drive.first;
+        assert!(is_sound(wheel) && wheel.shell_count() == 1);
+        // more tooth at the faces, and the same tip in the middle
+        let reach = |solid: &Solid, low: f64, high: f64| {
+            let places = solid.places().flatten();
+            places
+                .filter(|p| p.z >= low && p.z <= high)
+                .map(|p| hypot(p.x, p.y))
+                .fold(0.0, f64::max)
+        };
+        let tip = plain.wheel.tip_radius();
+        assert_near(reach(&plain.drive.first, 0.0, thick), tip, 1e-6);
+        let more = reach(wheel, 0.0, 0.1) - tip;
+        assert!(more > 0.3 && more < 1.7, "{more}");
+        assert_near(
+            reach(wheel, thick / 2.0 - 0.1, thick / 2.0 + 0.1),
+            tip,
+            0.06,
+        );
+        assert!(wheel.volume() > plain.drive.first.volume());
+        // it runs with its room at each angle
+        throated.drive.check(0.15).unwrap();
+        let second = &throated.drive.second;
+        let near = room(wheel, &second.moved(throated.drive.place.map()).unwrap());
+        assert!(near > 0.17 && near < 0.3, "{near}");
+    }
+    // nothing is left of so thin a worm
+    let slim = WormSpec {
+        throated: true,
+        worm_diameter: 2.9,
+        ..worm()
+    };
+    assert!(worm_drive(slim).is_err());
+}
+
+#[test]
 fn a_worm_prints_in_two_halves_without_support() {
     let w = worm_drive(WormSpec {
         starts: 2,
