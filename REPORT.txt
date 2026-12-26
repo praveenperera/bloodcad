@@ -1,0 +1,80 @@
+Root promotion review fixes
+
+Reviewed base d055265e47056dab35e9c3ee45cdc06eee89fd03
+Code commit below this report 0cc63d29293e2bb6de25ceb85675ce6f4433dce5
+
+Findings
+
+M1. The model and semantics runners copy an explicit set of root inputs.
+They skip Git metadata, symlinks, special files, and build outputs. Models
+keeps the proofs used by product tests. Semantics takes only its own proof
+subtree and the reference evaluator, which Cargo resolves as a language
+dev dependency when building the CLI. Both regression tests cover a root
+.git worktree file, unrelated root directories, and symlinks.
+  proofs/models/src/faults.rs:396
+  proofs/models/src/faults.rs:544
+  proofs/language/semantics/src/faults.rs:121
+  proofs/language/semantics/src/faults.rs:254
+
+L1. The reference tests use the distinct volume-at-most and
+volume-at-least IDs and assert that a duplicate produces an asked
+difference. The product language and SDK answer tests were checked.
+  proofs/language/reference/tests/evaluator.rs:261
+  proofs/language/reference/tests/evaluator.rs:512
+  crates/feruscad/tests/answers.rs:69
+
+The Solid::moved stamp had drifted from e403b6caad52049d to
+bb7f2c838d5eab54 after the face-metadata refactor in fc953b28.
+The mirror branch still reverses the same winding covered by
+Mesh:stays_outside_out. The stamp checker accepted all 114 entries.
+  crates/kernel/src/solid.rs:394
+  proofs/lean/Proofs/Mesh.lean:190
+  proofs/lean/proven.txt:62
+
+L2. The semantics runner builds the CLI through its product manifest
+with --locked. The semantics lockfile dropped six direct dependencies
+without changing resolved versions. Planted builds use the copied sources.
+  proofs/language/semantics/Cargo.toml:13
+  proofs/language/semantics/Cargo.lock:390
+  proofs/language/semantics/src/designs.rs:343
+
+The exception mutation now targets the current report filter. Three
+semantics fixtures were updated for unique answers and the current
+requirement diagnostic. The time and memory limits still apply.
+  proofs/language/semantics/src/faults/list.rs:192
+  proofs/language/semantics/cases/lost-requirements.fcad:106
+  proofs/language/semantics/cases/many-limits.fcad:1
+  proofs/language/semantics/cases/memory.fcad:1
+
+Release series. The 0.x series starts at 0.1.0 in the workspace and notes.
+  Cargo.toml:7
+  release/notes.md:1
+
+Verification
+
+CARGO_INCREMENTAL=0 and CARGO_PROFILE_DEV_DEBUG=line-tables-only
+cargo fmt --check                                    passed
+cargo clippy --locked --workspace --all-targets -- -D warnings
+                                                     passed
+
+Scope for cargo test --locked --no-fail-fast          Passed Failed Ignored
+-p feruscad-release                                       27      0       0
+proofs/models                                              1      0       0
+proofs/language/semantics                                 26      0       5
+proofs/language/reference                                 29      0       0
+proofs/code (initial workspace run)                     4088      1       4
+proofs/geometry/clearance (serial workspace rerun)      4089      0       4
+proofs/code/run                                            0      0       0
+proofs/geometry/clearance/run                              0      0       0
+
+Cargo resolves both parent proof directories to the root Cargo.toml.
+The initial run failed only broken::every_text_gets_an_answer. The full
+workspace rerun passed with RUST_TEST_THREADS=1. A focused serial retry
+from proofs/code also passed that test (1 passed, 0 failed, 304 filtered).
+The product language integration target passed 304 tests, with 1 ignored,
+in the full serial run. Both standalone proof manifests compiled and
+contain zero unit tests.
+
+After the final copy change, all 3 semantics unit tests passed again.
+The copied workspace resolved with --locked, the planted semantics
+runner built, and the code fault run detected all 18 planted faults.
