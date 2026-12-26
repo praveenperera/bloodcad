@@ -99,3 +99,11 @@ moves parts apart and `--hide NAME` leaves one out. `--json` has the path in `pi
 - Tell the person which sizes you chose yourself, which side lies on the bed, and which file to open. Say what
   [no check can know](limits.md#what-no-check-tells-you), and that fits are guesses until
   [their printer is measured](start.md#measure-your-printer). `feruscad calibrate` writes the plate for that
+
+## Search for a smaller design
+
+Declare explicit bounds on the dimensions you want to vary and put hard requirements in the model,
+such as `least_width`, a `clearance` fit, and `most_overhang`. Run
+`feruscad optimize ledge.fcad --goal mass --orientations --evaluations 8 --json`. Use the `best` index to read the winning
+entry in `evaluations`, then use `replay` to repeat its verification. Check the objective basis,
+printer defaults, warnings, and stop reason before using the result. See [Optimize a design](command.md#optimize-a-design).

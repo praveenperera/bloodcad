@@ -1060,7 +1060,7 @@ pub fn counts_json(report: &Report) -> Json {
     Json::Object(counts.map(|(name, count)| (name, count.into())).into())
 }
 
-fn report_json(report: &Report) -> Json {
+pub fn report_json(report: &Report) -> Json {
     let answers = report.answers.iter().map(|own| {
         let is_excepted = own.verdict != Verdict::Holds && report.exceptions.contains(&own.id());
         let mut fields = answer_fields(own);

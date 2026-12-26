@@ -19,6 +19,8 @@ use crate::nearest::nearest;
 use crate::place::{Step, Variable};
 use crate::sdk;
 use crate::source::{Source, Span};
+mod optimize;
+pub use optimize::{OptimizeError, optimize};
 
 /// The code of a checked program lies in itself as deep as its expressions, and so do its steps while it runs. The system only
 /// hands out what is used

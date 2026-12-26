@@ -11,6 +11,7 @@ feruscad check models/starter.fcad --file sizes.json                # sizes from
 feruscad check models/starter.fcad --ends                           # also with the sizes at the ends of their ranges
 feruscad test blocks.fcad                                           # run the examples from the language guide
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
+feruscad optimize models/starter.fcad --goal mass --orientations    # find a lighter verified design within a budget
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
 feruscad export models/starter.fcad --certificate starter.json        # also proofs of its gaps, which feruscad-check proves again
@@ -130,6 +131,45 @@ In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold
 repeat a warning. `ruled_out` counts the combinations that were looked at and that a rule does not allow, and `pairs_ruled_out` the pairs
 among them. `all_ruled_out` is true when no end could be built. A warning has `times`, the builds with it, `of` as many as came to a
 design, and `first` and `worst` with the answer there.
+
+## Optimize a design
+
+```sh
+feruscad optimize models/starter.fcad --goal mass --orientations --evaluations 64 --seconds 30
+feruscad optimize models/starter.fcad width=80mm --goal cost --density 1.24 --price-per-kg 25 --json
+```
+
+The baseline uses the model's defaults and its print orientation. Positional `name=value` overrides
+fix those values throughout the search. Numeric bounds come from the model's explicit inclusive
+ranges. Boolean and enum inputs supply finite choices. Text and file inputs keep their starting
+values. Use `--orientations` to include six cardinal orientations, or `--orientation y-up` to
+evaluate only that orientation. A cardinal orientation replaces each part's general print turn.
+Named bed faces remain mandatory and split pieces keep any individual print turns.
+
+| Goal | Score in the command |
+| --- | --- |
+| `volume` | Total facet volume of the printed pieces, in mm³ |
+| `mass` | Rough solid mass in grams, using `--density` in g/cm³ for all filament slots |
+| `cost` | Rough solid mass times `--price-per-kg`, in the currency of that price |
+| `height` | Height of the tallest piece, in mm |
+| `print-time` | Height of the tallest piece as a proxy, in mm |
+
+Each candidate goes through full verification. Every check must hold and the command accepts
+no exceptions. Printer defaults are visible in the report. A named `--strength NAME` requirement
+remains unsupported and blocks feasibility. The command uses geometry metrics. SDK callers can
+provide a slicer hook to check the verified geometry and supply sliced mass and time.
+
+The search counts the baseline against `--evaluations` (default 64). The `--seconds` limit (default 30)
+covers input checking and candidate evaluation. The report compares the baseline with the best
+feasible design found and gives a command to reproduce it with the same source, file inputs and
+printer profile. Exit code 1 means there was no feasible, scored candidate or the model was refused.
+
+The `feruscad-optimization` JSON result has zero-based `baseline` and `best` indices into `evaluations`
+(or `null`), exact overrides, objective basis and unit, all check verdicts, and `replay` as an argument
+array. `stop_reason` is `exhausted` for a fully evaluated finite domain, `converged` when the grid and
+local steps finish at their sampling resolution, `evaluation_limit` or `time_budget` for a cutoff, or
+`no_feasible_found` when the planned search finishes without a feasible score. A cutoff can also
+leave `best` empty. An enclosing SDK budget can also stop an SDK search with `interrupted`.
 
 ## What a check answers
 

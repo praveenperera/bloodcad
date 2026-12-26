@@ -18,6 +18,7 @@ mod model;
 mod model_tests;
 mod new;
 mod notices;
+mod optimize;
 mod picture;
 mod presets;
 mod printer;
@@ -111,6 +112,7 @@ fn answer(command: Command) -> Answer {
         Command::Look(job) => picture::look(&job),
         Command::List(job) => list::list(&job),
         Command::Ready(job) => ready::ready(&job),
+        Command::Optimize(job) => optimize::optimize(&job),
         Command::Measure(job) => measure::measure(&job),
         Command::Guide(job) => guide::guide(&job),
         Command::Init(job) => init::init(&job),

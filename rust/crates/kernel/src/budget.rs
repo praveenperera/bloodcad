@@ -177,6 +177,13 @@ impl Drop for Restore {
 }
 
 impl Budget {
+    /// Wrap work for another thread so it inherits this thread's active budgets,
+    /// including their original deadlines and shared stop flags.
+    pub fn inherit<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+        let budget = SharedBudget(WATCH.with(|watch| watch.borrow().clone()));
+        move || budget.lent_to(work)
+    }
+
     /// Does the work within the limits. Once one of them is reached, the answer is that limit,
     /// whatever the work returns
     pub fn run<R>(&self, work: impl FnOnce() -> R) -> Result<R, Limit> {
@@ -235,8 +242,7 @@ pub(crate) fn check_triangles(count: usize) -> Result<(), Limit> {
 pub(crate) struct SharedBudget(Option<Arc<Watch>>);
 
 impl SharedBudget {
-    /// Lets the work hand the budget of this thread to pieces, and wait for them. It is the only way
-    /// to share a budget
+    /// Lets the work hand the budget of this thread to pieces, and wait for them.
     ///
     /// The thread itself has none until then. While it waits it can take on a piece of some other
     /// run, or a whole one, which would count as inside of this budget otherwise

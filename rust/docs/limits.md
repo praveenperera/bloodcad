@@ -86,3 +86,16 @@ then stops the export.** For supports, write `supports: .Everywhere`.
 - **A design has at most 36 plates**, since OrcaSlicer opens no more in one file
 
 Gaps, holes and the bed are guesses until you [measure your printer](start.md#measure-your-printer).
+
+## Optimization limits
+
+The optimizer samples continuous quantities and large integer ranges. A narrow feasible region can
+fall between samples, and local refinement can finish near a local minimum. The result names the
+best feasible build actually found. With a time cutoff, faster and slower runs can complete different
+numbers of candidates, even though the candidate order is deterministic.
+
+Geometry-based mass and cost assume a solid print in one uniform material. They omit infill
+settings, support material, waste, and other costs. The time proxy is a height in mm and cannot
+predict extrusion, travel, or processing time. A slicer measurement depends on its settings.
+Strength requirements need independent evidence, including calibration where relevant. An
+unsupported or uncertain requirement blocks feasibility.

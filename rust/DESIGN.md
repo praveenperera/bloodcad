@@ -220,6 +220,26 @@ exhausted budget gives `NotClear`. An expected refusal requires a definite failu
 against volume and bounds intervals and the modeled relation between two assembled parts. These measurements use the
 modeled bodies before plate layout, cuts into printable pieces and first-layer relief.
 
+## Automated design optimization
+
+The language checks the model once and maps its declared inputs to the SDK's typed domains. The
+SDK searches the default candidate, single-axis samples and a structured product grid. A bounded
+pattern search reduces the step size around up to three scored feasible seeds. Candidate order and
+tie resolution are deterministic. The evaluation and time limits apply across builds and checks.
+
+Each candidate is built from its exact inputs. Print orientation is applied before making the
+pieces and laying out the plates, with assembly transforms and explicit requirements retained.
+`Design::verify` runs without exceptions before a candidate can become a finalist. A build or
+check that ends before reaching a verdict stays unverified. Results keep the complete report and
+any additional verdicts. A named strength requirement cannot hold without validated strength
+evidence, regardless of the geometry or slicer result.
+
+The built-in objectives use printed facet volume or height. The `Estimator` hook can supply a
+print-time estimate, and the `SlicerCheck` hook can add a verdict and supply sliced mass and time
+for the exact `Verified` build. Hook implementations receive the time remaining and must honor
+it. The ranking uses a consistent measurement basis for each search. A timeout or a missing
+sliced metric does not substitute a proxy when using the slicer for that objective. The result
+keeps the metric basis and ends with a typed reason instead of certifying a global minimum.
 ## Comparing with Blood
 
 A ported operation is done when its cases agree with the reference, its negative cases are refused for the same reason,

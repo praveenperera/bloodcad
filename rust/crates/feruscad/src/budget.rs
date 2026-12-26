@@ -57,6 +57,11 @@ impl Budget {
         })
     }
 
+    /// Wrap work for another thread so it inherits this thread's active budgets.
+    pub fn inherit<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+        kernel::Budget::inherit(work)
+    }
+
     /// Does the work within the limits
     pub fn run<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
         self.0
