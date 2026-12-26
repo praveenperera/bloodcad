@@ -6,7 +6,7 @@ use crate::edge::cut::{AROUND, EdgeCut, out_weld, swing};
 use crate::edge::error::Flaw;
 use crate::edge::work::Turn;
 use crate::error::{ShapeError, ShapeErrorKind::InsideOut};
-use crate::faces::FaceNumber;
+use crate::faces::{FaceGeometry, FaceNumber};
 use crate::ids::{Id, PointId, Table, Triangle, id};
 use crate::plane::{Axis, Direction};
 use crate::solid::Solid;
@@ -90,22 +90,29 @@ impl Solid {
     /// A tool whose triangles know the surfaces that it leaves, none of them unknown
     fn with_places(self, of: &Table<Triangle, Place>, rounds: &Table<RoundId, Surface>) -> Self {
         let old = self.faces();
-        let first = old.surfaces.len();
-        let is_known = |f: FaceNumber| !matches!(old.surfaces[f], Surface::Unknown { .. });
+        let first = old.face_count();
+        let is_known = |f: FaceNumber| !matches!(old.surface(f), Surface::Unknown { .. });
         // a triangle without size is left out, and then the numbers no longer fit
         if of.len() != self.triangle_count() {
-            let surfaces = old
-                .surfaces
+            let geometries = old
+                .geometries
                 .iter()
-                .map(|&x| match x {
-                    Surface::Unknown { .. } => Surface::Free,
-                    known => known,
+                .map(|g| match g {
+                    FaceGeometry::Plain(Surface::Unknown { .. }) => {
+                        FaceGeometry::Plain(Surface::Free)
+                    }
+                    known => known.clone(),
                 })
                 .collect();
-            let faces = old.clone().with_surfaces(surfaces);
+            let faces = old.clone().with_geometries_table(geometries);
             return self.with_faces(faces);
         }
-        let surfaces = old.surfaces.iter().chain(rounds).copied().collect();
+        let geometries = old
+            .geometries
+            .iter()
+            .cloned()
+            .chain(rounds.iter().map(|&s| FaceGeometry::Plain(s)))
+            .collect();
         let numbers = of
             .numbered()
             .map(|(t, &place)| match place {
@@ -113,7 +120,10 @@ impl Solid {
                 Place::On(r) | Place::Behind(r) => Id::new(first + r.row()),
             })
             .collect();
-        let faces = old.clone().with_surfaces(surfaces).with_triangles(numbers);
+        let faces = old
+            .clone()
+            .with_geometries_table(geometries)
+            .with_triangles(numbers);
         self.with_faces(faces)
     }
 }

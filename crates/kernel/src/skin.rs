@@ -486,7 +486,7 @@ impl Solid {
     }
 
     fn skin_base(&self, face: FaceNumber, at: V3, up: Direction) -> Result<Base, SkinError> {
-        match self.faces().surfaces[face] {
+        match self.faces().surface(face) {
             Surface::Sphere {
                 center,
                 radius,
@@ -513,7 +513,7 @@ impl Solid {
 
     /// The axis that a face runs around. A ball takes the one that the upright direction runs along
     pub(crate) fn skin_axis(&self, face: FaceNumber, up: Direction) -> Option<Axis> {
-        match self.faces().surfaces[face] {
+        match self.faces().surface(face) {
             Surface::Cylinder { axis, .. }
             | Surface::Cone { axis, .. }
             | Surface::Torus { axis, .. }
@@ -580,7 +580,7 @@ impl Solid {
 
     /// Whether a triangle lies in the plane of a flat face and looks the same way
     fn goes_on(&self, face: FaceNumber, t: Triangle) -> bool {
-        let Surface::Flat { through, outward } = self.faces().surfaces[face] else {
+        let Surface::Flat { through, outward } = self.faces().surface(face) else {
             return false;
         };
         let n = outward.vector();

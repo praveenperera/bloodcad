@@ -3,20 +3,30 @@
 mod meeting;
 mod sides;
 
+use std::f64::consts::PI;
+use std::sync::Arc;
+
 use super::Soup;
 use super::error::SweepError;
+use super::smooth::SmoothLoftStrip;
+use super::stations::Station;
 use crate::affine::Affine;
 use crate::budget::{check_triangles, step};
 use crate::error::{
     ShapeError,
     ShapeErrorKind::{OutOfReach, TooFine},
 };
+use crate::faces::{FaceGeometry, SmoothPatch, SurfaceAccuracy};
 use crate::ids::{Id, PointId};
+use crate::plane::Direction;
 use crate::region::Region;
 use crate::solid::Solid;
+use crate::surface::Surface;
 use crate::tolerance::{JOIN, MOST_POINTS, MOST_TRIANGLES, SPECK, Tolerance, whole_steps};
 use crate::topology::angle_between;
+use crate::trimmed::fit::{TubeFit, spline_outward};
 use crate::vector::V3;
+use crate::wire::Wire;
 
 pub(super) use sides::Way;
 
@@ -325,6 +335,268 @@ impl Rings {
         let made = soup.proven_either_way()?;
         debug_assert_eq!(count, made.triangle_count());
         Ok(free.told(made))
+    }
+
+    /// Builds a round open tube solid whose wall is split into open rational NURBS
+    /// half-tube patches (`0..180 deg` and `180..360 deg`, split along the path at corners and at
+    /// most every 120 deg of turning) with exact flat end caps
+    ///
+    /// Returns `Ok(None)` if any chunk cannot be fitted cleanly, letting the caller fall back
+    pub(super) fn solid_round_tube(
+        &self,
+        ends: &RingEnds,
+        stops: &[Station],
+        cardinal: [usize; 4],
+        path: &Wire,
+        radius: f64,
+        tolerance: Tolerance,
+    ) -> Result<Option<Solid>, SweepError> {
+        let RingEnds::Capped { first, last } = ends else {
+            return Ok(None);
+        };
+        if self.outline.len() != 1 || stops.len() != self.places.len() {
+            return Ok(None);
+        }
+        let n = self.outline[0];
+        let layers = self.places.len();
+        if layers < 2 {
+            return Err(SweepError::Mismatch);
+        }
+        check_walls(n, layers - 1)?;
+        if 2 * n * layers > MOST_TRIANGLES {
+            return Err(TooFine.into());
+        }
+        let [c0, c1, c2, c3] = cardinal;
+        let mut centers = Vec::with_capacity(layers);
+        let mut xs = Vec::with_capacity(layers);
+        let mut ys = Vec::with_capacity(layers);
+        for row in &self.places {
+            let (p0, p1, p2, p3) = (row[c0], row[c1], row[c2], row[c3]);
+            centers.push((p0 + p2) * 0.5);
+            xs.push((p0 - p2) * 0.5);
+            ys.push((p1 - p3) * 0.5);
+        }
+        // split along the path into open chunks of <= 120 deg cumulative turn and at path corners
+        let mut chunks: Vec<(usize, usize)> = Vec::new();
+        let mut start = 0usize;
+        let mut turn = 0.0_f64;
+        for k in 1..layers {
+            let dir_prev = stops[k - 1].after;
+            let dir_curr = stops[k].before;
+            turn += angle_between(dir_prev, dir_curr);
+            let at_end = k == layers - 1;
+            let split =
+                at_end || stops[k].is_corner() || turn >= 2.0 * PI / 3.0 || (k - start) >= 24;
+            if split {
+                chunks.push((start, k));
+                start = k;
+                turn = 0.0;
+            }
+        }
+        // pre-fit both open NURBS half-tubes for every chunk before mutating soup
+        let mut fitted = Vec::with_capacity(chunks.len());
+        for &(a, b) in &chunks {
+            let Some(fit) = TubeFit::new(&centers[a..=b], &xs[a..=b], &ys[a..=b]) else {
+                return Ok(None);
+            };
+            let mut max_error = 0.0_f64;
+            for (i, pair) in stops[a..=b].windows(2).enumerate() {
+                let to = pair[1].into;
+                let from = pair[0].into.toward(to, 0.0);
+                let Some(error) = fit.error_on(i, path.curves()[to.curve], from.t, to.t, radius)
+                else {
+                    return Ok(None);
+                };
+                max_error = max_error.max(error);
+            }
+            if max_error > tolerance.chord {
+                return Ok(None);
+            }
+            let Some([h0, h1]) = fit.halves() else {
+                return Ok(None);
+            };
+            let accuracy = SurfaceAccuracy::Approximate { max_error };
+            let patch = |spline| SmoothPatch::from_spline(Arc::new(spline), true, accuracy);
+            fitted.push((patch(h0), patch(h1)));
+        }
+
+        let mut soup = Soup::default();
+        let ids = self.numbered(&mut soup)?;
+        let (bottom, top) = (&ids[0], &ids[layers - 1]);
+
+        let cap_normal =
+            |tris: &[[PointId; 3]], ring: &[PointId], flip: bool| -> Option<Direction> {
+                let mut sum = V3::default();
+                for &[a, b, c] in tris {
+                    let [pa, pb, pc] = if flip {
+                        [ring[c.row()], ring[b.row()], ring[a.row()]]
+                    } else {
+                        [ring[a.row()], ring[b.row()], ring[c.row()]]
+                    }
+                    .map(|id| soup.points[id]);
+                    sum = sum + (pb - pa).cross(pc - pa);
+                }
+                Direction::new(sum).ok()
+            };
+        let Some(first_dir) = cap_normal(first, bottom, true) else {
+            return Ok(None);
+        };
+        let Some(last_dir) = cap_normal(last, top, false) else {
+            return Ok(None);
+        };
+
+        soup.begin(Surface::Flat {
+            through: centers[0],
+            outward: first_dir,
+        });
+        for &[a, b, c] in first {
+            soup.triangle([c, b, a].map(|p| bottom[p.row()]));
+        }
+        soup.begin(Surface::Flat {
+            through: centers[layers - 1],
+            outward: last_dir,
+        });
+        for t in last {
+            soup.triangle(t.map(|p| top[p.row()]));
+        }
+
+        for (&(chunk_start, chunk_end), (p0, p1)) in chunks.iter().zip(fitted) {
+            for (patch, side_range) in [(p0, 0..c2), (p1, c2..n)] {
+                let spline = Arc::clone(&patch.spline);
+                let first_tri_idx = soup.triangle_count();
+                let run_idx = soup.begin_patch(patch);
+                for k in chunk_start..chunk_end {
+                    step(side_range.len())?;
+                    for i in side_range.clone() {
+                        let j = (i + 1) % n;
+                        soup.quad([ids[k][i], ids[k][j], ids[k + 1][j], ids[k + 1][i]]);
+                    }
+                }
+                let checked = soup
+                    .sample_normal(first_tri_idx)
+                    .and_then(|(sample_p, sample_n)| spline_outward(&spline, sample_p, sample_n));
+                match checked {
+                    Some(outward) => soup.set_run_outward(run_idx, outward),
+                    None => soup.set_run_geometry(run_idx, FaceGeometry::Plain(Surface::Free)),
+                }
+            }
+        }
+
+        // orient outward if the sweep frame was left-handed
+        if soup.signed_volume6() < 0.0 {
+            soup.turn_over();
+        }
+        Ok(Some(soup.into_solid()?.proven()?))
+    }
+
+    /// Builds a smooth loft solid with exact flat caps and pre-fitted open smooth B-spline wall
+    /// strips derived directly from `SmoothWalls`
+    pub(super) fn solid_smooth_loft(
+        &self,
+        ends: &RingEnds,
+        orig_outline: &[usize],
+        pieces: &[usize],
+        strips: Vec<SmoothLoftStrip>,
+    ) -> Result<Option<Solid>, SweepError> {
+        let RingEnds::Capped { first, last } = ends else {
+            return Ok(None);
+        };
+        if strips.is_empty() || !strips.iter().any(|s| s.patch.is_some()) {
+            return Ok(None);
+        }
+        let count: usize = self.outline.iter().sum();
+        let layers = self.places.len();
+        if layers < 2 {
+            return Err(SweepError::Mismatch);
+        }
+        check_walls(count, layers - 1)?;
+        if 2 * count * layers > MOST_TRIANGLES {
+            return Err(TooFine.into());
+        }
+        let mut soup = Soup::default();
+        let ids = self.numbered(&mut soup)?;
+        let (bottom, top) = (&ids[0], &ids[layers - 1]);
+
+        let cap_plane = |tris: &[[PointId; 3]], ring: &[PointId], flip: bool| -> Option<Surface> {
+            let mut sum = V3::default();
+            for &[a, b, c] in tris {
+                let [pa, pb, pc] = if flip {
+                    [ring[c.row()], ring[b.row()], ring[a.row()]]
+                } else {
+                    [ring[a.row()], ring[b.row()], ring[c.row()]]
+                }
+                .map(|id| soup.points[id]);
+                sum = sum + (pb - pa).cross(pc - pa);
+            }
+            let outward = Direction::new(sum).ok()?;
+            let through = soup.points[ring[tris.first()?[0].row()]];
+            Some(Surface::Flat { through, outward })
+        };
+        let Some(first_surface) = cap_plane(first, bottom, true) else {
+            return Ok(None);
+        };
+        let Some(last_surface) = cap_plane(last, top, false) else {
+            return Ok(None);
+        };
+
+        soup.begin(first_surface);
+        for &[a, b, c] in first {
+            soup.triangle([c, b, a].map(|p| bottom[p.row()]));
+        }
+        soup.begin(last_surface);
+        for t in last {
+            soup.triangle(t.map(|p| top[p.row()]));
+        }
+
+        // map each original `(loop_idx, orig_side)` to its post-split local side range
+        let mut loop_starts = Vec::with_capacity(self.outline.len());
+        let mut side_ranges = Vec::with_capacity(self.outline.len());
+        let mut loop_start = 0usize;
+        let mut piece_cursor = 0usize;
+        for (l, &orig_n) in orig_outline.iter().enumerate() {
+            loop_starts.push(loop_start);
+            let mut ranges = Vec::with_capacity(orig_n);
+            let mut k = 0usize;
+            for _ in 0..orig_n {
+                let len = pieces[piece_cursor];
+                ranges.push((k, len));
+                k += len;
+                piece_cursor += 1;
+            }
+            side_ranges.push(ranges);
+            loop_start += self.outline[l];
+        }
+
+        for strip in strips {
+            let l = strip.loop_idx;
+            let start = loop_starts[l];
+            let n = self.outline[l];
+            match strip.patch {
+                Some(patch) => {
+                    soup.begin_patch(patch);
+                }
+                None => {
+                    soup.begin(Surface::Free);
+                }
+            }
+            for &orig_side in &strip.sides {
+                let (k0, k_len) = side_ranges[l][orig_side];
+                for dk in 0..k_len {
+                    let a = start + (k0 + dk) % n;
+                    let b = start + (k0 + dk + 1) % n;
+                    step(layers - 1)?;
+                    for k in 0..layers - 1 {
+                        soup.quad([ids[k][a], ids[k][b], ids[k + 1][b], ids[k + 1][a]]);
+                    }
+                }
+            }
+        }
+
+        if soup.signed_volume6() < 0.0 {
+            soup.turn_over();
+        }
+        soup.orient_splines();
+        Ok(Some(soup.into_solid()?.proven()?))
     }
 
     /// Adds the points of all rings, and gives the number of each

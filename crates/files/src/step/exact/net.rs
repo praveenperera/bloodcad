@@ -1,12 +1,95 @@
 //! The borders between the faces of a body, each as edges that both faces share
 
-use feruscad_kernel::{EdgeCurve, Id, PointId, Side, Surface, Table, V3};
+use std::sync::Arc;
 
-use super::curves::{Fitted, Sweep, fitted, settled};
+use feruscad_kernel::{
+    EdgeCurve, Id, PointId, RoundGap, Side, SmoothPatch, SplineQuery, Surface, SurfaceAccuracy,
+    SurfaceSpline, Table, TrimmedSurface, V3,
+};
+
+use super::curves::{Fitted, Sweep, fitted, settled, settled_corner};
 use super::{EXACT, MOST_MOVED};
 use crate::step::flat::border::split_where_met;
 use crate::step::flat::groups::{Group, Groups};
 use crate::step::flat::mesh::FlatMesh;
+
+/// An analytic or smooth B-spline surface on a face during exact B-Rep extraction
+#[derive(Clone)]
+pub(super) enum SheetSurface {
+    Plain(Surface),
+    Spline {
+        spline: Arc<SurfaceSpline>,
+        outward: bool,
+        accuracy: SurfaceAccuracy,
+        query: Arc<SplineQuery>,
+        boundaries: Arc<[EdgeCurve]>,
+    },
+}
+
+impl SheetSurface {
+    pub(super) fn from_patch(patch: &SmoothPatch) -> Self {
+        let query = Arc::new(patch.spline.query(patch.outward));
+        let boundaries = if patch.boundaries.is_empty() {
+            Arc::from(
+                patch
+                    .spline
+                    .boundary_curves()
+                    .into_iter()
+                    .map(EdgeCurve::Spline)
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            Arc::clone(&patch.boundaries)
+        };
+        Self::Spline {
+            spline: Arc::clone(&patch.spline),
+            outward: patch.outward,
+            accuracy: patch.accuracy,
+            query,
+            boundaries,
+        }
+    }
+
+    pub(super) fn accuracy(&self) -> SurfaceAccuracy {
+        match self {
+            Self::Plain(_) => SurfaceAccuracy::Exact,
+            Self::Spline { accuracy, .. } => *accuracy,
+        }
+    }
+
+    pub(super) fn plain(&self) -> Option<Surface> {
+        match self {
+            Self::Plain(s) => Some(*s),
+            Self::Spline { .. } => None,
+        }
+    }
+
+    pub(super) fn gap(&self, p: V3) -> Option<RoundGap> {
+        match self {
+            Self::Plain(s) => s.round_gap(p),
+            Self::Spline { query, .. } => query.gap(p),
+        }
+    }
+
+    pub(super) fn distance(&self, p: V3) -> f64 {
+        match self {
+            Self::Plain(s) => s.round_gap(p).map_or(f64::INFINITY, |g| g.off.abs()),
+            Self::Spline { query, .. } => query.distance(p),
+        }
+    }
+
+    pub(super) fn to_trimmed(&self) -> TrimmedSurface {
+        match self {
+            Self::Plain(s) => TrimmedSurface::Plain(*s),
+            Self::Spline {
+                spline, outward, ..
+            } => TrimmedSurface::Spline {
+                spline: (**spline).clone(),
+                outward: *outward,
+            },
+        }
+    }
+}
 
 /// A row of mesh sides that both faces beside it share as one edge
 pub(super) struct NetEdge {
@@ -59,9 +142,9 @@ pub(super) enum Traced {
 }
 
 /// The exact surface of a face
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 pub(super) struct Sheet {
-    pub(super) surface: Surface,
+    pub(super) surface: SheetSurface,
     pub(super) is_round: bool,
     /// How deep its facets lie under it, in mm
     pub(super) deep: f64,
@@ -191,8 +274,10 @@ impl Tracer<'_> {
         let mut unfit: Vec<Group> = Vec::new();
         let mut give_up = |all: &[Group]| unfit.extend(all);
         for (p, all) in self.round_corners() {
-            let surfaces: Vec<Surface> = all.iter().map(|&g| self.sheets[g].surface).collect();
-            match settled(&surfaces, places[p]) {
+            let surfaces: Vec<&SheetSurface> =
+                all.iter().map(|&g| &self.sheets[g].surface).collect();
+            let reach = self.reach(&all);
+            match settled_corner(&surfaces, places[p], reach) {
                 Some(at) if self.is_near(at, places[p], &all) => places[p] = at,
                 _ => give_up(&all),
             }
@@ -208,7 +293,7 @@ impl Tracer<'_> {
             if !chain.is_closed {
                 points.push(self.mesh.to(chain.sides[chain.sides.len() - 1]));
             }
-            let sides = both.map(|g| self.sheets[g].surface);
+            let sides = both.map(|g| &self.sheets[g].surface);
             let first = points[0];
             if chain.is_closed {
                 match settled(&sides, places[first]) {
@@ -220,7 +305,7 @@ impl Tracer<'_> {
                 }
             }
             let row: Vec<V3> = points.iter().map(|&p| places[p]).collect();
-            let Some(found) = fitted(sides, &row, chain.is_closed) else {
+            let Some(found) = fitted(sides, &row, chain.is_closed, self.reach(&both)) else {
                 give_up(&both);
                 continue;
             };

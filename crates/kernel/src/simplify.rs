@@ -150,7 +150,7 @@ impl Solid {
         let old = self.faces();
         let blur = old
             .blur
-            .moved_on(self.face_count(), |f| match old.surfaces[f] {
+            .moved_on(self.face_count(), |f| match old.surface(f) {
                 Surface::Flat { .. } => 0.0,
                 _ => farthest,
             });

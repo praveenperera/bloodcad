@@ -66,9 +66,10 @@ impl Solid {
             return Ok(bare.into_edges()?);
         };
         // a round beside a wall follows the wall, which a file does not tell
-        let surfaces = &bare.solid.faces().surfaces;
-        let is_known = !surfaces
-            .iter()
+        let is_known = !bare
+            .solid
+            .faces()
+            .surfaces_iter()
             .any(|f| matches!(f, Surface::Unknown { .. }));
         let found;
         let clean = if is_known {

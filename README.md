@@ -147,6 +147,7 @@ Print checks and inspection test bed contact, first-layer stability, overhangs, 
 | check parts that move or go together, and play them in the viewer | [docs/motion.md](docs/motion.md) |
 | add up tolerances, and tell a proof from a try | [docs/tolerance.md](docs/tolerance.md) |
 | look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
+| check which curves and corners a STEP file keeps | [docs/step.md](docs/step.md) |
 | write a model in Rust | `cargo doc --open -p feruscad`, the pages in `docs/`, and the models in `crates/models` |
 | prove the gaps between parts to somebody else | [docs/certificates.md](docs/certificates.md) |
 | judge a finished file | [crates/check/README.md](crates/check/README.md) |

@@ -60,8 +60,8 @@ impl WrittenStep {
         self.0.faces
     }
 
-    /// How many cylinders, cones, balls and rings are exact. One of two colors, or in several
-    /// pieces, counts as that many
+    /// How many cylinders, cones, balls, rings and smooth spline surfaces are exact. One of two
+    /// colors, or in several pieces, counts as that many
     pub fn exact_curve_count(&self) -> usize {
         self.0.curved.exact
     }
@@ -69,9 +69,9 @@ impl WrittenStep {
     /// How many curved faces are narrow flat facets in the file, as in the solid. No CAD program can
     /// read a diameter from them, so tell their sizes to whoever works on the file
     ///
-    /// That is so for walls along drawn curves, for a round face whose edge touches another one or
-    /// nearly does, and for all of them in a file that [`is_short`](Self::is_short). A solid from a
-    /// mesh has only flat faces, which are not among them
+    /// That is so for walls along drawn curves without an exact surface, and for a round face whose
+    /// edge touches another one or nearly does. A solid from a mesh has only flat faces, which are
+    /// not among them
     pub fn faceted_curve_count(&self) -> usize {
         self.0.curved.facets
     }
@@ -81,10 +81,21 @@ impl WrittenStep {
         Length::mm(self.0.off)
     }
 
-    /// Whether the file lists only the corners of each face, which files above 45 MB do. Not every
-    /// CAD program reads that
+    /// Whether any flat-only part lists only the corners of each face, which files above 45 MB do.
+    /// Not every CAD program reads that
     pub fn is_short(&self) -> bool {
-        self.0.form == StepForm::Corners
+        self.0.form != StepForm::Edges
+    }
+
+    /// Whether the file mixes full B-Rep parts (preserving exact curved surfaces) with compacted
+    /// flat-only corner-list parts
+    pub fn is_mixed(&self) -> bool {
+        self.0.form == StepForm::Mixed
+    }
+
+    /// Per-patch export outcomes across all curved surfaces in the file
+    pub fn patch_exports(&self) -> &[files::PatchExport] {
+        &self.0.patch_exports
     }
 }
 

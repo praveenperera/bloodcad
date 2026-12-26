@@ -3,7 +3,7 @@
 use feruscad_kernel::trig::sin_cos_degrees;
 use feruscad_kernel::{
     Axis, Color, CornerNumber, EdgeCurve, EdgeNumber, EdgeSpline, EdgeUse, FaceNumber, Surface,
-    Table, TrimmedSurface, V3,
+    SurfaceSpline, Table, TrimmedSurface, V3,
 };
 
 use super::{BodyLine, CornerLines, Facing, Line, Lines, List};
@@ -16,6 +16,37 @@ const ROUND: f64 = 1e-11;
 
 /// Digits of a knot, which goes from 0 to 1 along the whole curve
 const KNOT_DECIMALS: usize = 15;
+
+/// Digits of a rational B-spline weight
+const WEIGHT_DECIMALS: usize = 15;
+
+/// Formats repeated knots as `(multiplicities),(values)`
+fn knot_lists(raw: &[f64]) -> (String, String) {
+    let mut knots: Vec<(f64, usize)> = Vec::new();
+    for &knot in raw {
+        match knots.last_mut() {
+            Some((last, count)) if *last == knot => *count += 1,
+            _ => knots.push((knot, 1)),
+        }
+    }
+    let counts = knots
+        .iter()
+        .map(|(_, count)| count.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let values = knots
+        .iter()
+        .map(|&(value, _)| {
+            Number {
+                value,
+                decimals: KNOT_DECIMALS,
+            }
+            .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    (counts, values)
+}
 
 /// A body with the lines for its corners and edges, once they are written
 struct ExactLines<'a> {
@@ -81,10 +112,7 @@ impl Lines {
     fn exact_face(&mut self, b: &mut ExactLines, f: FaceNumber, facing: Facing) -> Line {
         let body = b.body;
         let face = &body.body.faces[f];
-        let TrimmedSurface::Plain(surface) = face.surface else {
-            unreachable!("a solid gives plain surfaces only")
-        };
-        let is_flat = matches!(surface, Surface::Flat { .. });
+        let is_flat = matches!(face.surface, TrimmedSurface::Plain(Surface::Flat { .. }));
         let mut bounds = Vec::with_capacity(face.outlines.len().max(1));
         for (i, outline) in face.outlines.iter().enumerate() {
             let around = self.exact_loop(b, outline, facing);
@@ -96,25 +124,81 @@ impl Lines {
             };
             bounds.push(line!(self, "{kind}('',{around},.T.)"));
         }
-        if bounds.is_empty() {
-            bounds.push(self.bare_bound(surface));
-        }
-        let bounds = List(&bounds);
         let turned = facing == Facing::Hollow;
-        if let Surface::Flat { through, outward } = surface {
-            let outward = outward.vector() * if turned { -1.0 } else { 1.0 };
-            let plane = self.placed(through, outward);
-            let plane = line!(self, "PLANE('',{plane})");
-            return line!(self, "ADVANCED_FACE('',{bounds},{plane},.T.)");
+        match &face.surface {
+            &TrimmedSurface::Plain(surface) => {
+                if bounds.is_empty() {
+                    bounds.push(self.bare_bound(surface));
+                }
+                let bounds = List(&bounds);
+                if let Surface::Flat { through, outward } = surface {
+                    let outward = outward.vector() * if turned { -1.0 } else { 1.0 };
+                    let plane = self.placed(through, outward);
+                    let plane = line!(self, "PLANE('',{plane})");
+                    return line!(self, "ADVANCED_FACE('',{bounds},{plane},.T.)");
+                }
+                let corner = face.outlines.iter().flatten().next().map(|u| {
+                    let edge = &body.body.edges[u.edge];
+                    body.body.corners[edge.from]
+                });
+                let (id, hollow) = self.round_surface(surface, corner);
+                // the direction of these surfaces points away from their axis
+                let same = if hollow == turned { ".T." } else { ".F." };
+                line!(self, "ADVANCED_FACE('',{bounds},{id},{same})")
+            }
+            TrimmedSurface::Spline { spline, outward } => {
+                let bounds = List(&bounds);
+                let id = self.spline_surface(spline);
+                let same = if *outward != turned { ".T." } else { ".F." };
+                line!(self, "ADVANCED_FACE('',{bounds},{id},{same})")
+            }
         }
-        let corner = face.outlines.iter().flatten().next().map(|u| {
-            let edge = &body.body.edges[u.edge];
-            body.body.corners[edge.from]
-        });
-        let (id, hollow) = self.round_surface(surface, corner);
-        // the direction of these surfaces points away from their axis
-        let same = if hollow == turned { ".T." } else { ".F." };
-        line!(self, "ADVANCED_FACE('',{bounds},{id},{same})")
+    }
+
+    /// Writes a B-spline surface (or complex rational B-spline surface when weights vary)
+    fn spline_surface(&mut self, spline: &SurfaceSpline) -> Line {
+        let rows = spline.control_rows();
+        let grid: String = rows
+            .iter()
+            .map(|row| {
+                let ids: Vec<Line> = row.iter().map(|&p| self.point(p)).collect();
+                List(&ids).to_string()
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let (u_counts, u_values) = knot_lists(spline.u_knots());
+        let (v_counts, v_values) = knot_lists(spline.v_knots());
+        let (u_deg, v_deg) = (spline.u_degree(), spline.v_degree());
+        if !spline.is_rational() {
+            return line!(
+                self,
+                "B_SPLINE_SURFACE_WITH_KNOTS('',{u_deg},{v_deg},({grid}),.UNSPECIFIED.,.F.,.F.,.F.,({u_counts}),({v_counts}),({u_values}),({v_values}),.UNSPECIFIED.)"
+            );
+        }
+        let cols = rows[0].len();
+        let weights: String = spline
+            .weights()
+            .chunks_exact(cols)
+            .map(|row| {
+                let vals = row
+                    .iter()
+                    .map(|&value| {
+                        Number {
+                            value,
+                            decimals: WEIGHT_DECIMALS,
+                        }
+                        .to_string()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!("({vals})")
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        line!(
+            self,
+            "(BOUNDED_SURFACE()B_SPLINE_SURFACE({u_deg},{v_deg},({grid}),.UNSPECIFIED.,.F.,.F.,.F.)B_SPLINE_SURFACE_WITH_KNOTS(({u_counts}),({v_counts}),({u_values}),({v_values}),.UNSPECIFIED.)GEOMETRIC_REPRESENTATION_ITEM()RATIONAL_B_SPLINE_SURFACE(({weights}))REPRESENTATION_ITEM('')SURFACE())"
+        )
     }
 
     /// The bound of a whole ball or ring, which has no edge: a point on it
@@ -299,31 +383,36 @@ impl Lines {
         made
     }
 
-    /// A spline without weights, as none that is found here has any
+    /// Writes a B-spline curve (or complex rational B-spline curve when weights vary)
     fn spline(&mut self, spline: &EdgeSpline) -> Line {
         let controls: Vec<Line> = spline.controls().iter().map(|&p| self.point(p)).collect();
         let is_closed = spline.controls().first() == spline.controls().last();
-        let mut knots: Vec<(f64, usize)> = Vec::new();
-        for &knot in spline.knot_row() {
-            match knots.last_mut() {
-                Some((last, count)) if *last == knot => *count += 1,
-                _ => knots.push((knot, 1)),
-            }
+        let closed = if is_closed { ".T." } else { ".F." };
+        let (counts, values) = knot_lists(spline.knot_row());
+        let deg = spline.degree();
+        if !spline.is_rational() {
+            return line!(
+                self,
+                "B_SPLINE_CURVE_WITH_KNOTS('',{deg},{},.UNSPECIFIED.,{closed},.F.,({counts}),({values}),.UNSPECIFIED.)",
+                List(&controls),
+            );
         }
-        let row = |each: &dyn Fn(&(f64, usize)) -> String| {
-            knots.iter().map(each).collect::<Vec<_>>().join(",")
-        };
-        let counts = row(&|(_, count)| count.to_string());
-        let values = row(&|&(value, _)| {
-            let decimals = KNOT_DECIMALS;
-            Number { value, decimals }.to_string()
-        });
+        let weights = spline
+            .weights()
+            .iter()
+            .map(|&value| {
+                Number {
+                    value,
+                    decimals: WEIGHT_DECIMALS,
+                }
+                .to_string()
+            })
+            .collect::<Vec<_>>()
+            .join(",");
         line!(
             self,
-            "B_SPLINE_CURVE_WITH_KNOTS('',{},{},.UNSPECIFIED.,{},.F.,({counts}),({values}),.UNSPECIFIED.)",
-            spline.degree(),
+            "(BOUNDED_CURVE()B_SPLINE_CURVE({deg},{},.UNSPECIFIED.,{closed},.F.)B_SPLINE_CURVE_WITH_KNOTS(({counts}),({values}),.UNSPECIFIED.)CURVE()GEOMETRIC_REPRESENTATION_ITEM()RATIONAL_B_SPLINE_CURVE(({weights}))REPRESENTATION_ITEM(''))",
             List(&controls),
-            if is_closed { ".T." } else { ".F." }
         )
     }
 

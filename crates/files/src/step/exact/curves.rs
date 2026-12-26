@@ -3,13 +3,14 @@
 use std::f64::consts::PI;
 
 use feruscad_kernel::trig::{atan2, cos, cosh, hypot, ln, sin, sin_cos_degrees, sinh};
-use feruscad_kernel::{Axis, Direction, EdgeCurve, Surface, V3};
+use feruscad_kernel::{Axis, Direction, EdgeCurve, EdgeSpline, Surface, V3};
 
 use super::EXACT;
 use super::crossing::crossing;
+use super::net::SheetSurface;
 
 /// Steps between which a curve is held against both surfaces
-const LOOKS: u32 = 24;
+const LOOKS: u32 = 32;
 
 /// Tries to move a point onto all of some surfaces. A few steps are enough where they cross clearly
 const MOST_STEPS: usize = 20;
@@ -19,18 +20,18 @@ fn beside(v: V3, along: V3) -> V3 {
     v - along * v.dot(along)
 }
 
-fn gap_of(s: Surface, p: V3) -> f64 {
-    s.round_gap(p).map_or(f64::INFINITY, |gap| gap.off.abs())
+fn gap_of(s: &SheetSurface, p: V3) -> f64 {
+    s.distance(p)
 }
 
 /// How far a place is from the farthest of some surfaces
-pub(super) fn gap_from(all: &[Surface], p: V3) -> f64 {
-    all.iter().fold(0.0, |most, &s| gap_of(s, p).max(most))
+pub(super) fn gap_from(all: &[&SheetSurface], p: V3) -> f64 {
+    all.iter().fold(0.0, |most, s| gap_of(s, p).max(most))
 }
 
 /// The place nearest to `p` that lies on all of the surfaces, up to [`EXACT`]. None where they have
 /// none in common nearby
-pub(super) fn settled(all: &[Surface], p: V3) -> Option<V3> {
+pub(super) fn settled(all: &[&SheetSurface], p: V3) -> Option<V3> {
     let mut at = p;
     for _ in 0..MOST_STEPS {
         if gap_from(all, at) <= EXACT / 10.0 {
@@ -40,7 +41,7 @@ pub(super) fn settled(all: &[Surface], p: V3) -> Option<V3> {
         // along the part of its normal that the ones before leave free
         let mut step = V3::default();
         let mut free: Vec<V3> = Vec::with_capacity(3);
-        for gap in all.iter().filter_map(|s| s.round_gap(at)) {
+        for gap in all.iter().filter_map(|s| s.gap(at)) {
             let own = free.iter().fold(gap.way, |v, &e| beside(v, e));
             // two surfaces that only touch give no direction of their own
             if own.len() < 1e-4 {
@@ -56,6 +57,89 @@ pub(super) fn settled(all: &[Surface], p: V3) -> Option<V3> {
         at = at + step;
     }
     (gap_from(all, at) <= EXACT / 10.0).then_some(at)
+}
+
+/// Like [`settled`], and also resolves corners that sit on an exact patch corner or where a smooth
+/// seam between two spline patches meets a third surface transversely
+pub(super) fn settled_corner(all: &[&SheetSurface], p: V3, reach: f64) -> Option<V3> {
+    // exact corners of an incident spline patch solve smooth 4-patch grid junctions directly
+    for s in all {
+        if let SheetSurface::Spline { spline, .. } = s {
+            for corner in spline.corners() {
+                if corner.distance_to(p) <= reach && gap_from(all, corner) <= EXACT / 10.0 {
+                    return Some(corner);
+                }
+            }
+        }
+    }
+    if let Some(at) = settled(all, p)
+        && at.distance_to(p) <= reach
+    {
+        return Some(at);
+    }
+    // when two spline patches meet tangentially along a seam boundary and a third surface cuts
+    // across that seam, trace 1D Newton along the shared boundary curve
+    for (i, s) in all.iter().enumerate() {
+        let SheetSurface::Spline { boundaries, .. } = s else {
+            continue;
+        };
+        for curve in boundaries.iter() {
+            let EdgeCurve::Spline(curve) = curve else {
+                continue;
+            };
+            let (mut t, dist) = curve.closest(p);
+            if dist > reach {
+                continue;
+            }
+            let (low, high) = curve.domain();
+            // verify this boundary is shared with another incident spline (or another surface)
+            let on_other = |other: &SheetSurface| {
+                let q = curve.evaluate(t);
+                let dt = 1e-3 * (high - low);
+                let t2 = if t + dt <= high { t + dt } else { t - dt };
+                other.distance(q) <= reach && other.distance(curve.evaluate(t2)) <= reach
+            };
+            let shared = all
+                .iter()
+                .enumerate()
+                .any(|(j, o)| j != i && matches!(o, SheetSurface::Spline { .. }) && on_other(o));
+            if !shared {
+                continue;
+            }
+            for _ in 0..MOST_STEPS {
+                let q = curve.evaluate(t);
+                if gap_from(all, q) <= EXACT / 10.0 {
+                    return (q.distance_to(p) <= reach).then_some(q);
+                }
+                let tang = curve.tangent(t);
+                if tang.len() <= 1e-12 {
+                    break;
+                }
+                // pick the transverse incident surface with the largest slope along the curve
+                let best = all
+                    .iter()
+                    .filter_map(|o| {
+                        let g = o.gap(q)?;
+                        let slope = g.way.dot(tang);
+                        (slope.abs() > 1e-4 * tang.len()).then_some((slope.abs(), g.off / slope))
+                    })
+                    .max_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((_, delta)) = best else {
+                    break;
+                };
+                let next = (t - delta).clamp(low, high);
+                if !next.is_finite() {
+                    break;
+                }
+                t = next;
+            }
+            let q = curve.evaluate(t);
+            if gap_from(all, q) <= EXACT / 10.0 && q.distance_to(p) <= reach {
+                return Some(q);
+            }
+        }
+    }
+    None
 }
 
 /// The axis of a surface that turns around one
@@ -210,8 +294,10 @@ fn flat_crossing(sides: [Surface; 2], points: &[V3], is_closed: bool) -> Option<
     } else {
         (count / 2, count - 1)
     };
+    let wrapped = sides.map(SheetSurface::Plain);
+    let refs = [&wrapped[0], &wrapped[1]];
     // the ends lie on both surfaces already, and a point in the middle of a facet may not
-    let at = [0, between, last].map(|i| settled(&sides, points[i]));
+    let at = [0, between, last].map(|i| settled(&refs, points[i]));
     let [Some(a), Some(b), Some(c)] = at else {
         return None;
     };
@@ -395,8 +481,12 @@ fn spread(row: &mut [f64]) {
 ///
 /// The first and the last point lie on both already. A closed row has its first point once. The points
 /// between may lie beside the curve as far as a straight cut through the facets puts them
-pub(super) fn fitted(sides: [Surface; 2], points: &[V3], is_closed: bool) -> Option<Fitted> {
-    let [a, b] = sides;
+pub(super) fn fitted(
+    sides: [&SheetSurface; 2],
+    points: &[V3],
+    is_closed: bool,
+    reach: f64,
+) -> Option<Fitted> {
     let first = points[0];
     let last = points[points.len() - 1];
     let mut ideas: Vec<Way> = Vec::new();
@@ -410,33 +500,166 @@ pub(super) fn fitted(sides: [Surface; 2], points: &[V3], is_closed: bool) -> Opt
         curve,
         line: [V3::default(); 2],
     };
-    ideas.extend(
-        common_axes(a, b)
-            .into_iter()
-            .filter_map(|axis| circle_around(axis, first))
-            .map(round),
-    );
-    ideas.extend(
-        sides
-            .into_iter()
-            .filter_map(|s| tube_circle(s, first))
-            .map(round),
-    );
-    ideas.extend(
-        [[a, b], [b, a]]
-            .into_iter()
-            .filter_map(|[s, r]| slanted_cut(s, r, first))
-            .map(round),
-    );
-    ideas.extend(flat_crossing(sides, points, is_closed).map(round));
-    ideas
+    match (sides[0].plain(), sides[1].plain()) {
+        (Some(a), Some(b)) => {
+            ideas.extend(
+                common_axes(a, b)
+                    .into_iter()
+                    .filter_map(|axis| circle_around(axis, first))
+                    .map(round),
+            );
+            ideas.extend(
+                [a, b]
+                    .into_iter()
+                    .filter_map(|s| tube_circle(s, first))
+                    .map(round),
+            );
+            ideas.extend(
+                [[a, b], [b, a]]
+                    .into_iter()
+                    .filter_map(|[s, r]| slanted_cut(s, r, first))
+                    .map(round),
+            );
+            ideas.extend(flat_crossing([a, b], points, is_closed).map(round));
+        }
+        (Some(p), None) | (None, Some(p)) => {
+            if let Some(axis) = axis_of(p)
+                && let Some(c) = circle_around(axis, first)
+            {
+                ideas.push(round(c));
+            }
+            if let Some(c) = tube_circle(p, first) {
+                ideas.push(round(c));
+            }
+        }
+        (None, None) => {}
+    }
+    if let Some(found) = ideas
         .into_iter()
         .find_map(|way| follows(way, sides, points, is_closed))
-        .or_else(|| crossing(sides, points, is_closed))
+    {
+        return Some(found);
+    }
+    // try exact isoparametric boundary curves of any incident spline surface before general crossing
+    if !is_closed {
+        let mut best: Option<(f64, Fitted)> = None;
+        for side in sides {
+            if let SheetSurface::Spline { boundaries, .. } = side {
+                for curve in boundaries.iter() {
+                    match curve {
+                        EdgeCurve::Spline(spline_curve) => {
+                            if let Some((err, found)) =
+                                follows_spline(spline_curve, sides, points, reach)
+                                && best.as_ref().is_none_or(|(b, _)| err < *b)
+                            {
+                                best = Some((err, found));
+                            }
+                        }
+                        EdgeCurve::Ellipse { .. } | EdgeCurve::Hyperbola { .. } => {
+                            let way = Way {
+                                curve: curve.clone(),
+                                line: [V3::default(); 2],
+                            };
+                            if let Some(found) = follows(way, sides, points, false) {
+                                return Some(found);
+                            }
+                        }
+                        EdgeCurve::Line | EdgeCurve::Parabola { .. } => {}
+                    }
+                }
+            }
+        }
+        if let Some((_, found)) = best {
+            return Some(found);
+        }
+    } else {
+        for side in sides {
+            if let SheetSurface::Spline { boundaries, .. } = side {
+                for curve in boundaries.iter() {
+                    if matches!(curve, EdgeCurve::Ellipse { .. }) {
+                        let way = Way {
+                            curve: curve.clone(),
+                            line: [V3::default(); 2],
+                        };
+                        if let Some(found) = follows(way, sides, points, true) {
+                            return Some(found);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    crossing(sides, points, is_closed)
+}
+
+/// Whether an open spline boundary curve lies on both surfaces and runs along `points`
+///
+/// Returns the maximum distance from intermediate mesh points to the curve alongside the fitted edge
+fn follows_spline(
+    curve: &EdgeSpline,
+    sides: [&SheetSurface; 2],
+    points: &[V3],
+    reach: f64,
+) -> Option<(f64, Fitted)> {
+    let end = points.len() - 1;
+    let (mut t0, d0) = curve.closest(points[0]);
+    let (mut t1, d1) = curve.closest(points[end]);
+    if d0 > EXACT || d1 > EXACT || (t1 - t0).abs() <= 1e-9 {
+        return None;
+    }
+    let oriented = if t1 < t0 {
+        let rev = curve.reversed();
+        (t0, t1) = (1.0 - t0, 1.0 - t1);
+        rev
+    } else {
+        curve.clone()
+    };
+    let looks: Vec<V3> = (0..=LOOKS)
+        .map(|i| oriented.evaluate(t0 + (t1 - t0) * f64::from(i) / f64::from(LOOKS)))
+        .collect();
+    if looks.iter().any(|&p| gap_from(&sides, p) > EXACT) {
+        return None;
+    }
+    let mut ts = Vec::with_capacity(points.len());
+    ts.push(t0);
+    let mut max_err = 0.0_f64;
+    if points.len() == 2 {
+        let mid = (points[0] + points[1]) * 0.5;
+        let curve_mid = oriented.evaluate(0.5 * (t0 + t1));
+        let span = points[0].distance_to(points[1]);
+        max_err = mid.distance_to(curve_mid);
+        if max_err > span.max(EXACT) {
+            return None;
+        }
+    } else {
+        // a different intersection can share both ends. Leave it for crossing to trace
+        let mut previous = t0;
+        for &p in &points[1..end] {
+            let (t, d) = oriented.closest(p);
+            if !(previous < t && t < t1 && d <= reach) {
+                return None;
+            }
+            previous = t;
+            max_err = max_err.max(d);
+            ts.push(t);
+        }
+    }
+    ts.push(t1);
+    let mut places: Vec<V3> = ts.iter().map(|&t| oriented.evaluate(t)).collect();
+    places[0] = points[0];
+    places[end] = points[end];
+    Some((
+        max_err,
+        Fitted {
+            sweep: Sweep::along(&looks),
+            curve: EdgeCurve::Spline(oriented),
+            places,
+        },
+    ))
 }
 
 /// Whether a curve lies on both surfaces and goes along the points
-fn follows(way: Way, sides: [Surface; 2], points: &[V3], is_closed: bool) -> Option<Fitted> {
+fn follows(way: Way, sides: [&SheetSurface; 2], points: &[V3], is_closed: bool) -> Option<Fitted> {
     let (way, numbers) = match numbers(&way, points, is_closed) {
         Some(numbers) => (way, numbers),
         None => {
@@ -468,4 +691,27 @@ fn follows(way: Way, sides: [Surface; 2], points: &[V3], is_closed: bool) -> Opt
         curve: way.curve,
         places,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use feruscad_kernel::{Direction, EdgeSpline, ORIGIN, Surface, v3};
+
+    use super::{SheetSurface, follows_spline};
+
+    #[test]
+    fn boundary_must_follow_the_chain_between_its_ends() {
+        let plane = SheetSurface::Plain(Surface::Flat {
+            through: ORIGIN,
+            outward: Direction::Z,
+        });
+        let at = |x| v3(x, 0.0, 0.0);
+        let curve = EdgeSpline::new(1, vec![at(0.0), at(4.0)], &[0.0, 0.0, 1.0, 1.0]).unwrap();
+        let follow = |points: &[_]| follows_spline(&curve, [&plane, &plane], points, 0.01);
+        let (error, _) = follow(&[at(3.0), v3(2.0, 0.005, 0.0), at(1.0)]).unwrap();
+        assert!((error - 0.005).abs() < 1e-10);
+        assert!(follow(&[at(1.0), v3(2.0, 0.1, 0.0), at(3.0)]).is_none());
+        assert!(follow(&[at(1.0), at(3.5), at(3.0)]).is_none());
+        assert!(follow(&[at(1.0), at(2.5), at(2.0), at(3.0)]).is_none());
+    }
 }

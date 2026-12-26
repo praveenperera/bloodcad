@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::budget::{Limit, step};
 use crate::error::{ShapeError, ShapeErrorKind::BadTolerance};
-use crate::faces::{FaceNumber, Faces};
+use crate::faces::{FaceGeometry, FaceNumber, Faces};
 use crate::ids::{PointId, Table, Triangle};
 use crate::solid::Solid;
 use crate::surface::Surface;
@@ -110,26 +110,27 @@ impl Solid {
     /// The same for a file whose points lie up to `noise` mm off
     pub(crate) fn with_surfaces_known(&self, noise: f64) -> Result<Self, Limit> {
         let old = self.faces();
-        // known faces keep their surface, and all numbers start anew without gaps
-        let mut surfaces: Table<FaceNumber, Surface> = Table::new();
+        // known faces keep their authoritative geometry (including splines), and all numbers start
+        // anew without gaps
+        let mut geometries: Table<FaceNumber, FaceGeometry> = Table::new();
         let mut fresh: HashMap<FaceNumber, FaceNumber> = HashMap::new();
         let mut of = old.of.clone();
         for t in self.triangles().filter(|&t| !self.is_unknown(t)) {
             let number = old.of[t];
             of[t] = *fresh
                 .entry(number)
-                .or_insert_with(|| surfaces.push(old.surfaces[number]));
+                .or_insert_with(|| geometries.push(old.geometry(number).clone()));
         }
         for f in self.surfaces_shown(noise)? {
-            let number = surfaces.push(f.surface);
+            let number = geometries.push(FaceGeometry::Plain(f.surface));
             for t in f.triangles {
                 of[t] = number;
             }
         }
         let blur = old.blur.taken_over(&old.of, &of);
-        let chords = old.chords().taken_over(&old.of, &of, surfaces.len());
+        let chords = old.chords().taken_over(&old.of, &of, geometries.len());
         Ok(self.clone().with_faces(
-            Faces::new(of, surfaces)
+            Faces::with_geometries(of, geometries)
                 .with_names(old.names_gone())
                 .with_blur(blur)
                 .with_chords(chords),
@@ -147,7 +148,7 @@ impl Solid {
     /// Whether nobody recorded a surface for the face of a triangle
     pub(crate) fn is_unknown(&self, t: Triangle) -> bool {
         let faces = self.faces();
-        matches!(faces.surfaces[faces.of[t]], Surface::Unknown { .. })
+        matches!(faces.surface(faces.of[t]), Surface::Unknown { .. })
     }
 
     /// The round surfaces that hold, with whole numbers where the file allows them

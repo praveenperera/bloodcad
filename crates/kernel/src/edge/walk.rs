@@ -83,7 +83,7 @@ impl Solid {
     /// The surface of the face to the left of a side
     pub(crate) fn surface_at(&self, h: Side) -> Surface {
         let faces = self.faces();
-        faces.surfaces[faces.of[h.triangle()]]
+        faces.surface(faces.of[h.triangle()])
     }
 
     /// The direction out of the material beside a point on a side, on the surface of the face to
@@ -167,7 +167,7 @@ impl Solid {
             return true;
         }
         let at = self.corner(b);
-        let outward = [f, g].map(|f| faces.surfaces[f].outward_beside(at).map(Direction::vector));
+        let outward = [f, g].map(|f| faces.surface(f).outward_beside(at).map(Direction::vector));
         if let [Some(a), Some(b)] = outward {
             return a.dot(b) > 0.0 && a.cross(b).len() < FLAT_EDGE;
         }

@@ -28,7 +28,7 @@ use crate::error::{
     ShapeError,
     ShapeErrorKind::{Folded, Mismatch, OutOfReach, Tangled, TooFine},
 };
-use crate::faces::{FaceNumber, Faces};
+use crate::faces::{FaceGeometry, FaceNumber, Faces, SmoothPatch};
 use crate::ids::{Id, PointId, Table};
 use crate::plane::Direction;
 use crate::profile::{FacetCounts, Profile, facets_apart, loops_meet, raise_facets};
@@ -36,10 +36,12 @@ use crate::region::Region;
 use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::{JOIN, MOST_TRIANGLES, REACH, Tolerance, longest_reach};
+use crate::trimmed::fit::spline_outward;
 use crate::vector::{V3, v3};
 use rings::{Rings, Rows, ruled_rows};
 use walls::wall_between;
 
+pub(crate) use along::sweep_round_tube;
 pub use along::{SweepOptions, SweepStop, sweep, sweep_between};
 pub use error::SweepError;
 pub use frames::SweepFrame;
@@ -90,9 +92,9 @@ impl Section {
     }
 }
 
-/// A face under construction: its surface and its first triangle
+/// A face under construction: its authoritative geometry and its first triangle
 pub(crate) struct Run {
-    surface: Surface,
+    geometry: FaceGeometry,
     first: usize,
 }
 
@@ -117,12 +119,86 @@ impl Soup {
         }
     }
 
-    /// Adds a face. The triangles that follow belong to it, up to the next face
-    pub(crate) fn begin(&mut self, surface: Surface) {
+    /// Adds a face with a plain surface. The triangles that follow belong to it, up to the next face
+    pub(crate) fn begin(&mut self, surface: Surface) -> FaceNumber {
+        self.begin_geometry(FaceGeometry::Plain(surface))
+    }
+
+    /// Adds a face with authoritative geometry and returns its allocated [`FaceNumber`]
+    pub(crate) fn begin_geometry(&mut self, geometry: FaceGeometry) -> FaceNumber {
+        let face = FaceNumber::new(self.runs.len());
         self.runs.push(Run {
-            surface,
+            geometry,
             first: self.triangles.len(),
         });
+        face
+    }
+
+    /// Adds a smooth spline face and returns its run index
+    pub(crate) fn begin_patch(&mut self, patch: SmoothPatch) -> usize {
+        self.begin_geometry(FaceGeometry::Spline(Box::new(patch)))
+            .index()
+    }
+
+    /// Replaces the geometry of a previously started run (e.g. downgrading to `Surface::Free` on
+    /// orientation failure)
+    pub(crate) fn set_run_geometry(&mut self, run: usize, geometry: FaceGeometry) {
+        self.runs[run].geometry = geometry;
+    }
+
+    /// Updates the outward orientation of a previously started spline run
+    pub(crate) fn set_run_outward(&mut self, run: usize, outward: bool) {
+        if let Some(patch) = self.runs[run].geometry.smooth_patch_mut() {
+            patch.outward = outward;
+        }
+    }
+
+    /// Centroid and outward normal of the first non-degenerate triangle from `first_tri` onward
+    pub(crate) fn sample_normal(&self, first_tri: usize) -> Option<(V3, V3)> {
+        self.sample_normal_in(first_tri, self.triangles.len())
+    }
+
+    /// Centroid and outward normal of the first non-degenerate triangle in `start..end`
+    pub(crate) fn sample_normal_in(&self, start: usize, end: usize) -> Option<(V3, V3)> {
+        for &[a, b, c] in &self.triangles[start..end] {
+            let (pa, pb, pc) = (self.points[a], self.points[b], self.points[c]);
+            let n = (pb - pa).cross(pc - pa);
+            if n.len() > 1e-12 {
+                return Some(((pa + pb + pc) * (1.0 / 3.0), n.unit()));
+            }
+        }
+        None
+    }
+
+    /// Six times the signed volume of all triangles added so far
+    pub(crate) fn signed_volume6(&self) -> f64 {
+        self.triangles
+            .iter()
+            .map(|&[a, b, c]| {
+                let (pa, pb, pc) = (self.points[a], self.points[b], self.points[c]);
+                pa.dot(pb.cross(pc))
+            })
+            .sum()
+    }
+
+    /// Sets `outward` on every spline run to match the final winding of its triangles, explicitly
+    /// downgrading any run whose normal cannot be determined to `Plain(Surface::Free)`
+    pub(crate) fn orient_splines(&mut self) {
+        let tri_len = self.triangles.len();
+        for i in 0..self.runs.len() {
+            let start = self.runs[i].first;
+            let end = self.runs.get(i + 1).map_or(tri_len, |r| r.first);
+            let Some(patch) = self.runs[i].geometry.smooth_patch() else {
+                continue;
+            };
+            let checked = self
+                .sample_normal_in(start, end)
+                .and_then(|(p, n)| spline_outward(&patch.spline, p, n));
+            match checked {
+                Some(outward) => self.set_run_outward(i, outward),
+                None => self.set_run_geometry(i, FaceGeometry::Plain(Surface::Free)),
+            }
+        }
     }
 
     /// Adds a triangle, unless two of its corners are one point
@@ -163,11 +239,11 @@ impl Soup {
         Solid::from_triangles(self.points, self.triangles, None)
     }
 
-    /// Turns every triangle over, and the surfaces of the faces with them
+    /// Turns every triangle over, and the authoritative geometry of the faces with them
     pub(crate) fn turn_over(&mut self) {
         self.flip();
         for run in &mut self.runs {
-            run.surface = run.surface.flipped();
+            run.geometry = run.geometry.flipped();
         }
     }
 
@@ -190,11 +266,12 @@ impl Soup {
             }
         }
         let sides = Some(runs.len().saturating_sub(ENDS));
-        let surfaces = runs.into_iter().map(|r| r.surface).collect();
+        let geometries: Table<FaceNumber, FaceGeometry> =
+            runs.into_iter().map(|run| run.geometry).collect();
         Solid::from_triangles(
             points,
             triangles,
-            Some(Faces::new(of, surfaces).with_sides(sides)),
+            Some(Faces::with_geometries(of, geometries).with_sides(sides)),
         )
     }
 }
@@ -250,6 +327,13 @@ fn check_order(sections: &[Section], rows: &[Vec<V3>], forward: bool) -> Result<
     Ok(())
 }
 
+/// Ruled loft result together with builder-owned `(section_span, loop, curve) -> FaceNumber`
+/// correspondence so callers never reconstruct sweep face numbering externally
+pub(crate) struct Lofted {
+    pub(crate) solid: Solid,
+    pub(crate) wall_faces: Vec<Vec<Vec<FaceNumber>>>,
+}
+
 /// Ruled surface through the sections in order, closed by the first and last profile
 ///
 /// All sections need the same edges in the same order. Edge `i` of one section joins edge `i` of
@@ -258,6 +342,14 @@ fn check_order(sections: &[Section], rows: &[Vec<V3>], forward: bool) -> Result<
 /// must lie on one side of its neighbors' planes. Fails with `Tangled` when a twist pulls the bands
 /// through each other
 pub fn loft(sections: &[Section], tolerance: Tolerance) -> Result<Solid, ShapeError> {
+    Ok(loft_tracked(sections, tolerance)?.solid)
+}
+
+/// Ruled loft returning both the solid and its `(section_span, loop, curve) -> FaceNumber` map
+pub(crate) fn loft_tracked(
+    sections: &[Section],
+    tolerance: Tolerance,
+) -> Result<Lofted, ShapeError> {
     let Some(first) = sections.first() else {
         return Err(Mismatch.into());
     };
@@ -270,7 +362,7 @@ pub fn loft(sections: &[Section], tolerance: Tolerance) -> Result<Solid, ShapeEr
         }
         raise_facets(&mut wanted, &own);
     }
-    loft_with(sections, &wanted, tolerance)
+    loft_with_tracked(sections, &wanted, tolerance)
 }
 
 /// The same with at least so many facets for each curve, which are no fewer than the tolerance asks for
@@ -280,6 +372,14 @@ pub(crate) fn loft_with(
     wanted: &FacetCounts,
     tolerance: Tolerance,
 ) -> Result<Solid, ShapeError> {
+    Ok(loft_with_tracked(sections, wanted, tolerance)?.solid)
+}
+
+fn loft_with_tracked(
+    sections: &[Section],
+    wanted: &FacetCounts,
+    tolerance: Tolerance,
+) -> Result<Lofted, ShapeError> {
     let [first, .., last] = sections else {
         return Err(Mismatch.into());
     };
@@ -299,12 +399,15 @@ pub(crate) fn loft_with(
     let up = first.up();
     let forward = up.dot(rows[1][0] - rows[0][0]) > 0.0;
     check_order(sections, &rows, forward)?;
-    let outline = regions[0].outline();
+    let orig_outline = regions[0].outline();
     let Rows {
         places,
         steps: gaps,
-    } = ruled_rows(&outline, &rows, tolerance)?;
-    let mut rings = Rings { places, outline };
+    } = ruled_rows(&orig_outline, &rows, tolerance)?;
+    let mut rings = Rings {
+        places,
+        outline: orig_outline,
+    };
     let pieces = rings.split_sides(tolerance)?;
     let wide = rings.places[0].len();
     let mut soup = Soup {
@@ -349,24 +452,29 @@ pub(crate) fn loft_with(
     for t in &lid {
         soup.triangle(t.map(|p| at(top, p.row())));
     }
-    let mut layer = 0;
+    // emit walls strictly in section-span order, then loop-edge order, recording each cell's face
+    let mut ring0 = 0usize;
+    let mut wall_faces = Vec::with_capacity(gaps.len());
     for (pair, &steps) in sections.windows(2).zip(&gaps) {
-        let mut start = 0;
-        // the side of the ring before it was split
-        let mut side = 0;
+        let mut loop_start = 0usize;
+        let mut side = 0usize;
+        let mut span_faces = Vec::with_capacity(facets.len());
         for (l, counts) in facets.iter().enumerate() {
             let n = rings.outline[l];
-            let mut k = 0;
+            let mut k = 0usize;
+            let mut curve_faces = Vec::with_capacity(counts.len());
+            let mut current_face = FaceNumber::new(0);
             for (e, &count) in counts.iter().enumerate() {
                 // the pieces of a whole circle are one wall
-                if !sections.iter().all(|s| s.profile.loops()[l].goes_on(e)) {
-                    soup.begin(wall_between(&pair[0], &pair[1], l, e, forward));
+                if !sections.iter().all(|sec| sec.profile.loops()[l].goes_on(e)) {
+                    current_face = soup.begin(wall_between(&pair[0], &pair[1], l, e, forward));
                 }
+                curve_faces.push(current_face);
                 for _ in 0..count {
                     for _ in 0..pieces[side] {
-                        let (a, b) = (start + k, start + (k + 1) % n);
+                        let (a, b) = (loop_start + k, loop_start + (k + 1) % n);
                         step(steps)?;
-                        for ring in layer..layer + steps {
+                        for ring in ring0..ring0 + steps {
                             soup.quad([at(ring, a), at(ring, b), at(ring + 1, b), at(ring + 1, a)]);
                         }
                         k += 1;
@@ -374,29 +482,44 @@ pub(crate) fn loft_with(
                     side += 1;
                 }
             }
-            start += n;
+            span_faces.push(curve_faces);
+            loop_start += n;
         }
-        layer += steps;
+        wall_faces.push(span_faces);
+        ring0 += steps;
     }
     if !forward {
         soup.flip();
     }
     // the facets of the outline are off by a chord, and those of a wall that twists by half of one
-    let s = soup.into_solid()?.with_chords(tolerance.most_off());
+    let solid = soup.into_solid()?.with_chords(tolerance.most_off());
     // sections that turn too far against each other pull the walls through each other
-    match if is_prism { None } else { s.self_crossing()? } {
+    match if is_prism {
+        None
+    } else {
+        solid.self_crossing()?
+    } {
         Some(place) => Err(Tangled.at(place)),
-        None => Ok(s),
+        None => Ok(Lofted { solid, wall_faces }),
     }
 }
 
 /// Straight prism from the x-y plane to `height`, which may be negative
 pub fn extrude(profile: &Profile, height: f64, tolerance: Tolerance) -> Result<Solid, ShapeError> {
+    Ok(extrude_tracked(profile, height, tolerance)?.solid)
+}
+
+/// Straight prism returning both the solid and builder-owned wall face correspondence
+pub(crate) fn extrude_tracked(
+    profile: &Profile,
+    height: f64,
+    tolerance: Tolerance,
+) -> Result<Lofted, ShapeError> {
     let is_in_reach = height.abs() <= REACH;
     if !is_in_reach {
         return Err(OutOfReach.into());
     }
-    loft(
+    loft_tracked(
         &[
             Section::at_height(profile.clone(), 0.0),
             Section::at_height(profile.clone(), height),

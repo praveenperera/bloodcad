@@ -1,21 +1,25 @@
 //! Screw threads: rods, the tools for their holes, and single ridges
 
 use std::f64::consts::TAU;
+use std::sync::Arc;
 
 use super::error::SweepError;
-use super::rings::{RingEnds, Rings, Way};
 use super::{Soup, revolve};
 use crate::affine::Affine;
 use crate::budget::{check_triangles, step};
 use crate::error::ShapeErrorKind::TooFine;
+use crate::faces::{SmoothPatch, SurfaceAccuracy};
 use crate::ids::{Id, PointId};
 use crate::path::Path;
+use crate::plane::{Axis, Direction};
 use crate::primitive::{RoundOptions, cone};
 use crate::profile::Profile;
 use crate::solid::Solid;
+use crate::surface::Surface;
 use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, REACH, SPECK, Tolerance};
 use crate::trig::{cos, sin_cos_degrees};
-use crate::vector::{V2, v2, v3};
+use crate::trimmed::fit::{helical_error, helical_surface};
+use crate::vector::{V2, V3, v2, v3};
 use crate::wire::Hand;
 
 /// The fewest facets of a turn
@@ -261,6 +265,8 @@ impl Screw {
                     .push(v3(p.x * cos, p.x * sin, low + p.y * pitch));
             }
         }
+        let r_in = inner * stretch;
+        let r_out = outer * stretch;
         let point = |s: usize, k: usize| {
             let row = if k == wide {
                 (s + around) * wide
@@ -269,19 +275,79 @@ impl Screw {
             };
             PointId::new(row)
         };
+        let add_strip = |soup: &mut Soup, s: usize, k: usize| {
+            let corners = [
+                point(s, k),
+                point(s + 1, k),
+                point(s + 1, k + 1),
+                point(s, k + 1),
+            ];
+            facets.add_quad(soup, corners, o.hand);
+        };
+
+        // root bands (k = 0 and k = 4) lie on one exact cylinder
+        soup.begin(Surface::Cylinder {
+            axis: Axis::default(),
+            radius: r_in,
+            hollow: false,
+        });
         for s in 0..steps {
-            step(wide)?;
-            for k in 0..wide {
-                let corners = [
-                    point(s, k),
-                    point(s + 1, k),
-                    point(s + 1, k + 1),
-                    point(s, k + 1),
-                ];
-                facets.add_quad(&mut soup, corners, o.hand);
+            step(2)?;
+            add_strip(&mut soup, s, 0);
+            add_strip(&mut soup, s, 4);
+        }
+        // crest band (k = 2) lies on one exact cylinder
+        soup.begin(Surface::Cylinder {
+            axis: Axis::default(),
+            radius: r_out,
+            hollow: false,
+        });
+        for s in 0..steps {
+            step(1)?;
+            add_strip(&mut soup, s, 2);
+        }
+        // lower (k = 1) and upper (k = 3) helical flanks split into open <= 90 deg patches
+        let chunk = (around / 4).max(1);
+        let z_per_rad = side * pitch / TAU;
+        for k in [1usize, 3usize] {
+            let p0 = v3(tooth[k].x, 0.0, tooth[k].y * pitch);
+            let p1 = v3(tooth[k + 1].x, 0.0, tooth[k + 1].y * pitch);
+            let mut s0 = 0;
+            while s0 < steps {
+                let s1 = (s0 + chunk).min(steps);
+                let theta_from = side * TAU * s0 as f64 / around as f64;
+                let sweep = side * TAU * (s1 - s0) as f64 / around as f64;
+                let z_from = begins + (s0 as f64 / around as f64 - 1.5) * pitch;
+                let max_error = helical_error(r_out, sweep, z_per_rad);
+                if max_error <= o.tolerance.chord
+                    && let Some(spline) = helical_surface(
+                        1,
+                        vec![0.0, 0.0, 1.0, 1.0],
+                        &[p0, p1],
+                        r_out,
+                        theta_from,
+                        sweep,
+                        z_from,
+                        z_per_rad,
+                    )
+                {
+                    soup.begin_patch(SmoothPatch::from_spline(
+                        Arc::new(spline),
+                        true,
+                        SurfaceAccuracy::Approximate { max_error },
+                    ));
+                } else {
+                    soup.begin(Surface::Free);
+                }
+                for s in s0..s1 {
+                    step(1)?;
+                    add_strip(&mut soup, s, k);
+                }
+                s0 = s1;
             }
         }
-        // the first and last turn close with fans around the axis
+        // the first and last turn close with fans around the axis (trimmed away by the sleeve)
+        soup.begin(Surface::Free);
         let bottom = soup.points.push(v3(0.0, 0.0, begins - pitch));
         let last = soup.points[point(steps, 0)].z;
         let top = soup.points.push(v3(0.0, 0.0, last + 0.5 * pitch));
@@ -300,7 +366,8 @@ impl Screw {
         if o.hand == Hand::Left {
             soup.flip();
         }
-        Ok(Solid::from_triangles(soup.points, soup.triangles, None)?)
+        soup.orient_splines();
+        Ok(soup.into_solid()?)
     }
 
     /// Outline of what stays: all between the two ends
@@ -434,21 +501,134 @@ pub fn thread_ridge(
         Hand::Right => 360.0,
         Hand::Left => -360.0,
     };
-    let place = |i: usize| {
+    let wide = tooth.len();
+    check_triangles(2 * wide * steps)?;
+    let mut soup = Soup::default();
+    for i in 0..=steps {
+        step(wide)?;
         let t = i as f64 / steps as f64;
         let (s, c) = sin_cos_degrees(turn * turns * t);
-        let ring = tooth.iter().map(|p| v3(p.x * c, p.x * s, p.y + height * t));
-        ring.collect()
+        for p in &tooth {
+            soup.points.push(v3(p.x * c, p.x * s, p.y + height * t));
+        }
+    }
+    let at = |ring: usize, k: usize| PointId::new(ring * wide + k);
+    let fan: Vec<[usize; 3]> = (2..wide).map(|k| [0, k - 1, k]).collect();
+
+    // end caps in planes through the axis at t = 0 and t = 1
+    let mut cap_start = Vec::with_capacity(fan.len());
+    let mut cap_end = Vec::with_capacity(fan.len());
+    for &[a, b, c] in &fan {
+        cap_start.push([at(0, c), at(0, b), at(0, a)]);
+        cap_end.push([at(steps, a), at(steps, b), at(steps, c)]);
+    }
+    let flip = {
+        let mut check_soup = Soup::of(soup.points.clone());
+        for &tri in &cap_start {
+            check_soup.triangle(tri);
+        }
+        for &tri in &cap_end {
+            check_soup.triangle(tri);
+        }
+        for i in 0..steps {
+            for k in 0..wide {
+                let next = (k + 1) % wide;
+                check_soup.quad([at(i, k), at(i, next), at(i + 1, next), at(i + 1, k)]);
+            }
+        }
+        check_soup.signed_volume6() < 0.0
     };
-    let rings = Rings {
-        outline: vec![tooth.len()],
-        places: (0..=steps).map(place).collect(),
+    let cap_surface = |tris: &[[PointId; 3]]| -> Surface {
+        let mut sum = V3::default();
+        for &[a, b, c] in tris {
+            let [pa, pb, pc] = if flip { [a, c, b] } else { [a, b, c] }.map(|id| soup.points[id]);
+            sum = sum + (pb - pa).cross(pc - pa);
+        }
+        Direction::new(sum).map_or(Surface::Free, |outward| Surface::Flat {
+            through: soup.points[tris[0][0]],
+            outward,
+        })
     };
-    let fan = (2..tooth.len()).map(|k| [0, k - 1, k].map(PointId::new));
-    let cap: Vec<[PointId; 3]> = fan.collect();
-    let ends = RingEnds::Capped {
-        first: cap.clone(),
-        last: cap,
+    let start_surface = cap_surface(&cap_start);
+    let end_surface = cap_surface(&cap_end);
+
+    soup.begin(start_surface);
+    for &tri in &cap_start {
+        soup.triangle(tri);
+    }
+    soup.begin(end_surface);
+    for &tri in &cap_end {
+        soup.triangle(tri);
+    }
+
+    let turn_rad = match hand {
+        Hand::Right => TAU,
+        Hand::Left => -TAU,
     };
-    rings.solid_along(&ends, |_| Way::Free)
+    let max_r = foot.max(tip);
+    let z_per_rad = pitch / turn_rad;
+    let chunks = ((turns * 4.0).ceil().max(1.0) as usize).min(steps);
+
+    for k in 0..wide {
+        let next = (k + 1) % wide;
+        let is_crest = crest > 0.0 && k == 1;
+        let is_root = next == 0;
+        if is_crest || is_root {
+            soup.begin(Surface::Cylinder {
+                axis: Axis::default(),
+                radius: if is_crest { tip } else { foot },
+                hollow: if is_crest { inward } else { !inward },
+            });
+            for i in 0..steps {
+                step(1)?;
+                soup.quad([at(i, k), at(i, next), at(i + 1, next), at(i + 1, k)]);
+            }
+        } else {
+            let p0 = v3(tooth[k].x, 0.0, tooth[k].y);
+            let p1 = v3(tooth[next].x, 0.0, tooth[next].y);
+            for c in 0..chunks {
+                let s0 = c * steps / chunks;
+                let s1 = (c + 1) * steps / chunks;
+                if s0 == s1 {
+                    continue;
+                }
+                let t0 = s0 as f64 / steps as f64;
+                let t1 = s1 as f64 / steps as f64;
+                let theta_from = turn_rad * turns * t0;
+                let sweep = turn_rad * turns * (t1 - t0);
+                let z_from = height * t0;
+                let max_error = helical_error(max_r, sweep, z_per_rad);
+                if max_error <= tolerance.chord
+                    && let Some(spline) = helical_surface(
+                        1,
+                        vec![0.0, 0.0, 1.0, 1.0],
+                        &[p0, p1],
+                        max_r,
+                        theta_from,
+                        sweep,
+                        z_from,
+                        z_per_rad,
+                    )
+                {
+                    soup.begin_patch(SmoothPatch::from_spline(
+                        Arc::new(spline),
+                        true,
+                        SurfaceAccuracy::Approximate { max_error },
+                    ));
+                } else {
+                    soup.begin(Surface::Free);
+                }
+                for i in s0..s1 {
+                    step(1)?;
+                    soup.quad([at(i, k), at(i, next), at(i + 1, next), at(i + 1, k)]);
+                }
+            }
+        }
+    }
+
+    if flip {
+        soup.flip();
+    }
+    soup.orient_splines();
+    Ok(soup.into_solid()?.proven()?)
 }

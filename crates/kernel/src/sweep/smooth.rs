@@ -1,11 +1,27 @@
 //! Walls that curve smoothly through all outlines of a loft or a sweep
 
+use std::sync::Arc;
+
+use super::Section;
 use super::error::SweepError;
 use super::rings::{check_walls, twist_steps};
+use super::shares::MatchedOutline;
 use crate::budget::step;
 use crate::error::ShapeErrorKind::TooFine;
+use crate::faces::{SmoothPatch, SurfaceAccuracy};
 use crate::tolerance::{MOST_POINTS, Tolerance, whole_steps};
+use crate::trimmed::fit::fit_v_over_u_controls;
 use crate::vector::{ORIGIN, V3};
+
+/// One open smooth B-spline strip along a loop of a `LoftCourse::Smooth` loft
+pub(super) struct SmoothLoftStrip {
+    /// Loop index in `outline`
+    pub(super) loop_idx: usize,
+    /// Local side indices `0..n` around the loop covered by this open strip
+    pub(super) sides: Vec<usize>,
+    /// Fitted smooth patch (orientation refined once triangles are emitted)
+    pub(super) patch: Option<SmoothPatch>,
+}
 
 /// Smooth curves through the points of rings at rising stops
 pub(super) struct SmoothWalls {
@@ -127,6 +143,179 @@ impl SmoothWalls {
         }
         Ok(out)
     }
+
+    /// The shared end of adjacent cubics only needs one control row
+    fn control_rows(&self) -> Vec<Vec<V3>> {
+        let mut rows = vec![self.rings[0].clone()];
+        for k in 0..self.at.len() - 1 {
+            let [_, a, b, end] = self.poles(k);
+            rows.extend([a, b, end]);
+        }
+        rows
+    }
+
+    /// Builds open B-spline surface strips from this smooth loft's own cubic `poles` and
+    /// `at` knots, split at drawn profile corners and into two open halves for smooth closed loops
+    pub(super) fn smooth_patches(
+        &self,
+        outlines: &[MatchedOutline],
+        sections: &[Section],
+        tolerance: Tolerance,
+    ) -> Vec<SmoothLoftStrip> {
+        let m = self.rings.len();
+        if m < 3 {
+            return Vec::new();
+        }
+        let spans = m - 1;
+        let span_total = self.at[m - 1] - self.at[0];
+        if span_total <= 1e-12 || !span_total.is_finite() {
+            return Vec::new();
+        }
+        // exact multiplicity-3 cubic knot vector matching `self.poles(k)` on every span `k`
+        let mut u_knots = Vec::with_capacity(3 * spans + 5);
+        u_knots.extend_from_slice(&[0.0, 0.0, 0.0, 0.0]);
+        for k in 1..spans {
+            let t = (self.at[k] - self.at[0]) / span_total;
+            u_knots.extend_from_slice(&[t, t, t]);
+        }
+        u_knots.extend_from_slice(&[1.0, 1.0, 1.0, 1.0]);
+
+        let all_poles = self.control_rows();
+
+        let mut strips = Vec::new();
+        let mut loop_start = 0usize;
+        for (loop_idx, outline) in outlines.iter().enumerate() {
+            let flags = &outline.corners;
+            let n = flags.len();
+            if n < 2 {
+                loop_start += n;
+                continue;
+            }
+            let sharp: Vec<_> = flags
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &corner)| corner.then_some(i))
+                .collect();
+            // build open side-index runs (never a closed periodic loop)
+            let mut runs: Vec<Vec<usize>> = Vec::new();
+            if sharp.is_empty() {
+                let half = (n / 2).max(1);
+                runs.push((0..half).collect());
+                runs.push((half..n).collect());
+            } else if sharp.len() == 1 {
+                let c = sharp[0];
+                let half = (n / 2).max(1);
+                runs.push((0..half).map(|k| (c + k) % n).collect());
+                runs.push((half..n).map(|k| (c + k) % n).collect());
+            } else {
+                for w in 0..sharp.len() {
+                    let from = sharp[w];
+                    let to = sharp[(w + 1) % sharp.len()];
+                    let len = (to + n - from) % n;
+                    if len == 0 {
+                        continue;
+                    }
+                    let sides: Vec<usize> = (0..len).map(|k| (from + k) % n).collect();
+                    // split any long smooth arc (>= 150 deg cumulative turn) so it stays open
+                    let max_turn = self
+                        .rings
+                        .iter()
+                        .map(|ring| strip_turn(ring, loop_start, n, &sides))
+                        .fold(0.0f64, f64::max);
+                    if max_turn > 2.5 && sides.len() >= 2 {
+                        let mid = sides.len() / 2;
+                        runs.push(sides[..mid].to_vec());
+                        runs.push(sides[mid..].to_vec());
+                    } else {
+                        runs.push(sides);
+                    }
+                }
+            }
+
+            // a drawn curve can already use the full chord tolerance. Sample it independently
+            // halfway along each facet and loft those points with the same longitudinal knots
+            let midpoints = outline.edge_facets.as_ref().map(|counts| {
+                let rings = sections
+                    .iter()
+                    .map(|s| {
+                        let curves = s.profile.loops()[loop_idx].curves();
+                        curves
+                            .iter()
+                            .zip(counts)
+                            .flat_map(|(&curve, &count)| {
+                                (0..count).map(move |i| {
+                                    let p = curve.at((i as f64 + 0.5) / count as f64);
+                                    s.place.point(p.at_height(0.0))
+                                })
+                            })
+                            .collect()
+                    })
+                    .collect();
+                Self::at_stops(rings, self.at.clone()).control_rows()
+            });
+            for sides in runs {
+                let mut verts = Vec::with_capacity(sides.len() + 1);
+                for &s in &sides {
+                    verts.push(loop_start + s);
+                }
+                verts.push(loop_start + (sides[sides.len() - 1] + 1) % n);
+
+                let u_controls: Vec<Vec<V3>> = all_poles
+                    .iter()
+                    .map(|row| verts.iter().map(|&idx| row[idx]).collect())
+                    .collect();
+                let section_rows: Vec<Vec<V3>> = self
+                    .rings
+                    .iter()
+                    .map(|row| verts.iter().map(|&idx| row[idx]).collect())
+                    .collect();
+
+                let mids: Option<Vec<Vec<V3>>> = midpoints.as_ref().map(|rows| {
+                    rows.iter()
+                        .map(|row| sides.iter().map(|&s| row[s]).collect())
+                        .collect()
+                });
+                let patch =
+                    fit_v_over_u_controls(3, &u_knots, &u_controls, &section_rows, mids.as_deref())
+                        .and_then(|(spline, max_err)| {
+                            if max_err <= tolerance.chord {
+                                Some(SmoothPatch::from_spline(
+                                    Arc::new(spline),
+                                    true,
+                                    SurfaceAccuracy::Approximate { max_error: max_err },
+                                ))
+                            } else {
+                                None
+                            }
+                        });
+                strips.push(SmoothLoftStrip {
+                    loop_idx,
+                    sides,
+                    patch,
+                });
+            }
+            loop_start += n;
+        }
+        strips
+    }
+}
+
+/// Cumulative turning angle along a strip of consecutive sides in one ring, in radians
+fn strip_turn(ring: &[V3], loop_start: usize, n: usize, sides: &[usize]) -> f64 {
+    if sides.len() < 2 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    for w in sides.windows(2) {
+        let a = ring[loop_start + (w[0] + 1) % n] - ring[loop_start + w[0]];
+        let b = ring[loop_start + (w[1] + 1) % n] - ring[loop_start + w[1]];
+        let (la, lb) = (a.len(), b.len());
+        if la > 1e-12 && lb > 1e-12 {
+            let c = (a.dot(b) / (la * lb)).clamp(-1.0, 1.0);
+            sum += crate::trig::acos(c);
+        }
+    }
+    sum
 }
 
 /// The point at share `t` between two stops `h` apart, from the places and second derivatives there
@@ -193,4 +382,37 @@ fn spline_bends(at: &[f64], points: &[V3]) -> Vec<V3> {
     let first = inner[0] * (1.0 + r0) - inner[1] * r0;
     let last = inner[c - 1] * (1.0 + r1) - inner[c - 2] * r1;
     [first].into_iter().chain(inner).chain([last]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MatchedOutline, SmoothWalls};
+    use crate::tolerance::Tolerance;
+    use crate::vector::v3;
+
+    #[test]
+    fn loft_checks_overshoot_between_interpolated_vertices() {
+        // the quadratic through these three points reaches y = 0.06 at the first
+        // half-span, 0.02 above the chord, although all three vertices fit exactly
+        let rings = [0.0, 1.0, 2.0].map(|z| {
+            vec![
+                v3(0.0, 0.0, z),
+                v3(1.0, 0.08, z),
+                v3(2.0, 0.0, z),
+                v3(1.0, -1.0, z),
+            ]
+        });
+        let walls = SmoothWalls::through(rings.into()).unwrap();
+        let outlines = [MatchedOutline {
+            corners: vec![true, false, true, true],
+            edge_facets: None,
+        }];
+        let loose = walls.smooth_patches(&outlines, &[], Tolerance::new(0.025, 8.0).unwrap());
+        let patch = loose[0].patch.as_ref().unwrap();
+        assert!((patch.accuracy.max_error() - 0.02).abs() < 1e-12);
+        let strict = walls.smooth_patches(&outlines, &[], Tolerance::STANDARD);
+        assert_eq!(strict[0].sides, [0, 1]);
+        assert!(strict[0].patch.is_none());
+        assert_eq!(strict[1].patch.as_ref().unwrap().accuracy.max_error(), 0.0);
+    }
 }

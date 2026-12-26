@@ -69,7 +69,7 @@ impl Solid {
             }
         }
         let is_flat = |x: &Surface| matches!(x, Surface::Flat { .. });
-        let known = self.faces().surfaces.iter().copied().filter(is_flat);
+        let known = self.faces().surfaces_iter().filter(is_flat);
         let mut planes: Vec<Surface> = known.take(PLANES_MOST).collect();
         // the largest flat face gives its plane to the others that lie in it
         for i in net.largest_first(&free) {
@@ -120,7 +120,7 @@ impl Solid {
     fn unknown_like(&self, triangles: &[Triangle]) -> Surface {
         let faces = self.faces();
         let file = triangles.iter().find_map(|&t| {
-            let surface = faces.surfaces[faces.of[t]];
+            let surface = faces.surface(faces.of[t]);
             let Surface::Unknown {
                 degrees, within, ..
             } = surface

@@ -206,7 +206,7 @@ impl Assembly {
         let (first, second) = (whole.first.faces(), whole.second.faces());
         let mut faces = first.followed_by(second, self.of);
         if turns {
-            faces.flip_from(first.surfaces.len());
+            faces.flip_from(first.face_count());
         }
         let weaving = Weaving {
             corners: self.corners,

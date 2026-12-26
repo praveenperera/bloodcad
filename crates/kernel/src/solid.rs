@@ -402,11 +402,11 @@ impl Solid {
         if m.flattens() || self.corners.numbered().any(has_lost_an_edge) {
             return Err(Singular.into());
         }
-        let surfaces = self.faces.surfaces.map(|f| f.moved(m));
+        let geometries = self.faces.moved_geometries(m)?;
         let faces = self
             .faces
             .clone()
-            .with_surfaces(surfaces)
+            .with_geometries_table(geometries)
             .with_names(self.rows_now())
             .with_blur(self.faces.blur.stretched(m.most_stretch()))
             .with_chords(self.faces.chords().stretched(m.most_stretch()));
@@ -452,17 +452,16 @@ impl Solid {
     ///
     /// The faces that nobody recorded know it from their file, also when the part has moved since
     pub(crate) fn rounding(&self) -> f64 {
-        let within = |x: &Surface| {
+        let within = |x: Surface| {
             if let Surface::Unknown { within, .. } = x {
-                Some(*within)
+                Some(within)
             } else {
                 None
             }
         };
         let most = self
             .faces
-            .surfaces
-            .iter()
+            .surfaces_iter()
             .filter_map(within)
             .reduce(f64::max);
         most.map_or_else(|| rounding_of(self.points.as_slice()), |most| most.max(0.0))

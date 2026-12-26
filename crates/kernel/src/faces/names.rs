@@ -387,7 +387,7 @@ impl Solid {
             if faces.of[other.triangle()] == f {
                 continue;
             }
-            let normal = match faces.surfaces[f] {
+            let normal = match faces.surface(f) {
                 Surface::Flat { outward, .. } => outward.vector(),
                 _ => self.normal(h.triangle()).unit(),
             };

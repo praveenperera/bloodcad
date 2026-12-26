@@ -10,6 +10,7 @@ mod edge_spline;
 pub(crate) mod error;
 mod facets;
 mod fill;
+pub(crate) mod fit;
 mod flat;
 mod knots;
 mod rings;
@@ -27,7 +28,7 @@ mod work;
 
 pub use curve::EdgeCurve;
 pub use edge_spline::EdgeSpline;
-pub use surface::{SurfaceSpline, TrimmedSurface};
+pub use surface::{SplineQuery, SurfaceSpline, TrimmedSurface};
 pub use swept::SweptSpline;
 
 use crate::bounds::Bounds;

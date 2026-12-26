@@ -131,6 +131,20 @@ impl Knots {
         &self.row
     }
 
+    /// Whether the spline uses its full knot span and has clamped end multiplicities (`degree + 1`)
+    pub(super) fn is_clamped_full(&self) -> bool {
+        let d = self.degree;
+        let n = self.control_count();
+        (self.low - self.row[d]).abs() <= 1e-12
+            && (self.high - self.row[n]).abs() <= 1e-12
+            && self.row[..=d]
+                .iter()
+                .all(|&k| (k - self.low).abs() <= 1e-12)
+            && self.row[n..]
+                .iter()
+                .all(|&k| (k - self.high).abs() <= 1e-12)
+    }
+
     /// The last knot that is not above `t`, among those that start a piece
     pub(super) fn piece(&self, t: f64) -> usize {
         let (mut low, mut high) = (self.degree, self.control_count() - 1);

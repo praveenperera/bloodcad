@@ -66,20 +66,56 @@ pub enum RoundFaces {
 /// a solid from a mesh have no known surface, so they are not among them
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CurvedFaces {
-    /// Exact cylinders, cones, balls and rings, with the radius of the solid
+    /// Exact cylinders, cones, balls, rings and smooth spline surfaces
     pub exact: usize,
     /// The ones that are flat facets, as fine as the tolerance of the solid
     pub facets: usize,
 }
 
-/// How a STEP file describes the flat faces of a body
+/// Why a curved surface patch was exported as flat facets instead of an exact STEP surface
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FacetReason {
+    /// Faceted export was explicitly requested (`RoundFaces::Facets`)
+    RequestedFacets,
+    /// Surface kind has no exact STEP representation here (e.g. `Surface::Free` or `Turned`)
+    UnsupportedSurface,
+    /// Smooth spline patch exceeded the independent geometric fit tolerance
+    FitToleranceExceeded {
+        /// Measured maximum deviation in mm
+        max_error: f64,
+    },
+    /// Boundary curve recovery or watertight closure proof failed for this patch
+    ClosureFailed,
+}
+
+/// Explicit export outcome for one curved surface patch
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PatchExport {
+    /// Exact analytic quadric (`CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`,
+    /// `TOROIDAL_SURFACE`)
+    Analytic,
+    /// Smooth B-spline / NURBS surface (`B_SPLINE_SURFACE_WITH_KNOTS`) with verified deviation bound
+    Smooth {
+        /// Verified maximum deviation from the defining mathematical surface, in mm
+        max_error: f64,
+    },
+    /// Exported as flat facets with an explicit reason
+    Faceted {
+        /// Why the patch fell back to facets
+        reason: FacetReason,
+    },
+}
+
+/// How a STEP file describes the faces of its shapes
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepForm {
-    /// Every face with its edges and corners, as `MANIFOLD_SOLID_BREP`. All CAD programs read it
+    /// Every shape describes its faces with edges and corners (`MANIFOLD_SOLID_BREP` /
+    /// `ADVANCED_BREP_SHAPE_REPRESENTATION`). All CAD programs read it
     Edges,
-    /// Every face as a row of corners, as `FACETED_BREP`, or `BREP_WITH_VOIDS` around a hollow. It
-    /// takes less than half of the space, so it is there for parts with so many facets that the
-    /// other form would have more than 45 MB
+    /// Shapes with exact curved surfaces keep `ADVANCED_BREP_SHAPE_REPRESENTATION`, while
+    /// flat-only shapes compact to corner lists (`FACETED_BREP`) to stay within the size limit
+    Mixed,
+    /// Every shape lists only face corners (`FACETED_BREP`, or `BREP_WITH_VOIDS` around a hollow)
     Corners,
 }
 
@@ -90,7 +126,7 @@ pub enum StepForm {
 #[derive(Clone, Debug)]
 pub struct StepFile {
     pub(super) text: String,
-    /// How the faces are described
+    /// How the faces are described across shapes (`Edges`, `Mixed`, or `Corners`)
     pub form: StepForm,
     /// Bodies in the file. A part with several places counts once
     pub bodies: usize,
@@ -98,6 +134,8 @@ pub struct StepFile {
     pub faces: usize,
     /// What became of the curved surfaces
     pub curved: CurvedFaces,
+    /// Per-patch export outcomes across all curved surfaces in the file
+    pub patch_exports: Vec<PatchExport>,
     /// How far an edge is from the faces beside it at most, in mm, or in a body without exact round
     /// faces a corner of the solid from the faces and edges. It is never more than 0.0000001 mm
     pub off: f64,
@@ -146,6 +184,13 @@ pub enum StepChild<'a> {
     Part(StepPart<'a>),
     /// Another group, which goes to one place
     Group(StepGroup<'a>, Placement),
+}
+
+/// Per-shape STEP representation: a single shape is always either full edges or corner lists
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ShapeForm {
+    Edges,
+    Corners,
 }
 
 /// A shape that some place of the file shows
@@ -214,30 +259,120 @@ fn write_within(
     {
         root = Node::Shape(0);
     }
-    let bodies = || shapes.iter().flat_map(|s: &Shape| &s.bodies);
-    let faces = |form| -> usize { bodies().map(|b| b.shown(form).face_count()).sum() };
-    let mut form = StepForm::Edges;
-    let mut text = None;
-    if faces(form) * LONG_FACE <= most {
-        text = Some(Lines::write(&shapes, &root, form)).filter(|t| t.len() <= most);
-    }
-    let text = text.unwrap_or_else(|| {
-        form = StepForm::Corners;
-        Lines::write(&shapes, &root, form)
-    });
+    let has_exact = |s: &Shape| {
+        s.bodies
+            .iter()
+            .any(|b| matches!(b.rounds, Rounds::Exact(_)))
+    };
+    let edge_faces = |s: &Shape| -> usize {
+        s.bodies
+            .iter()
+            .map(|b| b.shown(ShapeForm::Edges).face_count())
+            .sum()
+    };
+    // only flat-only shapes may compact to corner lists; shapes with exact surfaces always stay
+    // `Edges` so exact geometry is never stripped
+    let mut compactable: Vec<(usize, usize)> = shapes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !has_exact(s))
+        .map(|(i, s)| (i, edge_faces(s)))
+        .collect();
+    compactable.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+
+    let forms_for = |compacted: usize| -> Vec<ShapeForm> {
+        let mut forms = vec![ShapeForm::Edges; shapes.len()];
+        for &(i, _) in &compactable[..compacted] {
+            forms[i] = ShapeForm::Corners;
+        }
+        forms
+    };
+    let edges_face_sum = |forms: &[ShapeForm]| -> usize {
+        shapes
+            .iter()
+            .zip(forms)
+            .filter(|(_, f)| **f == ShapeForm::Edges)
+            .map(|(s, _)| edge_faces(s))
+            .sum()
+    };
+
+    let (forms, text) = if compactable.is_empty() {
+        let forms = forms_for(0);
+        let text = Lines::write(&shapes, &forms, &root);
+        (forms, text)
+    } else {
+        let all_edges = forms_for(0);
+        // fast path: serialize once when the full edge form can plausibly fit within `most`
+        let first_pass = (edges_face_sum(&all_edges) * LONG_FACE <= most)
+            .then(|| Lines::write(&shapes, &all_edges, &root));
+        match first_pass {
+            Some(text) if text.len() <= most => (all_edges, text),
+            oversized => {
+                // estimate exact compaction count directly from per-shape byte sizes instead of
+                // repeatedly serializing the entire assembly
+                let base_len = match oversized {
+                    Some(full) => full.len(),
+                    None => shapes
+                        .iter()
+                        .map(|s| Lines::shape_size(s, ShapeForm::Edges))
+                        .sum(),
+                };
+                let savings: Vec<usize> = compactable
+                    .iter()
+                    .map(|&(i, _)| {
+                        let e = Lines::shape_size(&shapes[i], ShapeForm::Edges);
+                        let c = Lines::shape_size(&shapes[i], ShapeForm::Corners);
+                        e.saturating_sub(c)
+                    })
+                    .collect();
+                let need = base_len.saturating_sub(most);
+                let mut saved = 0usize;
+                let mut k = 0usize;
+                while k < compactable.len() && saved < need {
+                    saved += savings[k];
+                    k += 1;
+                }
+                let mut forms = forms_for(k);
+                let mut text = Lines::write(&shapes, &forms, &root);
+                // adjust by at most one step if `#id` digit lengths shifted across the boundary
+                while text.len() > most && k < compactable.len() {
+                    k += 1;
+                    forms = forms_for(k);
+                    text = Lines::write(&shapes, &forms, &root);
+                }
+                (forms, text)
+            }
+        }
+    };
+
+    let has_edges = forms.contains(&ShapeForm::Edges);
+    let has_corners = forms.contains(&ShapeForm::Corners);
+    let form = match (has_edges, has_corners) {
+        (true, true) => StepForm::Mixed,
+        (false, true) => StepForm::Corners,
+        _ => StepForm::Edges,
+    };
+    let shown_bodies = || {
+        shapes
+            .iter()
+            .zip(&forms)
+            .flat_map(|(s, &f)| s.bodies.iter().map(move |b| (b, f)))
+    };
+    let patch_exports = shown_bodies().flat_map(|(b, f)| b.outcomes(f)).collect();
     Ok(StepFile {
         text,
         form,
-        bodies: bodies().count(),
-        faces: faces(form),
-        curved: bodies().fold(CurvedFaces::default(), |sum, b| {
-            let own = b.curved(form);
+        bodies: shown_bodies().count(),
+        faces: shown_bodies().map(|(b, f)| b.shown(f).face_count()).sum(),
+        curved: shown_bodies().fold(CurvedFaces::default(), |sum, (b, f)| {
+            let own = b.curved(f);
             CurvedFaces {
                 exact: sum.exact + own.exact,
                 facets: sum.facets + own.facets,
             }
         }),
-        off: bodies().fold(0.0, |most, b| most.max(b.shown(form).off())),
+        patch_exports,
+        off: shown_bodies().fold(0.0, |most, (b, f)| most.max(b.shown(f).off())),
     })
 }
 
@@ -305,21 +440,37 @@ impl Body {
         Ok(Self { flat, rounds })
     }
 
-    pub(super) fn shown(&self, form: StepForm) -> Shown<'_> {
+    pub(super) fn shown(&self, form: ShapeForm) -> Shown<'_> {
         match (&self.rounds, form) {
-            (Rounds::Exact(body), StepForm::Edges) => Shown::Exact(body),
+            (Rounds::Exact(body), ShapeForm::Edges) => Shown::Exact(body),
             _ => Shown::Flat(&self.flat),
         }
     }
 
-    fn curved(&self, form: StepForm) -> CurvedFaces {
+    fn curved(&self, form: ShapeForm) -> CurvedFaces {
         match (&self.rounds, form) {
-            (Rounds::Exact(body), StepForm::Edges) => body.curved,
-            (Rounds::Exact(body), StepForm::Corners) => CurvedFaces {
+            (Rounds::Exact(body), ShapeForm::Edges) => body.curved,
+            (Rounds::Exact(body), ShapeForm::Corners) => CurvedFaces {
                 exact: 0,
                 facets: body.curved.exact + body.curved.facets,
             },
-            (&Rounds::Facets(facets), _) => CurvedFaces { exact: 0, facets },
+            (&Rounds::Facets { count, .. }, _) => CurvedFaces {
+                exact: 0,
+                facets: count,
+            },
+        }
+    }
+
+    fn outcomes(&self, form: ShapeForm) -> Vec<PatchExport> {
+        match (&self.rounds, form) {
+            (Rounds::Exact(body), ShapeForm::Edges) => body.outcomes.clone(),
+            (Rounds::Exact(body), ShapeForm::Corners) => vec![
+                PatchExport::Faceted {
+                    reason: FacetReason::RequestedFacets,
+                };
+                body.curved.exact + body.curved.facets
+            ],
+            (Rounds::Facets { outcomes, .. }, _) => outcomes.clone(),
         }
     }
 }
@@ -422,5 +573,89 @@ mod tests {
         ] {
             assert_eq!(f.text().matches(kind).count(), count, "{kind}");
         }
+    }
+
+    #[test]
+    fn exact_shapes_keep_exact_surfaces_when_flat_shapes_compact() {
+        use feruscad_kernel::{Color, Direction, RoundOptions, cylinder};
+
+        let red = Color {
+            red: 220,
+            green: 40,
+            blue: 40,
+        };
+        let shaft = cylinder(
+            4.0,
+            20.0,
+            RoundOptions {
+                at: ORIGIN,
+                axis: Direction::Z,
+                ..RoundOptions::default()
+            },
+        )
+        .unwrap()
+        .painted()
+        .with_color(red);
+        let box_part = brick(10.0, 10.0, 10.0, ORIGIN).painted();
+        let sub_group = StepGroup {
+            name: "sub".parse().unwrap(),
+            children: vec![StepChild::Part(StepPart {
+                name: "shaft".parse().unwrap(),
+                shape: &shaft,
+                places: vec![
+                    Placement::STILL,
+                    Placement::shift(v3(30.0, 0.0, 0.0)).unwrap(),
+                ],
+            })],
+        };
+        let root = StepGroup {
+            name: "assembly".parse().unwrap(),
+            children: vec![
+                StepChild::Group(sub_group, Placement::STILL),
+                StepChild::Part(StepPart {
+                    name: "block".parse().unwrap(),
+                    shape: &box_part,
+                    places: vec![Placement::shift(v3(0.0, 25.0, 0.0)).unwrap()],
+                }),
+            ],
+        };
+        // force compaction with `most = 0`: the flat block compacts to `FACETED_BREP`, while the
+        // exact shaft MUST stay `ADVANCED_BREP_SHAPE_REPRESENTATION` with its exact cylinder
+        let f = write_within(&root, RoundFaces::Exact, 0).unwrap();
+        assert_eq!(f.form, StepForm::Mixed);
+        assert_eq!(f.curved.exact, 1);
+        assert_eq!(f.curved.facets, 0);
+        assert!(f.off <= 1e-7, "{}", f.off);
+        let text = f.text();
+        assert_eq!(
+            text.matches("=ADVANCED_BREP_SHAPE_REPRESENTATION(").count(),
+            1
+        );
+        assert_eq!(
+            text.matches("=FACETED_BREP_SHAPE_REPRESENTATION(").count(),
+            1
+        );
+        assert_eq!(text.matches("=CYLINDRICAL_SURFACE(").count(), 1);
+        assert!(text.contains("=COLOUR_RGB("));
+        assert!(text.contains("'shaft'"));
+        assert!(text.contains("'block'"));
+        assert!(text.contains("'sub'"));
+
+        // verify round-trip reads both unique shapes with their placements and colors intact
+        let back = crate::read_step(text.as_bytes(), feruscad_kernel::Tolerance::STANDARD).unwrap();
+        let shaft_body = back.body("shaft").unwrap();
+        assert_eq!(shaft_body.places.len(), 2);
+        assert_eq!(
+            shaft_body.shape.as_ref().unwrap().painted.color(),
+            Some(red)
+        );
+        let block_body = back.body("block").unwrap();
+        assert_eq!(block_body.places.len(), 1);
+        let moved_block = block_body
+            .solid()
+            .unwrap()
+            .moved(block_body.places[0].map())
+            .unwrap();
+        assert!((moved_block.bounds().low.y - 25.0).abs() < 1e-3);
     }
 }

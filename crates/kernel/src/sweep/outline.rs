@@ -102,11 +102,8 @@ impl SweepOutline {
         change: SweepChange,
         tolerance: Tolerance,
     ) -> Result<Self, SweepError> {
-        let MatchedRings {
-            outline,
-            rows,
-            flats,
-        } = rings;
+        let MatchedRings { rows, flats, .. } = rings;
+        let outline = flats[0].outline();
         let course = match change {
             SweepChange::Smooth { .. } => {
                 Course::Smooth(SmoothWalls::at_stops(rows.clone(), way.clone()))
