@@ -1,6 +1,4 @@
-//! Thin walls that a check passes. Those that are still open are ignored with their reason
-//!
-//! `cargo test --test walls -- --ignored` shows which of them still go wrong
+//! Wall regressions for the SDK and the independent file checker
 
 use feruscad::{
     Basis, Body, Design, Direction, Exceptions, Move, Part, Point3, Printer, Relief, Solid,
@@ -165,7 +163,7 @@ fn the_shapes_are_as_thin_as_they_are_meant_to_be() {
 
 #[test]
 fn what_each_check_does_find() {
-    // halfway up the block, where the SDK cuts
+    // the web between these bores lies halfway up the block
     assert_eq!(width(&two_bores(10.0, 0.2)), Verdict::Fails(Basis::Sampled));
     assert_eq!(
         width(&corner_to_corner(0.3)),
@@ -195,15 +193,13 @@ fn what_each_check_does_find() {
 }
 
 #[test]
-#[ignore = "open: the SDK cuts halfway between flat faces and beside them, and nowhere else"]
 fn two_level_bores_side_by_side_are_too_close_at_any_height() {
     assert_eq!(width(&two_bores(5.0, 0.2)), Verdict::Fails(Basis::Sampled));
 }
 
 #[test]
-#[ignore = "open: the SDK drops all but the 256 largest levels and says nothing"]
 fn a_neck_beside_a_stair_with_many_steps_is_too_thin() {
-    assert_ne!(width(&stair(300)), Verdict::Holds(Basis::Sampled));
+    assert_eq!(width(&stair(300)), Verdict::Fails(Basis::Sampled));
 }
 
 #[test]
@@ -218,7 +214,6 @@ fn pockets_corner_to_corner_leave_a_thin_wall() {
 }
 
 #[test]
-#[ignore = "open: the SDK cuts halfway between flat faces and beside them, and nowhere else"]
 fn a_groove_for_a_snap_makes_a_wall_too_thin() {
     let asked = part(&notched()).with_least_width(mm(1.2)).unwrap();
     assert_eq!(
@@ -228,7 +223,6 @@ fn a_groove_for_a_snap_makes_a_wall_too_thin() {
 }
 
 #[test]
-#[ignore = "open: the SDK takes a wall that stands on its thin end for a pointed tip"]
 fn a_wall_beside_a_dovetail_stands_on_a_thin_foot() {
     assert_eq!(width(&dovetailed(0.25)), Verdict::Fails(Basis::Sampled));
     // without a request it has to warn

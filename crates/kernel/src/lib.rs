@@ -60,12 +60,14 @@ mod paint;
 mod path;
 mod pattern;
 mod pick;
+mod pinch;
 mod pipe;
 mod placement;
 mod plane;
 mod plane_fit;
 mod primitive;
 mod printing;
+mod probe;
 mod profile;
 #[cfg(kani)]
 mod proofs;
@@ -209,6 +211,7 @@ pub use path::{
 };
 pub use pattern::{CopyCircle, CopyRow};
 pub use pick::FaceReach;
+pub use pinch::{ThinOrigin, ThinStart, ThinStarts};
 pub use pipe::{PipeArm, PipeOptions, branched_pipe, rounded_branched_pipe};
 pub use placement::{Placement, PlacementError};
 pub use plane::{Axis, Direction, Plane, PlaneName};
@@ -220,6 +223,7 @@ pub use printing::{
     Growth, HeldPoint, LayerHeight, LongestBridge, ON_BED, OverhangAngle, OverhangHold,
     OverhangPlace, PrintDirection, PrintDirections, PrintGoal, PrintRoom, SMALL_OVERHANG,
 };
+pub use probe::{Probe, ProbeFace};
 pub use profile::Profile;
 pub use repair::{
     CutFace, DroppedPiece, FilledHole, InnerFacing, InnerSurface, MeshFaults, RepairError,

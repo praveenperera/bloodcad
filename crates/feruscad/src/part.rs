@@ -623,7 +623,11 @@ impl Part {
         Ok(self.with(own, |o| o.most_mid_air = Some(count)))
     }
 
-    /// The least width of a wall, rib or stroke, seen from above
+    /// Sets the minimum width of walls, ribs and strokes before first-layer relief
+    ///
+    /// Zero skips this check. It samples across the wall in the print position and excludes floor
+    /// and roof thickness. A steady taper into air or a tapered rib projecting at most 1 mm from
+    /// a wider wall can pass even when its tip is narrower
     pub fn with_least_width(&self, width: Length) -> Result<Self> {
         let own = self.printed("least_width")?;
         let width = self.limit(width)?;

@@ -76,13 +76,15 @@ fn the_thinnest_wall_is_named_and_also_a_sharp_edge() {
 }
 
 #[test]
-fn a_wall_that_the_cuts_of_the_width_check_miss_is_found() {
-    // a hollow ball, whose hollow is off to one side and up, so that no cut through its middle
-    // shows the thin place
-    let hollow = at(3.0, 0.0, 3.0);
+fn the_wall_summary_measures_a_thin_roof_and_an_off_center_wall() {
+    check_hollow_ball(at(0.0, 0.0, 4.2), 4.2, false);
+    check_hollow_ball(at(3.0, 0.0, 3.0), 18.0_f64.sqrt(), true);
+}
+
+fn check_hollow_ball(hollow: Point3, offset: f64, warns: bool) {
     let ball = Solid::sphere(mm(10.0), Point3::ORIGIN).unwrap();
     let ball = ball.cut(&Solid::sphere(mm(5.6), hollow).unwrap()).unwrap();
-    let wanted = 10.0 - 5.6 - 18.0_f64.sqrt();
+    let wanted = 10.0 - 5.6 - offset;
     let part = Part::new("ball", &ball)
         .unwrap()
         .with_least_contact(Area::ZERO)
@@ -99,7 +101,8 @@ fn a_wall_that_the_cuts_of_the_width_check_miss_is_found() {
     let width = width.unwrap();
     assert_eq!(
         (width.verdict, width.is_warning),
-        (Verdict::Holds(Basis::Sampled), false)
+        (Verdict::Holds(Basis::Sampled), warns),
+        "{width}"
     );
     let wall = measured(pieces[0].walls()).wall.unwrap();
     // facets of both balls are off by up to 0.01 mm

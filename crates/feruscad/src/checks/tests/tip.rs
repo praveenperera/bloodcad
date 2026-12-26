@@ -11,11 +11,15 @@ type Mark = Vec<(f64, f64)>;
 
 /// An upright wall, 40 mm wide, 3 mm thick and 40 mm high, with marks 0.8 mm deep in its front
 fn engraved(marks: &[Mark]) -> Solid {
+    engraved_by(0.8, marks)
+}
+
+fn engraved_by(depth: f64, marks: &[Mark]) -> Solid {
     // the turn puts the drawing upright, and its height goes to the front
-    let upright = Affine::turn_x(90.0).then(Affine::shift(v3(0.0, 0.8, 0.0)));
+    let upright = Affine::turn_x(90.0).then(Affine::shift(v3(0.0, depth, 0.0)));
     let wall = span((-20.0, 20.0), (0.0, 3.0), (0.0, 40.0));
     marks.iter().fold(wall, |wall, m| {
-        without(&wall, &prism(m, 1.8).moved(upright).unwrap())
+        without(&wall, &prism(m, depth + 1.0).moved(upright).unwrap())
     })
 }
 
@@ -55,6 +59,38 @@ fn the_wedge_between_two_strokes_in_a_wall_is_no_thin_wall() {
         let told = part_width(&engraved(&strokes(low, high, lean)));
         assert_eq!(outcome(&told), Some(Passed), "{low} {high} {lean}: {told}");
     }
+}
+
+#[test]
+fn a_rib_whose_thin_end_stands_on_something_has_to_be_short() {
+    // the marks are deeper here, and so the wall behind holds the wedge less
+    for (depth, wanted) in [(0.98, Passed), (1.2, Warned), (2.0, Warned)] {
+        let told = part_width(&engraved_by(depth, &strokes(8.0, 0.1, 0.0)));
+        assert_eq!(outcome(&told), Some(wanted), "{depth}: {told}");
+        if wanted == Warned {
+            assert_says(&told, "It is the thin end of a rib that reaches");
+            assert_says(
+                &told,
+                "Up to 1 mm of that is no fault, so marks that are less deep help",
+            );
+        }
+    }
+    // a wedge on its thin foot, 0.8 mm long. Held by a wall behind it, by none, and by one that is
+    // there only above the foot
+    let wedge = |back: f64| {
+        let shape = prism(&[(-0.1, 0.0), (0.1, 0.0), (2.0, 6.0), (-2.0, 6.0)], back);
+        let upright = Affine::turn_x(90.0).then(Affine::shift(v3(0.0, back, 5.0)));
+        joined(
+            &span((-10.0, 10.0), (0.0, 8.0), (0.0, 5.0)),
+            &shape.moved(upright).unwrap(),
+        )
+    };
+    let wall = |low: f64| span((-10.0, 10.0), (0.8, 8.0), (low, 12.0));
+    let held = joined(&wedge(4.0), &wall(4.0));
+    assert_eq!(outcome(&part_width(&held)), Some(Passed));
+    assert_eq!(outcome(&part_width(&wedge(0.8))), Some(Warned));
+    let half = joined(&wedge(4.0), &wall(5.5));
+    assert_eq!(outcome(&part_width(&half)), Some(Warned));
 }
 
 #[test]
@@ -124,5 +160,6 @@ fn the_tip_of_a_wedge_between_levels_that_lie_close_together_is_no_thin_wall() {
     stairs.push((6.0, 13.0));
     let mut marks = strokes(0.1, 8.0, 0.0);
     marks.push(stairs);
-    assert_eq!(outcome(&part_width(&engraved(&marks))), Some(Passed));
+    let told = part_width(&engraved(&marks));
+    assert_eq!(outcome(&told), Some(Passed), "{told}");
 }

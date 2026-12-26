@@ -15,7 +15,8 @@ pub(super) fn part_width(s: &Solid) -> Answer {
     look(Subject::BodyWidth, thing(s))
 }
 
-fn at_least(s: &Solid, width: f64) -> Answer {
+/// The width answer for a part with an explicit limit in mm
+pub(super) fn at_least(s: &Solid, width: f64) -> Answer {
     let p = thing(s).with_least_width(mm(width)).unwrap();
     look(Subject::BodyWidth, p)
 }
@@ -28,8 +29,32 @@ fn width_of(s: &Solid) -> (f64, bool) {
         on_bed: 1e4,
     };
     let usual = Least::of(&Printer::unmeasured());
-    let width = narrowest(s, all).unwrap().map_or(-1.0, |n| n.stroke.size);
-    (width, narrowest(s, usual).unwrap().is_some())
+    let width = narrowest(s, all)
+        .unwrap()
+        .narrow
+        .expect("the large limit includes this wall")
+        .stroke
+        .size;
+    (width, checked_width(s, usual).is_some())
+}
+
+/// The narrowest place of a body if that is narrower than a limit, without the ends of what closes
+/// quickly
+fn thinnest_below(s: &Solid, above: f64) -> Option<f64> {
+    let least = Least {
+        above,
+        on_bed: above,
+    };
+    checked_width(s, least)
+}
+
+#[track_caller]
+fn checked_width(s: &Solid, least: Least) -> Option<f64> {
+    let looked = narrowest(s, least).unwrap();
+    if looked.narrow.is_none() {
+        assert_eq!(looked.left_out, None);
+    }
+    looked.narrow.map(|n| n.stroke.size)
 }
 
 /// A plate with a bar in it that is so wide, each in a filament of its own
@@ -302,8 +327,14 @@ fn a_ridge_between_two_rooms_is_no_thin_wall() {
     let slot = cube(10.0, 60.0, 10.0, v3(0.0, 0.0, ridge - 0.05 + 5.0));
     for up in [0.0, 0.1] {
         let part = without(&block, &shifted(&slot, 0.0, 0.0, up));
-        assert!(!width_of(&part).1);
-        assert!(!width_of(&part.moved(Affine::turn_x(180.0)).unwrap()).1);
+        assert!(checked_width(&part, Least::of(&Printer::unmeasured())).is_none());
+        assert!(
+            checked_width(
+                &part.moved(Affine::turn_x(180.0)).unwrap(),
+                Least::of(&Printer::unmeasured())
+            )
+            .is_none()
+        );
     }
 }
 
@@ -347,7 +378,7 @@ fn strokes_that_meet_in_a_sharp_corner_keep_their_width() {
     let (width, warns) = width_of(&mark);
     assert!((width - 3.0).abs() < 0.03 && !warns, "{width}");
     let plate = without(&cube(40.0, 60.0, 3.0, v3(0.0, 15.0, -1.1)), &mark);
-    assert!(!width_of(&plate).1);
+    assert!(checked_width(&plate, Least::of(&Printer::unmeasured())).is_none());
 }
 
 #[test]
@@ -373,8 +404,8 @@ fn a_tilted_face_makes_neither_the_body_nor_its_inlay_narrow() {
         assert!((width - wide).abs() < 1e-4, "{width} at {degrees}");
         assert_eq!(is_narrow, warns);
         // the room for a thin bar is no narrow place of the material around it
-        let (around, is_narrow) = width_of(&base);
-        assert!(around > 5.0 && !is_narrow, "{around} at {degrees}");
+        assert_eq!(thinnest_below(&base, 5.0), None, "at {degrees}");
+        assert!(checked_width(&base, Least::of(&Printer::unmeasured())).is_none());
     }
     // the material between two rooms counts
     let mut ridge = cube(80.0, 40.0, 3.0, v3(0.0, 0.0, -1.5));
@@ -388,10 +419,14 @@ fn a_tilted_face_makes_neither_the_body_nor_its_inlay_narrow() {
 #[test]
 fn round_and_pointed_bodies_are_measured_through_their_middle() {
     let nose = cone(10.0, 0.0, 10.0, RoundOptions::default()).unwrap();
-    for solid in [ball(5.0, ORIGIN), nose] {
-        let (width, warns) = width_of(&solid);
-        assert!(width > 9.5 && width < 20.1 && !warns, "{width}");
+    // above the bed, as the thin end of what stands on it is a foot
+    let nose = nose.moved(Affine::shift(v3(0.0, 0.0, 5.0))).unwrap();
+    for solid in [ball(5.0, v3(0.0, 0.0, 9.0)), nose] {
+        assert_eq!(thinnest_below(&solid, 9.5), None);
+        assert!(checked_width(&solid, Least::of(&Printer::unmeasured())).is_none());
+        // nothing of it is as wide as this, so its thin ends are no tips of something wider
+        assert!(thinnest_below(&solid, 20.1).is_some());
     }
     // no part of a grain of 0.2 mm prints
-    assert!(width_of(&ball(0.1, ORIGIN)).1);
+    assert!(checked_width(&ball(0.1, ORIGIN), Least::of(&Printer::unmeasured())).is_some());
 }

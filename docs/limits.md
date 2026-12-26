@@ -46,6 +46,25 @@ These stop the export:
 | `tolerance-stack` | A gap, an axis or a step may leave its limits over [the tolerances that you gave](tolerance.md), or nothing proves that it stays |
 | `bed` | The part is larger than the bed. It has to lie along the sides of the bed, so a long bar that would fit from corner to corner is refused too. [Cut it into pieces](recipes.md#longer-than-the-bed) |
 
+## Wall width
+
+`body-width` checks each body in its print position. It measures across the wall at several heights, including
+narrow places between holes or beside grooves. The default widths scale with nozzle diameter. A positive
+`least_width` replaces both limits and stops export if a wall is too narrow. It applies before first-layer
+relief. A value of zero skips the check.
+
+A thin foot on solid material counts. So do blunt raised letters and thin bars with pointed tops.
+The check leaves out floor and roof thickness, including webs less than 45 degrees from level.
+It also leaves out these features.
+
+- A tip that widens steadily from air into a wider body
+- A sharp bump that tapers to zero in less than 0.4 mm on solid material
+- A tapered rib that projects at most 1 mm from a wide wall
+- A steep V-shaped transition within 0.2 mm and seams less than 0.005 mm high
+
+If the check cannot finish the search or follow a stroke to both ends, it reports `NotClear` unless
+it has already found a thin wall. Check the wall and the letters in the slicer.
+
 ## What the evidence covers
 
 Mesh checks and direct face counts can cover all discrete cases in the represented mesh. Size, gaps and continuous slide or turn

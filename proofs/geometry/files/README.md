@@ -7,7 +7,7 @@ It is a workspace of its own, so no other build needs it. In this folder:
 
 ```sh
 cargo test                                          # what holds
-cargo test --test walls -- --ignored                # mistakes that are still open, each of which fails
+cargo test --test walls                             # wall regressions
 cargo run --bin faults                              # mistakes put into a copy, each of which a test or the proof has to find
 cargo test --release --test numbers -- --ignored    # all 1.2 billion numbers that a file can hold, in minutes
 STLS=list.txt cargo test --release --test survey -- --nocapture    # the checks for thin walls on files of your own, one path in each line
@@ -29,7 +29,7 @@ at a place: 0.000015 mm at 256 mm, and 0.0078 mm at 100,000 mm, the farthest tha
 | Bodies share nothing | The rounded bodies, up to 0.0009 mm | A pose | No |
 | Volume, mass, size | The solid before it is rounded, "as modeled" | Rounding to 32 bits | A size by one step, a volume by about its area times half a step. Nobody says so |
 | Gaps, fits, separate bodies, the bed | The rounded points in 64 bits | A pose with 12 decimals | By less than a millionth of a mm |
-| Thinnest wall, `least_width` | The solid before it is rounded, in cuts at chosen heights | Rounding | By up to 0.0000266 mm within 256 mm of the origin and 0.01354 mm anywhere, see list 1. But the cuts miss walls, see below |
+| Thinnest wall, `least_width` | The solid before it is rounded, using held discs at candidate narrow places and in cuts | Rounding | By up to 0.0000266 mm within 256 mm of the origin and 0.01354 mm anywhere, see list 1. See [width limits](../../../docs/limits.md#wall-width) for exclusions |
 | Thinnest wall, `wall min` | The file | Nothing | No |
 | What a repair changed | The result, by the kernel and by `verify` | Nothing | No |
 
@@ -47,26 +47,25 @@ None. The run over all numbers of a 3MF file found the one that list 1 names, wh
 
 ## 3. Mistakes in the code
 
-Each has a replay in `tests/walls.rs`, which is ignored with its reason while the mistake is open. The last column tells of the older engine that
-this one was ported from, where each was run too. Those runs are not in this folder.
+The regressions in `tests/walls.rs` run with the other tests. The older engine also missed these cases.
 
-| Mistake | Replay | In the older engine |
-| --- | --- | --- |
-| **The SDK passes thin walls off its cuts.** `check_widths` cuts halfway between flat faces and, where faces lean, 0.2 mm beside them. Two level bores 0.2 mm apart hold when they are not near such a cut, and so does a wall with a groove for a snap | `two_level_bores_side_by_side_are_too_close_at_any_height`, `a_groove_for_a_snap_makes_a_wall_too_thin` | The same |
-| **The SDK drops levels without a word.** It looks at the 256 largest, and what lies beside the others holds | `a_neck_beside_a_stair_with_many_steps_is_too_thin` | The same |
-| **The SDK takes a wall on a thin foot for a pointed tip.** `checks/width/tip.rs` lets a stroke end in a jump to wide material as if it ended in air. A wall beside a dovetail slot stands on 0.25 mm without a warning | `a_wall_beside_a_dovetail_stands_on_a_thin_foot` | The same |
+| What the SDK now checks | Replay |
+| --- | --- |
+| Thin material between bores and beside a groove, even between the cuts at flat faces | `two_level_bores_side_by_side_are_too_close_at_any_height`, `a_groove_for_a_snap_makes_a_wall_too_thin` |
+| A thin neck beside more than 256 steps | `a_neck_beside_a_stair_with_many_steps_is_too_thin` |
+| A wall on a 0.25 mm foot beside a dovetail slot | `a_wall_beside_a_dovetail_stands_on_a_thin_foot` |
 
-**Repaired**: `wall min` passed grooves and corners. It looked straight in from faces, and left out a far side that leans by more than 45 degrees. A
+Before its repair, `wall min` passed grooves and corners. It looked straight in from faces, and left out a far side that leans by more than 45 degrees. A
 groove that left 0.3 mm of a plate passed for 1 mm, and so did one that left 0.05 mm. The older engine does the same. Now it looks from each face, edge
 and corner. Tests: `a_groove_that_nearly_cuts_a_plate_leaves_a_thin_wall`, `pockets_corner_to_corner_leave_a_thin_wall`
 
-How often this happens on finished parts: `tests/survey.rs` compares both checks with `src/narrow.rs`, which finds every place where the way
+The survey before these repairs in `tests/survey.rs` compared both checks with `src/narrow.rs`, which finds every place where the way
 through material is shorter than any beside it. It shares no code with either. Of 502 finished files it measured 479, among them 194 of models
 that somebody made to use. Of the others, 22 hold several bodies and one is cut short on purpose.
 
-- At its usual limit of 0.5 mm the SDK misses one wall, 0.24 mm thick, which stands on its thin end
-- With the limit set 0.1 mm above the thinnest place that a level cut shows, the SDK passes 19 files:
-  - Seven are walls that it misses beside its cuts: a basket (in two files), three lids with grooves for a snap, and both halves of a track
+- At its usual limit of 0.5 mm the SDK missed one wall, 0.24 mm thick, which stands on its thin end
+- With the limit set 0.1 mm above the thinnest place that a level cut shows, the SDK passed 19 files.
+  - Seven were walls between cuts, including a basket (in two files), three lids with grooves for a snap, and both halves of a track
   - One is the wall on a thin foot
   - Four are ridges and pointed ends that the check leaves out on purpose
   - Seven have no thin wall there. They are feather edges, or rims where rounded points turn a face a little, and the comparison takes that
@@ -91,5 +90,5 @@ that somebody made to use. Of the others, 22 hold several bodies and one is cut 
 | `src/bin/faults.rs` | Ten mistakes that were never in the code: three in the verdicts about a file, one in the text of 3MF files, three in the rounding of points, one in what gaps are measured on, and two in the proof in Lean. A test in it, which every `cargo test` runs, tells when the code has moved on and a mistake has no place there any more |
 | `tests/read_back.rs` | The triangles of a 3MF file with those of the STL files, and both with the model, up to 99,000 mm |
 | `tests/placed.rs` | 800 parts with slots down to 0.00003 mm in `assembled/`, up to 20 m from the origin |
-| `tests/walls.rs` | Open replays (ignored) and cured regressions for explicit `least_width` on relieved parts (inlaid/flush bodies, and first layers above 0.2 mm beside a shallow bevel) |
+| `tests/walls.rs` | Wall regressions for bores, grooves, thin feet, many levels and explicit `least_width` on relieved parts (inlaid/flush bodies, and first layers above 0.2 mm beside a shallow bevel) |
 | `tests/survey.rs`, `tests/profile.rs` | Both checks for thin walls with `src/narrow.rs` on files of your own, and what a narrow place looks like above, below and beside it |

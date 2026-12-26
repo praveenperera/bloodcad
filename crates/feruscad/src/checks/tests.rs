@@ -10,6 +10,7 @@ mod layout;
 mod part;
 mod reach;
 mod relief;
+mod thin;
 mod tip;
 mod width;
 

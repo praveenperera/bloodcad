@@ -1,22 +1,27 @@
 //! Walls, ribs, strokes and marks that are too narrow for the line of a printer
 
 mod beside;
-mod tip;
+mod disc;
+mod profile;
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use feruscad_kernel::{
-    Direction, ORIGIN, Plane, ShapeError, ShapeErrorKind::Nothing, Solid, Tolerance, V2, V3,
-    WidthAt, v2, v3,
+    Bounds, Direction, ORIGIN, Plane, Probe, ShapeError, Sheet, Solid, Table, Tolerance, Triangle,
+    V3, WidthAt, v3,
 };
 
 use super::file::Filed;
 use super::{Outcome, TOUCH, mm, unclear};
 use crate::part::Body;
 use crate::printer::{Printer, USUAL_NOZZLE};
-use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict as ReportVerdict};
 use crate::text::{place_text, settled};
-use beside::beside_text;
+use beside::{beside_text, rib_text};
+use disc::Follow;
+pub(super) use disc::TrackLimits;
+use profile::Verdict;
 
 /// The least width of a wall or a stroke, in mm. A slicer lays lines of 0.45 mm with a nozzle of
 /// 0.4 mm, and leaves out what is narrower than ten ninths of one
@@ -50,16 +55,16 @@ const UPRIGHT: f64 = 1e-6;
 /// bed, in mm
 const HALF_LAYER: f64 = 0.1;
 
-/// A ridge between two slopes has become wide enough this far below its end, in mm
-const RIDGE: f64 = 0.3;
-
-/// How far a second cut lies from one that fails, in mm
+/// How far a place beside another one lies from it, in mm
 const ASIDE: f64 = 0.03;
+
+/// Where a cut fails, these places along its normal are tried in turn, in mm
+const BESIDE_TOUCH: [f64; 4] = [1e-3, -1e-3, ASIDE, -ASIDE];
 
 /// How much a stroke may lack, in mm. The report shows four decimals
 const ROUNDED: f64 = 5e-5;
 
-/// The largest levels of one direction are looked at, up to this many
+/// The largest levels of one direction that leans are looked at, up to this many
 const MOST_LEVELS: usize = 256;
 
 /// What strokes and walls need, in mm
@@ -92,6 +97,73 @@ pub(super) struct Stroke {
 pub(super) struct Narrow {
     pub(super) stroke: Stroke,
     limit: f64,
+    /// How far it reaches out of a wall, if it is the thin end of a rib that is too long to pass
+    rib: Option<f64>,
+}
+
+/// What a search for thin strokes found
+#[derive(Clone, Copy, Default)]
+pub(super) struct Looked {
+    /// The thinnest stroke of those below their limit
+    pub(super) narrow: Option<Narrow>,
+    /// Why a thinner one can be left, or one at all
+    pub(super) left_out: Option<LeftOut>,
+}
+
+impl Looked {
+    fn consider(&mut self, stroke: Stroke, limit: f64, rib: Option<f64>) -> bool {
+        if stroke.size >= limit - ROUNDED
+            || self.narrow.is_some_and(|b| b.stroke.size <= stroke.size)
+        {
+            return false;
+        }
+        self.narrow = Some(Narrow { stroke, limit, rib });
+        true
+    }
+}
+
+/// Places that a search did not look at
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LeftOut {
+    /// More flat faces across a direction that leans than are looked at
+    Levels,
+    /// The kernel could not finish the candidate search
+    Places,
+    /// A disc could not be followed to both ends
+    Tracking,
+}
+
+impl LeftOut {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Levels => {
+                "it has more than 256 flat faces that lean the same way, one above the other"
+            }
+            Self::Tracking => "a stroke could not be followed to both ends",
+            Self::Places => "it has too many places where two sides come close to each other",
+        }
+    }
+}
+
+/// A piece of a body, ready for questions about small places in it
+struct Piece<'a> {
+    solid: &'a Solid,
+    probe: OnceCell<Probe>,
+    sheets: OnceCell<Table<Triangle, u32>>,
+}
+
+impl<'a> Piece<'a> {
+    fn of(solid: &'a Solid) -> Self {
+        Self {
+            solid,
+            probe: OnceCell::new(),
+            sheets: OnceCell::new(),
+        }
+    }
+
+    fn probe(&self) -> &Probe {
+        self.probe.get_or_init(|| self.solid.probe())
+    }
 }
 
 /// A direction with broad flat faces across it, and the area of those
@@ -124,26 +196,14 @@ struct Cut {
     plane: Plane,
     /// The least width of a stroke there
     least: f64,
-    /// Where walls lean, only a stroke counts that is still there on both sides of the cut, since a
-    /// ridge between two slopes has no width of its own
-    ends: Option<CutEnds>,
-}
-
-/// Steps from a cut to places before and after it
-#[derive(Clone, Copy)]
-struct CutEnds {
-    below: V3,
-    above: V3,
+    /// Whether this cut measures the first layer on the print bed
+    is_first_layer: bool,
 }
 
 /// A height to cut at
 #[derive(Clone, Copy)]
 struct CutHeight {
     at: f64,
-    /// Whether the width there is that of the first layer, if the lowest level lies on the bed
-    is_first: bool,
-    /// How far a wall that leans has to go on below and above the cut. None where walls are upright
-    leans: Option<(f64, f64)>,
 }
 
 impl Filed<'_> {
@@ -185,7 +245,7 @@ impl Filed<'_> {
             return Answer {
                 limits: limits(0.0),
                 parts: vec![self.piece.name.clone()],
-                ..Answer::new(Subject::BodyWidth, Verdict::Skipped, text)
+                ..Answer::new(Subject::BodyWidth, ReportVerdict::Skipped, text)
             };
         }
         let of = if is_only {
@@ -201,11 +261,27 @@ impl Filed<'_> {
                 );
                 unclear(Subject::BodyWidth, &parts, text)
             }
-            Ok(None) => {
+            Ok(Looked {
+                narrow: None,
+                left_out: Some(left_out),
+            }) => {
+                let text = format!(
+                    "the walls and strokes{of} were not all measured, as {}. Look at thin walls and letters in the slicer",
+                    left_out.text()
+                );
+                unclear(Subject::BodyWidth, &parts, text)
+            }
+            Ok(Looked {
+                narrow: None,
+                left_out: None,
+            }) => {
                 let text = format!("no wall or stroke{of} is narrower, seen from above");
                 Outcome::Passed.answer(Basis::Sampled, Subject::BodyWidth, &parts, text)
             }
-            Ok(Some(Narrow { stroke, limit })) => {
+            Ok(Looked {
+                narrow: Some(Narrow { stroke, limit, rib }),
+                ..
+            }) => {
                 let (outcome, hint) = match asked {
                     Some(_) => (Outcome::Failed, ""),
                     None => (
@@ -216,7 +292,7 @@ impl Filed<'_> {
                 let text = format!(
                     "wide at the narrowest place{of}, around {} with the part turned the way it prints. The slicer may leave it out there and print nothing in its place{}{hint}",
                     place_text(stroke.at),
-                    beside_text(solid, stroke, limit)
+                    rib.map_or_else(|| beside_text(&solid.probe(), stroke, limit), rib_text)
                 );
                 return Answer {
                     measured: Some(mm(settled(stroke.size))),
@@ -235,155 +311,229 @@ impl Filed<'_> {
 
 /// The thinnest stroke of those below their limit
 ///
-/// It cuts each piece of the body between its flat faces and along them, so a slope counts neither
-/// as a side of a stroke nor as an edge. Where walls lean, it also cuts next to those faces. A
-/// piece that is round all over is cut level through its middle
-pub(super) fn narrowest(solid: &Solid, least: Least) -> Result<Option<Narrow>, ShapeError> {
-    let mut best = None;
+/// For each piece of the body it cuts the first layer, cuts between broad flat faces along leaning
+/// directions, and follows held inscribed discs up and down from every candidate place that
+/// [`Solid::thin_starts`] finds
+pub(super) fn narrowest(solid: &Solid, least: Least) -> Result<Looked, ShapeError> {
+    narrowest_within(solid, least, TrackLimits::for_least(least.above))
+}
+
+/// Same as [`narrowest`], with explicit tracking caps for tests
+pub(super) fn narrowest_within(
+    solid: &Solid,
+    least: Least,
+    limits: TrackLimits,
+) -> Result<Looked, ShapeError> {
+    let mut out = Looked::default();
     for piece in &solid.bodies()? {
-        let mut is_hit = false;
-        for cut in cuts_along_faces(piece, least)? {
-            is_hit |= cut.narrower_in(piece, &mut best)?;
+        let piece = Piece::of(piece);
+        let faces = lying_faces(piece.solid);
+        if let Some(cut) = first_layer(piece.solid, &faces, least)? {
+            let mut cut_limits = limits;
+            cut_limits.max_reach = limits
+                .max_reach
+                .min(TrackLimits::for_least(cut.least).max_reach);
+            cut.narrower_in(&piece, cut_limits, &mut out)?;
         }
-        if is_hit {
-            continue;
+        let FaceCuts { cuts, is_all } = cuts_along_faces(piece.solid, &faces, least)?;
+        for cut in &cuts {
+            cut.narrower_in(&piece, limits, &mut out)?;
         }
-        let around = piece.bounds();
-        let middle = Cut {
-            plane: Plane::facing(around.center(), Direction::Z)?,
-            least: if around.low.z < TOUCH {
-                least.on_bed
-            } else {
-                least.above
-            },
-            ends: None,
-        };
-        middle.narrower_in(piece, &mut best)?;
+        if !is_all {
+            out.left_out.get_or_insert(LeftOut::Levels);
+        }
+        follow_starts(&piece, least, limits, &mut out)?;
     }
-    Ok(best)
+    Ok(out)
+}
+
+/// Follows a held disc from every kernel candidate start above the first-layer floor
+fn follow_starts(
+    piece: &Piece<'_>,
+    least: Least,
+    limits: TrackLimits,
+    out: &mut Looked,
+) -> Result<(), ShapeError> {
+    let on_bed = piece.solid.bounds().low.z < TOUCH;
+    let (from, floor) = if !on_bed {
+        (f64::NEG_INFINITY, f64::NEG_INFINITY)
+    } else if least.on_bed < least.above {
+        // first layer has a narrower limit of its own; keep tracking strictly above it
+        (SKIN, SKIN)
+    } else {
+        (HALF_LAYER, f64::NEG_INFINITY)
+    };
+    let found = piece.solid.thin_starts(least.above, from)?;
+    if !found.is_whole {
+        out.left_out.get_or_insert(LeftOut::Places);
+    }
+    if found.starts.is_empty() {
+        return Ok(());
+    }
+    let plane = Plane::facing(ORIGIN, Direction::Z)?;
+    let mut follow = Follow::new(piece, plane, least.above, limits);
+    follow.floor = floor;
+    for start in &found.starts {
+        if let Some(best) = out.narrow
+            && start.width >= best.stroke.size - 1e-5
+        {
+            break;
+        }
+        match follow.verdict_start(start)? {
+            Verdict::Wall { rib, s, w, c } => {
+                out.consider(
+                    Stroke {
+                        size: w,
+                        at: follow.place(c, s),
+                    },
+                    least.above,
+                    rib,
+                );
+            }
+            Verdict::Unknown => {
+                out.left_out.get_or_insert(LeftOut::Tracking);
+            }
+            Verdict::Wide | Verdict::Tip | Verdict::Rib(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// The cut through the middle of the first layer, or lower where a level face is closer to the bed
+fn first_layer(
+    solid: &Solid,
+    faces: &[LyingFace],
+    least: Least,
+) -> Result<Option<Cut>, ShapeError> {
+    if solid.bounds().low.z >= TOUCH || least.on_bed <= 0.0 {
+        return Ok(None);
+    }
+    let next = level_heights(faces).find(|&h| h > TOUCH + ONE_LEVEL);
+    let next = next.unwrap_or(f64::INFINITY);
+    let Bounds { low, high } = solid.bounds();
+    let height = HALF_LAYER.min(0.5 * next).min(0.5 * (low.z + high.z));
+    let up = v3(0.0, 0.0, 1.0);
+    Ok(Some(Cut {
+        plane: Plane::facing(up * height, Direction::Z)?,
+        least: least.on_bed,
+        is_first_layer: true,
+    }))
+}
+
+/// The heights of all level faces, from low to high
+fn level_heights(faces: &[LyingFace]) -> impl Iterator<Item = f64> + use<> {
+    let is_level = |f: &&LyingFace| f.normal.z.abs() > (1.0 - PARALLEL) * f.normal.len();
+    let mut out: Vec<f64> = faces.iter().filter(is_level).map(|f| f.corner.z).collect();
+    out.sort_by(f64::total_cmp);
+    out.into_iter()
 }
 
 impl Cut {
-    /// Keeps the thinner stroke. Gives whether the cut meets the solid
-    fn narrower_in(self, solid: &Solid, best: &mut Option<Narrow>) -> Result<bool, ShapeError> {
-        let sheet = match solid.section(self.plane) {
-            Ok(Some(sheet)) => sheet,
-            // between two pieces, one above the other
-            Ok(None) => return Ok(false),
-            Err(e) if e.is_over_budget() => return Err(e),
-            // the middle of a symmetric part can be the one height at which two of its hollows
-            // touch
-            Err(_) => {
-                let normal = self.plane.normal();
-                let aside = self.plane.origin() + normal.vector() * ASIDE;
-                let sheet = solid.section(Plane::facing(aside, normal)?)?;
-                sheet.ok_or_else(|| ShapeError::from(Nothing))?
+    /// Keeps each confirmed wall with its own cut and tracking result
+    fn narrower_in(
+        &self,
+        piece: &Piece<'_>,
+        limits: TrackLimits,
+        out: &mut Looked,
+    ) -> Result<(), ShapeError> {
+        let Some(sheet) = self.sheet(piece.solid)? else {
+            return Ok(());
+        };
+        // a retry beside a vertex plane changes the height of every stroke in the cut
+        let plane = sheet.plane();
+        let mut follow = Follow::new(piece, plane, self.least, limits);
+        let below = out.narrow.map_or(self.least - ROUNDED, |b| {
+            b.stroke.size.min(self.least - ROUNDED)
+        });
+        let mut error = None;
+        let shows = |stroke: WidthAt| {
+            if error.is_some() {
+                return false;
+            }
+            let at = plane.to_world(stroke.at);
+            match follow.verdict_cut(at) {
+                Ok(Verdict::Wall { rib, s, w, c }) => {
+                    // a grain shorter than two layers is measured at its equator
+                    let stroke = if self.is_first_layer && w > stroke.width + 1e-3 {
+                        Stroke {
+                            size: w,
+                            at: follow.place(c, s),
+                        }
+                    } else {
+                        Stroke {
+                            size: stroke.width,
+                            at,
+                        }
+                    };
+                    out.consider(stroke, self.least, rib)
+                }
+                Ok(Verdict::Unknown) => {
+                    out.left_out.get_or_insert(LeftOut::Tracking);
+                    false
+                }
+                Ok(Verdict::Wide | Verdict::Tip | Verdict::Rib(_)) => false,
+                Err(e) => {
+                    error = Some(e);
+                    false
+                }
             }
         };
-        // a turn and the file round a width at its limit, which is no fault. A ridge must not hide
-        // a wall that is a little wider
-        let limit = self.least - ROUNDED;
-        let below = best.map_or(limit, |b| b.stroke.size.min(limit));
-        let counts = |stroke| self.shows(solid, stroke);
-        let found = sheet
+        sheet
             .drawing()
-            .stroke_where(below, counts, Tolerance::default())?;
-        if let Some(stroke) = found {
-            *best = Some(Narrow {
-                stroke: Stroke {
-                    size: stroke.width,
-                    at: self.plane.to_world(stroke.at),
-                },
-                limit: self.least,
-            });
+            .stroke_where(below, shows, Tolerance::default())?;
+        error.map_or(Ok(()), Err)
+    }
+
+    fn sheet(&self, solid: &Solid) -> Result<Option<Sheet>, ShapeError> {
+        let cause = match solid.section(self.plane) {
+            Err(e) if !e.is_over_budget() => e,
+            made => return made,
+        };
+        let normal = self.plane.normal();
+        for aside in BESIDE_TOUCH {
+            let origin = self.plane.origin() + normal.vector() * aside;
+            match solid.section(Plane::facing(origin, normal)?) {
+                Ok(None) => {}
+                Err(e) if !e.is_over_budget() => {}
+                made => return made,
+            }
         }
-        Ok(true)
-    }
-
-    /// Whether a stroke in a cut is a wall, and not the tip of a ridge
-    fn shows(&self, solid: &Solid, stroke: WidthAt) -> bool {
-        let goes_on = |step| goes_on(solid, self.plane, stroke, step);
-        if let Some(ends) = self.ends
-            && !(goes_on(ends.below) && goes_on(ends.above))
-        {
-            return false;
-        }
-        // levels can be so close that no wall leans between two of them, as beside the round
-        // strokes of a letter in a wall
-        !tip::runs_out(solid, self.plane, stroke, self.least)
+        Err(cause)
     }
 }
 
-/// Whether there is material a step away from a stroke, or beside that, as a wall can lean by up to
-/// 45 degrees. Steeper ones are floors
-fn goes_on(solid: &Solid, plane: Plane, stroke: WidthAt, step: V3) -> bool {
-    // the tip of a ridge has no material around its middle. A wall has some, however thin it is
-    let around = ASIDE.min(0.25 * stroke.width);
-    if has_material(solid, plane, stroke.at, around, step) {
-        return true;
-    }
-    const WAYS: [(f64, f64); 8] = [
-        (1.0, 0.0),
-        (0.7, 0.7),
-        (0.0, 1.0),
-        (-0.7, 0.7),
-        (-1.0, 0.0),
-        (-0.7, -0.7),
-        (0.0, -1.0),
-        (0.7, -0.7),
-    ];
-    let far = (step.len() / HALF_LAYER).ceil() as usize;
-    (1..=far).any(|i| {
-        WAYS.iter().any(|&(x, y)| {
-            let beside = stroke.at + v2(x, y) * (HALF_LAYER * i as f64);
-            has_material(solid, plane, beside, around, step)
-        })
-    })
+/// Cuts between levels, and whether all levels are among them that no other search looks at
+struct FaceCuts {
+    cuts: Vec<Cut>,
+    is_all: bool,
 }
 
-fn has_material(solid: &Solid, plane: Plane, at: V2, around: f64, step: V3) -> bool {
-    let sides = [
-        v2(around, 0.0),
-        v2(-around, 0.0),
-        v2(0.0, around),
-        v2(0.0, -around),
-    ];
-    sides
-        .iter()
-        .all(|&d| solid.contains(plane.to_world(at + d) + step))
-}
-
-/// Cuts between the levels of the flat faces, for every direction that broad ones have, and for
-/// level ones of any size
-fn cuts_along_faces(solid: &Solid, least: Least) -> Result<Vec<Cut>, ShapeError> {
-    let faces = lying_faces(solid);
+/// Cuts between the levels of the flat faces, for every direction that broad ones have, but for
+/// level ones
+fn cuts_along_faces(
+    solid: &Solid,
+    faces: &[LyingFace],
+    least: Least,
+) -> Result<FaceCuts, ShapeError> {
     let mut out = Vec::new();
-    let lies = solid.bounds().low.z < TOUCH;
-    for way in broad_ways(&faces) {
+    let mut is_all = true;
+    for way in broad_ways(faces) {
         let normal = Direction::new(way)?;
         let along = solid.points().iter().map(|p| p.dot(way));
         let (low, high) = along.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
             (low.min(x), high.max(x))
         });
-        // only level cuts can go through the first layer
-        let is_level = lies && way.z > 1.0 - PARALLEL;
-        let levels = levels_along(&faces, way);
-        for h in cut_heights(&levels, &leaning_spans(solid, way), low, high, is_level) {
+        let mut levels = levels_along(faces, way);
+        is_all &= !keep_largest(&mut levels);
+        for h in cut_heights(&levels, &leaning_spans(solid, way), low, high) {
             out.push(Cut {
                 plane: Plane::facing(way * h.at, normal)?,
-                least: if is_level && h.is_first {
-                    least.on_bed
-                } else {
-                    least.above
-                },
-                ends: h.leans.map(|(below, above)| CutEnds {
-                    below: way * -below,
-                    above: way * above,
-                }),
+                least: least.above,
+                is_first_layer: false,
             });
         }
     }
-    Ok(out)
+    Ok(FaceCuts { cuts: out, is_all })
 }
 
 fn lying_faces(solid: &Solid) -> Vec<LyingFace> {
@@ -399,7 +549,6 @@ fn lying_faces(solid: &Solid) -> Vec<LyingFace> {
 }
 
 fn broad_ways(faces: &[LyingFace]) -> Vec<V3> {
-    // in the order of their first faces, which decides between directions with the same area
     let mut sums: Vec<V3> = Vec::new();
     let mut entry: HashMap<[i64; 3], usize> = HashMap::new();
     let mut total = 0.0;
@@ -418,8 +567,6 @@ fn broad_ways(faces: &[LyingFace]) -> Vec<V3> {
         });
         sums[i] = sums[i] + up;
     }
-    // rounding can put faces of one direction into two entries, so each looks at all that are not
-    // tiny
     let mut some: Vec<Broad> = sums
         .into_iter()
         .filter(|s| s.len() >= BROAD * BROAD * total)
@@ -440,13 +587,7 @@ fn broad_ways(faces: &[LyingFace]) -> Vec<V3> {
             ways.push(s.way);
         }
     }
-    // layers are level, so a small level face counts too, such as the top of a fin on a ball
-    let has_flat = faces
-        .iter()
-        .any(|f| f.normal.z.abs() > (1.0 - PARALLEL) * f.normal.len());
-    if has_flat && !ways.iter().any(|w| w.z > 1.0 - PARALLEL) {
-        ways.push(v3(0.0, 0.0, 1.0));
-    }
+    ways.retain(|w| w.z <= 1.0 - PARALLEL);
     ways
 }
 
@@ -463,8 +604,7 @@ fn levels_along(faces: &[LyingFace], way: V3) -> Vec<Level> {
             });
         }
     }
-    let by_height = |a: &Level, b: &Level| a.at.total_cmp(&b.at);
-    all.sort_by(by_height);
+    all.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut out: Vec<Level> = Vec::new();
     for l in all {
         match out.last_mut() {
@@ -475,12 +615,18 @@ fn levels_along(faces: &[LyingFace], way: V3) -> Vec<Level> {
             _ => out.push(l),
         }
     }
-    if out.len() > MOST_LEVELS {
-        out.sort_by(|a, b| b.area.total_cmp(&a.area));
-        out.truncate(MOST_LEVELS);
-        out.sort_by(by_height);
-    }
     out
+}
+
+/// Leaves out the smallest levels when there are too many, and says whether it did
+fn keep_largest(levels: &mut Vec<Level>) -> bool {
+    if levels.len() <= MOST_LEVELS {
+        return false;
+    }
+    levels.sort_by(|a, b| b.area.total_cmp(&a.area));
+    levels.truncate(MOST_LEVELS);
+    levels.sort_by(|a, b| a.at.total_cmp(&b.at));
+    true
 }
 
 /// The heights that each face covers which leans, so that walls change their width along it
@@ -499,19 +645,8 @@ fn leaning_spans(solid: &Solid, way: V3) -> Vec<(f64, f64)> {
 
 /// Heights between all levels, and between the last ones and the `low` and `high` ends of the body
 /// where it is round
-///
-/// Where walls lean, the width halfway says little about the ends, so those get their own cuts. On
-/// the bed the first layer has to hold. Elsewhere one layer less at a sharp rim is no loss, and the
-/// cut lies in the one after it
-fn cut_heights(
-    levels: &[Level],
-    leaning: &[(f64, f64)],
-    low: f64,
-    high: f64,
-    on_bed: bool,
-) -> Vec<CutHeight> {
+fn cut_heights(levels: &[Level], leaning: &[(f64, f64)], low: f64, high: f64) -> Vec<CutHeight> {
     let [lowest, .., highest] = levels else {
-        // a direction only counts with a face across it
         return levels.first().map_or(Vec::new(), |&only| {
             let ends = [
                 (only.at - low > SKIN).then_some(low),
@@ -521,65 +656,41 @@ fn cut_heights(
             let all: Vec<f64> = ends.into_iter().flatten().collect();
             if let [at] = all[..] {
                 let step = if only.up > 0.0 { -SKIN } else { SKIN };
-                return vec![CutHeight {
-                    at: at + step,
-                    is_first: true,
-                    leans: None,
-                }];
+                return vec![CutHeight { at: at + step }];
             }
-            heights_between(&all, leaning, (only.at, only.at), on_bed)
+            heights_between(&all, leaning, (only.at, only.at))
         });
     };
     let mut all = Vec::with_capacity(levels.len() + 2);
     all.extend((lowest.at - low > SKIN).then_some(low));
     all.extend(levels.iter().map(|l| l.at));
     all.extend((high - highest.at > SKIN).then_some(high));
-    heights_between(&all, leaning, (lowest.at, highest.at), on_bed)
+    heights_between(&all, leaning, (lowest.at, highest.at))
 }
 
 /// The cuts between heights that follow each other. `flat` has the lowest and the highest one with
 /// a flat face
-fn heights_between(
-    all: &[f64],
-    leaning: &[(f64, f64)],
-    flat: (f64, f64),
-    on_bed: bool,
-) -> Vec<CutHeight> {
+fn heights_between(all: &[f64], leaning: &[(f64, f64)], flat: (f64, f64)) -> Vec<CutHeight> {
     let mut out = Vec::new();
-    for (i, pair) in all.windows(2).enumerate() {
+    for pair in all.windows(2) {
         let (from, to) = (pair[0], pair[1]);
         let leans = to - from > SKIN
             && leaning
                 .iter()
                 .any(|s| s.1.min(to) - s.0.max(from) > ONE_LEVEL);
-        let half = RIDGE.min((to - from) / 2.0 - ONE_LEVEL);
         out.push(CutHeight {
             at: (from + to) / 2.0,
-            is_first: i == 0 && !leans,
-            leans: leans.then_some((half, half)),
         });
         let mut beside_end = |step: f64, is_upper: bool| {
             if step >= (to - from) / 2.0 {
                 return;
             }
-            let (near, far) = (step - ONE_LEVEL, RIDGE.min(to - from - step - ONE_LEVEL));
-            out.push(if is_upper {
-                CutHeight {
-                    at: to - step,
-                    is_first: false,
-                    leans: Some((far, near)),
-                }
-            } else {
-                CutHeight {
-                    at: from + step,
-                    is_first: i == 0,
-                    leans: Some((near, far)),
-                }
+            out.push(CutHeight {
+                at: if is_upper { to - step } else { from + step },
             });
         };
-        // the round end of a body has no width of its own
         if leans && from >= flat.0 {
-            beside_end(if on_bed && i == 0 { HALF_LAYER } else { SKIN }, false);
+            beside_end(SKIN, false);
         }
         if leans && to <= flat.1 {
             beside_end(SKIN, true);

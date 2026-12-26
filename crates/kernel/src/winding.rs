@@ -70,6 +70,8 @@ struct Closer<'a> {
 #[derive(Clone, Debug)]
 pub(crate) struct Surrounding {
     pub(crate) triangles: Vec<[V3; 3]>,
+    /// Original triangle indices in the same order as `triangles`
+    pub(crate) order: Vec<u32>,
     pub(crate) nodes: Vec<TreeNode>,
     moments: Vec<Moment>,
     /// The bend of every node without its mean diagonal
@@ -115,6 +117,7 @@ impl Surrounding {
         let bends = heaps.iter().map(|h| h.bend.off_mean()).collect();
         Self {
             triangles,
+            order: tree.order.clone(),
             nodes: tree.nodes.clone(),
             moments,
             bends,
