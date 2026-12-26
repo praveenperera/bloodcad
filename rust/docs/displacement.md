@@ -19,7 +19,7 @@ fn build() -> Result<Design> {
     // it shifts in its bearing, and what it drives pulls it to the right
     let bearing = Z.bearing_play(radial: worn)?
     let pull = load_displacement((0.05mm, 0mm, 0mm))?
-    let loose = play_of([shaft], [bearing, pull])?
+    let loose = play_of([shaft], sources: [bearing, pull])?
 
     let clear = [plate, shaft].keeps_clear_with_play(least: 0.2mm, play: [loose])?
     design(parts: [plate, shaft], requirements: [clear])

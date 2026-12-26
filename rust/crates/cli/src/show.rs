@@ -902,9 +902,14 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
     fields
 }
 
+/// Without the last digits, which come from the math
+fn tidy(value: f64) -> Json {
+    Json::Number((value * 1e6).round() / 1e6 + 0.0)
+}
+
 /// How sure a clearance with play is, under the names that `report.json` has for it
 fn evidence_json(own: &PlayEvidence) -> Json {
-    let mm = |length: &Length| Json::Number((length.in_mm() * 1e6).round() / 1e6 + 0.0);
+    let mm = |length: &Length| tidy(length.in_mm());
     let between =
         |a: &String, b: &String| Json::List([a, b].map(|name| Json::from(name.as_str())).into());
     let mut fields: Vec<(&'static str, Json)> = vec![
@@ -975,9 +980,16 @@ fn pose_json(pose: &OffCenterPose) -> Json {
         let axis = own.turn_axis.map(|way| way.to_string());
         Json::Object(vec![
             ("part", own.part.as_str().into()),
-            ("shift_mm", point(own.shift)),
+            (
+                "shift_mm",
+                Json::List(
+                    [own.shift.x, own.shift.y, own.shift.z]
+                        .map(|x| tidy(x.in_mm()))
+                        .into(),
+                ),
+            ),
             ("turn_axis", Json::text_or_null(axis)),
-            ("turn_degrees", Json::Number(own.turn.in_degrees())),
+            ("turn_degrees", tidy(own.turn.in_degrees())),
         ])
     });
     Json::List(parts.collect())

@@ -1045,7 +1045,7 @@ fn build() -> Result<Design> {
     let block = box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?
     let frame = part("frame", block)?
     let slide = part("slide", block.moved((10.4mm, 0mm, 0mm))?)?
-    let loose = play_of([slide], [Z.bearing_play(radial: worn)?])?
+    let loose = play_of([slide], sources: [Z.bearing_play(radial: worn)?])?
     let clear = [frame, slide].keeps_clear_with_play(least: 0.2mm, play: [loose])?
     design(parts: [frame, slide], requirements: [clear])
 }
@@ -1057,7 +1057,10 @@ fn a_clearance_with_play_tells_a_program_what_it_rests_on() {
     let evidence = |size: &str| {
         let (_, json) = folder.told(&["check", "loose.fcad", size, "--json"]);
         let answer: Value = serde_json::from_str(&json).expect("one JSON object");
-        let mut all = answer["answers"].as_array().expect("answers").iter();
+        let mut all = answer["report"]["answers"]
+            .as_array()
+            .expect("answers")
+            .iter();
         let own = all.find(|own| own.get("evidence").is_some());
         let own = own.expect("an answer with evidence");
         (own["verdict"].clone(), own["evidence"].clone())
@@ -1078,7 +1081,7 @@ fn a_clearance_with_play_tells_a_program_what_it_rests_on() {
     );
     let pose = &clash["pose"][0];
     assert_eq!(pose["part"], "slide");
-    assert!((pose["shift_mm"][0].as_f64().expect("a number") + 0.5).abs() < 1e-9);
+    assert_eq!(pose["shift_mm"][0], -0.5);
 }
 
 #[test]

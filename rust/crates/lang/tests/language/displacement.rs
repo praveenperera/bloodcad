@@ -29,7 +29,7 @@ fn answer_of(least: &str, sources: &str) -> Answer {
     let model = format!(
         "fn build() -> Result<Design> {{
 {BLOCKS}let _shown = both
-let loose = play_of([slide], [bearing, {sources}])?
+let loose = play_of([slide], sources: [bearing, {sources}])?
 let clear = [frame, slide].keeps_clear_with_play(least: {least}, play: [loose])?
 design(parts: [frame, slide], requirements: [clear])
 }}
@@ -91,6 +91,8 @@ fn a_check_stops_a_model_unless_the_gap_is_proven() {
         told.iter().any(|t| t.contains("0.1mm of radial")),
         "{told:?}"
     );
+    let at_once = "both.check_play_clearance(least: 0.25mm, play: [play_of([slide], sources: [Z.bearing_play(radial: 0.1mm)?])?])?";
+    printed(&format!("{BLOCKS}{at_once}"));
     let told = refusal_of(
         "both.check_play_clearance(least: 0.35mm, play: [play_of([slide], [bearing])?])?",
     );
