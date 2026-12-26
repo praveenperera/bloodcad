@@ -1,0 +1,273 @@
+Kinds of evidence
+=================
+
+Code commit
+534e0a9e0c77b6f3be1d70d800dbb85de2aa032a
+
+Verification
+------------
+
+Ran from rust/ using the stable toolchain with CARGO_INCREMENTAL=0,
+CARGO_PROFILE_DEV_DEBUG=line-tables-only and CARGO_BUILD_JOBS=2.
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+PASS  cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli
+      --no-fail-fast
+
+Crate          Pass Fail Ignr Tests  Docs Suites
+feruscad        706    0    0   659    47    43
+feruscad-cli    169    0    1   169     0    14
+feruscad-lang   326    0    1   326     0     5
+Total          1201    0    2  1154    47    62
+
+Tests counts ordinary tests. Docs counts passing Rustdoc tests.
+Suites counts the test targets whose results contributed to the totals.
+The CLI pages target was rebuilt and its printer-profile example
+was checked after updating the walkthrough, before the full run
+reached that target.
+
+The standalone geometry certificate and file-check harnesses also
+passed cargo check. The standalone semantics binary compiled. Its
+separate embedded CLI target is missing generated files and direct
+dependencies in that standalone manifest. The workspace CLI passed
+the commands above.
+
+Evidence audit
+--------------
+
+A basis describes each claim at the scope and tolerances of its
+check. An undecided, unsupported, interrupted, or explicitly
+waived answer has no evidence. The following table describes
+decided findings and lists distinct cases where they matter.
+
+Check                Evidence      What was checked
+-------------------  ------------  ------------------------------------
+closed               exhaustive    Edges, facets, and mesh orientation
+crossing             exhaustive    Mesh intersections and folded facets
+pieces               exhaustive    Witnessed construction refusals
+                     none          Unclear construction or ended budget
+bed                  bounded       Placed extents against bed limits
+plates               exhaustive    Count of the actual layout or a
+                                   witnessed invalid plate count
+                     sampled       Packing search could not make room
+                     none          Missing pieces or budget ended
+plate-gap            bounded       Bounds and stationary mesh distances
+bodies               exhaustive    Components and near-joined pairs
+body-gap             bounded       Closest gap between modeled bodies
+first-layer          bounded       Clipped geometry with assumed spread
+hollows              exhaustive    Closed surfaces of the mesh
+contact              exhaustive    Mesh facets that rest on the bed
+overhang             exhaustive    Area of every applicable facet
+                     sampled       Support and print-alone probes
+overhang-reach       exhaustive    No qualifying overhang in the mesh
+                     sampled       Reported reach from adaptive probes
+mid-air              sampled       Probes of what holds points and edges
+foot                 exhaustive    Foot and balance from mesh geometry
+                     sampled       Where modeled supports contribute
+body-width           sampled       Selected sections and stroke probes
+                     none          Zero minimum waives the check
+overlap              exhaustive    Pairs in a part's printed files
+                     bounded       Stationary relation between parts
+clearance            bounded       Mesh gap or pressed overlap depth
+side-gap             bounded       Travel to first contact on each side
+rests-on             bounded       Travel to contact or through free way
+slide                exhaustive    Swept tail profile against each
+                                   applicable split piece
+fill                 exhaustive    Modeled volume of all pieces and pins
+volume-at-most       bounded       Modeled volume and its error bound
+volume-at-least      bounded       Modeled volume and its error bound
+mass-at-most         bounded       Volume bound and supplied density
+size                 bounded       Conservative extents on all axes
+motion               bounded       Continuous modeled slides and turns
+                     sampled       Clearance relying on a custom path
+                     exhaustive    Witnessed model validation failures
+rest                 bounded       Conservative bound on modeled climb
+                     sampled       Custom paths and unsafe sampled poses
+                     exhaustive    Witnessed model validation failures
+                     none          Expressly skipped rest or unknown
+play                 bounded       Geometric bounds for travel to a stop
+                     proof         No candidate obstacle or declared press join
+latch                proof         Analytic comparison in the beam model
+wall summary         exhaustive    All eligible modeled wall candidates
+                     none          Interrupted optional search
+printer defaults     none          Informational, unmeasured settings
+range ends           sampled       Decided builds at selected input ends
+                     none          No decided result at the tried sizes
+
+Limits
+------
+
+Proof applies to the stated model and assumptions. The beam model
+does not certify printed strength, and default printer values are
+not measurements. Mesh bounds apply with the documented geometry
+tolerances. Custom paths can miss movement between probes. Range
+ends do not cover interior values. A sampled hold can still be
+exported under the existing policy. SDK callers can require a
+stronger basis. A skipped check is an explicit waiver. An
+exception does not change the verdict or its evidence.
+
+Report JSON is version 2. File comparison still accepts version 1
+reports. Design and geometry digest inputs and algorithms are
+unchanged. CLI timing values vary by run. Answer evidence and
+ordering are deterministic.
+
+File-by-file summary
+--------------------
+
+rust/DESIGN.md
+  Define evidence and verdicts, aggregation, and report versioning.
+rust/crates/cli/src/ends.rs
+  Label decided range-end samples and indecisive runs.
+rust/crates/cli/src/ends/search.rs
+  Keep search behavior with typed end failures.
+rust/crates/cli/src/ends/tests.rs
+  Update synthetic sampled failure fixtures.
+rust/crates/cli/src/model.rs
+  Derive end evidence from the actual build and report.
+rust/crates/cli/src/show.rs
+  Serialize evidence, notes, skipped counts, and exceptions.
+rust/crates/cli/tests/command.rs
+  Verify overlap evidence in text and legacy version 1 folders.
+rust/crates/cli/tests/sizes.rs
+  Verify stable JSON, visible evidence, and unknown ends.
+rust/crates/feruscad/src/answers.rs
+  Use the weakest basis for a combined hold.
+rust/crates/feruscad/src/answers/tests.rs
+  Exercise mixed bases and proof gates.
+rust/crates/feruscad/src/checks.rs
+  Require a basis from deciding check producers.
+rust/crates/feruscad/src/checks/balance.rs
+  Track support-dependent balance probes.
+rust/crates/feruscad/src/checks/file.rs
+  Mark completed discrete file-mesh checks.
+rust/crates/feruscad/src/checks/fits.rs
+  Mark geometric clearance and assembly bounds.
+rust/crates/feruscad/src/checks/fits/bodies.rs
+  Type witnessed piece and pin lookup failures.
+rust/crates/feruscad/src/checks/fits/pressed.rs
+  Mark verified pressed-depth bounds.
+rust/crates/feruscad/src/checks/fits/rest.rs
+  Mark bounded travel in stationary rest fits.
+rust/crates/feruscad/src/checks/fits/sides.rs
+  Mark bounded directional gap findings.
+rust/crates/feruscad/src/checks/foot.rs
+  Distinguish mesh foot geometry from support probes.
+rust/crates/feruscad/src/checks/gaps.rs
+  Mark modeled body and first-layer gap bounds.
+rust/crates/feruscad/src/checks/layout.rs
+  Type bed and plate checks and failed packing.
+rust/crates/feruscad/src/checks/lying.rs
+  Distinguish mesh passes from printability probes.
+rust/crates/feruscad/src/checks/relation.rs
+  Mark bounded stationary overlap findings.
+rust/crates/feruscad/src/checks/tests.rs
+  Adapt check outcome helpers to typed verdicts.
+rust/crates/feruscad/src/checks/tests/file.rs
+  Check mesh verdict status through the new API.
+rust/crates/feruscad/src/checks/tests/fits.rs
+  Exercise fit bounds and unknown evidence.
+rust/crates/feruscad/src/checks/tests/layout.rs
+  Assert placement and plate-gap evidence.
+rust/crates/feruscad/src/checks/tests/part.rs
+  Cover body and first-layer gap bases.
+rust/crates/feruscad/src/checks/tests/reach.rs
+  Distinguish probed reach from no qualifying overhang.
+rust/crates/feruscad/src/checks/tests/relief.rs
+  Check piece, mass, and wall verdict bases.
+rust/crates/feruscad/src/checks/tests/width.rs
+  Assert the explicit zero-width waiver and evidence.
+rust/crates/feruscad/src/checks/width.rs
+  Mark section probes and explicit wall waivers.
+rust/crates/feruscad/src/export.rs
+  Use the open verdict predicate for missing pieces.
+rust/crates/feruscad/src/export/files_in.rs
+  Read both current and legacy report versions.
+rust/crates/feruscad/src/export/report.rs
+  Write version 2 evidence fields.
+rust/crates/feruscad/src/export/tests.rs
+  Update bounded bed verdict expectations.
+rust/crates/feruscad/src/joints/latch.rs
+  Identify the scope of the analytic latch check.
+rust/crates/feruscad/src/lib.rs
+  Expose Basis and Evidence through the SDK.
+rust/crates/feruscad/src/motion.rs
+  Document sampled custom-path evidence.
+rust/crates/feruscad/src/motion/play.rs
+  Distinguish travel bounds from analytic cases.
+rust/crates/feruscad/src/motion/rule.rs
+  Type sweep bounds, sampled paths, and skipped rest.
+rust/crates/feruscad/src/part/bed/tests.rs
+  Use the typed hold predicate.
+rust/crates/feruscad/src/piece.rs
+  Distinguish piece failures from undecided checks.
+rust/crates/feruscad/src/plates.rs
+  Describe the layout found by the packer.
+rust/crates/feruscad/src/plates/tests.rs
+  Verify the packing refusal wording.
+rust/crates/feruscad/src/report.rs
+  Define evidence types, gates, and report display.
+rust/crates/feruscad/src/split/finish.rs
+  Label split fill, clearance, and swept-tail checks.
+rust/crates/feruscad/src/split/prints/tests.rs
+  Check typed split-print verdicts.
+rust/crates/feruscad/src/split/tests.rs
+  Assert bases for split-joint and piece results.
+rust/crates/feruscad/src/split/tests/whole.rs
+  Use the typed hold predicate for whole parts.
+rust/crates/feruscad/src/tips.rs
+  Use the open verdict predicate for advice.
+rust/crates/feruscad/src/verify.rs
+  Mark volume, mass, and size bounds.
+rust/crates/feruscad/src/verify/proofs.rs
+  Adapt Kani assertions to typed verdicts.
+rust/crates/feruscad/src/verify/tests.rs
+  Check size bounds and undecided comparisons.
+rust/crates/feruscad/src/walls.rs
+  Expose the optional wall search evidence.
+rust/crates/feruscad/src/walls/tests.rs
+  Check the sampled body-width verdict.
+rust/crates/feruscad/tests/export.rs
+  Verify evidence serialization and legacy reading.
+rust/crates/feruscad/tests/grid_checks.rs
+  Assert bounds and unknowns for inexact models.
+rust/crates/feruscad/tests/models.rs
+  Audit static report evidence through Design::verify.
+rust/crates/feruscad/tests/moving_designs.rs
+  Exercise continuous and sampled motion findings.
+rust/crates/feruscad/tests/plays.rs
+  Verify play, rest, latch, and waiver evidence.
+rust/crates/feruscad/tests/repairing.rs
+  Assert size bounds after repairing geometry.
+rust/crates/feruscad/tests/tips.rs
+  Check that a budget-ended answer carries no evidence.
+rust/crates/lang/tests/language/fits.rs
+  Use the typed hold predicate from language builds.
+rust/crates/lang/tests/language/printing.rs
+  Check evidence for first-layer and body gaps.
+rust/crates/models/tests/models.rs
+  Assert the stationary overlap basis.
+rust/crates/stress/tests/sides.rs
+  Use typed verdicts in directional fit stress tests.
+rust/docs/command.md
+  Document text and JSON evidence, waived checks, and range ends.
+rust/docs/limits.md
+  State what each method establishes and where it uses probes.
+rust/docs/roadmap.md
+  Record shipped evidence labels and the remaining certificate work.
+rust/docs/start.md
+  Show none evidence for unmeasured printer defaults.
+rust/proofs/geometry/certificates/src/engine.rs
+  Adapt the certificate comparison verdicts.
+rust/proofs/geometry/files/src/lib.rs
+  Read the report's answer collection as a vector.
+rust/proofs/geometry/files/tests/placed.rs
+  Use the open predicate for placed meshes.
+rust/proofs/geometry/files/tests/read_back.rs
+  Use the open predicate for read-back checks.
+rust/proofs/geometry/files/tests/walls.rs
+  Assert sampled section verdicts in the harness.
+rust/proofs/language/semantics/src/designs.rs
+  Read typed hold status in the language harness.
+rust/proofs/language/semantics/src/faults/list.rs
+  Update the exception mutation to target the gate.
