@@ -11,7 +11,7 @@ use crate::name::Name;
 use crate::part::Part;
 use crate::place::{Direction, Plane};
 use crate::point::Point3;
-use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
+use crate::report::{Answer, AnswerKey, Basis, Detail, Limits, Subject, Verdict};
 use crate::require::Requirement;
 use crate::solid::Solid;
 use crate::spring::{CompressionSpring, SpringRise, SpringWire};
@@ -230,20 +230,26 @@ impl SpringInstall {
         std::iter::once(&self.on).chain(&self.without)
     }
 
-    pub(crate) fn answer(&self, parts: &[Part]) -> Answer {
-        let answer = self.looked(parts).unwrap_or_else(|fault| {
-            Answer::new(Subject::Spring, Verdict::NotClear, fault.to_string())
-        });
-        Answer {
+    pub(crate) fn key(&self) -> AnswerKey {
+        AnswerKey {
+            subject: Subject::Spring,
             parts: vec![self.on.clone()],
             detail: Some(Detail::Placed {
                 at: self.at,
                 way: self.up,
                 ask: None,
             }),
+        }
+    }
+
+    pub(crate) fn answer(&self, parts: &[Part]) -> Answer {
+        let answer = self.looked(parts).unwrap_or_else(|fault| {
+            Answer::new(Subject::Spring, Verdict::NotClear, fault.to_string())
+        });
+        self.key().apply(Answer {
             place: answer.place.or(Some(self.at)),
             ..answer
-        }
+        })
     }
 
     /// The answer from the parts around the spring

@@ -15,6 +15,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::Part;
 use crate::printer::Printer;
+use crate::report::{AnswerKey, Detail, Subject};
 use crate::require::Requirement;
 
 pub use chain::{Contributor, ToleranceChain};
@@ -59,6 +60,14 @@ impl ToleranceStack {
         match &self.0 {
             Kind::Chain(chain, _) => chain.parts(),
             Kind::Geometric(stack) => stack.parts().to_vec(),
+        }
+    }
+
+    pub(crate) fn key(&self) -> AnswerKey {
+        AnswerKey {
+            subject: Subject::ToleranceStack,
+            parts: self.parts().into_iter().cloned().collect(),
+            detail: Some(Detail::Stack(self.name().clone())),
         }
     }
 

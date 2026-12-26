@@ -2,7 +2,7 @@
 
 use feruscad::{
     Answer, AssemblyOrder, Basis, Design, Direction, Exceptions, FaultCode, InsertStep, Move, Part,
-    PartFit, Point3, Printer, Requirement, Solid, Subject, Verdict, mm,
+    PartFit, Point3, Printer, Requirement, RigidGroup, Solid, Subject, Verdict, mm,
 };
 
 const DOWN: f64 = -1.0;
@@ -271,4 +271,34 @@ fn an_order_is_asked_once_and_counts_for_the_digest() {
     assert_eq!(digest(vec![order(40.0)]), digest(vec![order(40.0)]));
     let twice = made(vec![order(40.0), order(41.0)]);
     assert_eq!(twice.unwrap_err().code, FaultCode::AskedTwice);
+}
+
+#[test]
+fn a_group_can_stay_in_the_base_or_outside_the_order() {
+    let [base, inner, lid] = enclosure();
+    let post = part("post", &span((50.0, 55.0), (0.0, 5.0), (0.0, 5.0)));
+    let group = RigidGroup::of("fixed", [&base, &inner], []).unwrap();
+    for (start, expected) in [
+        (vec![&base, &inner], "assembly-order:base+inner+lid"),
+        (vec![&post], "assembly-order:post+lid"),
+    ] {
+        let order = AssemblyOrder::new(&start, vec![step(&lid, DOWN, 40.0)]).unwrap();
+        let design = Design::new(
+            &Printer::unmeasured(),
+            vec![base.clone(), inner.clone(), lid.clone(), post.clone()],
+            vec![],
+            vec![order.into()],
+        )
+        .unwrap()
+        .with_rigid_group(&group)
+        .unwrap();
+        let verified = design.verify(&Exceptions::none()).unwrap();
+        assert!(
+            verified
+                .report()
+                .answers
+                .iter()
+                .any(|answer| answer.id() == expected && answer.verdict.is_holds())
+        );
+    }
 }

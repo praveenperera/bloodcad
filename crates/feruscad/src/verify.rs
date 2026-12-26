@@ -217,7 +217,7 @@ impl Design {
             ));
             answers.extend(r.rule().and_then(|rule| {
                 let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
-                Some(meets(part, rule, set))
+                Some(rule.key().apply(meets(part, rule, set)))
             }));
         }
         let missing = self.printer.defaults();
@@ -272,14 +272,11 @@ fn volume_of(part: &Part, set: &PieceSet) -> Result<Volume> {
 /// Whether a part meets a requirement
 fn meets(part: &Part, r: &PartRule, set: &PieceSet) -> Answer {
     let bodies = part.bodies();
-    let untold = |fault: Fault| Answer {
-        parts: vec![part.name().clone()],
-        ..Answer::new(r.subject(), Verdict::NotClear, fault.to_string())
-    };
+    let untold = |fault: Fault| Answer::new(r.subject(), Verdict::NotClear, fault.to_string());
     if let Rule::FitsIn(room) = r.rule {
         let made = bounds_of(&bodies, Move::NONE).map(|b| {
             let range = SizeRange::of(&bodies, Move::NONE);
-            fits_in(part, b.size(), range, room.map(Positive::get))
+            fits_in(b.size(), range, room.map(Positive::get))
         });
         return made.unwrap_or_else(untold);
     }
@@ -360,7 +357,6 @@ fn meets(part: &Part, r: &PartRule, set: &PieceSet) -> Answer {
     }
     let text = "of material, without hollows".into();
     Answer {
-        parts: vec![part.name().clone()],
         measured: Some(measured),
         limits: Some(limits),
         assumptions,
@@ -387,7 +383,7 @@ fn judge(found: f64, error: f64, limit: f64, is_most: bool) -> Verdict {
 }
 
 /// Compares the axis that is the farthest over its limit, or the closest to it
-fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> Answer {
+fn fits_in(size: Point3, range: SizeRange, room: [Length; 3]) -> Answer {
     let axes = ["x", "y", "z"];
     let sides = |of: Point3| [of.x, of.y, of.z];
     let size = sides(size);
@@ -406,7 +402,6 @@ fn fits_in(part: &Part, size: Point3, range: SizeRange, room: [Length; 3]) -> An
     }
     let text = format!("along {}, as modeled", axes[axis]);
     Answer {
-        parts: vec![part.name().clone()],
         measured: Some(size[axis].into()),
         limits: Some(Limits::AtMost(room[axis].into())),
         assumptions,

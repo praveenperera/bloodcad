@@ -5,6 +5,7 @@ use crate::filament::{Color, Filament};
 use crate::import::StepAssembly;
 use crate::painted::Painted;
 use crate::part::Body;
+use crate::piece::AssemblyPiece;
 use crate::verify::Verified;
 
 /// The shapes of a file, each once
@@ -40,10 +41,12 @@ impl Verified {
         self.set.check_whole()?;
         let mut shapes = Shapes::default();
         let mut all = StepAssembly::new(self.design().name().as_str())?;
-        let printed = self.set.pieces.iter().map(|piece| (piece, None));
-        let bought = self.set.references.iter();
-        let bought = bought.map(|one| (&one.piece, Some(one.color)));
-        for (piece, look) in printed.chain(bought) {
+        for entry in self.set.assembly() {
+            let piece = entry.piece();
+            let look = match entry {
+                AssemblyPiece::Printed(_) => None,
+                AssemblyPiece::Reference(one) => Some(one.color),
+            };
             let (name, place) = (piece.name.as_str(), piece.options.place);
             all = if let [only] = &piece.modeled[..] {
                 all.with_copies(name, shapes.of(only, look), [place])?

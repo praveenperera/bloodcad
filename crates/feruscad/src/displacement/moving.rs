@@ -6,7 +6,7 @@ use feruscad_units::Length;
 use super::check::{DriveRange, Named, Scene, owners};
 use super::envelope::{PlayEnvelope, PlayParts, PlaySources};
 use super::evidence::PlayEvidence;
-use super::still::{check_gap, detail, numbered, tell, unless_refused};
+use super::still::{check_gap, numbered, tell, unless_refused};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::motion::{Drive, Motion};
 use crate::report::{Answer, Verdict};
@@ -191,7 +191,6 @@ pub(crate) fn refused_moving(own: Answer, play: &[PlayEnvelope]) -> Answer {
 
 /// An answer about a motion with what its play is
 fn of_play(mut own: Answer, play: &[PlayEnvelope]) -> Answer {
-    own.detail = Some(detail(true, play));
     tell(play, &mut own.assumptions);
     own
 }

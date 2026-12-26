@@ -14,7 +14,7 @@ certificate for the files that an export of the same model would have.
 
 ## What is certified
 
-Claims are about the triangles in `parts/`, each part where `parts.json` puts it in the finished object. Nothing is rounded away: a corner
+The certificate identifies every mesh and position in `parts.json`, including reference meshes in `assembled/`. A corner
 is the exact image of the numbers in the file.
 
 | Claim | For | What it says |
@@ -22,6 +22,9 @@ is the exact image of the numbers in the file.
 | `clearance` | each `clearance` of a design | The parts are nowhere closer than the least gap that the fit allows, which is 0.02 mm below the one it names or as `within` says. With `pulled`, this goes for the second part after that move |
 | `no_overlap` | every two printed pieces that are not pressed together | They share no material, or moving the second one by 0.001 mm or less sets it free. That much is a touch, and 32-bit files have no zero |
 | `contact` | each `rests_on` | The same, and somewhere the two are at most 0.001 mm apart, or as far as `within` says |
+
+A fit can include a reference part. If no fit covers a pair with a reference part in its finished position, the certificate lists that pair as
+`unsupported`. A gap after a pull covers only the moved position.
 
 Each claim has one of three outcomes, and none of them can pass for another one:
 

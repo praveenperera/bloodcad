@@ -136,7 +136,7 @@ pub(crate) struct Judged<'a> {
 impl PieceSet {
     /// The pieces as files hold them, without any answers
     pub(crate) fn filed(&self) -> FiledSet<'_> {
-        FiledSet::new(self.pieces.iter().map(Filed::of).collect())
+        FiledSet::new(self.printed_pieces().iter().map(Filed::of).collect(), [])
     }
 
     /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
@@ -147,12 +147,12 @@ impl PieceSet {
     ///
     /// When the budget ends it, there is nothing, so no plate can name a piece that nobody looked at
     pub(crate) fn judge(&self, fits: &[PartFit], printer: &Printer) -> Result<Judged<'_>, Limit> {
-        let made = in_parallel(&self.pieces, |p| {
+        let made = in_parallel(self.printed_pieces(), |p| {
             let mut own = Vec::new();
             Filed::checked(p, &mut own).map(|filed| (filed, own))
         });
         let made: Result<Vec<_>, Limit> = made.into_iter().collect();
-        let (mut filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
+        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
         let mut answers = found.concat();
         let bought = in_parallel(&self.references, |one| {
             let mut own = Vec::new();
@@ -177,18 +177,14 @@ impl PieceSet {
         for own in found {
             answers.extend(own?);
         }
-        // behind all that prints, so that the numbers of the pieces stay as they are
-        let count = filed.len();
-        for made in bought {
-            let (one, own) = made?;
-            filed.push(one);
-            answers.extend(own);
-        }
+        let bought: Result<Vec<_>, Limit> = bought.into_iter().collect();
+        let (references, found): (Vec<_>, Vec<_>) = bought?.into_iter().unzip();
+        answers.extend(found.into_iter().flatten());
+        let filed = FiledSet::new(filed, references);
         let fits = fits.iter().chain(&self.fits);
-        let overlaps = fits::check(&filed, fits, printer, &mut answers);
-        filed.truncate(count);
+        let overlaps = fits::check(filed.assembly(), fits, printer, &mut answers);
         Ok(Judged {
-            filed: FiledSet::new(filed),
+            filed,
             answers,
             overlaps,
         })

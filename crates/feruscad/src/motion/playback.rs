@@ -7,11 +7,11 @@ use super::order::AssemblyOrder;
 use super::rule::{AnyMotion, MotionRule};
 use super::sealed::Counted;
 use crate::digest::{Digest, Digested, Digester};
-use crate::piece::Piece;
+use crate::piece::Scene;
 use crate::require::Requirement;
 
 /// The tracks for the requirements of a design, in their order. Requirements on one motion share a track
-pub(crate) fn tracks_of(requirements: &[Requirement], pieces: &[Piece]) -> Vec<Track> {
+pub(crate) fn tracks_of(requirements: &[Requirement], scene: &Scene<'_>) -> Vec<Track> {
     let mut motions: Vec<Digest> = Vec::new();
     let mut names: Vec<String> = Vec::new();
     let mut tracks = Vec::new();
@@ -22,21 +22,12 @@ pub(crate) fn tracks_of(requirements: &[Requirement], pieces: &[Piece]) -> Vec<T
                 continue;
             }
             motions.push(same);
-            tracks.extend(motion_track(rule, pieces, &mut names));
+            tracks.extend(motion_track(rule, scene, &mut names));
         } else if let Some(order) = asked.order() {
-            tracks.push(order_track(order, pieces, &mut names));
+            tracks.push(order_track(order, scene, &mut names));
         }
     }
     tracks
-}
-
-/// The numbers of the pieces of a part
-fn pieces_of(part: &str, pieces: &[Piece]) -> Vec<usize> {
-    let numbered = pieces.iter().enumerate();
-    numbered
-        .filter(|(_, piece)| piece.item.part().as_str() == part)
-        .map(|(number, _)| number)
-        .collect()
 }
 
 /// A name that no track has yet
@@ -51,7 +42,7 @@ fn free_name(name: String, taken: &mut Vec<String>) -> String {
 }
 
 /// None for a motion in which only parts move that the design does not have
-fn motion_track(rule: &MotionRule, pieces: &[Piece], names: &mut Vec<String>) -> Option<Track> {
+fn motion_track(rule: &MotionRule, scene: &Scene<'_>, names: &mut Vec<String>) -> Option<Track> {
     let motion = rule.motion();
     let (unit, range) = match motion {
         AnyMotion::Turns(m) => (DriveUnit::Degrees, m.range.map(Counted::count)),
@@ -61,7 +52,7 @@ fn motion_track(rule: &MotionRule, pieces: &[Piece], names: &mut Vec<String>) ->
     let mut movers = Vec::new();
     for own in motion.made().parts() {
         let stays = matches!(own.track, PartTrack::Moves(moves) if moves.is_empty());
-        let parts = pieces_of(own.name, pieces);
+        let parts = scene.indices(own.name);
         if !stays && !parts.is_empty() {
             moving.push(own.name);
             let track = own.track.clone();
@@ -76,10 +67,10 @@ fn motion_track(rule: &MotionRule, pieces: &[Piece], names: &mut Vec<String>) ->
     })
 }
 
-fn order_track(order: &AssemblyOrder, pieces: &[Piece], names: &mut Vec<String>) -> Track {
+fn order_track(order: &AssemblyOrder, scene: &Scene<'_>, names: &mut Vec<String>) -> Track {
     let step = |own: &super::order::InsertStep| Insertion {
         name: own.part_name().to_string(),
-        parts: pieces_of(own.part_name().as_str(), pieces),
+        parts: scene.indices(own.part_name().as_str()),
         toward: own.approach_direction().0,
         distance: own.distance().in_mm(),
     };

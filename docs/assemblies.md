@@ -118,4 +118,6 @@ fn main() -> feruscad::Result<()> {
 - `Design::with_rigid_group` compares the group with the parts of the design. It refuses a group in another place, and a requirement that moves only
   some parts of the group. A motion of the design has all parts of the group or none, and takes them as one even where it does not join them itself.
   `Design::rigid_groups` has the groups, and `member_names` their parts. Only a design with groups has them in its digest
+- Each step in `assembly_order` inserts one part. A group with two or more members can stay in the base or outside the order.
+  Inserting one member alone gives `torn`
 - `RigidGroup::of` takes all parts and groups at once, and `RigidGroup::new` waits for them. Without a part, a group is refused wherever it is used

@@ -9,10 +9,11 @@ use super::play::is_pressed;
 use super::rough;
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::group::RigidGroup;
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
-use crate::report::{Answer, Basis, Subject, Verdict};
+use crate::report::{Answer, AnswerKey, Basis, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::text::{tidy, way_text};
 
@@ -170,11 +171,35 @@ impl AssemblyOrder {
             .chain(self.steps.iter().map(|s| &s.part_name))
     }
 
+    pub(crate) fn key(&self) -> AnswerKey {
+        AnswerKey {
+            subject: Subject::AssemblyOrder,
+            parts: self.names().cloned().collect(),
+            detail: None,
+        }
+    }
+
+    pub(crate) fn check_bound(&self, group: &RigidGroup) -> Result<()> {
+        let members = group.member_names();
+        if members.len() > 1 {
+            for step in self.steps() {
+                let name = step.part_name();
+                if members.contains(&name.as_str()) {
+                    let reason = format!(
+                        "the insertion moves {name} alone, but rigid group {} must move together",
+                        group.name()
+                    );
+                    return Err(bad(FaultCode::Torn, name, &reason));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The answer for a design that has all of its parts. It is about the first step that does not
     /// work, as those after it have nothing to go into
     pub(crate) fn answer(&self, parts: &[Part], fits: &[PartFit]) -> Answer {
-        let mut answer = self.judged(parts, fits);
-        answer.parts = self.names().cloned().collect();
+        let mut answer = self.key().apply(self.judged(parts, fits));
         let is_left_out = |p: &&Part| !self.names().any(|n| n == p.name());
         let left_out: Vec<&str> = parts
             .iter()

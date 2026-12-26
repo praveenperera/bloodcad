@@ -24,7 +24,7 @@ use self::shape::Shape;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::item::PartItem;
 use crate::name::Name;
-use crate::piece::{Piece, PieceSet};
+use crate::piece::{AssemblyPiece, Piece, PieceSet};
 use crate::point::Point3;
 use crate::print::Pose;
 use crate::printer::Printer;
@@ -438,10 +438,18 @@ struct Filed<'a> {
 }
 
 impl<'a> Filed<'a> {
-    fn new(piece: &'a Piece) -> Result<Self> {
-        let pose = Pose::of(piece.assemble)?;
-        let made = piece.bodies.iter().map(|b| piece.body_for_file(b));
-        let made: Vec<_> = made.collect::<Result<_>>()?;
+    fn new(entry: AssemblyPiece<'a>) -> Result<Self> {
+        match entry {
+            AssemblyPiece::Printed(piece) => {
+                Self::from_bodies(piece, Pose::of(piece.assemble)?, &piece.file_bodies()?)
+            }
+            AssemblyPiece::Reference(one) => {
+                Self::from_bodies(&one.piece, Pose::STILL, one.for_file()?.bodies())
+            }
+        }
+    }
+
+    fn from_bodies(piece: &'a Piece, pose: Pose, made: &[crate::print::Body]) -> Result<Self> {
         let triangles = made.iter().flat_map(|b| b.mesh().places());
         let triangles = triangles.map(|t| t.map(|p| pose.apply(p))).collect();
         let shape = Shape::new(triangles).ok_or_else(|| {
@@ -455,11 +463,9 @@ impl<'a> Filed<'a> {
             files: PartFiles {
                 id: piece.name.to_string(),
                 assembly_transform: pose.numbers(),
-                bodies: piece
-                    .bodies
+                bodies: made
                     .iter()
-                    .map(|body| body.name().to_string())
-                    .zip(made.iter().map(|b| b.mesh().to_stl()))
+                    .map(|b| (b.id().to_owned(), b.mesh().to_stl()))
                     .collect(),
             },
             shape: Arc::new(shape),
@@ -483,7 +489,16 @@ impl Verified {
     /// A [`Budget`](crate::Budget) around the call ends the search. `docs/certificates.md` has more
     pub fn certificates(&self) -> Result<Certificates> {
         let design = self.design();
-        certify(&self.set, design.fits(), design.printer(), self.report())
+        let files = manifest(&self.set)
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
+        certify(
+            &self.set,
+            files,
+            design.fits(),
+            design.printer(),
+            self.report(),
+        )
     }
 }
 
@@ -491,26 +506,26 @@ impl Refused {
     /// The same for a design that is refused, which has witnesses against what does not hold
     pub fn certificates(&self) -> Result<Certificates> {
         let design = &self.design;
-        certify(
-            &design.piece_set(),
-            design.fits(),
-            design.printer(),
-            &self.report,
-        )
+        let set = design.piece_set();
+        // a refused design can still give witnesses for the parts that have files
+        let files = manifest(&set).into_iter().flatten().collect();
+        certify(&set, files, design.fits(), design.printer(), &self.report)
     }
+}
+
+fn manifest(set: &PieceSet) -> Vec<Result<Filed<'_>>> {
+    in_parallel(&set.assembly().collect::<Vec<_>>(), |entry| {
+        Filed::new(*entry)
+    })
 }
 
 fn certify(
     set: &PieceSet,
+    filed: Vec<Filed<'_>>,
     fits: &[PartFit],
     printer: &Printer,
     report: &Report,
 ) -> Result<Certificates> {
-    // a part without files is in no claim that somebody could check
-    let filed: Vec<Filed<'_>> = in_parallel(&set.pieces, |piece| Filed::new(piece).ok())
-        .into_iter()
-        .flatten()
-        .collect();
     let fits: Vec<&PartFit> = fits.iter().chain(&set.fits).collect();
     let asked = questions(set, &fits, printer, report);
     let found = in_parallel(&asked, |one| match one {
@@ -573,8 +588,9 @@ fn questions(set: &PieceSet, fits: &[&PartFit], printer: &Printer, report: &Repo
         .map(|fit| fit.sides().map(|side| side.item()))
         .collect();
     let mut out = Vec::new();
-    for (i, a) in set.pieces.iter().enumerate() {
-        for b in &set.pieces[i + 1..] {
+    let printed = set.printed_pieces();
+    for (i, a) in printed.iter().enumerate() {
+        for b in &printed[i + 1..] {
             let pair = [&a.item, &b.item];
             // these may share material, and their fit is in the list below
             if !pressed
@@ -589,6 +605,30 @@ fn questions(set: &PieceSet, fits: &[&PartFit], printer: &Printer, report: &Repo
         }
     }
     out.extend(fits.iter().map(|fit| of_fit(fit, printer, set)));
+    // a fit after a move says nothing about the pair in the finished object
+    let all: Vec<_> = set.assembly().collect();
+    for (i, entry) in all.iter().enumerate() {
+        let AssemblyPiece::Reference(reference) = entry else {
+            continue;
+        };
+        let b = &reference.piece;
+        for a in all[..i].iter().map(|entry| entry.piece()) {
+            let covered = fits.iter().any(|fit| {
+                let sides = fit.sides().map(|side| side.item());
+                (sides == [&a.item, &b.item] || sides == [&b.item, &a.item])
+                    && !matches!(fit.rule, FitRule::Clearance { pull, .. } if pull != Point3::ORIGIN)
+            });
+            if !covered {
+                out.push(Asked::Unsupported(Unsupported {
+                    about: Question::Check {
+                        id: format!("overlap:{}+{}", a.name, b.name),
+                        parts: vec![a.name.clone(), b.name.clone()],
+                    },
+                    reason: UnsupportedReason::OtherCheck,
+                }));
+            }
+        }
+    }
     let others = report.answers.iter().filter(|a| is_other(a.subject));
     out.extend(others.map(|a| {
         Asked::Unsupported(Unsupported {
@@ -776,7 +816,7 @@ mod tests {
             .set
             .pieces
             .iter()
-            .map(|piece| Filed::new(piece).unwrap())
+            .map(|piece| Filed::new(AssemblyPiece::Printed(piece)).unwrap())
             .collect();
         let certificates = confirmed(&filed, outcomes).unwrap();
         let [CertificateOutcome::Unsupported(own)] = certificates.outcomes() else {

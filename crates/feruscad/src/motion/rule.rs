@@ -19,7 +19,7 @@ use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
 use crate::point::Point3;
-use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
+use crate::report::{Answer, AnswerKey, Basis, Detail, Limits, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::solid::Solid;
 use crate::text::tidy;
@@ -100,6 +100,47 @@ struct Cast<'a> {
     ours: Vec<&'a Part>,
     others: Vec<&'a str>,
     unseen: Vec<&'a str>,
+}
+
+/// A rest requirement asks a separate question for each orientation
+enum Check<'a> {
+    Gap(Length),
+    WithPlay(Length, &'a [PlayEnvelope]),
+    Rest(&'a [String], &'a WayUp, Length),
+    Skip(&'a str),
+}
+
+impl Asked {
+    fn checks(&self) -> Vec<Check<'_>> {
+        match self {
+            Self::KeepsClear { gap } => vec![Check::Gap(*gap)],
+            Self::KeepsClearWithPlay { gap, play } => vec![Check::WithPlay(*gap, play)],
+            Self::StaysDown { held, ways, climb } => ways
+                .iter()
+                .map(|way| Check::Rest(held, way, *climb))
+                .collect(),
+            Self::SkipsRest { reason } => vec![Check::Skip(reason)],
+        }
+    }
+}
+
+impl Check<'_> {
+    fn key(&self, cast: &Cast<'_>) -> AnswerKey {
+        let (subject, detail) = match self {
+            Self::Gap(_) => (Subject::Motion, None),
+            Self::WithPlay(_, play) => (
+                Subject::PlayClearance,
+                Some(crate::displacement::detail(true, play)),
+            ),
+            Self::Rest(_, way, _) => (Subject::Rest, Some(Detail::Way(way.name.clone()))),
+            Self::Skip(_) => (Subject::Rest, None),
+        };
+        AnswerKey {
+            subject,
+            parts: cast.ours.iter().map(|part| part.name().clone()).collect(),
+            detail,
+        }
+    }
 }
 
 impl<D: Drive> Motion<D> {
@@ -216,76 +257,55 @@ impl<D: Drive> Motion<D> {
         groups: &[RigidGroup],
     ) -> Vec<Answer> {
         let bound = self.bound(asked, cast, fits, groups);
-        // parts that something holds together move alike, or nothing else can be told
-        let found: Vec<(String, Answer)> = match (asked, &bound) {
-            (Asked::KeepsClear { gap }, Ok(m)) => {
-                let found = m.clear(*gap);
-                let refused = |(e, limit)| Self::refused(Subject::Motion, e, limit);
-                vec![(String::new(), found.unwrap_or_else(refused))]
-            }
-            (Asked::KeepsClear { gap }, Err(e)) => {
-                vec![(
-                    String::new(),
-                    Self::refused(Subject::Motion, e.clone(), *gap),
-                )]
-            }
-            (Asked::KeepsClearWithPlay { gap, play }, Ok(m)) => {
-                let answer = answer_moving::<D>(&m.made, self.ends(), *gap, play);
-                vec![(String::new(), answer)]
-            }
-            (Asked::KeepsClearWithPlay { gap, play }, Err(e)) => {
-                let refused = Self::refused(Subject::PlayClearance, e.clone(), *gap);
-                vec![(String::new(), refused_moving(refused, play))]
-            }
-            (Asked::StaysDown { held, ways, climb }, Ok(m)) => {
-                let answer = |way: &WayUp| {
-                    let found = m.down(held, way.up, *climb);
-                    let refused = |(e, limit)| Self::refused(Subject::Rest, e, limit);
-                    let mut answer = found.unwrap_or_else(refused);
-                    answer.detail = Some(Detail::Way(way.name.clone()));
-                    (format!("{}, ", way.name), answer)
-                };
-                ways.iter().map(answer).collect()
-            }
-            (Asked::StaysDown { climb, .. }, Err(e)) => {
-                vec![(
-                    String::new(),
-                    Self::refused(Subject::Rest, e.clone(), *climb),
-                )]
-            }
-            (Asked::SkipsRest { reason }, _) => {
-                let text = format!("nobody looks at how the parts rest: {reason}");
-                vec![(
-                    String::new(),
-                    Answer::warning(Subject::Rest, Verdict::Skipped, text),
-                )]
-            }
-        };
         let [from, to] = self.range;
         let told = bound.as_ref().unwrap_or(self);
         let has_path = told.made.parts().any(|part| part.is_on_path());
-        let complete = |(way, mut answer): (String, Answer)| {
-            answer.text = format!("from {from} to {to}, {way}{}", answer.text);
-            answer.parts = cast.ours.iter().map(|p| p.name().clone()).collect();
-            answer.limits = match asked {
-                Asked::KeepsClear { gap } | Asked::KeepsClearWithPlay { gap, .. } => {
-                    Some(Limits::AtLeast((*gap).into()))
-                }
-                Asked::StaysDown { climb, .. } => Some(Limits::AtMost((*climb).into())),
-                Asked::SkipsRest { .. } => None,
-            };
-            if has_path {
-                answer.verdict = match answer.verdict {
-                    Verdict::Holds(_) => Verdict::Holds(Basis::Sampled),
-                    Verdict::Fails(Basis::Bounded) => Verdict::Fails(Basis::Sampled),
-                    verdict => verdict,
+        asked
+            .checks()
+            .into_iter()
+            .map(|check| {
+                let key = check.key(cast);
+                let refused = |(e, limit)| Self::refused(key.subject, e, limit);
+                let mut answer = match (&check, &bound) {
+                    (Check::Gap(gap), Ok(m)) => m.clear(*gap).unwrap_or_else(refused),
+                    (Check::Gap(gap), Err(e)) => refused((e.clone(), *gap)),
+                    (Check::WithPlay(gap, play), Ok(m)) => {
+                        answer_moving::<D>(&m.made, self.ends(), *gap, play)
+                    }
+                    (Check::WithPlay(gap, play), Err(e)) => {
+                        refused_moving(refused((e.clone(), *gap)), play)
+                    }
+                    (Check::Rest(held, way, climb), Ok(m)) => {
+                        m.down(held, way.up, *climb).unwrap_or_else(refused)
+                    }
+                    (Check::Rest(_, _, climb), Err(e)) => refused((e.clone(), *climb)),
+                    (Check::Skip(reason), _) => Answer::warning(
+                        key.subject,
+                        Verdict::Skipped,
+                        format!("nobody looks at how the parts rest: {reason}"),
+                    ),
                 };
-            }
-            cast.tell(&mut answer);
-            told.tell(asked, &mut answer.assumptions);
-            answer
-        };
-        found.into_iter().map(complete).collect()
+                answer.limits = match check {
+                    Check::Gap(gap) | Check::WithPlay(gap, _) => Some(Limits::AtLeast(gap.into())),
+                    Check::Rest(_, way, climb) => {
+                        answer.text = format!("{}, {}", way.name, answer.text);
+                        Some(Limits::AtMost(climb.into()))
+                    }
+                    Check::Skip(_) => None,
+                };
+                answer.text = format!("from {from} to {to}, {}", answer.text);
+                if has_path {
+                    answer.verdict = match answer.verdict {
+                        Verdict::Holds(_) => Verdict::Holds(Basis::Sampled),
+                        Verdict::Fails(Basis::Bounded) => Verdict::Fails(Basis::Sampled),
+                        verdict => verdict,
+                    };
+                }
+                cast.tell(&mut answer);
+                told.tell(asked, &mut answer.assumptions);
+                key.apply(answer)
+            })
+            .collect()
     }
 
     /// The same with parts as one that a press fit or a rigid group of the design holds together, unless
@@ -505,13 +525,22 @@ impl AnyMotion {
 }
 
 impl MotionRule {
+    pub(crate) fn keys(&self, parts: &[Part]) -> Vec<AnswerKey> {
+        let cast = Cast::new(self.motion.made(), parts);
+        self.asked
+            .checks()
+            .iter()
+            .map(|check| check.key(&cast))
+            .collect()
+    }
+
     pub(super) fn motion(&self) -> &AnyMotion {
         &self.motion
     }
 
     /// Refuses a design that has none of its parts, that has another shape or place under the same
     /// name, or whose press fits hold every part of a rest check
-    pub(crate) fn check_parts(&self, parts: &[Part], fits: &[PartFit]) -> Result<()> {
+    pub(crate) fn check_parts(&self, parts: &[Part]) -> Result<()> {
         let mut is_ours = false;
         for own in self.motion.made().parts() {
             let Some(part) = parts.iter().find(|p| p.name().as_str() == own.name) else {
@@ -537,7 +566,7 @@ impl MotionRule {
             return Err(Fault::new(FaultCode::UnknownPart, names.join(", "), reason)
                 .hint("give the parts the same names in both"));
         }
-        self.check_loose(parts, fits, &[])
+        Ok(())
     }
 
     /// Refuses a motion whose press fits and rigid groups conflict with play or leave no part loose

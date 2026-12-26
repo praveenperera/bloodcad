@@ -36,7 +36,7 @@ pub(crate) fn check_layout<'l>(
     for on_it in plates {
         let mut there = Vec::new();
         for &Laid { piece, spot } in on_it {
-            let f = &filed.all()[piece];
+            let f = &filed.printed()[piece];
             match f.lying.moved(spot.map()) {
                 Ok(solid) => {
                     let part = f.standing(solid.bounds(), spot.map());
@@ -82,7 +82,7 @@ pub(crate) fn check_without_layout(
         _ => Verdict::Fails(Basis::Exhaustive),
     };
     let refused = Answer::new(Subject::Plates, verdict, why.to_string());
-    let alone = filed.all().iter().map(|f| f.check_alone(area));
+    let alone = filed.printed().iter().map(|f| f.check_alone(area));
     alone.chain([refused]).collect()
 }
 

@@ -8,7 +8,7 @@ use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, Result};
 use crate::name::Name;
 use crate::part::Part;
-use crate::report::{Answer, Basis, Limits, Subject, Verdict};
+use crate::report::{Answer, AnswerKey, Basis, Limits, Subject, Verdict};
 use crate::require::Requirement;
 use crate::solid::Solid;
 use crate::text::tidy;
@@ -139,6 +139,14 @@ impl Digested for LatchRule {
 }
 
 impl LatchRule {
+    pub(crate) fn key(&self) -> AnswerKey {
+        AnswerKey {
+            subject: Subject::Latch,
+            parts: vec![self.part.clone()],
+            detail: None,
+        }
+    }
+
     pub(crate) fn answer(&self) -> Answer {
         let [least, most] = self.limits;
         let is_right = (least..=most).contains(&self.tab);
@@ -153,15 +161,14 @@ impl LatchRule {
             newtons(self.nose),
             newtons(self.hold)
         );
-        Answer {
-            parts: vec![self.part.clone()],
+        self.key().apply(Answer {
             measured: Some(Force::newtons(tidy(self.tab.in_newtons())).into()),
             limits: Some(Limits::Between(least.into(), most.into())),
             assumptions: vec![
                 "the arm is a solid beam of the given stiffness, and the part has it as it was made".into(),
             ],
             ..Answer::new(Subject::Latch, verdict, text)
-        }
+        })
     }
 }
 

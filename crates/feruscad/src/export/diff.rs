@@ -15,6 +15,7 @@ use super::report::{FORMAT, LEGACY_FORMAT, MOST_BYTES, PATH, VERSION};
 use crate::estimate::{SolidEstimate, rough};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
+use crate::part::PartRole;
 use crate::point::Point3;
 use crate::print::{no_file, read_limited};
 use crate::text::trimmed;
@@ -65,6 +66,8 @@ struct RawFilament {
 
 #[derive(Deserialize)]
 struct RawPart {
+    #[serde(default)]
+    role: PartRole,
     id: String,
     size_mm: [f64; 3],
     bodies: Vec<RawBody>,
@@ -111,6 +114,9 @@ impl ReportFile {
             let size = Point3::new(x, y, z);
             if !footprint(size).in_mm2().is_finite() {
                 return Err(refused(format!("the footprint of {name} is too large")));
+            }
+            if part.role == PartRole::Reference {
+                continue;
             }
             let bodies = part.bodies.iter().map(|body| {
                 let filament = body.slot.and_then(|slot| filaments.get(&slot).copied());

@@ -13,6 +13,7 @@ use feruscad_view::{
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::filament::Color;
 use crate::motion::playback::tracks_of;
+use crate::piece::AssemblyPiece;
 use crate::piece::{Colors, PLAIN_COLOR, Piece, PieceSet};
 use crate::plates::{Laid, Plates};
 use crate::print::File;
@@ -89,32 +90,34 @@ impl Verified {
             first: self.set.first_color(),
             hanging: self.design().printer().max_overhang().in_degrees(),
         };
-        let mut spots: Vec<Option<(usize, Affine)>> = vec![None; self.set.pieces.len()];
+        let scene = self.set.scene();
+        let mut spots = vec![None; self.set.printed_pieces().len()];
         for (i, laid) in plates.iter().enumerate() {
             for one in laid {
                 spots[one.piece] = Some((i + 1, one.spot.map()));
             }
         }
-        let parts = in_parallel(&self.set.pieces, |p| {
-            album.part(p, &p.lying, Affine::IDENTITY)
+        let parts = in_parallel(&scene.entries, |entry| {
+            let piece = entry.piece();
+            album.part(piece, &piece.lying, Affine::IDENTITY)
         });
         let mut viewer_parts = Vec::with_capacity(parts.len());
-        for ((piece, part), spot) in self.set.pieces.iter().zip(parts).zip(spots) {
-            let mut vp = ViewerPart::assembled(part?).with_assembled(piece.assemble);
-            if let Some((plate, by)) = spot {
-                vp = vp.with_plate(plate, by);
-            }
-            viewer_parts.push(vp);
-        }
-        let bought = in_parallel(&self.set.references, |one| {
-            album.part(&one.piece, &one.piece.placed, Affine::IDENTITY)
-        });
-        for part in bought {
-            viewer_parts.push(ViewerPart::assembled(part?).as_reference());
+        for (i, (entry, part)) in scene.entries.iter().zip(parts).enumerate() {
+            let part = ViewerPart::assembled(part?);
+            viewer_parts.push(match entry {
+                AssemblyPiece::Printed(piece) => {
+                    let part = part.with_assembled(piece.assemble);
+                    match spots[i] {
+                        Some((plate, by)) => part.with_plate(plate, by),
+                        None => part,
+                    }
+                }
+                AssemblyPiece::Reference(_) => part.as_reference(),
+            });
         }
         let html = Viewer::new(self.design().name().as_str(), viewer_parts)
             .with_bed(bed)
-            .with_tracks(tracks_of(self.design().requirements(), &self.set.pieces))
+            .with_tracks(tracks_of(self.design().requirements(), &scene))
             .render()
             .map_err(refused_viewer(VIEWER))?;
         File::new(VIEWER, html.into_bytes())

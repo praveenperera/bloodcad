@@ -191,13 +191,13 @@ impl PieceSet {
     /// Lays the pieces on plates. Refused while one is missing
     pub(crate) fn plates(&self, area: PrintArea, before: &Order) -> Result<Plates> {
         self.check_whole()?;
-        Plates::of(&self.pieces, area, before)
+        Plates::of(self.printed_pieces(), area, before)
     }
 
     /// Lays them out again, and keeps the place of each one in the list of the files
     fn repacked(&self, area: PrintArea, before: &Order) -> Result<Plates> {
         self.check_whole()?;
-        Plates::repacked(&self.pieces, area, before)
+        Plates::repacked(self.printed_pieces(), area, before)
     }
 }
 
@@ -511,8 +511,11 @@ impl Verified {
 impl Piece {
     /// The piece for files, at its place on a plate
     fn part(&self, spot: Spot) -> Result<print::Part> {
-        let bodies = self.bodies.iter().map(|b| self.body_for_file(b));
-        self.part_for_file(bodies.collect::<Result<_>>()?, spot)
+        self.part_for_file(self.file_bodies()?, spot)
+    }
+
+    pub(crate) fn file_bodies(&self) -> Result<Vec<print::Body>> {
+        self.bodies.iter().map(|b| self.body_for_file(b)).collect()
     }
 
     /// One of its bodies as triangles in single precision
@@ -565,7 +568,7 @@ impl Piece {
 
 impl Bought {
     /// The part for files, where it goes in the finished object
-    fn for_file(&self) -> Result<print::Reference> {
+    pub(crate) fn for_file(&self) -> Result<print::Reference> {
         let Self { piece, color } = self;
         let mesh = |b: &Body| {
             let mesh = Mesh::of(b.solid().kernel()).map_err(|e| piece.not_in_file(b, e))?;

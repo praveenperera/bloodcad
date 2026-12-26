@@ -13,7 +13,7 @@ use crate::part::{Body, Part, Stock};
 use crate::place::Move;
 use crate::print::is_free_name;
 use crate::printer::Printer;
-use crate::require::{FitSide, PartFit, Requirement};
+use crate::require::{PartFit, Question, Requirement};
 
 /// Named parts of a finished object, for one printer
 ///
@@ -111,14 +111,15 @@ impl Design {
                     .gap_apart(part.name(), &part.bodies(), printer)?;
             }
         }
-        for motion in requirements.iter().filter_map(Requirement::motion) {
-            motion.check_parts(&parts, &fits)?;
+        let mut questions = HashSet::new();
+        for (fit, sides) in fits.iter().zip(&resolved) {
+            ask_once(&mut questions, fit.question(sides))?;
         }
-        requirements.iter().try_for_each(|r| r.check_fits(&fits))?;
-        for stack in requirements.iter().filter_map(Requirement::stack) {
-            stack.check()?;
+        for requirement in &requirements {
+            for key in requirement.bind(&parts, &fits, &[])? {
+                ask_once(&mut questions, key.into())?;
+            }
         }
-        check_questions(&fits, &resolved, &requirements)?;
         Ok(Self {
             name: Name::new("design")?,
             printer: printer.clone(),
@@ -203,12 +204,9 @@ impl Design {
                 }
             }
         }
-        for rule in &self.requirements {
-            rule.check_bound(group)?;
-        }
         self.rigid_groups.push(group.clone());
-        for motion in self.requirements.iter().filter_map(Requirement::motion) {
-            motion.check_loose(&self.parts, &self.fits, &self.rigid_groups)?;
+        for requirement in &self.requirements {
+            requirement.bind(&self.parts, &self.fits, &self.rigid_groups)?;
         }
         Ok(self)
     }
@@ -343,26 +341,14 @@ fn piece_owners(name: &str) -> impl Iterator<Item = &str> {
 
 /// Requires that no two answers will be about the same thing. An exception for one of them would also
 /// be for the other, and one answer cannot carry two limits
-fn check_questions(
-    fits: &[PartFit],
-    resolved: &[[FitSide; 2]],
-    requirements: &[Requirement],
-) -> Result<()> {
-    let of_fits = fits
-        .iter()
-        .zip(resolved)
-        .map(|(fit, sides)| fit.question(sides));
-    let of_parts = requirements.iter().filter_map(Requirement::question);
-    let mut asked = HashSet::new();
-    for question in of_fits.chain(of_parts) {
-        if let Some(question) = asked.replace(question) {
-            let fault = Fault::new(
-                FaultCode::AskedTwice,
-                question.to_string(),
-                "the design asks for this twice, and one answer cannot have two limits",
-            );
-            return Err(fault.hint("keep one of the two"));
-        }
+fn ask_once(asked: &mut HashSet<Question>, question: Question) -> Result<()> {
+    if let Some(question) = asked.replace(question) {
+        let fault = Fault::new(
+            FaultCode::AskedTwice,
+            question.to_string(),
+            "the design asks for this twice, and one answer cannot have two limits",
+        );
+        return Err(fault.hint("keep one of the two"));
     }
     Ok(())
 }

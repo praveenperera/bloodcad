@@ -13,7 +13,7 @@ use crate::hardware::lines::{Lines, Stretch, way, ways};
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::Plane;
-use crate::report::{Answer, Basis, Detail, HardwareAsk, Limits, Subject, Verdict};
+use crate::report::{Answer, AnswerKey, Basis, Detail, HardwareAsk, Limits, Subject, Verdict};
 use crate::require::GAP_WITHIN;
 use crate::text::tidy;
 
@@ -171,19 +171,43 @@ pub(super) fn answers(install: &FastenerInstall, parts: &[Part]) -> Vec<Answer> 
     out
 }
 
+impl FastenerInstall {
+    pub(crate) fn keys(&self) -> Vec<AnswerKey> {
+        [
+            HardwareAsk::Head,
+            HardwareAsk::Hole,
+            HardwareAsk::Thread,
+            HardwareAsk::Tip,
+            HardwareAsk::Wall,
+            HardwareAsk::Floor,
+        ]
+        .into_iter()
+        .map(Some)
+        .chain([None])
+        .map(|ask| key(self, ask))
+        .collect()
+    }
+}
+
 fn named(install: &FastenerInstall, ask: Option<HardwareAsk>) -> Answer {
+    let key = key(install, ask);
+    let answer = Answer::new(key.subject, Verdict::NotClear, String::new());
+    key.apply(answer)
+}
+
+fn key(install: &FastenerInstall, ask: Option<HardwareAsk>) -> AnswerKey {
     let (subject, parts) = match ask {
         Some(_) => (Subject::Fastener, install.stack.clone()),
         None => (Subject::ToolAccess, vec![install.stack[0].clone()]),
     };
-    Answer {
+    AnswerKey {
+        subject,
         parts,
         detail: Some(Detail::Placed {
             at: install.at,
             way: install.into,
             ask,
         }),
-        ..Answer::new(subject, Verdict::NotClear, String::new())
     }
 }
 

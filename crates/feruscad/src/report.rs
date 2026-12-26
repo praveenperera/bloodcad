@@ -529,6 +529,24 @@ impl fmt::Display for Detail {
     }
 }
 
+/// The identity of one answer, known before any measurements are made
+pub(crate) struct AnswerKey {
+    pub(crate) subject: Subject,
+    pub(crate) parts: Vec<Name>,
+    pub(crate) detail: Option<Detail>,
+}
+
+impl AnswerKey {
+    pub(crate) fn apply(self, answer: Answer) -> Answer {
+        Answer {
+            subject: self.subject,
+            parts: self.parts,
+            detail: self.detail,
+            ..answer
+        }
+    }
+}
+
 /// What came of one requirement
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]

@@ -364,6 +364,7 @@ changes since the last export:
 It is there to be seen and holds nothing back. There is no limit for the number of parts, the mass or the growth, so whether a change is
 worth it stays with you.
 
+- A change to a reference part changes the design digest. It adds no volume or mass to the print and does not appear in the list of resized pieces
 - Parts are those that print, by their names in the files. A split part counts with each piece and each loose pin, so its volume differs a little
   from that of `all parts`. A part with a new name is one that was added and one that was removed
 - A part is named when a side of its box changed by 0.1 mm or its volume by 1%. The box is that of the part the way it prints, and the footprint is

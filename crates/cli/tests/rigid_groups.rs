@@ -52,3 +52,19 @@ fn a_model_with_a_rigid_group_is_checked_as_a_whole() {
     assert_eq!(exit, 1, "{text}");
     assert_has(&text, &["error[torn]", "rigid group carriage", "stop"]);
 }
+
+#[test]
+fn an_insertion_cannot_separate_a_rigid_group() {
+    let model = r#"fn build() -> Result<Design> {
+    let base = part("base", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 2mm))?)?
+    let lid = part("lid", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 8mm))?)?
+    let pair = rigid_group("fixed", parts: [base, lid])?
+    let order = assembly_order(base: [base], steps: [insert_step(lid, -Z, 40mm)?])?
+    design(parts: [base, lid], requirements: [order])?.with_rigid_group(pair)
+}
+"#;
+    let folder = Folder::new("rigid-order", &[("group.fcad", model)]);
+    let (exit, text) = folder.told(&["check", "group.fcad", "--json"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(&text, &["torn", "rigid group fixed", "lid"]);
+}

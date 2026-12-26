@@ -897,11 +897,26 @@ fn digests_tell_screws_apart() {
         digest(vec![]),
         digest(vec![install.clone().into()]),
         digest(vec![install.clone().with_rules(other).unwrap().into()]),
-        digest(vec![install.clone().into(), install.into()]),
+        digest(vec![
+            install.clone().into(),
+            FastenerInstall::new(
+                install.fastener(),
+                at(20.0, 0.0, 0.0),
+                -Direction::Z,
+                &parts[0],
+                &parts[1],
+                Medium::Plastic,
+            )
+            .unwrap()
+            .into(),
+        ]),
     ];
     for (i, own) in all.iter().enumerate() {
         assert!(!all[..i].contains(own));
     }
+    let duplicate = vec![install.clone().into(), install.into()];
+    let refused = Design::new(&Printer::unmeasured(), parts, vec![], duplicate).unwrap_err();
+    assert_eq!(refused.code, FaultCode::AskedTwice);
 }
 
 #[test]

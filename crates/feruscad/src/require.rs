@@ -24,7 +24,7 @@ use crate::piece::Piece;
 use crate::place::Direction;
 use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
-use crate::report::{Answer, Detail, Subject};
+use crate::report::{Answer, AnswerKey, Detail, Subject};
 use crate::text::{point_text, tidy, way_id};
 use crate::tolerance::ToleranceStack;
 
@@ -43,6 +43,16 @@ pub(crate) struct Question {
     parts: Vec<(Name, Option<usize>)>,
     /// What tells two questions of one subject about the same parts apart, as an ID has it
     detail: String,
+}
+
+impl From<AnswerKey> for Question {
+    fn from(key: AnswerKey) -> Self {
+        Self {
+            subject: key.subject,
+            parts: key.parts.into_iter().map(|name| (name, None)).collect(),
+            detail: key.detail.map(|d| d.to_string()).unwrap_or_default(),
+        }
+    }
 }
 
 impl fmt::Display for Question {
@@ -904,6 +914,14 @@ fn limit<Q: Typed>(part: &Part, what: &str, value: Q) -> Result<Positive<Q>> {
 }
 
 impl PartRule {
+    pub(crate) fn key(&self) -> AnswerKey {
+        AnswerKey {
+            subject: self.subject(),
+            parts: vec![self.part.clone()],
+            detail: None,
+        }
+    }
+
     /// What the answer to it is about
     pub(crate) fn subject(&self) -> Subject {
         match self.rule {
@@ -951,46 +969,49 @@ impl Requirement {
     pub(crate) fn of_spring(install: SpringInstall) -> Self {
         Self(Asked::Spring(Box::new(install)))
     }
-    pub(crate) fn question(&self) -> Option<Question> {
-        match &self.0 {
-            Asked::Part(rule) => Some(Question {
-                subject: rule.subject(),
-                parts: vec![(rule.part.clone(), None)],
-                detail: String::new(),
-            }),
-            Asked::Stack(stack) => Some(Question {
-                subject: Subject::ToleranceStack,
-                parts: stack
-                    .parts()
-                    .into_iter()
-                    .map(|n| (n.clone(), None))
-                    .collect(),
-                detail: stack.name().to_string(),
-            }),
-            Asked::Still(rule) => Some(Question {
-                subject: Subject::PlayClearance,
-                parts: rule.names().iter().map(|n| (n.clone(), None)).collect(),
-                detail: rule.detail().to_string(),
-            }),
-            Asked::Order(order) => Some(Question {
-                subject: Subject::AssemblyOrder,
-                parts: order.names().map(|name| (name.clone(), None)).collect(),
-                detail: String::new(),
-            }),
-            Asked::Motion(_)
-            | Asked::Play(_)
-            | Asked::Latch(_)
-            | Asked::Fastener(_)
-            | Asked::Spring(_) => None,
-        }
-    }
 
-    /// Refuses what the fits of a design leave no room for
-    pub(crate) fn check_fits(&self, fits: &[PartFit]) -> Result<()> {
-        match &self.0 {
-            Asked::Still(rule) => rule.check_fits(fits),
-            _ => Ok(()),
-        }
+    /// Bind each question to the design before any findings can be combined
+    pub(crate) fn bind(
+        &self,
+        parts: &[Part],
+        fits: &[PartFit],
+        groups: &[RigidGroup],
+    ) -> Result<Vec<AnswerKey>> {
+        let key = match &self.0 {
+            Asked::Part(rule) => rule.key(),
+            Asked::Motion(motion) => {
+                motion.check_parts(parts)?;
+                for group in groups {
+                    motion.check_bound(group)?;
+                }
+                motion.check_loose(parts, fits, groups)?;
+                return Ok(motion.keys(parts));
+            }
+            Asked::Play(play) => {
+                for group in groups {
+                    play.check_bound(group)?;
+                }
+                return Ok(play.keys());
+            }
+            Asked::Order(order) => {
+                for group in groups {
+                    order.check_bound(group)?;
+                }
+                order.key()
+            }
+            Asked::Still(rule) => {
+                rule.check_fits(fits)?;
+                rule.key()
+            }
+            Asked::Stack(stack) => {
+                stack.check()?;
+                stack.key()
+            }
+            Asked::Latch(rule) => rule.key(),
+            Asked::Fastener(install) => return Ok(install.keys()),
+            Asked::Spring(install) => install.key(),
+        };
+        Ok(vec![key])
     }
 
     /// A length stays within its limits over all of its tolerances. A design has one stack of a name
@@ -1068,22 +1089,6 @@ impl Requirement {
         }
     }
 
-    /// Fails when it is about some parts of a rigid group without the rest, or moves them against each
-    /// other
-    pub(crate) fn check_bound(&self, group: &RigidGroup) -> Result<()> {
-        match &self.0 {
-            Asked::Motion(motion) => motion.check_bound(group),
-            Asked::Play(play) => play.check_bound(group),
-            Asked::Part(_)
-            | Asked::Stack(_)
-            | Asked::Latch(_)
-            | Asked::Order(_)
-            | Asked::Still(_)
-            | Asked::Fastener(_)
-            | Asked::Spring(_) => Ok(()),
-        }
-    }
-
     /// The answers that need more than one part at rest, such as those about parts that move
     pub(crate) fn moving_answers(
         &self,
@@ -1101,7 +1106,11 @@ impl Requirement {
             Asked::Still(rule) => vec![rule.answer(parts, fits)],
             Asked::Fastener(install) => install.answers(parts),
             Asked::Spring(install) => vec![install.answer(parts)],
-            Asked::Stack(stack) => vec![stack.report(parts, printer).into_answer()],
+            Asked::Stack(stack) => vec![
+                stack
+                    .key()
+                    .apply(stack.report(parts, printer).into_answer()),
+            ],
         }
     }
 

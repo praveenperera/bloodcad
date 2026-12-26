@@ -22,16 +22,28 @@ use crate::text::point_text;
 
 /// Every piece of a set as files hold it, in the order of the set. So the number of a piece on a plate
 /// always finds one here
-pub(crate) struct FiledSet<'a>(Vec<Filed<'a>>);
+pub(crate) struct FiledSet<'a> {
+    assembly: Vec<Filed<'a>>,
+    printed: usize,
+}
 
 impl<'a> FiledSet<'a> {
-    /// Only [`PieceSet`](crate::piece::PieceSet) makes one, from all of its pieces that print
-    pub(super) fn new(all: Vec<Filed<'a>>) -> Self {
-        Self(all)
+    pub(super) fn new(
+        printed: Vec<Filed<'a>>,
+        references: impl IntoIterator<Item = Filed<'a>>,
+    ) -> Self {
+        let mut assembly = printed;
+        let printed = assembly.len();
+        assembly.extend(references);
+        Self { assembly, printed }
     }
 
-    pub(super) fn all(&self) -> &[Filed<'a>] {
-        &self.0
+    pub(super) fn printed(&self) -> &[Filed<'a>] {
+        &self.assembly[..self.printed]
+    }
+
+    pub(super) fn assembly(&self) -> &[Filed<'a>] {
+        &self.assembly
     }
 }
 

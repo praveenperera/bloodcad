@@ -719,3 +719,21 @@ fn the_command_ends_with_the_answer() {
     let (status, _) = run(folder.path(), &["certificate", ".", "no.json"]);
     assert_ne!(status, 0);
 }
+
+#[test]
+fn a_reference_needs_the_same_identity_as_a_printed_part() {
+    let mut mixed = beside();
+    mixed.list["parts"][0]["role"] = json!("printed");
+    let other = &mut mixed.list["parts"][1];
+    other["role"] = json!("reference");
+    other.as_object_mut().unwrap().remove("print_transform");
+    mixed.assert_certified();
+    mixed
+        .without_last("/parts")
+        .assert_wrong("does not know the part b");
+    mixed
+        .with("/parts/1/bodies/0/sha256", json!("0".repeat(64)))
+        .assert_wrong("another mesh of b");
+    mixed.list["parts"].as_array_mut().unwrap().remove(0);
+    mixed.assert_wrong("part a, which is not there");
+}

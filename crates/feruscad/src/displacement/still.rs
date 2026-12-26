@@ -13,7 +13,7 @@ use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::Part;
-use crate::report::{Answer, Detail};
+use crate::report::{Answer, AnswerKey, Detail, Subject};
 use crate::require::{PartFit, Requirement};
 
 /// A clearance with play that a design has to hold
@@ -208,8 +208,12 @@ impl StillRule {
     }
 
     /// What tells it from others about the same parts
-    pub(crate) fn detail(&self) -> Detail {
-        detail(false, &self.play)
+    pub(crate) fn key(&self) -> AnswerKey {
+        AnswerKey {
+            subject: Subject::PlayClearance,
+            parts: self.parts.clone(),
+            detail: Some(detail(false, &self.play)),
+        }
     }
 
     /// The answer for the parts of a design, which has all of them
@@ -231,9 +235,9 @@ impl StillRule {
             bonds.extend(bonds_of(&touching, MayTouch::UpTo(0.0)));
             look_at(&placed, self.gap, &bonds, &self.play)
         };
-        let mut answer = unless_refused(found()).into_answer(self.gap);
-        answer.parts.clone_from(&self.parts);
-        answer.detail = Some(self.detail());
+        let mut answer = self
+            .key()
+            .apply(unless_refused(found()).into_answer(self.gap));
         for [a, b] in &pressed {
             let text = format!("{a} and {b} hold together, and are not compared");
             answer.assumptions.push(text);
@@ -270,7 +274,7 @@ pub(super) fn tell(play: &[PlayEnvelope], assumptions: &mut Vec<String>) {
     assumptions.push("parts are rigid, and what bends is in the limits of a load".into());
 }
 
-pub(super) fn detail(is_moving: bool, play: &[PlayEnvelope]) -> Detail {
+pub(crate) fn detail(is_moving: bool, play: &[PlayEnvelope]) -> Detail {
     let loose = play.iter().flat_map(PlayEnvelope::parts);
     Detail::Loose {
         parts: loose.map(str::to_owned).collect(),

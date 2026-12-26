@@ -11,7 +11,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::point::Point3;
 use crate::printer::{Fit, Printer};
-use crate::report::{Answer, Basis, Detail, Limits, Subject, Verdict};
+use crate::report::{Answer, Basis, Limits, Subject, Verdict};
 use crate::text::{plain, tidy};
 
 /// What the length that a stack is about has to be, in every combination of its tolerances
@@ -771,8 +771,6 @@ impl StackReport {
             assumptions.push("the estimate takes each tolerance as independent, centered in its range and six standard deviations wide".into());
         }
         Answer {
-            parts: self.head.parts.clone(),
-            detail: Some(Detail::Stack(self.head.name.clone())),
             measured: self.telling().map(|x| Length::mm(tidy(x.in_mm())).into()),
             limits: Some(self.head.limits.told()),
             place: self.witness().and_then(|w| w.place),

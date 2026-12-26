@@ -287,3 +287,91 @@ fn a_check_without_it_says_nothing_about_it() {
     let (_, answer) = folder.told(&["check", "box.fcad", "--json"]);
     assert_has(&answer, &[r#""certificate":null"#]);
 }
+
+const MIXED: &str = r#"/// Motor depth
+input depth: Length = 10mm in 10mm..=20mm
+fn build() -> Result<Design> {
+    let base = part("base", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 2mm))?)?
+    let lid = part("lid", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 8mm))?)?
+    let motor = reference("motor", box(width: 10mm, depth, height: 4mm, center: (25mm, 0mm, 2mm))?)?
+    design(parts: [base, lid, motor])
+}
+"#;
+
+#[test]
+fn certificates_cover_every_manifest_part_and_pair() {
+    for (name, fit, expected) in [
+        ("motor-alone", "", [1, 0, 2, 0]),
+        (
+            "motor-fit",
+            ", fits: [clearance(base, motor, gap: 15mm)?]",
+            [2, 0, 1, 0],
+        ),
+        (
+            "motor-pulled",
+            ", fits: [clearance(base, motor, gap: 16mm, pulled: (1mm, 0mm, 0mm))?]",
+            [2, 0, 2, 0],
+        ),
+    ] {
+        let model = MIXED.replace("motor])", &format!("motor]{fit})"));
+        let folder = Folder::new(name, &[("mixed.fcad", &model)]);
+        let (exit, text) = folder.told(&[
+            "export",
+            "mixed.fcad",
+            "--out",
+            "out",
+            "--certificate",
+            "out/cert.json",
+            "--json",
+        ]);
+        assert_eq!(exit, 0, "{text}");
+        let answer: Value = serde_json::from_str(&text).unwrap();
+        let counts = ["certified", "refuted", "unsupported"]
+            .map(|key| answer["certificate"][key].as_u64().unwrap() as usize);
+        assert_eq!(counts, expected[..3]);
+        let report = judged(&folder, "out", "out/cert.json");
+        assert!(report.faults.is_empty(), "{report:?}");
+        assert_eq!(report.counts(), expected);
+        let path = folder.0.join("out/cert.json");
+        let original = read_json(&path);
+        let mut missing = original.clone();
+        missing["claims"].as_array_mut().unwrap().remove(0);
+        fs::write(&path, missing.to_string()).unwrap();
+        assert_eq!(
+            judged(&folder, "out", "out/cert.json").faults,
+            ["nothing is said about base and lid"]
+        );
+        fs::write(&path, original.to_string()).unwrap();
+        let list = folder.0.join("out/parts.json");
+        let mut manifest = read_json(&list);
+        manifest["parts"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|part| part["id"] != "base");
+        fs::write(list, manifest.to_string()).unwrap();
+        assert_eq!(
+            judged(&folder, "out", "out/cert.json").faults,
+            ["the certificate has a part base, which is not there"]
+        );
+    }
+}
+
+#[test]
+fn a_larger_motor_changes_the_design_but_not_the_print() {
+    let folder = Folder::new("larger-motor", &[("mixed.fcad", MIXED)]);
+    let export = |depth| {
+        let (exit, text) = folder.told(&["export", "mixed.fcad", depth, "--out", "out", "--json"]);
+        assert_eq!(exit, 0, "{text}");
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    export("depth=10mm");
+    let after = export("depth=20mm");
+    let delta = &after["export"]["delta"];
+    assert_eq!(delta["is_same_design"], false);
+    assert_eq!(delta["resized"], json!([]));
+    for side in ["before", "after"] {
+        assert_eq!(delta["parts"][side], 2);
+        assert_eq!(delta["volume_mm3"][side], 800);
+        assert_eq!(delta["rough_solid_mass_g"][side], 0.992);
+    }
+}

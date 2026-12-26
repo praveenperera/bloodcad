@@ -58,6 +58,10 @@ Three calls each give one requirement, which goes into the `requirements` of the
 - `skips_rest("a reason")?` leaves that out, and puts the reason into the report as a warning. A motion with only `keeps_clear` says nothing
   about how parts rest
 
+Each clearance requirement needs its own answer ID. Two motions with the same design parts would share an ID such as
+`motion:arm+guide`. The design refuses them with `asked_twice`, even if their axes or limits differ. A rest check on the same motion
+has a separate ID for each named way up.
+
 Two more change the motion itself, before you ask it for any of these:
 
 - `with_touching(first, second, deep: 0.02mm)?` lets two parts touch that slide on each other
@@ -110,6 +114,7 @@ fn build() -> Result<Design> {
 `viewer.html` plays each motion that a requirement asks something of, and each assembly order. Nothing has to be added for it, and no script
 gets into the page: it has the axes, the ways and the steps as data.
 
+- Both the full export and `--viewer-only` show moving reference parts. All pieces of a split part move together
 - The controls below the part appear when there is something to play. They choose the motion or the order, play and pause (or press Space), go to
   any place with the slider, change the speed, and put all parts back
 - A motion goes back and forth, and one that ends where it began goes around. An assembly goes in step by step and ends when all parts are in

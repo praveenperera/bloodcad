@@ -1,6 +1,6 @@
 //! Parts as they print, which is what files hold and checks look at
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -223,13 +223,61 @@ pub(crate) struct PieceSet {
     pub(crate) answers: Vec<Answer>,
 }
 
+/// One entry in the finished assembly, in manifest coordinates
+#[derive(Clone, Copy)]
+pub(crate) enum AssemblyPiece<'a> {
+    Printed(&'a Piece),
+    Reference(&'a Bought),
+}
+
+impl<'a> AssemblyPiece<'a> {
+    pub(crate) fn piece(self) -> &'a Piece {
+        match self {
+            Self::Printed(piece) => piece,
+            Self::Reference(one) => &one.piece,
+        }
+    }
+}
+
+/// The viewer numbers pieces, but a motion names their parent part
+pub(crate) struct Scene<'a> {
+    pub(crate) entries: Vec<AssemblyPiece<'a>>,
+    indices: HashMap<&'a str, Vec<usize>>,
+}
+
+impl Scene<'_> {
+    pub(crate) fn indices(&self, part: &str) -> Vec<usize> {
+        self.indices.get(part).cloned().unwrap_or_default()
+    }
+}
+
 impl PieceSet {
-    /// Everything in the finished object: what prints, and then the parts that nobody prints. So the
-    /// number of a piece on a plate finds the same one here
-    pub(crate) fn finished(&self) -> impl Iterator<Item = &Piece> + Clone {
-        self.pieces
+    pub(crate) fn printed_pieces(&self) -> &[Piece] {
+        &self.pieces
+    }
+
+    /// The printed prefix preserves the indices used on the plates
+    pub(crate) fn assembly(&self) -> impl Iterator<Item = AssemblyPiece<'_>> + Clone {
+        self.printed_pieces()
             .iter()
-            .chain(self.references.iter().map(|one| &one.piece))
+            .map(AssemblyPiece::Printed)
+            .chain(self.references.iter().map(AssemblyPiece::Reference))
+    }
+
+    pub(crate) fn finished(&self) -> impl Iterator<Item = &Piece> + Clone {
+        self.assembly().map(AssemblyPiece::piece)
+    }
+
+    pub(crate) fn scene(&self) -> Scene<'_> {
+        let entries: Vec<_> = self.assembly().collect();
+        let mut indices = HashMap::<_, Vec<_>>::new();
+        for (index, entry) in entries.iter().enumerate() {
+            indices
+                .entry(entry.piece().item.part().as_str())
+                .or_default()
+                .push(index);
+        }
+        Scene { entries, indices }
     }
 
     /// The pieces with their plates and what else a person wants to know, in the order of the parts

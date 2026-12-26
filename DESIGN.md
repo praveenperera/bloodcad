@@ -130,8 +130,9 @@ Inputs (declared sizes with ranges) + Printer
   from the exact search through all walls, measured on demand under an inner time limit so an early search yields `Walls::NotKnown`
   without refusing a verified design (while still honoring any outer budget's stop or shorter deadline without caching that stop)
 - A part is printed or a reference, by `PartRole`. The setters refuse options about printing on a reference, so no check has to ask for
-  them. `PieceSet` keeps references in a list of their own: plates, order, tips and every check about printing only ever see `pieces`, and
-  overlaps, fits, `assembly.3mf`, STEP and the viewer take both lists. A design without a printed part is refused in `Design::new`
+  them. The printed view of `PieceSet` supplies plates, print order, tips and print checks. The assembly view adds reference parts for
+  overlaps, fits, certificates, `assembly.3mf`, STEP and the viewer. Playback uses the scene indices of all pieces of each part.
+  A design without a printed part is refused in `Design::new`
 - Pressed and seated parts share material, which a checker of the files alone cannot tell from a mistake. The check of the fits hands on which
   pairs may overlap and how deep, and `parts.json` has them as `overlaps`. The checker measures the depth on its own and only takes the limit
 - An `Input` keeps its kind and its unit (whole counts as exact JSON integers), and a file puts its path in `value` and its SHA-256
@@ -201,6 +202,8 @@ Inputs (declared sizes with ranges) + Printer
   several places without a name, such as loose bodies that are too close, is one answer: `Answers::gather`, the only way into a
   report, takes the worst verdict with its number and place. A combined hold carries the weakest basis among its holds, and the
   text tells every other open answer or warning.
+  A requirement supplies its answer keys when it binds to a design. A motion uses the participating parts in design order.
+  A rigid group must move as one, so an insertion cannot move a single member of a group with other members.
   A design that asks the same question twice is refused, as is a part with a name that a piece or a loose pin of a split part could
   have
 - An answer can carry a warning from any of its findings, even when another finding remains open. Check a thin wall or

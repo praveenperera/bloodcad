@@ -21,7 +21,7 @@ pub use moving::MotionWithPlay;
 pub use source::{BearingPlay, LoadDisplacement, PlayFrame, PlaySource, ShaftClearance};
 
 pub(crate) use moving::{answer_moving, check_joined, refused_moving};
-pub(crate) use still::StillRule;
+pub(crate) use still::{StillRule, detail};
 
 #[cfg(test)]
 mod tests;

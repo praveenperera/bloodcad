@@ -586,3 +586,19 @@ fn ratios_out_of_range_have_no_percentage() {
     assert!(text.contains("lid: volume"), "{text}");
     assert!(!text.contains("inf%") && !text.contains("NaN%"), "{text}");
 }
+
+#[test]
+fn only_a_missing_role_defaults_to_printed() {
+    let row = report_part("base", [10.0, 10.0, 4.0], &[400.0]);
+    let read = |row: &str| ReportFile::parse(&report_bytes("old", row));
+    let with = |role: &str| row.replacen('{', &format!(r#"{{"role":{role},"#), 1);
+    let legacy = read(&row).unwrap();
+    assert_eq!(read(&with(r#""printed""#)).unwrap(), legacy);
+    let reference = read(&with(r#""reference""#)).unwrap();
+    let delta = diff_reports(&legacy, &reference);
+    assert_eq!(delta.part_count.before, 1);
+    assert_eq!(delta.part_count.after, 0);
+    for invalid in [r#""unknown""#, "null"] {
+        assert_eq!(read(&with(invalid)).unwrap_err().code, FaultCode::BadFile);
+    }
+}

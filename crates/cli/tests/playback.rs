@@ -440,3 +440,90 @@ fn a_preview_goes_with_no_option_about_other_files() {
     assert_eq!(folder.told(&line).0, 1);
     assert!(!folder.0.join("o/viewer.html").exists());
 }
+
+const MOVING: &str = r#"fn build() -> Result<Design> {
+    let arm = reference("arm", box(width: 4mm, depth: 4mm, height: 4mm, center: (8mm, 0mm, 2mm))?)?
+    let guide = part("guide", box(width: 4mm, depth: 4mm, height: 4mm, center: (8mm, 8mm, 2mm))?)?
+    let slide = slide_clearance(moving: arm, still: guide, along: X, from: 0mm, to: 10mm, gap: 1mm)?
+    design(parts: [arm, guide], requirements: [slide])
+}
+"#;
+const INSERT: &str = r#"fn build() -> Result<Design> {
+    let base = part("base", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 2mm))?)?
+    let lid = reference("lid", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 8mm))?)?
+    let order = assembly_order(base: [base], steps: [insert_step(lid, -Z, 40mm)?])?
+    design(parts: [base, lid], requirements: [order])
+}
+"#;
+
+#[test]
+fn playback_uses_the_scene_index_in_both_exports() {
+    let split = MOVING
+        .replace(
+            "    design(",
+            r#"    let bar = box(width: 40mm, depth: 10mm, height: 4mm, center: (80mm, 0mm, 2mm))?
+    let beam = split("beam", bar, seams: bar.seams(along: X, pieces: 2, joint: .Flat)?)?
+    design("#,
+        )
+        .replace("arm, guide]", "arm, guide, beam]");
+    for (name, model, group, part, index) in [
+        ("slide-arm", MOVING, "movers", "arm", 1),
+        (
+            "slide-printed",
+            &MOVING.replace("reference(", "part("),
+            "movers",
+            "arm",
+            0,
+        ),
+        ("insert-lid", INSERT, "steps", "lid", 1),
+        ("split-arm", &split, "movers", "arm", 3),
+    ] {
+        let folder = Folder::new(name, &[("play.fcad", model)]);
+        for (out, extra) in [("preview", &["--viewer-only"][..]), ("full", &[][..])] {
+            let (exit, text) = folder
+                .told(&[&["export", "play.fcad", "--out", out, "--json"][..], extra].concat());
+            assert_eq!(exit, 0, "{text}");
+            let page = fs::read_to_string(folder.0.join(out).join("viewer.html")).unwrap();
+            let scene = scene_of(&page);
+            assert_eq!(scene["parts"][index]["name"], part);
+            assert_eq!(scene["tracks"][0][group][0]["parts"], json!([index]));
+        }
+    }
+}
+
+const TWO_SLIDES: &str = r#"fn build() -> Result<Design> {
+    let arm = part("arm", box(width: 4mm, depth: 4mm, height: 4mm, center: (8mm, 0mm, 2mm))?)?
+    let guide = part("guide", box(width: 4mm, depth: 4mm, height: 4mm, center: (8mm, 8mm, 2mm))?)?
+    let slide = slide_clearance(moving: arm, still: guide, along: X, from: 0mm, to: 10mm, gap: 5mm)?
+    let lift = slide_clearance(moving: arm, still: guide, along: Y, from: 0mm, to: 8mm, gap: 1mm)?
+    design(parts: [arm, guide], requirements: [slide,lift])
+}
+"#;
+
+#[test]
+fn a_motion_exception_is_for_only_one_question() {
+    let one = TWO_SLIDES
+        .lines()
+        .filter(|line| !line.contains("let lift"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("slide,lift", "slide");
+    let folder = Folder::new("one-motion", &[("one.fcad", &one)]);
+    let waived = "--except=motion:arm+guide";
+    let (exit, text) = folder.told(&["check", "one.fcad", waived, "--json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_eq!(answer(&text, "motion:arm+guide").0, "fails");
+    for order in ["slide,lift", "lift,slide"] {
+        let model = TWO_SLIDES.replace("slide,lift", order);
+        fs::write(folder.0.join("two.fcad"), model).unwrap();
+        for args in [
+            &["check", "two.fcad", "--json"][..],
+            &["export", "two.fcad", "--json", "--out", "waived", waived],
+        ] {
+            let (exit, text) = folder.told(args);
+            assert_eq!(exit, 1, "{text}");
+            assert_has(&text, &["asked_twice", "motion of arm, guide"]);
+            assert!(!folder.0.join("waived/parts.json").exists());
+        }
+    }
+}

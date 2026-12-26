@@ -11,7 +11,10 @@ use crate::solid::Solid;
 const METAL: Color = Color::rgb(126, 142, 160);
 
 /// Whether a part of a design prints
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum PartRole {
     /// It prints, so every check looks at it and it is in the files for the slicer
     #[default]

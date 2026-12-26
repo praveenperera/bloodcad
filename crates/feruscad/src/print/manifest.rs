@@ -24,7 +24,7 @@ use super::stl::{HEAD, TRIANGLE};
 use super::tuned::Asked;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
-use crate::part::{Brim, Supports};
+use crate::part::{Brim, PartRole, Supports};
 use crate::text::cut;
 use feruscad_units::Length;
 
@@ -115,15 +115,6 @@ impl RawMesh {
     }
 }
 
-/// Whether a part prints. A list that says nothing about it only has parts that do
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum RawRole {
-    #[default]
-    Printed,
-    Reference,
-}
-
 /// How many parts of each role the design has, or the project if no design is known
 #[derive(Serialize, Deserialize)]
 struct RawCounts {
@@ -139,7 +130,7 @@ struct RawCounts {
 struct RawPart {
     id: String,
     #[serde(default)]
-    role: RawRole,
+    role: PartRole,
     /// What a part that nobody prints looks like. The others have the colors of their materials
     #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<String>,
@@ -334,10 +325,10 @@ impl Project {
                 return Err(Fault::new(FaultCode::NameTaken, named(&name), reason));
             }
             match r.role {
-                RawRole::Printed => {
+                PartRole::Printed => {
                     left.insert(name, read_part(folder, id, r, &mut room)?);
                 }
-                RawRole::Reference => references.push(read_reference(folder, id, r, &mut room)?),
+                PartRole::Reference => references.push(read_reference(folder, id, r, &mut room)?),
             }
         }
         let mut plates = Vec::new();
@@ -448,7 +439,7 @@ impl RawPart {
         let (mesh, bodies) = Self::meshes(&part.id, bodies);
         Self {
             id: part.id.as_str().into(),
-            role: RawRole::Reference,
+            role: PartRole::Reference,
             color: Some(part.color.to_string()),
             mesh,
             bodies,
@@ -466,7 +457,7 @@ impl RawPart {
         let (mesh, bodies) = Self::meshes(&part.id, bodies);
         Self {
             id: part.id.as_str().into(),
-            role: RawRole::Printed,
+            role: PartRole::Printed,
             color: None,
             mesh,
             bodies,

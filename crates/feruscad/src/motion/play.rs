@@ -11,7 +11,9 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::{Axis, Direction};
-use crate::report::{Answer, Basis, Detail, Limits, PlayLimit, PlayWay, Subject, Verdict};
+use crate::report::{
+    Answer, AnswerKey, Basis, Detail, Limits, PlayLimit, PlayWay, Subject, Verdict,
+};
 use crate::require::{PartFit, Requirement};
 use crate::text::tidy;
 
@@ -60,6 +62,12 @@ pub struct PartPlay {
 enum Way {
     Along(Direction, Reach<Length>),
     Around(Axis, Reach<Angle>),
+}
+
+struct Travel {
+    key: AnswerKey,
+    step: PartMove,
+    text: String,
 }
 
 /// Which of the two ways of a [`Way`] it is
@@ -254,10 +262,16 @@ impl PartPlay {
         self.going.iter().chain(&self.taken)
     }
 
-    /// One answer for each way that it asks about, for a design that has all of its parts
-    pub(crate) fn answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
+    pub(crate) fn keys(&self) -> Vec<AnswerKey> {
+        self.travels()
+            .into_iter()
+            .map(|travel| travel.key)
+            .collect()
+    }
+
+    fn travels(&self) -> Vec<Travel> {
         match self.way {
-            Way::Along(way, reach) => self.asked(reach, parts, fits, |sense| {
+            Way::Along(way, reach) => self.asked(reach, |sense| {
                 let (way, text) = match sense {
                     Sense::There => (way, told(way)),
                     Sense::Back => (-way, told(-way)),
@@ -268,7 +282,7 @@ impl PartPlay {
                 };
                 (slide, PlayWay::Along(way), format!("toward {text}"))
             }),
-            Way::Around(axis, reach) => self.asked(reach, parts, fits, |sense| {
+            Way::Around(axis, reach) => self.asked(reach, |sense| {
                 let (ratio, side, is_counterclockwise) = match sense {
                     Sense::There => (1.0, "counterclockwise", true),
                     Sense::Back => (-1.0, "clockwise", false),
@@ -293,10 +307,8 @@ impl PartPlay {
     fn asked<D: Drive>(
         &self,
         reach: Reach<D>,
-        parts: &[Part],
-        fits: &[PartFit],
         going: impl Fn(Sense) -> (PartMove, PlayWay, String),
-    ) -> Vec<Answer> {
+    ) -> Vec<Travel> {
         let senses: &[Sense] = match reach {
             Reach::Locked(_) => &[Sense::There, Sense::Back],
             Reach::AtMost(_) | Reach::AtLeast(_) | Reach::Free => &[Sense::There],
@@ -308,30 +320,56 @@ impl PartPlay {
         };
         let mut without = self.taken.clone();
         without.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-        let answers = senses.iter().map(|&sense| {
-            let (step, way, text) = going(sense);
-            let mut answer = match self.went(step, parts, fits) {
-                Ok(went) => judged(reach, &went, self.going.len() > 1),
-                Err(Missed::Motion(MotionError::Unproven { second, value, .. })) => unclear(format!(
-                    "nothing is known from {} on, as it stays too close to {second} for too long. Leave a wider gap between them",
-                    D::of_count(rough(value))
-                )),
-                Err(Missed::Motion(e)) => unclear(Fault::of_motion::<D>(e, Length::ZERO).to_string()),
-                Err(Missed::Part(e)) => unclear(e.to_string()),
-            };
-            answer.parts.clone_from(&self.going);
-            answer.detail = Some(Detail::Play {
-                way,
-                without: without.clone(),
-                limit,
-            });
-            answer.text = format!("{text}, {}", answer.text);
-            answer.assumptions.push(
+        senses
+            .iter()
+            .map(|&sense| {
+                let (step, way, text) = going(sense);
+                let key = AnswerKey {
+                    subject: Subject::Play,
+                    parts: self.going.clone(),
+                    detail: Some(Detail::Play {
+                        way,
+                        without: without.clone(),
+                        limit,
+                    }),
+                };
+                Travel { key, step, text }
+            })
+            .collect()
+    }
+
+    pub(crate) fn answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
+        self.travels()
+            .into_iter()
+            .map(|travel| match self.way {
+                Way::Along(_, reach) => self.answer(reach, parts, fits, travel),
+                Way::Around(_, reach) => self.answer(reach, parts, fits, travel),
+            })
+            .collect()
+    }
+
+    fn answer<D: Drive>(
+        &self,
+        reach: Reach<D>,
+        parts: &[Part],
+        fits: &[PartFit],
+        travel: Travel,
+    ) -> Answer {
+        let Travel { key, step, text } = travel;
+        let mut answer = match self.went(step, parts, fits) {
+            Ok(went) => judged(reach, &went, self.going.len() > 1),
+            Err(Missed::Motion(MotionError::Unproven { second, value, .. })) => unclear(format!(
+                "nothing is known from {} on, as it stays too close to {second} for too long. Leave a wider gap between them",
+                D::of_count(rough(value))
+            )),
+            Err(Missed::Motion(e)) => unclear(Fault::of_motion::<D>(e, Length::ZERO).to_string()),
+            Err(Missed::Part(e)) => unclear(e.to_string()),
+        };
+        answer.text = format!("{text}, {}", answer.text);
+        answer.assumptions.push(
                 "it starts as modeled, goes straight or in a circle, and all others stay where they are".into(),
             );
-            answer
-        });
-        answers.collect()
+        key.apply(answer)
     }
 
     /// The one that is stopped first stops all that go along, and without a stop all come out
