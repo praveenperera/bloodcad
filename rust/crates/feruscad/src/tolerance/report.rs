@@ -75,11 +75,22 @@ impl StackLimits {
         }
     }
 
+    /// The part of a fit window that can describe a distance.
+    pub(super) fn resolve_distance(self, printer: &Printer) -> ResolvedLimits {
+        match self.resolve(printer) {
+            ResolvedLimits::Between(least, most) => ResolvedLimits::Between(least.max(0.0), most),
+            limits => limits,
+        }
+    }
+
     /// Requires that a length that is never below zero can keep them
     pub(super) fn for_distance(self, what: &str) -> Result<Self> {
         let reason = match self.0 {
             Asked::AtMost(most) | Asked::Between(_, most) if most < 0.0 => {
                 "it is never below zero, so nothing can keep a most length below zero"
+            }
+            Asked::AtLeast(least) | Asked::Between(least, _) if least < 0.0 => {
+                "the least distance must be non-negative"
             }
             Asked::Fit(Fit::Press) => "parts that press into each other overlap and have no gap",
             Asked::AtLeast(_) | Asked::AtMost(_) | Asked::Between(..) | Asked::Fit(_) => {
@@ -506,11 +517,12 @@ impl StackReport {
     pub(super) fn of_bound(
         head: Head,
         sum: Sum,
+        requires_separation: bool,
         as_modeled: impl FnOnce() -> StackWitness,
         trial: impl FnOnce() -> Trial,
     ) -> Self {
         let limits = head.limits;
-        let basis = if limits.hold(sum.bound) {
+        let basis = if limits.hold(sum.bound) && (!requires_separation || sum.bound.low > 0.0) {
             Basis::Bound { sum, witness: None }
         } else if limits.missed_by(sum.bound).is_some() {
             Basis::Bound {
@@ -913,6 +925,24 @@ mod tests {
                 assert!(is_near, "{fit}: {found} {wanted}");
             }
         }
+    }
+
+    #[test]
+    fn a_snug_distance_clamps_only_the_negative_end_of_the_fit_window() {
+        let printer = Printer::unmeasured()
+            .with_gap(Fit::Press, Length::mm(-0.4))
+            .unwrap()
+            .with_gap(Fit::Snug, Length::mm(0.05))
+            .unwrap();
+        let limits = StackLimits::from(Fit::Snug);
+        assert!(matches!(
+            limits.resolve(&printer),
+            ResolvedLimits::Between(least, 0.125) if least < 0.0
+        ));
+        assert_eq!(
+            limits.resolve_distance(&printer),
+            ResolvedLimits::Between(0.0, 0.125)
+        );
     }
 
     #[test]

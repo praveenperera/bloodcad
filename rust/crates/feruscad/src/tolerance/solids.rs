@@ -6,7 +6,7 @@ use super::facets::Facets;
 use crate::part::Part;
 
 /// Surfaces that come this close count as meeting, in mm
-const MEETING: f64 = 1e-5;
+pub(super) const MEETING: f64 = 1e-5;
 
 /// The part of a vector at right angles to a direction
 pub(super) fn beside(v: V3, way: V3) -> V3 {
@@ -75,18 +75,20 @@ pub(super) fn support(solid: &Solid, facets: &Facets, way: V3) -> Support {
 pub(super) enum Apart {
     /// Proven apart, with the nearest points
     Gap { first: V3, second: V3 },
-    /// They touch or share material
+    /// Their facets meet to within MEETING
     Meet(V3),
+    /// Their facets enclose some shared material
+    Overlap(V3),
     /// Nothing can tell
     Unclear,
 }
 
 pub(super) fn apart(a: &Solid, b: &Solid) -> Result<Apart, Limit> {
     let near = a.closest_points(b)?;
-    if near.distance <= MEETING {
+    if near.distance > 0.0 && near.distance <= MEETING {
         return Ok(Apart::Meet(near.first));
     }
-    if a.gap_to(b)?.is_some() {
+    if near.distance > MEETING && a.gap_to(b)?.is_some() {
         return Ok(Apart::Gap {
             first: near.first,
             second: near.second,
@@ -94,7 +96,8 @@ pub(super) fn apart(a: &Solid, b: &Solid) -> Result<Apart, Limit> {
     }
     // surfaces that do not meet can still lie inside of the other solid
     Ok(match a.meeting(b)? {
-        Meeting::Overlaps { .. } => Apart::Meet(near.first),
+        Meeting::Overlaps { .. } => Apart::Overlap(near.first),
+        _ if near.distance <= MEETING => Apart::Meet(near.first),
         Meeting::Apart { .. } | Meeting::Unclear => Apart::Unclear,
     })
 }

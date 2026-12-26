@@ -12,7 +12,7 @@ use super::geometric::{Own, Which};
 use super::range::Range;
 use super::report::{BoundMethod, NotProvenReason};
 use super::sample::{Choice, Value};
-use super::solids::{Apart, Support, apart, beside, support, up_of};
+use super::solids::{Apart, MEETING, Support, apart, beside, support, up_of};
 use super::source::{OnSolid, Ways};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
@@ -22,6 +22,7 @@ use crate::part::Part;
 pub(super) enum Missed {
     Over(String),
     Meet(V3),
+    Overlap(V3),
     Shape(String),
     /// Nobody knows how far the facets of this part are off
     Curve(Name),
@@ -53,7 +54,7 @@ impl From<Missed> for NotProvenReason {
     fn from(missed: Missed) -> Self {
         match missed {
             Missed::Over(limit) => Self::OverBudget(limit),
-            Missed::Meet(_) => Self::PartsMeet,
+            Missed::Meet(_) | Missed::Overlap(_) => Self::PartsMeet,
             Missed::Shape(why) => Self::NoShape(why),
             Missed::Curve(part) => Self::UnknownCurve(part),
         }
@@ -113,9 +114,8 @@ impl Slice {
         let bed = each.fold(f64::INFINITY, f64::min);
         let top = Plane::facing(up * (bed + height), kernel::Direction::new(up)?)?;
         let halves = solid.halved(top)?;
-        let count = solid.face_count();
         let slice = |solid: Solid, is_low: bool| Self {
-            facets: Arc::new(Facets::up_to(&solid, count)),
+            facets: Arc::new(Facets::of(&solid)),
             solid: Arc::new(solid),
             cut: SPECK,
             is_low,
@@ -209,12 +209,15 @@ pub(super) struct Sample {
     /// What the shape behind them can give
     pub(super) range: Range,
     pub(super) place: Option<V3>,
+    clear: bool,
+    /// The trial establishes shared material even after allowing for surface error.
+    pub(super) overlaps: bool,
 }
 
 impl Sample {
-    /// Whether anything is known about its length
+    /// Whether every contributing slice pair was resolved
     pub(super) fn is_clear(&self) -> bool {
-        self.length.is_finite()
+        self.clear
     }
 
     /// The shorter of two gaps between pieces of the same two parts
@@ -223,7 +226,9 @@ impl Sample {
         Self {
             length: least(self.length, other.length),
             range: least(self.range, other.range),
-            place: if other.length.high < self.length.high {
+            clear: self.clear && other.clear,
+            overlaps: self.overlaps || other.overlaps,
+            place: if other.overlaps || (!self.overlaps && other.length.high < self.length.high) {
                 other.place
             } else {
                 self.place
@@ -596,6 +601,8 @@ impl<'a> View<'a> {
                     length: Range::only(offset[row]),
                     range: Range::only(offset[row]),
                     place: Some(far[row]),
+                    clear: true,
+                    overlaps: false,
                 })
             }
             Seen::Step { along, tops } => {
@@ -623,6 +630,8 @@ impl<'a> View<'a> {
                     length: Range::only(high.reach - low.reach),
                     range: Range::new(high.least - low.most, high.most - low.least),
                     place: Some(high.at),
+                    clear: true,
+                    overlaps: false,
                 })
             }
         }
@@ -653,24 +662,31 @@ impl<'a> View<'a> {
         for (first, a) in &firsts {
             for (second, b) in &seconds {
                 let both = [*first, *second];
-                let own = match apart(a, b)? {
+                let own_apart = apart(a, b)?;
+                let own = match own_apart {
                     Apart::Gap { first, second } => {
                         self.grown_gap(values, taken, both, [first, second])
                     }
-                    Apart::Meet(at) => {
+                    Apart::Meet(at) | Apart::Overlap(at) => {
+                        let overlaps = matches!(own_apart, Apart::Overlap(_));
                         // surfaces that stand back as well may still leave a gap
                         let back = self.shrunk(values, both);
                         let error = first.error() + second.error();
+                        let meeting = if overlaps { 0.0 } else { MEETING };
                         Sample {
                             length: Range::new(0.0, back),
-                            range: Range::new(0.0, back + error),
+                            range: Range::new(0.0, back + error + meeting),
                             place: Some(at),
+                            clear: true,
+                            overlaps: overlaps && back == 0.0 && error == 0.0,
                         }
                     }
                     Apart::Unclear => Sample {
                         length: Range::new(0.0, f64::INFINITY),
                         range: Range::new(0.0, f64::INFINITY),
                         place: None,
+                        clear: false,
+                        overlaps: false,
                     },
                 };
                 found = Some(match found {
@@ -757,6 +773,8 @@ impl<'a> View<'a> {
             length: Range::only(length),
             range: Range::new(least.clamp(0.0, length + error), length + error),
             place: Some((first + second) * 0.5),
+            clear: true,
+            overlaps: false,
         }
     }
 }
@@ -787,4 +805,32 @@ fn any_beside(way: V3) -> V3 {
         v3(0.0, 0.0, 1.0)
     };
     beside(least, way).unit()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shortest_slice_gap_stays_unclear_if_either_pair_is_unclear() {
+        let clear = || Sample {
+            length: Range::only(0.5),
+            range: Range::new(0.4, 0.6),
+            place: Some(ORIGIN),
+            clear: true,
+            overlaps: false,
+        };
+        let unclear = || Sample {
+            length: Range::new(0.0, f64::INFINITY),
+            range: Range::new(0.0, f64::INFINITY),
+            place: None,
+            clear: false,
+            overlaps: false,
+        };
+        for sample in [clear().or_shorter(unclear()), unclear().or_shorter(clear())] {
+            assert!(!sample.is_clear());
+            assert_eq!(sample.range.high, 0.6);
+            assert_eq!(sample.place, Some(ORIGIN));
+        }
+    }
 }

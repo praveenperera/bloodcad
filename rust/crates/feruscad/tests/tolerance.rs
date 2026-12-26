@@ -414,7 +414,7 @@ fn a_part_that_leans_takes_its_layers_along() {
     let parts = cubes(1.0);
     let [tray, lid] = &parts;
     let layers = ManufacturingTolerance::given(PrintEffect::Layers, mm(0.4), mm(0.4)).unwrap();
-    let stack = GeometricStack::clearance("lid-gap", tray, lid, at_least(-1.0))
+    let stack = GeometricStack::clearance("lid-gap", tray, lid, at_least(0.0))
         .unwrap()
         .tolerance("lid-layers", lid, layers)
         .unwrap()
@@ -562,7 +562,7 @@ fn a_part_inside_of_another_one_has_no_gap() {
     assert!(
         matches!(report.evidence(), StackEvidence::NotProven { reason: own, .. } if own == reason)
     );
-    assert_eq!(judged(stack(-1.0), &parts).verdict(), Verdict::NotClear);
+    assert_eq!(judged(stack(0.0), &parts).verdict(), Verdict::Fails);
 }
 
 #[test]
@@ -611,7 +611,7 @@ fn a_hole_and_a_shaft_count_with_half_of_their_diameter() {
     let parts = peg_in_hole(0.3);
     let [block, peg] = &parts;
     let stack = |block_by: StackTolerance, peg_by: StackTolerance| {
-        let own = GeometricStack::clearance("peg-gap", block, peg, at_least(-1.0))
+        let own = GeometricStack::clearance("peg-gap", block, peg, at_least(0.0))
             .unwrap()
             .tolerance("hole", block, block_by)
             .unwrap()
@@ -1027,47 +1027,37 @@ fn turned_to_a_facet(solid: &kernel::Solid) -> kernel::Solid {
     solid.moved(kernel::Affine::turn(22.5, z)).unwrap()
 }
 
-/// Requires that a limit that the true shape passes is no proof, although the facets keep it, and that
-/// the true length still is one
-fn needs_its_true_reach(solid: &kernel::Solid, broken: f64, kept: f64) {
-    let at_most = |most: f64| StackLimits::at_most(mm(most)).unwrap();
-    let report = reach_of(solid, at_most(broken));
-    assert!(
-        report.nominal().is_none_or(|own| own < mm(broken)),
-        "{report:?}"
-    );
-    assert_ne!(report.verdict(), Verdict::Holds, "{report:?}");
-    assert_eq!(
-        reach_of(solid, at_most(kept)).verdict(),
-        Verdict::Holds,
-        "{kept}"
-    );
+fn cut_needs_a_curvature_bound(solid: &kernel::Solid) {
+    let report = reach_of(solid, between(-500.0, 500.0));
+    assert_eq!(report.verdict(), Verdict::NotClear, "{report:?}");
+    assert!(matches!(
+        report.evidence(),
+        StackEvidence::NotProven {
+            reason: NotProvenReason::UnknownCurve(_),
+            ..
+        }
+    ));
 }
 
-/// One flat facet of a cone has no neighbor that would tell how far it bends
+/// One flat facet of a cone has no neighbor that would tell how far it bends.
 #[test]
-fn a_strip_of_a_coarse_cone_counts_its_true_error() {
+fn a_strip_of_a_coarse_cone_requires_a_crossing_bound() {
     let options = kernel::RoundOptions {
         tolerance: kernel::Tolerance::new(10.0, 45.0).unwrap(),
         ..kernel::RoundOptions::default()
     };
     let cone = turned_to_a_facet(&kernel::cone(30.0, 25.0, 10.0, options).unwrap());
-    let own = strip(&cone, 2.0, [-1.0, 11.0]);
-    // the facet ends at 30 mm times the cosine of 22.5 degrees, which is 2.28 mm too short
-    needs_its_true_reach(&own, 9.9, 10.01);
+    cut_needs_a_curvature_bound(&strip(&cone, 2.0, [-1.0, 11.0]));
 }
 
 #[test]
-fn a_strip_of_a_coarse_ring_counts_its_true_error() {
+fn a_strip_of_a_coarse_ring_requires_a_crossing_bound() {
     let options = kernel::RingOptions {
         tolerance: kernel::Tolerance::new(10.0, 45.0).unwrap(),
         ..kernel::RingOptions::default()
     };
     let ring = turned_to_a_facet(&kernel::torus(40.0, 5.0, options).unwrap());
-    let own = strip(&ring, 2.0, [1.0, 2.0]);
-    // at a height of 1 mm the true ring ends at 40 mm and the root of 24
-    let true_reach = 40.0 + 24.0_f64.sqrt() - 20.0;
-    needs_its_true_reach(&own, true_reach - 0.1, true_reach + 0.5);
+    cut_needs_a_curvature_bound(&strip(&ring, 2.0, [1.0, 2.0]));
 }
 
 /// An outline with a free curve on its right, which reaches 22.5 mm at y = 0
@@ -1112,24 +1102,21 @@ fn a_slanted_cut_through_a_round_wall_counts_how_far_its_edge_moves() {
     assert_eq!(verdict(10.01), Verdict::Holds);
 }
 
-/// A solid that was made fine and then scaled has facets that are as much farther off
+/// The scaled chord bound describes the wall interior. A trimmed edge needs its own bound.
 #[test]
-fn a_scaled_free_wall_takes_its_facet_error_along() {
+fn a_scaled_free_wall_requires_a_crossing_bound() {
     let large = kernel::Affine::scale(10.0, 10.0, 10.0, kernel::ORIGIN);
     let free = kernel::extrude(&bulge(), 1.0, kernel::Tolerance::STANDARD).unwrap();
     let free = strip(&free.moved(large).unwrap(), 0.5, [-1.0, 11.0]);
-    let nominal = reach_of(&free, between(-500.0, 500.0)).nominal().unwrap();
-    // its facets may be 0.1 mm off, and the walls of a loft twice as much
-    needs_its_true_reach(&free, nominal.in_mm() + 0.05, nominal.in_mm() + 0.21);
+    cut_needs_a_curvature_bound(&free);
 }
 
 #[test]
-fn a_strip_of_a_coarse_vase_counts_the_error_that_it_was_made_with() {
+fn a_strip_of_a_coarse_vase_requires_a_crossing_bound() {
     let coarse = kernel::Tolerance::new(0.2, 45.0).unwrap();
     let vase = kernel::revolve(&bulge(), 360.0, coarse).unwrap();
     let own = strip(&vase, 0.2, [0.4, 0.5]);
-    let nominal = reach_of(&own, between(-500.0, 500.0)).nominal().unwrap();
-    needs_its_true_reach(&own, nominal.in_mm() + 0.1, nominal.in_mm() + 0.41);
+    cut_needs_a_curvature_bound(&own);
 }
 
 /// A narrow cut can leave a wall with no reliable edge normal even when its chord bound is known.
@@ -1298,8 +1285,8 @@ fn a_clearance_that_would_have_to_be_negative_is_refused() {
     let below = StackLimits::at_most(mm(-0.075)).unwrap();
     assert_eq!(code(clearance(below)), FaultCode::BadOptions);
     assert_eq!(code(clearance(between(-0.3, -0.1))), FaultCode::BadOptions);
-    // a least length below zero only says that nothing is asked
-    clearance(between(-0.1, 0.0)).unwrap();
+    assert_eq!(code(clearance(at_least(-0.1))), FaultCode::BadOptions);
+    assert_eq!(code(clearance(between(-0.1, 0.2))), FaultCode::BadOptions);
     clearance(Fit::Snug.into()).unwrap();
     let axis = Axis::from(Direction::Z);
     let coaxial = GeometricStack::coaxial("axis", (tray, axis), (lid, axis), mm(-0.1));
@@ -1403,4 +1390,135 @@ fn only_a_length_that_counts_backward_turns_its_tolerance_around() {
     let [low, high] = range(taken.times(-1.0).unwrap());
     near(low, -10.2);
     near(high, -10.0);
+}
+
+#[test]
+fn snug_clearance_fails_with_a_witness_for_each_collision() {
+    let printer = Printer::unmeasured()
+        .with_gap(Fit::Press, mm(-0.4))
+        .unwrap()
+        .with_gap(Fit::Snug, mm(0.05))
+        .unwrap()
+        .with_gap(Fit::Sliding, mm(0.2))
+        .unwrap();
+    for (gap, shift) in [(0.10, 0.50), (-0.40, 0.0), (0.05, 0.20)] {
+        let parts = cubes(gap);
+        let [tray, lid] = &parts;
+        let stack = GeometricStack::clearance("snug", tray, lid, Fit::Snug)
+            .unwrap()
+            .tolerance(
+                "lid-place",
+                lid,
+                PartTolerance::shift(Direction::X, mm(shift), mm(shift)).unwrap(),
+            )
+            .unwrap()
+            .samples(0, 0)
+            .unwrap();
+        let report = ToleranceStack::from(stack)
+            .judged(&parts, &printer)
+            .unwrap();
+        assert_eq!(
+            report.verdict(),
+            Verdict::Fails,
+            "{gap}, {shift}: {report:?}"
+        );
+        let witness = report.witness().expect("a collision witness");
+        assert!(witness.place.is_some());
+        if shift != 0.0 {
+            assert!(matches!(witness.values[0].1, ToleranceValue::Shift(by) if by.x == mm(-shift)));
+        }
+    }
+}
+
+#[test]
+fn nearly_touching_blocks_do_not_falsely_fail_clearance() {
+    let parts = cubes(8e-6);
+    let stack = GeometricStack::clearance("near-gap", &parts[0], &parts[1], at_least(5e-6))
+        .unwrap()
+        .tolerance("lid-size", &parts[1], plus_minus(0.0))
+        .unwrap();
+    let report = judged(stack, &parts);
+    assert_eq!(report.verdict(), Verdict::NotClear, "{report:?}");
+}
+
+#[test]
+fn a_sample_inside_the_meeting_band_can_still_have_a_gap() {
+    let parts = cubes(16e-6);
+    let [tray, lid] = &parts;
+    let stack = GeometricStack::clearance("near-gap", tray, lid, between(5e-6, 1e-3))
+        .unwrap()
+        .tolerance(
+            "lid-place",
+            lid,
+            PartTolerance::shift(Direction::X, mm(8e-6), mm(8e-6)).unwrap(),
+        )
+        .unwrap()
+        // This sideways move makes the global upper bound loose, and the samples settle
+        // whether there is a witness. The blocks still face each other at every corner.
+        .tolerance(
+            "lid-side",
+            lid,
+            PartTolerance::shift(Direction::Y, mm(1.0), mm(1.0)).unwrap(),
+        )
+        .unwrap()
+        .samples(0, 0)
+        .unwrap();
+    let report = judged(stack, &parts);
+    assert_eq!(report.verdict(), Verdict::NotClear, "{report:?}");
+    assert_eq!(report.samples().unwrap().corners_checked, 4);
+}
+
+fn cylinder_cap_parts(cut_at: f64, block_low_y: f64) -> [Part; 2] {
+    let round = kernel::cylinder(10.0, 10.0, kernel::RoundOptions::default()).unwrap();
+    let plane = kernel::Plane::facing(kernel::v3(cut_at, 0.0, 0.0), kernel::Direction::X).unwrap();
+    let cap = round.halved(plane).unwrap().front.unwrap();
+    let block = Solid::block(
+        mm(10.0),
+        mm(10.0),
+        mm(10.0),
+        at(9.995, block_low_y + 5.0, 5.0),
+    )
+    .unwrap();
+    [
+        Part::new("cap", &Solid::from(cap)).unwrap(),
+        Part::new("block", &block).unwrap(),
+    ]
+}
+
+#[test]
+fn a_grazing_cylinder_cut_cannot_prove_clearance() {
+    let stack = |parts: &[Part; 2]| {
+        let [cap, block] = parts;
+        GeometricStack::clearance("cap-gap", cap, block, at_least(0.01))
+            .unwrap()
+            .tolerance(
+                "block-y",
+                block,
+                PartTolerance::shift(Direction::Y, mm(0.01), mm(0.01)).unwrap(),
+            )
+            .unwrap()
+    };
+    let grazing = cylinder_cap_parts(9.995, 0.25);
+    let report = judged(stack(&grazing), &grazing);
+    assert_ne!(report.verdict(), Verdict::Holds, "{report:?}");
+
+    let transverse = cylinder_cap_parts(2.0, 11.0);
+    let report = judged(stack(&transverse), &transverse);
+    assert_eq!(report.verdict(), Verdict::Holds, "{report:?}");
+}
+
+#[test]
+fn a_grazing_cylinder_cut_cannot_prove_a_step_past_its_true_edge() {
+    let parts = cylinder_cap_parts(9.995, 0.25);
+    let [cap, block] = &parts;
+    let stack = GeometricStack::step("cap-step", cap, block, Direction::Y, at_least(10.0))
+        .unwrap()
+        .tolerance(
+            "block-y",
+            block,
+            PartTolerance::shift(Direction::Y, mm(0.01), mm(0.01)).unwrap(),
+        )
+        .unwrap();
+    let report = judged(stack, &parts);
+    assert_ne!(report.verdict(), Verdict::Holds, "{report:?}");
 }

@@ -11,7 +11,7 @@ use super::report::{
     StackWitness, Sum, ToleranceValue, Trial, compared,
 };
 use super::sample::{Chance, Value, between, corners};
-use super::solids::{Apart, apart, beside, round_ends, support};
+use super::solids::{Apart, MEETING, apart, beside, round_ends, support};
 use super::source::{OnSolid, StackTolerance};
 use super::view::{Missed, Pair, Sample, Seen, View};
 use crate::digest::{Digested, Digester};
@@ -130,7 +130,7 @@ impl GeometricStack {
     /// in its class
     ///
     /// A gap is never below zero: parts that touch and parts that overlap have none. So `Fit::Press`
-    /// and a most length below zero are refused. [`PartFit::press`](crate::PartFit::press) asks for an
+    /// and distance limits below zero are refused. [`PartFit::press`](crate::PartFit::press) asks for an
     /// overlap, and a [`ToleranceChain`](crate::ToleranceChain) adds up how large it gets
     pub fn clearance(
         name: &str,
@@ -252,7 +252,11 @@ impl GeometricStack {
             name: self.name.clone(),
             parts: self.parts.to_vec(),
             what: self.what(),
-            limits: self.limits.resolve(printer),
+            limits: if matches!(self.measure, Measure::Clearance) {
+                self.limits.resolve_distance(printer)
+            } else {
+                self.limits.resolve(printer)
+            },
         };
         let [Some(first), Some(second)] = self
             .parts
@@ -274,15 +278,22 @@ impl GeometricStack {
         match self.view(&pair, &choices) {
             Ok(view) => self.judged_in(head, view),
             Err(missed) => {
-                // an overlap has no length, so all that is known is that there is no gap. Only a limit
-                // that asks for one is broken by that
-                let no_gap = Range::new(f64::NEG_INFINITY, pair.error());
-                let is_too_small = head.limits.missed_by(no_gap).is_some();
+                let error = pair.error();
+                let breaks_limit = |high| {
+                    head.limits
+                        .missed_by(Range::new(f64::NEG_INFINITY, high))
+                        .is_some()
+                };
                 let as_modeled = match missed {
-                    Missed::Meet(at) if is_too_small => {
-                        Some(self.witness(&zeros(&choices), Range::ZERO, Some(at)))
+                    Missed::Overlap(at) if error == 0.0 || breaks_limit(error) => {
+                        Some(self.witness(&zeros(&choices), Range::new(0.0, error), Some(at)))
                     }
-                    Missed::Meet(_) | Missed::Over(_) | Missed::Shape(_) | Missed::Curve(_) => None,
+                    Missed::Meet(at) if breaks_limit(error + MEETING) => Some(self.witness(
+                        &zeros(&choices),
+                        Range::new(0.0, error + MEETING),
+                        Some(at),
+                    )),
+                    _ => None,
                 };
                 StackReport::nothing(head, missed.into(), as_modeled)
             }
@@ -300,6 +311,7 @@ impl GeometricStack {
             Measure::Clearance => match apart(&pair.solids[0], &pair.solids[1])? {
                 Apart::Gap { first, second } => Seen::Gap { first, second },
                 Apart::Meet(at) => return Err(Missed::Meet(at)),
+                Apart::Overlap(at) => return Err(Missed::Overlap(at)),
                 Apart::Unclear => {
                     return Err(Missed::Shape(
                         "nothing can tell whether the parts are apart as modeled".into(),
@@ -431,7 +443,8 @@ impl GeometricStack {
         let zeros = zeros(view.choices);
         let place = view.place();
         let as_modeled = || self.witness(&zeros, Range::only(nominal), Some(place));
-        StackReport::of_bound(head, sum, as_modeled, || {
+        let requires_separation = matches!(self.measure, Measure::Clearance);
+        StackReport::of_bound(head, sum, requires_separation, as_modeled, || {
             self.tried(&mut view, limits, &zeros)
         })
     }
@@ -449,9 +462,6 @@ impl GeometricStack {
         for (part, facets) in self.parts.iter().zip(&view.pair.facets) {
             if facets.is_mesh() {
                 found.push(format!("the triangles of {part} are its exact shape where nobody recorded what they follow, as for a mesh from a file or a thread, up to the digits of its points"));
-            }
-            if facets.has_smooth_edges() {
-                found.push(format!("the curved faces of {part} that run into another one smoothly meet it where their facets do"));
             }
         }
         found
@@ -496,7 +506,14 @@ impl GeometricStack {
         let worst = all
             .iter()
             .zip(&found)
-            .filter_map(|(values, own)| Some((limits.missed_by(own.range)?, values, own)))
+            .filter_map(|(values, own)| {
+                let miss = if own.overlaps {
+                    f64::INFINITY
+                } else {
+                    limits.missed_by(own.range)?
+                };
+                Some((miss, values, own))
+            })
             // the first of those that are as bad
             .reduce(|worst, next| if next.0 > worst.0 { next } else { worst });
         let samples = StackSamples {
