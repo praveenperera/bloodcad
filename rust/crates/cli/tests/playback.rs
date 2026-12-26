@@ -312,6 +312,78 @@ fn a_folder_with_a_preview_alone_has_no_files_to_print() {
     assert_has(&told, &["The files in o are stale"]);
 }
 
+/// The state of the files in `o`, and the lists of those that are stale, missing and changed
+fn files_there(folder: &Folder) -> (String, [Vec<String>; 3]) {
+    let (_, told) = folder.told(&["check", "stack.fcad", "--out", "o", "--json"]);
+    let told: Value = serde_json::from_str(&told).expect("JSON");
+    let there = &told["files_there"];
+    let lists = ["stale", "missing", "changed"].map(|list| {
+        let files = there[list].as_array().into_iter().flatten();
+        files
+            .map(|file| file.as_str().expect("a path").to_owned())
+            .collect()
+    });
+    (there["state"].as_str().expect("a state").to_owned(), lists)
+}
+
+/// Adds a line to a file, as somebody would who changes it by hand
+fn change(path: &Path) {
+    let mut bytes = fs::read(path).expect("a file");
+    bytes.push(b'\n');
+    fs::write(path, bytes).expect("a file");
+}
+
+#[test]
+fn a_file_changed_beside_a_preview_is_told_as_changed() {
+    let folder = Folder::new("edited", &[("stack.fcad", STACK)]);
+    let export = ["export", "stack.fcad", "--out", "o"];
+    assert_eq!(folder.told(&export).0, 0);
+    let preview = [&export[..], &["--viewer-only"]].concat();
+    assert_eq!(folder.told(&preview).0, 0);
+    let (state, [stale, missing, changed]) = files_there(&folder);
+    let project = "o/stack.3mf".to_owned();
+    assert_eq!(state, "stale");
+    assert!(stale.contains(&project), "{stale:?}");
+    assert_eq!([missing, changed], [vec![], Vec::<String>::new()]);
+
+    change(&folder.0.join(&project));
+    let (state, [stale, missing, changed]) = files_there(&folder);
+    assert_eq!(state, "stale");
+    assert!(!stale.is_empty() && !stale.contains(&project), "{stale:?}");
+    assert_eq!([missing, changed], [vec![], vec![project]]);
+    // that is what the next export refuses to replace
+    let (exit, told) = folder.told(&export);
+    assert_ne!(exit, 0);
+    assert_has(&told, &["not_ours", "stack.3mf"]);
+}
+
+#[test]
+fn a_changed_report_of_a_preview_is_told_as_changed() {
+    let folder = Folder::new("report", &[("stack.fcad", STACK)]);
+    let preview = ["export", "stack.fcad", "--out", "o", "--viewer-only"];
+    assert_eq!(folder.told(&preview).0, 0);
+    change(&folder.0.join("o/report.json"));
+    let (state, lists) = files_there(&folder);
+    assert_eq!(state, "changed");
+    assert_eq!(lists, [vec![], vec![], vec!["o/report.json".to_owned()]]);
+}
+
+#[test]
+fn files_that_are_gone_beside_a_preview_do_not_count() {
+    let folder = Folder::new("gone", &[("stack.fcad", STACK)]);
+    let export = ["export", "stack.fcad", "--out", "o"];
+    assert_eq!(folder.told(&export).0, 0);
+    let preview = [&export[..], &["--viewer-only"]].concat();
+    assert_eq!(folder.told(&preview).0, 0);
+    let out = folder.0.join("o");
+    for file in files_in(&out) {
+        if !["report.json", "viewer.html"].contains(&file.as_str()) {
+            fs::remove_file(out.join(file)).expect("a file");
+        }
+    }
+    assert_eq!(files_there(&folder).0, "nothing");
+}
+
 #[test]
 fn a_preview_goes_with_no_option_about_other_files() {
     let folder = Folder::new("options", &[("stack.fcad", STACK)]);

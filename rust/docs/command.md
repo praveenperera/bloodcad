@@ -138,7 +138,8 @@ has named. Only a changed picture just stays. Lines that begin with `left` name 
 
 `--viewer-only` checks the model as always and then writes only `viewer.html` and `report.json`, without files for a slicer and without
 pictures. It does not look at the places of parts from before, and it goes neither with `--anew` nor with `--step`. `is_preview` in `report.json`
-is true then, and `check` calls older files in the folder stale until the next export. More is in [motion.md](motion.md#a-quick-look).
+is true then, and `check` calls older files in the folder stale until the next export, or changed where somebody changed them. More is in
+[motion.md](motion.md#a-quick-look).
 
 ## Before a print
 
