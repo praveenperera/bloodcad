@@ -53,18 +53,18 @@ impl Names {
             if walk.is_inside(&["config", "object"]) {
                 object = e.count("id")?;
                 names.objects.extend(object.map(|o| (o, Label::default())));
-            } else if walk.is_inside(&["object", "part"]) {
+            } else if walk.is_inside(&["config", "object", "part"]) {
                 part = object.zip(e.count("id")?);
                 let is_solid = e.text("subtype")?.is_none_or(|kind| kind == "normal_part");
                 let label = Label::default();
                 names
                     .parts
                     .extend(part.map(|p| (p, Role { label, is_solid })));
-            } else if walk.is_inside(&["object", "metadata"]) {
+            } else if walk.is_inside(&["config", "object", "metadata"]) {
                 if let Some(label) = object.and_then(|o| names.objects.get_mut(&o)) {
                     label.add(&e)?;
                 }
-            } else if walk.is_inside(&["part", "metadata"])
+            } else if walk.is_inside(&["config", "object", "part", "metadata"])
                 && let Some(role) = part.and_then(|p| names.parts.get_mut(&p))
             {
                 role.label.add(&e)?;

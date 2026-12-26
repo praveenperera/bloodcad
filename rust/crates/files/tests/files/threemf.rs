@@ -771,3 +771,34 @@ fn what_somebody_set_for_an_object_in_a_slicer_is_read_with_its_parts() {
     assert_eq!(error.file.as_deref(), Some(CONFIG));
     assert!(read_slicer_objects(b"no archive").is_err());
 }
+
+#[test]
+fn only_what_stands_in_an_object_of_the_list_itself_is_about_it() {
+    // a plate may hold elements with the same names
+    let stray = concat!(
+        r#"<plate><object id="1"><metadata key="name" value="stray"/><metadata key="note" value="x"/>"#,
+        r#"<metadata key="extruder" value="4"/>"#,
+        r#"<part id="1"><metadata key="name" value="stray"/><metadata key="note" value="x"/>"#,
+        r#"<metadata key="extruder" value="4"/></part></object></plate>"#
+    );
+    let own = concat!(
+        r#"<object id="1"><metadata key="name" value="lid"/><metadata key="extruder" value="2"/>"#,
+        r#"<part id="1"><metadata key="name" value="top"/></part></object>"#
+    );
+    let config = format!("<config>{own}{stray}</config>");
+    let all = read_slicer_objects(&archive(&[(CONFIG, &config)])).unwrap();
+    let [lid] = &all[..] else { panic!("{all:?}") };
+    assert_eq!((lid.name.as_str(), lid.settings.len()), ("lid", 1));
+    let [top] = &lid.parts[..] else {
+        panic!("{lid:?}")
+    };
+    assert_eq!((top.name.as_str(), top.settings.len()), ("top", 0));
+
+    // the same goes for the names and filaments of the parts themselves
+    let main = model(
+        &format!(r#"<object id="1">{}</object>"#, brick(1.0, 1.0, 1.0)),
+        r#"<item objectid="1"/>"#,
+    );
+    let own = r#"<object id="1"><metadata key="extruder" value="2"/></object>"#;
+    assert_eq!(slots(&main, &format!("{own}{stray}")), [2]);
+}

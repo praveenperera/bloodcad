@@ -54,7 +54,7 @@ fn objects(text: &str) -> Result<Vec<SlicerObject>, ImportError> {
             Step::End => return Ok(all),
         };
         let is_object = walk.is_inside(&["config", "object"]);
-        let is_part = walk.is_inside(&["object", "part"]);
+        let is_part = walk.is_inside(&["config", "object", "part"]);
         if is_object || is_part {
             count += 1;
             if count > MOST_PLACED {
@@ -73,9 +73,9 @@ fn objects(text: &str) -> Result<Vec<SlicerObject>, ImportError> {
                 is_solid: e.text("subtype")?.is_none_or(|kind| kind == "normal_part"),
                 ..SlicerPart::default()
             });
-        } else if walk.is_inside(&["object", "metadata"]) {
+        } else if walk.is_inside(&["config", "object", "metadata"]) {
             take(&e, &mut object.name, &mut object.settings)?;
-        } else if walk.is_inside(&["part", "metadata"])
+        } else if walk.is_inside(&["config", "object", "part", "metadata"])
             && let Some(part) = object.parts.last_mut()
         {
             take(&e, &mut part.name, &mut part.settings)?;
