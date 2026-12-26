@@ -1,0 +1,71 @@
+Tolerance stack r4 review
+Base cbbb683387b9de59b1091221db2219f5dc6ebdf3
+Code 0cc5c09e9618d1f189c5003fc24284fe9d565de9
+
+Fixes
+
+- Reconstruct the full radial chord for cylinder/plane edges and check
+  the crossing throughout the possible shift. An uncertified curved
+  intersection leaves the bound unbounded for clearance and step.
+- Reject negative clearance limits. Clamp the lower Snug distance
+  limit to zero and report confirmed collisions with a witness.
+- Keep an unresolved slice pair unclear when taking the shortest gap.
+  This excludes the mixed sample from the observed minimum.
+- Include the 1e-5 mm meeting band in nominal and sampled gap bounds.
+- Read sliver orientation from the recorded surface and hollow flag.
+
+Cylinder check
+
+For a radius R and facet plane at radial depth h, the full uncut chord
+has sagitta e = R - h. The arc lies at most sqrt(2Re) from R*n, with n
+the facet normal, in the radial plane. Over the full possible radial
+shift zone D, the derivative of the squared radius divided by two
+along the in-plane lift u is bounded below by
+R*sin(theta) - D*|u_radial|. A bound at or below zero leaves the edge
+unbounded.
+
+For R = 10 mm, the standard 71-sided circle has e about 0.009788 mm.
+At the grazing cut, R*sin(theta) is about 0.442333 mm and the full
+chord contribution to D is about 0.442442 mm before edge movement.
+At x = 9.995 mm, sqrt((R - x)*(R + x)) is 0.316188235 mm. The overlap
+with the block starting at y = 0.25 mm is 0.066188235 mm as modeled.
+The grazing case cannot prove clearance or the +Y step with the
+specified +/-0.01 mm shift. The transverse case still proves
+clearance, and the non-grazing slanted step still proves its limit.
+
+All three Snug collision fixtures fail with a collision witness.
+The 8e-6 mm gaps stay inconclusive when classified within the
+meeting band, including when that classification occurs in a trial.
+
+Verification
+
+Eight focused regression checks failed on the base before the fixes.
+In that fixture, the original +Y upper bound was 0.214107 mm and both
+the clearance and step stacks reported Holds.
+
+Ran from rust/ with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+- PASS  cargo fmt --check
+- PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+- FAIL  cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli
+        --no-fail-fast -- --test-threads=2
+- PASS  cd proofs/language/semantics && cargo run --locked --bin
+        semantics -- stamps
+- PASS  cd proofs/language/units && cargo test --locked --no-fail-fast
+
+The package run failed the language agreement test
+agreement::on_models_and_docs. The product evaluator reached its
+20-second time budget while blending the screwdriver handle. The
+same test reproduced that timeout on cbbb6833 at the same blend
+call. An isolated r4 rerun also hit the budget while blending the
+meter case. These timeouts occur while constructing the geometry.
+
+The baseline build replaced shared artifacts while the original two
+doctest targets were starting. A serialized r4 rerun passed with
+cargo test --locked -p feruscad -p feruscad-lang --doc -- --test-threads=2.
+
+Product suites passed 1231 tests, failed 1, and ignored 2.
+Units proofs passed 16 tests and ignored 0.
+Doctest retry passed 50 tests and ignored 0.
+0 of 55 functions have changed
