@@ -1,0 +1,37 @@
+Plate layout r3 verification
+
+Base commit  c5e68926c16d4fc6fa1faae741dd942d10d4a221
+Code commit  d60366c29e70c2826b9d363eea9d8bf4ac79b0cd
+
+Fixes
+
+- Clearance hints account for material bias and the radial hole
+  allowance. The regression uses a snug fit, a 0.2 mm hole allowance,
+  and a -0.25 mm PLA bias. It now asks for more than 0.17 mm.
+- Repack recovers tuned settings only when the folder has a prior part
+  order. A regression removes part-order.json and parts.json and checks
+  that all three layout policies return NotOurs and preserve the edited
+  design.3mf and .print-files.json byte-for-byte.
+
+Both regression tests reproduced their respective bugs on the base
+commit and passed on the code commit.
+
+Verification from rust/
+
+Environment values
+  CARGO_INCREMENTAL=0
+  CARGO_PROFILE_DEV_DEBUG=line-tables-only
+  Rust 1.101.0
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+PASS  cargo test --locked -p feruscad -p feruscad-cli --no-fail-fast
+      -- --test-threads=2
+      916 passed, 0 failed, 1 ignored (the OrcaSlicer test needs Docker).
+FAIL  (cd proofs/language/semantics &&
+       cargo run --locked --bin semantics -- stamps)
+      Five of 55 stamps are stale (exit 1). All 15 stamped source
+      files, the stamp checker, and stamps.txt are byte-identical to
+      the base commit.
+PASS  (cd proofs/language/units && cargo test --locked --no-fail-fast)
+      16 passed, 0 failed.
