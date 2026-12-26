@@ -9,13 +9,12 @@ use feruscad_kernel::{
 
 use super::solids::beside;
 
-/// Where the outward directions of two faces have at least this cosine, which is within 20 degrees,
-/// the one runs into the other smoothly, as a round does. Their surfaces then touch along the edge that
-/// the kernel gave them, and do not cross somewhere beside it
-const SMOOTH: f64 = 0.94;
-
-/// Below this sine two surfaces lie on each other rather than cross, as at the edge of a knife
+/// Below this sine the band intersection is too close to parallel to resolve
 const LEAST_SINE: f64 = 1e-6;
+
+/// Only nearly identical outward normals (within about 0.00006 degrees) count as smooth.
+/// A resolvable shallow bevel still needs its edge error amplified.
+const SMOOTH: f64 = 1.0 - LEAST_SINE * LEAST_SINE / 2.0;
 
 /// A triangle that is lower than this, in mm, has no direction that rounding leaves alone
 const SLIVER: f64 = 100.0 * SPECK;
@@ -88,6 +87,8 @@ pub(super) struct Facets {
     is_mesh: bool,
     /// Whether a curved face runs into another one smoothly
     has_smooth_edges: bool,
+    /// Whether an edge has no reliable normal for at least one of its faces
+    has_unknown_edge: bool,
 }
 
 impl Facets {
@@ -145,6 +146,7 @@ impl Facets {
             off: vec![0.0; solid.points().len()],
             is_mesh,
             has_smooth_edges: false,
+            has_unknown_edge: false,
         };
         found.find_edges(solid, count);
         found
@@ -177,8 +179,15 @@ impl Facets {
             let normals = [side, other].map(|h| outward(solid, h, middle));
             let normals = match normals {
                 [Some(a), Some(b)] if a.dot(b) < SMOOTH => [a, b],
-                _ => {
+                [Some(_), Some(_)] => {
                     self.has_smooth_edges |= errors.iter().any(|&e| e > SPECK);
+                    continue;
+                }
+                _ => {
+                    self.has_unknown_edge = true;
+                    for id in ids {
+                        self.off[id.row()] = f64::INFINITY;
+                    }
                     continue;
                 }
             };
@@ -205,6 +214,9 @@ impl Facets {
     /// The most that any place of the shape is off, in any direction. It is infinite where the curve
     /// behind some facets is not known
     pub(super) fn most(&self) -> f64 {
+        if self.has_unknown_edge {
+            return f64::INFINITY;
+        }
         let faces = self.faces.values().map(|own| own.all());
         let edges = self.crossings.iter();
         let edges = edges.map(|own| Crossing::off(own.normals, own.errors));
@@ -213,6 +225,9 @@ impl Facets {
 
     /// The farthest that the shape can reach along a direction
     pub(super) fn most_along(&self, solid: &Solid, way: V3) -> f64 {
+        if self.has_unknown_edge {
+            return f64::INFINITY;
+        }
         let faces = solid
             .places()
             .zip(solid.face_numbers())
@@ -498,6 +513,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_shallow_bevel_amplifies_the_edge_error() {
+        let options = kernel::RoundOptions {
+            tolerance: kernel::Tolerance::new(10.0, 45.0).unwrap(),
+            ..kernel::RoundOptions::default()
+        };
+        let axis = Axis {
+            through: ORIGIN,
+            direction: Direction::Z,
+        };
+        let round = kernel::cylinder(10.0, 10.0, options)
+            .unwrap()
+            .moved(kernel::Affine::turn(22.5, axis))
+            .unwrap();
+        let outward = Direction::new(v3(1.0, 0.0, 0.1)).unwrap();
+        let cut = kernel::Plane::facing(v3(9.0, 0.0, 5.0), outward).unwrap();
+        let beveled = round.halved(cut).unwrap().back.unwrap();
+        let facets = Facets::of(&beveled);
+        let shallow = facets
+            .crossings
+            .iter()
+            .find(|edge| edge.normals[0].dot(edge.normals[1]) > 0.99)
+            .expect("the shallow bevel must count as a crossing");
+        assert!(
+            Crossing::off(shallow.normals, shallow.errors)
+                > 5.0 * shallow.errors.iter().sum::<f64>()
+        );
+        assert!(!facets.has_smooth_edges());
     }
 
     /// Two walls that cross at a right angle move their edge by what each is off. A slant moves it

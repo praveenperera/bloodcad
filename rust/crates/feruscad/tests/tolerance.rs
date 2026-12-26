@@ -1132,6 +1132,31 @@ fn a_strip_of_a_coarse_vase_counts_the_error_that_it_was_made_with() {
     needs_its_true_reach(&own, nominal.in_mm() + 0.1, nominal.in_mm() + 0.41);
 }
 
+/// A narrow cut can leave a wall with no reliable edge normal even when its chord bound is known.
+#[test]
+fn slivers_on_free_and_turned_walls_prove_nothing() {
+    let profile = bulge();
+    let coarse = kernel::Tolerance::new(0.2, 45.0).unwrap();
+    let free = kernel::extrude(&profile, 1.0, coarse).unwrap();
+    let turned = kernel::revolve(&profile, 360.0, coarse).unwrap();
+    for solid in [free, turned] {
+        let sliver = strip(&solid, 0.001, [0.4, 0.5]);
+        let report = reach_of(&sliver, between(-500.0, 500.0));
+        assert_eq!(report.verdict(), Verdict::NotClear, "{report:?}");
+        assert!(
+            matches!(
+                report.evidence(),
+                StackEvidence::NotProven {
+                    reason: NotProvenReason::UnknownCurve(_),
+                    ..
+                }
+            ),
+            "{report:?}"
+        );
+        assert!(report.to_string().starts_with("[NOT PROVEN]"));
+    }
+}
+
 /// A stretch pulls the facets of a wall apart, so what they were made with says nothing any more
 #[test]
 fn a_face_without_a_known_facet_error_proves_nothing() {
@@ -1179,6 +1204,30 @@ fn a_mesh_from_a_file_counts_as_its_triangles_and_the_answer_says_so() {
 
 fn first_layer(plus: f64, minus: f64) -> ManufacturingTolerance {
     ManufacturingTolerance::given(PrintEffect::FirstLayer, mm(plus), mm(minus)).unwrap()
+}
+
+/// A bound is available even when the triangle budget would refuse splitting the first layer.
+#[test]
+fn a_decisive_bound_needs_no_first_layer_split() {
+    let parts = cubes(0.3);
+    let [tray, lid] = &parts;
+    let step = |limit| {
+        GeometricStack::step("side", tray, lid, Direction::X, at_least(limit))
+            .unwrap()
+            .tolerance("lid-foot", lid, first_layer(0.2, 0.2))
+            .unwrap()
+    };
+    let budget = kernel::Budget {
+        triangles: Some(12),
+        ..kernel::Budget::default()
+    };
+    let report = budget.run(|| judged(step(10.0), &parts)).unwrap();
+    assert_eq!(report.verdict(), Verdict::Holds, "{report:?}");
+    assert!(matches!(report.evidence(), StackEvidence::Proven { .. }));
+    assert_eq!(
+        budget.run(|| judged(step(10.3), &parts)).unwrap_err(),
+        kernel::Limit::Triangles
+    );
 }
 
 /// What only the lowest 0.2 mm lose leaves the rest of a wall where it was

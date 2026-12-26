@@ -122,9 +122,12 @@ impl ResolvedLimits {
             && most.is_none_or(|most| all.high - most <= SLACK)
     }
 
-    /// How far even the best length of a range is outside, if none of them is allowed. An end that is
-    /// no finite number breaks nothing
+    /// How far even the best length of a range is outside, if none of them is allowed. A NaN at
+    /// either end invalidates the range; an infinite end still leaves the other end usable
     pub(super) fn missed_by(self, all: Range) -> Option<f64> {
+        if all.low.is_nan() || all.high.is_nan() {
+            return None;
+        }
         let (least, most) = self.ends();
         let below = least.map(|least| least - all.high);
         let above = most.map(|most| all.low - most);
@@ -838,6 +841,14 @@ mod tests {
     /// A number that is none has to stop a proof, also where the other end is fine
     #[test]
     fn an_end_that_is_no_number_keeps_and_breaks_nothing() {
+        assert_eq!(
+            ResolvedLimits::AtLeast(1.0).missed_by(Range::new(NAN, 0.5)),
+            None
+        );
+        assert_eq!(
+            ResolvedLimits::AtMost(3.0).missed_by(Range::new(4.0, NAN)),
+            None
+        );
         let all = [
             ResolvedLimits::AtLeast(1.0),
             ResolvedLimits::AtMost(3.0),

@@ -257,36 +257,47 @@ impl<'a> View<'a> {
         choices: &'a [OnSolid],
         seen: Seen,
         most: Vec<f64>,
-    ) -> std::result::Result<Self, Missed> {
-        let slices = |side: Which| {
-            let of_first_layer = own.iter().zip(choices).find_map(|(own, on)| match *on {
-                OnSolid::Grow {
-                    by,
-                    ways: Ways::FirstLayer(up, height),
-                } if own.side == side && by != Range::ZERO => Some((up, height)),
-                _ => None,
-            });
-            // only the size of a part has to do with its layers
-            let is_about_size = !matches!(seen, Seen::Offset { .. });
-            Ok::<_, Missed>(Slices {
+    ) -> Self {
+        Self {
+            slices: [Which::First, Which::Second].map(|side| Slices {
                 whole: Slice::whole(pair, side),
-                parted: match of_first_layer.filter(|_| is_about_size) {
-                    Some((up, height)) => {
-                        let solid: &Arc<Solid> = side.of(&pair.solids);
-                        Slice::parted(solid, up, height)?
-                    }
-                    None => Vec::new(),
-                },
-            })
-        };
-        Ok(Self {
-            slices: [slices(Which::First)?, slices(Which::Second)?],
+                parted: Vec::new(),
+            }),
             own,
             pair,
             choices,
             seen,
             most,
-        })
+        }
+    }
+
+    /// Splits the solids that need a separate first layer for sampling.
+    pub(super) fn part_layers(&mut self, parts: &[Name; 2]) -> std::result::Result<(), Missed> {
+        if matches!(self.seen, Seen::Offset { .. }) {
+            return Ok(());
+        }
+        for (index, side) in [Which::First, Which::Second].into_iter().enumerate() {
+            let layer = self
+                .own
+                .iter()
+                .zip(self.choices)
+                .find_map(|(own, on)| match *on {
+                    OnSolid::Grow {
+                        by,
+                        ways: Ways::FirstLayer(up, height),
+                    } if own.side == side && by != Range::ZERO => Some((up, height)),
+                    _ => None,
+                });
+            if let Some((up, height)) = layer {
+                let slices = &mut self.slices[index];
+                let parted = Slice::parted(&slices.whole.solid, up, height)?;
+                if parted.iter().any(|slice| !slice.error().is_finite()) {
+                    return Err(Missed::Curve(parts[index].clone()));
+                }
+                slices.parted = parted;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn nominal(&self) -> f64 {

@@ -272,7 +272,7 @@ impl GeometricStack {
             .map(|own| own.tolerance.on_solid(*own.side.of(&pair.ups), printer))
             .collect();
         match self.view(&pair, &choices) {
-            Ok(view) => self.judged_in(head, &view),
+            Ok(view) => self.judged_in(head, view),
             Err(missed) => {
                 // an overlap has no length, so all that is known is that there is no gap. Only a limit
                 // that asks for one is broken by that
@@ -338,7 +338,7 @@ impl GeometricStack {
             }
         }
         let most = self.most_moves(pair, choices, &seen);
-        View::new(&self.tolerances, pair, choices, seen, most)
+        Ok(View::new(&self.tolerances, pair, choices, seen, most))
     }
 
     /// The farthest that each tolerance can take any point that matters, in mm
@@ -403,7 +403,7 @@ impl GeometricStack {
         most
     }
 
-    fn judged_in(&self, head: Head, view: &View<'_>) -> StackReport {
+    fn judged_in(&self, head: Head, mut view: View<'_>) -> StackReport {
         let nominal = view.nominal();
         let bounded = view.bounded();
         let effects = self
@@ -425,12 +425,15 @@ impl GeometricStack {
             method: bounded.method,
             statistics,
             shares,
-            assumptions: self.assumptions(view),
+            assumptions: self.assumptions(&view),
         };
         let limits = head.limits;
         let zeros = zeros(view.choices);
-        let as_modeled = || self.witness(&zeros, Range::only(nominal), Some(view.place()));
-        StackReport::of_bound(head, sum, as_modeled, || self.tried(view, limits, &zeros))
+        let place = view.place();
+        let as_modeled = || self.witness(&zeros, Range::only(nominal), Some(place));
+        StackReport::of_bound(head, sum, as_modeled, || {
+            self.tried(&mut view, limits, &zeros)
+        })
     }
 
     /// What the bound takes for granted about the solids
@@ -455,7 +458,10 @@ impl GeometricStack {
     }
 
     /// Tries combinations, or says why that ended early
-    fn tried(&self, view: &View<'_>, limits: ResolvedLimits, zeros: &[Value]) -> Trial {
+    fn tried(&self, view: &mut View<'_>, limits: ResolvedLimits, zeros: &[Value]) -> Trial {
+        if let Err(missed) = view.part_layers(&self.parts) {
+            return Trial::Stopped(missed.into());
+        }
         let mut chance = Chance::new(self.seed as u64);
         let picks = view.picks();
         let ends = corners(&picks, |i, value| view.closing(i, value), &mut chance);

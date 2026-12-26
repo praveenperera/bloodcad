@@ -105,7 +105,7 @@ fn build() -> Result<Design> {
 
 //# case on-a-plate
 //# expect error lost_requirement 5:10
-//# expect dbg [volume_at_most(own, 1cm3)?] = [Requirement { part: Name("lid"), rule: VolumeAtMost(Positive(Volume(1000.0))) }]
+//# expect dbg [volume_at_most(own, 1cm3)?] = [Requirement(Part(PartRule { part: Name("lid"), rule: VolumeAtMost(Positive(Volume(1000.0))) }))]
 //! A model
 
 fn build() -> Result<Design> {

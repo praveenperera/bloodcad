@@ -8,8 +8,8 @@ all in the design has to be in the design, or the model gave it up under a name 
 
 There a part is its name and its solids, as a search for a size makes many parts of one name. For one that was made before its part got
 another solid, the design needs only one of the same call, with other numbers or not: `volume_at_most` is another call than `volume_at_least`,
-and `rests_on` of a and b another than that of b and a. One about a part whose name the
-design does not have may stay behind. The examples at the end say what else the rule lets through
+and `rests_on` and tolerance stacks distinguish a then b from b then a. The call key for a tolerance stack also includes its name.
+One about a part whose name the design does not have may stay behind. The examples at the end say what else the rule lets through
 -/
 
 namespace Asked

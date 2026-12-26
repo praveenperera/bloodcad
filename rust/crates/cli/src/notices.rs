@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn the_notices_are_those_of_the_file_and_are_told_whole() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../NOTICES.md");
+        let file = Path::new(env!("FERUSCAD_RUST_ROOT")).join("NOTICES.md");
         assert_eq!(fs::read_to_string(file).ok().as_deref(), NOTICES);
 
         let answer = told(Some("# Notices\n\nCopyright © \"them\"\n\n"), false);

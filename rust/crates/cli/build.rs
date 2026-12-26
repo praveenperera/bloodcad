@@ -5,7 +5,12 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it")).join("../..");
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it"));
+    let root = manifest
+        .ancestors()
+        .find(|own| own.join("crates/cli/Cargo.toml").is_file())
+        .expect("the command lives in the Rust workspace");
+    println!("cargo::rustc-env=FERUSCAD_RUST_ROOT={}", root.display());
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo names it"));
 
     let docs = root.join("docs");

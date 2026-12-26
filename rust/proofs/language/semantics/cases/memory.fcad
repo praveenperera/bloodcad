@@ -4,7 +4,11 @@
 
 fn build() -> Result<Design> {
     let own = part("a", box(width: 1mm, depth: 1mm, height: 1mm, center: (0mm, 0mm, 0mm))?)?
-    let needs = for _i in 0..100000 { volume_at_most(own, 1cm3)? }
+    let length = tolerance_contributor("length", 1mm, 0mm)?
+    let needs = for i in 0..30000 {
+        let chain = tolerance_chain("limit-{i}", [length])?
+        tolerance_stack(chain, .AtMost(2mm))?
+    }
     let large = design(parts: [own], requirements: needs)?
     let all = for _i in 0..300 { large }
     ensure(all.len() == 300, "some are missing")?

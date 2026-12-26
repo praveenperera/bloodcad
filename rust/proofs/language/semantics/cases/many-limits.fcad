@@ -4,6 +4,10 @@
 
 fn build() -> Result<Design> {
     let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
-    let limits = for i in 1..=60000 { volume_at_most(own, 9cm3 + i * 1mm3)? }
+    let length = tolerance_contributor("length", 1mm, 0mm)?
+    let limits = for i in 1..=12000 {
+        let chain = tolerance_chain("limit-{i}", [length])?
+        tolerance_stack(chain, .AtMost(2mm))?
+    }
     design(parts: [own], requirements: limits)
 }

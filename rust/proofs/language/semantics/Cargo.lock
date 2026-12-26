@@ -393,9 +393,15 @@ dependencies = [
  "clap",
  "color-eyre",
  "feruscad",
+ "feruscad-check",
+ "feruscad-kernel",
  "feruscad-lang",
+ "feruscad-trig",
  "mimalloc",
  "rayon",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
 ]
 
