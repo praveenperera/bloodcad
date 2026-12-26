@@ -21,6 +21,7 @@ mod free_textures;
 mod gears;
 mod habits;
 mod hints;
+mod holes;
 mod joined;
 mod large;
 mod leaning;

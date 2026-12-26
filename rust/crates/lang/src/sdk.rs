@@ -663,12 +663,6 @@ fn drawings(all: &mut Registry) {
         |x: Length, y: Length, at: Option<Point2>| placed(Loop::ellipse(x, y)?, at),
     );
     all.function(
-        "with_holes",
-        "the area inside without some holes",
-        ["outline", "holes"],
-        |outline: Loop, holes: List<Loop>| outline.with_holes(&holes.0),
-    );
-    all.function(
         "moved",
         "moves it in its plane",
         ["outline", "by"],
@@ -780,9 +774,15 @@ fn drawings(all: &mut Registry) {
     );
     all.function(
         "cut_all",
-        "what is left without any of the others, in one step. A loop takes many holes with `with_holes`",
+        "what is left without any of the others, in one step. They may overlap and reach over an edge. For holes use `with_holes`, which refuses that",
         ["drawing", "others"],
         |drawing: Drawing, others: List<Drawing>| drawing.cut_all(&others.0),
+    );
+    all.function(
+        "with_holes",
+        "the drawing with holes, in one step, as in `plate.with_holes(for x in places { circle(radius: 2mm, at: (x, 0mm))? })?`. Each lies inside the material, apart from its edges and from the other holes, or it is refused",
+        ["drawing", "holes"],
+        |drawing: Drawing, holes: List<Drawing>| drawing.with_holes(&holes.0),
     );
     all.function(
         "common",

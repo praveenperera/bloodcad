@@ -108,6 +108,19 @@ design, and `first` and `worst` with the answer there.
 Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In
 the JSON `pieces` lists everything that prints.
 
+Behind the volume of each part stands its **rough solid mass**, and a line for `all parts` has both for the whole design:
+
+```text
+all parts: solid volume 33.8cm3, rough solid mass 41.9g (100% solid, PLA 1.24g/cm3 assumed). It is no sliced print mass, ..
+```
+
+That is what the shapes would weigh if they were full of plastic. Walls, infill, supports and a brim decide what a print weighs, so take that
+number from a slicer or from `ready`. The density comes from the plastic in the name of the filament, as PETG in `"White PETG"`: PLA, PETG,
+PCTG, ABS, ASA, HIPS, TPU, PC, PA or nylon, PP and PVA. Where a part has no filament or its name tells no plastic, PLA stands in and the line says
+`assumed`. Fibers, wood or metal in a filament are not counted. A limit that has to hold is `mass_at_most(part, limit, density)?`, with
+a density of your own. In the JSON each of `parts` has `rough_solid_mass_g`, and `solid` has `volume_mm3`, `rough_solid_mass_g`, `plastics`,
+`is_assumed` and `meaning`, or is `null` without a design.
+
 A line that begins with `warns` holds, and somebody should look at it before the print. The last line then says so too, as in
 `ok, with 2 warnings, ..`, and the exit code stays 0. In `report` of the JSON such an answer has `is_warning`, and `counts` says how many answers there are of
 each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
@@ -158,6 +171,34 @@ search has as much time as the checks. It is for one build, so a file with varia
 In the JSON `certificate` is `null` when nobody asked or there is no design, and else has `file`, `certified`, `refuted`, `unsupported`,
 `claims` with `outcome`, `reason` and `text`, and `certify_ms`, or `problem` when it failed.
 
+## What changed since the last export
+
+An export into a folder that has a `report.json` compares the new files with it and says how the design grew or shrank:
+
+```text
+changes since the last export:
+  parts: 4 -> 6 (+2)
+  volume: 19.8 -> 41.2cm3 (+108%)
+  rough solid mass: 24.6 -> 51.1g. That is 100% solid, and no sliced print mass
+  wall-plate: 52 x 84 x 12 -> 78 x 108 x 14mm (+93% footprint area)
+  added: pin, cover
+```
+
+It is there to be seen and holds nothing back. There is no limit for the number of parts, the mass or the growth, so whether a change is
+worth it stays with you.
+
+- Parts are those that print, by their names in the files. A split part counts with each piece and each loose pin, so its volume differs a little
+  from that of `all parts`. A part with a new name is one that was added and one that was removed
+- A part is named when a side of its box changed by 0.1 mm or its volume by 1%. The box is that of the part the way it prints, and the footprint is
+  its area on the bed
+- The same design says `no change`. Where only something else is different, such as the place of a hole, the line says that
+- The first export of a folder has nothing to compare with, and neither has one whose `report.json` is gone. One that cannot be read, as
+  a newer version wrote it, gives a `note` and the export goes on. One that somebody changed by hand is never replaced, as any other file
+
+In the JSON it is `delta` in `export`, or `null`: `is_same_design`, `design`, `parts`, `volume_mm3` and `rough_solid_mass_g` with `before` and
+`after`, the names in `added` and `removed`, `resized` with `name`, `size_mm`, `volume_mm3` and `footprint_percent`, and the lines above in
+`text`. It is not in `report.json`, since the same design gives the same bytes whatever the folder had before. In Rust `Export::delta` has it, and
+`diff_reports` compares the reports of any two folders.
 ## Before a print
 
 `ready` does everything before a print and writes the files only if all of it passes: the checks, the files of the parts as another program

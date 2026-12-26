@@ -138,6 +138,11 @@ Inputs (declared sizes with ranges) + Printer
 - The digest covers each field by its value and never by the text of the code, so new names in the code change none. A new field
   does not compile until it is part of the digest. An option that came later is written only when
   somebody sets it, so that older designs keep theirs. A digest that has to change gets another mark at its start
+- An export compares its report with the one that it replaces, read under the lock of the folder, and `Export::delta` tells what grew. It
+  is in no file, as the same design gives the same bytes whatever was there before. A report that cannot be read costs the comparison and
+  nothing else. It shows growth and never limits it
+- `SolidEstimate` is the mass of full parts and is always called rough. No verdict rests on it, so a density that is only read from the
+  name of a filament is good enough there. `Requirement::mass_at_most` takes one from the model
 - A requirement has four answers: `Holds`, `Fails`, `NotClear` (the range of the measurement crosses the limit) and
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds

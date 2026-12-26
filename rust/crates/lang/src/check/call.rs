@@ -1892,11 +1892,6 @@ fn other_shape(found: &Type, takes: &[Type], name: &str) -> Option<&'static str>
         );
     }
     let is_flat = matches!(found, Type::Geometry(KindId::Drawing | KindId::Loop));
-    if is_flat && name == "with_holes" {
-        return Some(
-            "it is no single loop any more. Write `drawing.cut(hole)?`, or for a list `for hole in holes with rest = drawing { rest.cut(hole)? }`",
-        );
-    }
     match (found, name) {
         (Type::Geometry(KindId::MeshFile), "repaired" | "voxel_repaired" | "faults" | "solids") => {
             return Some(

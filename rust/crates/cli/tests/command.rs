@@ -133,10 +133,10 @@ fn build() -> Result<Design> {
 #[test]
 fn sizes_of_every_kind_change_the_parts() {
     let folder = Folder::new("kinds", &[("shelf.fcad", SHELF), ("coil.fcad", COIL)]);
-    let whole = "part plate: size (60mm, 20mm, 4mm), from (-30mm, -10mm, 0mm), volume 4512mm3\n";
-    let wide = "part plate: size (80mm, 20mm, 4mm), from (-40mm, -10mm, 0mm), volume 6400mm3\n";
+    let whole = "part plate: size (60mm, 20mm, 4mm), from (-30mm, -10mm, 0mm), volume 4512mm3, rough solid mass 5.6g\n";
+    let wide = "part plate: size (80mm, 20mm, 4mm), from (-40mm, -10mm, 0mm), volume 6400mm3, rough solid mass 7.9g\n";
     // the leg is told in its place below the plate, and not the way it prints
-    let leg = "part leg: size (10mm, 10mm, 30mm), from (-5mm, -5mm, -30mm), volume 3000mm3\n";
+    let leg = "part leg: size (10mm, 10mm, 30mm), from (-5mm, -5mm, -30mm), volume 3000mm3, rough solid mass 3.7g\n";
     let all = ["width=80 mm", "holes=0", "legs=false", "lean=10deg"];
     for (model, sizes, parts) in [
         ("shelf.fcad", &[][..], &[whole, leg][..]),

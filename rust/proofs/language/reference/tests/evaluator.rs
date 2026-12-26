@@ -532,6 +532,7 @@ fn minimum_and_maximum_volume_have_distinct_answer_ids() {
         let found = compare(&case, &told, &duplicate).expect("unexpected duplicate volume ID");
         assert_eq!(found.kind, "asked");
         assert_eq!(found.here, format!("one answer for {id}"));
+        assert_eq!(found.there, format!("2 answers for {id}"));
     }
 }
 

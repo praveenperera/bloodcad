@@ -114,8 +114,8 @@ feruscad check sensorbox.fcad
 
 ```text
 printer with defaults, as no printer.json lies beside the model
-part box: size (70mm, 50mm, 25mm), from (-35mm, -25mm, 0mm), volume 17875.328mm3
-part lid: size (70mm, 50mm, 5mm), from (-35mm, -25mm, 22mm), volume 15910.377mm3
+part box: size (70mm, 50mm, 25mm), from (-35mm, -25mm, 0mm), volume 17875.328mm3, rough solid mass 22.2g
+part lid: size (70mm, 50mm, 5mm), from (-35mm, -25mm, 22mm), volume 15910.377mm3, rough solid mass 19.7g
 ..
 holds clearance:box+lid/0,0,1: 0.194528mm (should be from 0.18mm to 0.22mm) wanted 0.2 mm for a sliding fit, ..
 ..
@@ -165,7 +165,7 @@ path(from: Point2) -> Result<Path>
 line(path: Path, to: Point2) -> Result<Path>
 arc(path: Path, through: Point2, to: Point2) -> Result<Path>
 close(path: Path) -> Result<Loop>
-with_holes(outline: Loop, holes: List<Loop>) -> Result<Drawing>
+with_holes(drawing: Drawing, holes: List<Drawing>) -> Result<Drawing>
 join(drawing: Drawing, other: Drawing) -> Result<Drawing>
 cut(drawing: Drawing, other: Drawing) -> Result<Drawing>
 offset(drawing: Drawing, distance: Length) -> Result<Drawing>

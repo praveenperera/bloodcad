@@ -8,7 +8,7 @@ use feruscad_kernel::{
 use feruscad_units::{Angle, Area, Length, Typed};
 
 use crate::bounds::Bounds2;
-use crate::fault::{Fault, FaultCode, InStep, Result};
+use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::place::{Axis, Plane};
 use crate::point::Point2;
 use crate::solid::Solid;
@@ -243,6 +243,41 @@ impl Drawing {
     /// It differs from one cut after the other as `join_all` does
     pub fn cut_all(&self, others: &[Self]) -> Result<Self> {
         Self::made(self.0.cut_all(&inner(others)), "cut of drawings")
+    }
+
+    /// The same areas with holes, each inside the material of one area and apart from its edges and
+    /// from every other hole. No holes leave it unchanged
+    ///
+    /// [`cut_all`](Self::cut_all) takes away whatever is there, and so hides a hole that slid over an
+    /// edge or into its neighbor. Here that is refused: with [`FaultCode::CrossesItself`] where a hole
+    /// meets an edge or another hole, with [`FaultCode::StrayHole`] where it lies outside of the
+    /// material, and with [`FaultCode::LoosePiece`] where it is a ring, whose middle would fall out
+    ///
+    /// A drawing with several areas makes as many holes, such as a row of slots
+    ///
+    /// ```
+    /// use feruscad::{Loop, Point2, mm};
+    ///
+    /// let plate = Loop::rectangle(mm(40.0), mm(20.0))?.drawing().rounded(mm(3.0))?;
+    /// let screw = Loop::circle(mm(2.0))?.drawing();
+    /// let holes = [-15.0, 15.0].map(|x| screw.moved(Point2::new(mm(x), mm(0.0))));
+    /// let holes = holes.into_iter().collect::<feruscad::Result<Vec<_>>>()?;
+    /// assert_eq!(plate.with_holes(&holes)?.area_count(), 1);
+    /// # Ok::<(), feruscad::Fault>(())
+    /// ```
+    pub fn with_holes(&self, holes: &[Self]) -> Result<Self> {
+        let areas = || holes.iter().flat_map(|hole| hole.0.profiles());
+        if let Some(ring) = areas().find(|area| area.loops().len() > 1) {
+            let middle: Point2 = ring.loops()[1].curves()[0].at(0.0).into();
+            let reason =
+                "a hole has a hole of its own, so the material in its middle would hang on nothing";
+            let fault = Fault::new(FaultCode::LoosePiece, "holes", reason);
+            return Err(fault.at(FaultPlace::Drawing(middle)).hint(
+                "leave out its inner outline, or use `cut` to keep the middle as an area of its own",
+            ));
+        }
+        let outlines: Vec<kernel::Loop> = areas().map(|area| area.loops()[0].clone()).collect();
+        Self::made(self.0.with_holes(&outlines), "holes")
     }
 
     /// Everything that is in both

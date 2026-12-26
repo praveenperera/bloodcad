@@ -149,7 +149,6 @@ rectangle(width: Length, height: Length, at: Option<Point2>) -> Result<Loop>
 rounded_rectangle(width: Length, height: Length, radius: Length, at: Option<Point2>) -> Result<Loop>
 circle(radius: Length, at: Option<Point2>) -> Result<Loop>
 ellipse(radius_x: Length, radius_y: Length, at: Option<Point2>) -> Result<Loop>
-with_holes(outline: Loop, holes: List<Loop>) -> Result<Drawing>
 moved(outline: Loop, by: Point2) -> Result<Loop>
 turned(outline: Loop, angle: Angle) -> Result<Loop>
 area(drawing: Drawing) -> Area
@@ -168,6 +167,7 @@ cut(drawing: Drawing, other: Drawing) -> Result<Drawing>
 join_all(drawings: List<Drawing>) -> Result<Drawing>
 join_all(drawing: Drawing, others: List<Drawing>) -> Result<Drawing>
 cut_all(drawing: Drawing, others: List<Drawing>) -> Result<Drawing>
+with_holes(drawing: Drawing, holes: List<Drawing>) -> Result<Drawing>
 common(drawing: Drawing, other: Drawing) -> Result<Drawing>
 offset(drawing: Drawing, distance: Length) -> Result<Drawing>
 rounded(drawing: Drawing, radius: Length) -> Result<Drawing>
