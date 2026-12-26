@@ -11,6 +11,7 @@ mod list;
 mod look;
 mod measure;
 mod model;
+mod motion;
 mod new;
 mod notices;
 mod printer;

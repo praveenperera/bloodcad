@@ -390,3 +390,44 @@ fn a_housing_stands_on_the_ring_or_on_the_carrier() {
     let fault = run(PlanetaryBase::Ring, 360.0).unwrap_err();
     assert_eq!(fault.code, FaultCode::Collides);
 }
+
+#[test]
+fn the_sdk_returns_a_checkable_clearance_certificate() {
+    use feruscad::motion_certificate::{Options, Outcome, verify};
+
+    let block_at = |x, y| block([2.0; 3], at(x, y, 1.0));
+    let motion = Motion::new(mm(0.0), mm(10.0))
+        .unwrap()
+        .with_moving(
+            "slider",
+            &block_at(0.0, 0.0),
+            &[Pushed::along(Direction::X)],
+        )
+        .unwrap()
+        .with_still("guide", &block_at(5.0, 4.0))
+        .unwrap();
+    let Outcome::Holds(certificate) = motion.certify_clearance(mm(1.5), Options::default()) else {
+        panic!("expected a clearance certificate");
+    };
+    assert!(verify(&certificate));
+    assert_eq!(certificate.claim.range, [0.0, 10.0]);
+    assert_eq!(certificate.claim.gap, 1.5);
+}
+
+#[test]
+fn sampled_paths_are_outside_sdk_certification() {
+    use feruscad::motion_certificate::{Options, Outcome, Unsupported};
+
+    let motion = Motion::new(mm(0.0), mm(10.0))
+        .unwrap()
+        .with_path("on-path", &gate(), |x| {
+            Move::shift(Point3::new(x, mm(0.0), mm(0.0)))
+        })
+        .unwrap()
+        .with_still("fixed", &block([2.0; 3], at(0.0, 10.0, 1.0)))
+        .unwrap();
+    assert_eq!(
+        motion.certify_clearance(mm(1.0), Options::default()),
+        Outcome::Unsupported(Unsupported::Track)
+    );
+}

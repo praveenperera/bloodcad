@@ -176,6 +176,9 @@ impl Shown<'_> {
     /// `held` says why the files of a design that holds are not written
     fn one_text(&self, out: &mut String, done: &Done<'_>, held: Option<&str>) {
         self.build_text(out, &done.build);
+        if let Some(motion) = &done.build.motion_certificates {
+            motion.text(out);
+        }
         match &done.ends {
             EndsTried::NotAsked => {}
             EndsTried::LeftOut => {
@@ -278,6 +281,9 @@ impl Shown<'_> {
                 format!("refused: {count} {words} no requirement")
             }
             Judged::Stopped(_) => "refused: the checks came to no end".to_string(),
+            Judged::Verified(_) if !build.motion_holds() => {
+                "refused: motion clearance was not certified".into()
+            }
             Judged::Verified(_) => match (&done.ends, held.filter(|_| done.written.is_none())) {
                 (EndsTried::Tried(ends), _) if !ends.is_good() => {
                     format!("refused: {}", ends.failures())
@@ -472,7 +478,7 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
             report_json(verified.report()),
         ),
     };
-    vec![
+    let mut fields = vec![
         ("problems", Json::List(problems)),
         ("log", Json::List(log.collect())),
         ("parts", parts),
@@ -481,7 +487,11 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
         ("check_ms", in_ms(outcome.check_time)),
         ("build_ms", in_ms(outcome.run_time)),
         ("verify_ms", in_ms(build.verify_time)),
-    ]
+    ];
+    if let Some(motion) = &build.motion_certificates {
+        fields.push(("motion_certificates", motion.json()));
+    }
+    fields
 }
 
 /// Says what is wrong with the files of an earlier export, and nothing if they are of this design
@@ -714,6 +724,9 @@ pub fn trouble_text(source: &Source, build: &Build) -> String {
         Judged::Stopped(fault) => fault_text(&mut out, fault),
         Judged::Misnamed(own) => open_answers(&mut out, &own.report),
         Judged::Refused(refused) => open_answers(&mut out, &refused.report),
+    }
+    if let Some(motion) = &build.motion_certificates {
+        motion.text(&mut out);
     }
     out
 }

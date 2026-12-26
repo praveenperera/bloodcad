@@ -156,7 +156,7 @@ pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};
 pub use measure::{Balance, MainBox, Unrolled};
 pub use motion::play::{PartPlay, Reach};
-pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
+pub use motion::{Approach, Drive, Motion, MotionCertification, Play, Pushed, Rest, Stop};
 pub use name::Name;
 pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
@@ -305,3 +305,6 @@ struct EditingGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/sketches.md")]
 struct SketchesGuide;
+
+/// Data and independent checker for continuous motion clearance certificates.
+pub use feruscad_kernel::motion_certificate;

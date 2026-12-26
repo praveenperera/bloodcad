@@ -152,6 +152,21 @@ impl Design {
         &self.requirements
     }
 
+    /// Searches for certificates for the design's motion requirements, in requirement order.
+    ///
+    /// A deliberate `skips_rest` warning has no claim. Other unsupported requirements have
+    /// typed outcomes. This is independent of the ordinary design checks and their exceptions.
+    pub fn certify_motion(
+        &self,
+        options: crate::motion_certificate::Options,
+    ) -> Vec<crate::MotionCertification> {
+        self.requirements
+            .iter()
+            .filter_map(Requirement::motion)
+            .filter_map(|rule| rule.certify(&self.fits, options))
+            .collect()
+    }
+
     /// Of the name, the inputs, the printer, the geometry and the requirements. Any change gives
     /// another one
     pub fn digest(&self) -> Digest {

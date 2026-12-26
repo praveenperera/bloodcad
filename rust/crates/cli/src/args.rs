@@ -217,6 +217,9 @@ pub struct ModelArgs {
 pub struct CheckArgs {
     #[command(flatten)]
     pub model: ModelArgs,
+    /// Require independently verified motion clearance certificates. With --json, include the proofs
+    #[arg(long)]
+    pub certify_motion: bool,
     /// Also build it with each size at both ends of its range, and then with pairs of them. A size that the model itself refuses there is
     /// no failure
     #[arg(long)]

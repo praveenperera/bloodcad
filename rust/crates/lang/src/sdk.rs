@@ -29,9 +29,9 @@ use std::rc::Rc;
 use feruscad::{
     Angle, Area, Axis, Body, Bounds2, Bounds3, Brim, Clearance, Corner, Density, Design, Direction,
     Dovetails, Drawing, Edge, EdgeShape, Edges, Face, FaceName, Faces, Fault, FaultCode, Filament,
-    Fit, FitSide, Font, Length, Loop, Mass, Move, Order, Part, PartFit, Path, Pins, Plane, Point2,
-    Point3, Printer, Relief, Requirement, Result, RoundLetters, Seam, Solid, Summary, Supports,
-    Surface, TextAlign, TextOptions, TextRoom, Verified, Volume,
+    Fit, FitSide, Follow, Font, Length, Loop, Mass, Motion, Move, Order, Part, PartFit, Path, Pins,
+    Plane, Point2, Point3, Printer, Pushed, Relief, Requirement, Result, RoundLetters, Seam, Solid,
+    Summary, Supports, Surface, TextAlign, TextOptions, TextRoom, Verified, Volume,
 };
 
 use crate::asks::{About, Asked, Sort};
@@ -1885,6 +1885,30 @@ fn designs(all: &mut Registry) {
     );
 
     fits::register(all);
+    all.function(
+        "slide_clearance",
+        "a requirement that a part sliding along a fixed direction keeps a gap from a stationary part throughout the range",
+        ["moving", "still", "!along", "!from", "!to", "!gap"],
+        |moving: Part, still: Part, along: Direction, from: Length, to: Length, gap: Length| {
+            Motion::new(from, to)?
+                .with_part(&moving, &[Pushed::along(along)])?
+                .with_part(&still, &[])?
+                .keeps_clear(gap)
+                .map(|own| About::new(own, Sort::SlideClearance, [&moving, &still]))
+        },
+    );
+    all.function(
+        "turn_clearance",
+        "a requirement that a part turning about a fixed axis keeps a gap from a stationary part throughout the range",
+        ["moving", "still", "!around", "!from", "!to", "!gap"],
+        |moving: Part, still: Part, around: Axis, from: Angle, to: Angle, gap: Length| {
+            Motion::new(from, to)?
+                .with_part(&moving, &[Follow::around(around)])?
+                .with_part(&still, &[])?
+                .keeps_clear(gap)
+                .map(|own| About::new(own, Sort::TurnClearance, [&moving, &still]))
+        },
+    );
     all.function(
         "volume_at_most",
         "the part has at most this much material",

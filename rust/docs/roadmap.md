@@ -39,8 +39,8 @@ What the [language](language.md) may get after the first release. Nothing here w
 
 ## Later
 
-- **Motion verification over whole ranges.** Extending geometry certification from stationary positions to continuous motion ranges, with clear
-  coverage limits showing which motions and claims are covered and which are not
+- **Motion verification over whole ranges.** [Continuous clearance certificates](motion-certificates.md) cover fixed-direction
+  slides and fixed-axis turns of faceted hulls. Extending coverage to interleaved hulls, compound tracks and contact claims remains open.
 - **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
   and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
 - **Automated design optimization.** Exploring bounded model parameters and print orientation to minimize weight, print time or cost while

@@ -34,6 +34,8 @@ pub enum Sort {
     Clearance,
     Press,
     RestsOn,
+    SlideClearance,
+    TurnClearance,
     VolumeAtMost,
     VolumeAtLeast,
     MassAtMost,

@@ -23,6 +23,7 @@ use crate::calibrate::PLATE;
 use crate::crash::will_write;
 use crate::ends::{self, EndBuild, Ends, MOST_BUILDS, Moved, try_ends};
 use crate::file::{put, read};
+use crate::motion::Certifications;
 use crate::printer::{Chosen, For};
 use crate::ready::{Checked as ReadyChecked, Pass};
 use crate::show::{Command, Shown, build_json, failure, trouble_text};
@@ -80,6 +81,7 @@ pub struct Build {
     pub outcome: Outcome,
     /// What the checks say
     pub judged: Judged,
+    pub motion_certificates: Option<Certifications>,
     /// How long the checks took
     pub verify_time: Duration,
     /// Which of the changed sizes keeps it from being built, if somebody looked for it
@@ -88,7 +90,13 @@ pub struct Build {
 
 impl Build {
     pub fn is_good(&self) -> bool {
-        matches!(self.judged, Judged::Verified(_))
+        matches!(self.judged, Judged::Verified(_)) && self.motion_holds()
+    }
+
+    pub fn motion_holds(&self) -> bool {
+        self.motion_certificates
+            .as_ref()
+            .is_none_or(Certifications::holds)
     }
 
     /// The design that was judged
@@ -104,7 +112,14 @@ impl Build {
     /// The same without its solids, as there can be many of these builds
     fn at_ends(&self, source: &Source, moved: Moved) -> EndBuild {
         let (outcome, warnings) = match &self.judged {
-            Judged::Verified(own) => (ends::Outcome::Holds, Some(warnings(own.report()))),
+            Judged::Verified(own) => {
+                let outcome = if self.motion_holds() {
+                    ends::Outcome::Holds
+                } else {
+                    ends::Outcome::Fails
+                };
+                (outcome, Some(warnings(own.report())))
+            }
             Judged::ModelRefuses(why) => (ends::Outcome::ModelRefuses(why.clone()), None),
             Judged::Refused(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
             Judged::Misnamed(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
@@ -343,6 +358,7 @@ pub struct Session {
     /// Those of a file
     values: Option<Values>,
     runs: Runs,
+    certify_motion: bool,
     /// The files that the model has read, with what was in them. It is nothing for one that could not be read
     seen: Mutex<BTreeMap<PathBuf, Option<Vec<u8>>>>,
 }
@@ -413,6 +429,7 @@ impl Session {
             values,
             runs,
             seen: Mutex::default(),
+            certify_motion: false,
         })
     }
 
@@ -573,12 +590,25 @@ impl Session {
                 }
             }
         };
-        Build {
+        let mut build = Build {
             outcome,
             judged,
             verify_time: start.elapsed(),
             blame: None,
+            motion_certificates: None,
+        };
+        if self.certify_motion
+            && let Some(design) = build.design()
+        {
+            let budget = feruscad_kernel::Budget::new()
+                .time(limits.time)
+                .triangles(limits.triangles);
+            build.motion_certificates =
+                Some(Certifications(budget.run(|| {
+                    design.certify_motion(feruscad::motion_certificate::Options::default())
+                })));
         }
+        build
     }
 
     /// Whether sizes give a design in this time, whatever its checks say
@@ -649,6 +679,9 @@ impl Session {
         let Judged::Verified(verified) = &first.judged else {
             return EndsTried::Skipped;
         };
+        if !first.motion_holds() {
+            return EndsTried::Skipped;
+        }
         let exceptions = Exceptions::if_there(&self.exceptions);
         let mut build = |moved: Moved| {
             let is_moved = |own: &str| moved.iter().any(|(name, _)| name == own);
@@ -759,6 +792,7 @@ impl Session {
                         run_time: Duration::ZERO,
                     },
                     judged: Judged::NoDesign,
+                    motion_certificates: None,
                     verify_time: Duration::ZERO,
                     blame: None,
                 };
@@ -821,7 +855,8 @@ pub fn check(args: &CheckArgs) -> Answer {
 
 fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
     let json = args.model.json;
-    let session = Session::open(&args.model)?;
+    let mut session = Session::open(&args.model)?;
+    session.certify_motion = args.certify_motion;
     if args.ends {
         session.only_one("--ends", json)?;
     }

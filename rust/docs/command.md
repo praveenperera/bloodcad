@@ -180,3 +180,9 @@ the name of a type it lists what makes it and what works on it.
 `notices` prints whose work is in the program, with the licences, as the repository had it when the program was built. A program that
 was built without the file says so and exits with 2. With `--json`, the text is in `notices`. The
 licences of the libraries in the program lie beside it in the archive of a release, in the files that `libraries` names.
+
+## Certify motion clearance
+
+Add `--certify-motion` to `feruscad check` to require independently checkable proofs of motion
+clearance. With `--json`, each certified entry in `motion_certificates` includes the proof.
+See [motion clearance certificates](motion-certificates.md) for model syntax and coverage.

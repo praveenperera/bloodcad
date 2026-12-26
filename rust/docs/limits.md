@@ -86,3 +86,9 @@ then stops the export.** For supports, write `supports: .Everywhere`.
 - **A design has at most 36 plates**, since OrcaSlicer opens no more in one file
 
 Gaps, holes and the bed are guesses until you [measure your printer](start.md#measure-your-printer).
+
+## Continuous motion certificates
+
+`check --certify-motion` covers clearance between convex hulls of modeled facets for stationary
+parts, straight slides and fixed-axis turns. The [motion certificate guide](motion-certificates.md)
+lists unsupported claims, numeric limits and what happens when the search reaches its budget.
