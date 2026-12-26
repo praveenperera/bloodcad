@@ -127,7 +127,8 @@ fn the_verifier_rejects_tampering() {
             c.pairs[0].spans[1].range[0] -= 0.001;
         },
         |c| {
-            c.pairs[0].spans[0].normal = [1.0, 0.0, 0.0];
+            let normal = &mut c.pairs[0].spans[0].normal;
+            *normal = normal.map(|x| -x);
         },
         |c| {
             c.pairs[0].spans[0].separation -= 0.001;
