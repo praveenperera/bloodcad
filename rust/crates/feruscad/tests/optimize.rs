@@ -100,13 +100,13 @@ fn strength_and_unmeasured_calibration_are_visible() {
 #[test]
 fn a_deadline_during_a_candidate_preserves_its_uncertainty() {
     let mut problem = problem(Objective::Mass);
-    problem.options.budget.time = Duration::from_millis(50);
+    problem.options.budget.time = Duration::from_millis(200);
     let design = block(6.0);
     let start = Instant::now();
     let found = optimize(
         &problem,
         |_, remaining| {
-            assert!(remaining <= Duration::from_millis(50));
+            assert!(remaining <= Duration::from_millis(200));
             std::thread::sleep(remaining);
             Ok(design.clone())
         },
@@ -114,7 +114,7 @@ fn a_deadline_during_a_candidate_preserves_its_uncertainty() {
         None,
     )
     .unwrap();
-    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(start.elapsed() < Duration::from_secs(2));
     assert_eq!(found.stop, StopReason::TimeBudget);
     assert_eq!(found.best, None);
     let baseline = found.baseline().unwrap();

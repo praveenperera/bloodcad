@@ -148,12 +148,16 @@ impl Material {
 
     pub(super) fn sliced(self, goal: Objective, slice: &Slice) -> Option<Metric> {
         use MetricBasis::*;
+        let mass = || {
+            slice
+                .mass_grams
+                .filter(|mass| mass.is_finite() && *mass >= 0.0)
+        };
         match goal {
-            Objective::Mass => Metric::new(slice.mass_grams?, SlicedMass),
-            Objective::Cost => Metric::new(
-                slice.mass_grams? / 1000.0 * self.price_per_kg?,
-                SlicedMaterialCost,
-            ),
+            Objective::Mass => Metric::new(mass()?, SlicedMass),
+            Objective::Cost => {
+                Metric::new(mass()? / 1000.0 * self.price_per_kg?, SlicedMaterialCost)
+            }
             Objective::PrintTime => Metric::new(slice.time?.as_secs_f64(), SlicedTime),
             _ => None,
         }

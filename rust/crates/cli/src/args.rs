@@ -21,6 +21,8 @@ pub enum Command {
     Export(ExportArgs),
     /// Do everything before a print: all checks, the ends of the ranges, and OrcaSlicer without a network. Only then write the files
     Ready(ReadyArgs),
+    /// Search declared input ranges for the best design found that passes verification
+    Optimize(OptimizeArgs),
     /// Say what a model takes: each size with its default, its range and what it is for
     List(ListArgs),
     /// Format models in place
@@ -76,6 +78,7 @@ impl Command {
             Self::Check(own) => vec![own.model.file.clone()],
             Self::Export(own) => vec![own.model.file.clone()],
             Self::Ready(own) => vec![own.model.file.clone()],
+            Self::Optimize(own) => vec![own.file.clone()],
             Self::List(own) => vec![own.file.clone()],
             Self::Fmt { files, .. } => files.clone(),
             Self::Listing { file, .. } => vec![file.clone()],
@@ -94,6 +97,7 @@ impl Command {
             Self::Check(own) => own.model.json,
             Self::Export(own) => own.model.json,
             Self::Ready(own) => own.model.json,
+            Self::Optimize(own) => own.json,
             Self::List(own) => own.json,
             Self::Measure(own) => own.json,
             Self::Guide(own) => own.json,
@@ -106,6 +110,45 @@ impl Command {
             | Self::Calls { json, .. } => *json,
         }
     }
+}
+
+#[derive(ClapArgs)]
+pub struct OptimizeArgs {
+    /// The model, a file that ends in .fcad
+    pub file: PathBuf,
+    /// Fix an input during the search, such as width=80mm
+    #[arg(value_name = "NAME=VALUE", value_parser = size)]
+    pub sizes: Vec<(String, String)>,
+    /// Metric to minimize
+    #[arg(long, value_parser = ["volume", "mass", "cost", "height", "print-time"])]
+    pub goal: String,
+    /// Try six cardinal print orientations as well as the modeled one
+    #[arg(long, conflicts_with = "orientation")]
+    pub orientations: bool,
+    /// Use only this print orientation, for example to replay a candidate
+    #[arg(long, value_parser = ["modeled", "x-up", "x-down", "y-up", "y-down", "z-up", "z-down"])]
+    pub orientation: Option<String>,
+    /// Maximum builds including the baseline
+    #[arg(long, default_value = "64", value_parser = value_parser!(u32).range(1..))]
+    pub evaluations: u32,
+    /// Time limit for the whole search
+    #[arg(long, default_value = "30", value_parser = value_parser!(u64).range(0..=MOST_SECONDS))]
+    pub seconds: u64,
+    /// Printer profile. Defaults to printer.json beside the model when present
+    #[arg(long, value_name = "FILE")]
+    pub printer: Option<PathBuf>,
+    /// Uniform filament density for rough mass and cost
+    #[arg(long, value_name = "G_PER_CM3", default_value = "1.24")]
+    pub density: f64,
+    /// Material price per kilogram, required for the cost objective
+    #[arg(long, value_name = "PRICE", required_if_eq("goal", "cost"))]
+    pub price_per_kg: Option<f64>,
+    /// Require evidence of strength for a named constraint. Strength verification is unavailable
+    #[arg(long, value_name = "NAME")]
+    pub strength: Vec<String>,
+    /// Print one JSON object with every attempted candidate
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(ClapArgs)]

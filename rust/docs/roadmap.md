@@ -1,6 +1,13 @@
 # Roadmap of the language
 
-What the [language](language.md) may get after the first release. Nothing here works yet, and the order can change.
+What the [language](language.md) may get after the first release. The order can change.
+
+## Available
+
+- **Bounded design optimization.** [`feruscad optimize`](command.md#optimize-a-design) searches explicit
+  input ranges and print orientations with strict design verification, recorded uncertainty and
+  explicit stopping reasons. The SDK accepts a slicer hook. CLI integration with user slicer
+  profiles is part of headless slicer integration below.
 
 ## Next
 
@@ -43,9 +50,6 @@ What the [language](language.md) may get after the first release. Nothing here w
   coverage limits showing which motions and claims are covered and which are not
 - **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
   and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
-- **Automated design optimization.** Exploring bounded model parameters and print orientation to minimize weight, print time or cost while
-  every explicit geometry, fit and printability requirement holds. Finalists are built and checked with slicer results, uncertain or
-  unsupported strength constraints stay visible and never count as passes, and the search says when its limit ended it
 - **Language ergonomics.** Convenience helpers such as `Drawing.with_holes`, nominal press-fit exemptions for touching reference hardware and
   rough filament mass estimates alongside solid volume
 - **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both

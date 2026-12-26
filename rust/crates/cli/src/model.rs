@@ -688,7 +688,7 @@ fn refusal(problems: &[Diagnostic]) -> Option<&Diagnostic> {
 const MOST_LETTERS: usize = 50;
 
 /// The name of a design after its file, with only what every slicer and system takes: `My Box_2.fcad` is `my-box-2`
-fn design_name(stem: &str) -> String {
+pub fn design_name(stem: &str) -> String {
     let plain = |letter: char| letter.is_ascii_alphanumeric();
     let words: Vec<String> = stem
         .split(|letter| !plain(letter))

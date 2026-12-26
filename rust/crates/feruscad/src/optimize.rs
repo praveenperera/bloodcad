@@ -375,13 +375,18 @@ fn judge(
             return;
         }
     };
-    let defaults = design.printer().defaults();
-    if !options.strength.is_empty() && !defaults.is_empty() {
-        evaluation.checks.push(Check {
-            name: "printer_calibration".into(),
-            verdict: Verdict::NotClear,
-            detail: format!("unmeasured printer values: {}", defaults.join(", ")),
-        });
+    if !options.strength.is_empty() {
+        let defaults = design.printer().defaults();
+        if !defaults.is_empty() {
+            evaluation.checks.push(Check {
+                name: "printer_calibration".into(),
+                verdict: Verdict::NotClear,
+                detail: format!("unmeasured printer values: {}", defaults.join(", ")),
+            });
+        }
+    }
+    if feruscad_kernel::limit_now().is_some() {
+        return;
     }
     let mut design = design;
     if let Err(fault) = evaluation.candidate.orientation.apply(&mut design) {
