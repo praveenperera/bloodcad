@@ -1,0 +1,80 @@
+Reference parts R3
+
+Code commit ab3841d3b8f49624f874734eace5324f226c8dbf
+R2 base     e0bc1567aca03c7011fa752386ef0cc5afa43166
+
+M1. Deduplicate overlap allowances for unordered piece pairs. Keep the
+    tightest limit and preserve the proven corner depth. Reuse a depth
+    proof for both orders when its limits match.
+    rust/crates/feruscad/src/checks/fits.rs:233
+    rust/crates/feruscad/src/checks/fits.rs:315
+    Regression covers verification and export of a fixed press-pin
+    seam with an explicit press fit in reverse order.
+    rust/crates/feruscad/src/split/tests/whole.rs:96
+
+M2. Regenerate reference and seats signatures from the built CLI.
+    The CLI lists zero always-named parameters for the new calls.
+    Track seats as an ordered call and as a fit, including lost
+    requirements.
+    rust/proofs/language/reference/calls.txt:691
+    rust/proofs/language/reference/calls.txt:698
+    rust/proofs/language/reference/src/check/calls.rs:76
+    rust/proofs/language/reference/src/shapes.rs:434
+    rust/proofs/language/reference/tests/evaluator.rs:261
+    Reviewed Design::new, verify, report, not_judged, judge, and
+    fits::check against Semantics/Asked.lean and refreshed their stamps.
+    The stamp check reports 0 of 55 functions changed after refresh.
+    rust/proofs/language/semantics/stamps.txt:1
+    Exercise the workspace CLI in the semantics suite and align the
+    proof fixtures with distinct requirement IDs.
+    rust/proofs/language/semantics/src/designs.rs:343
+
+L3. Check FitsIn from modeled bounds before computing volume. Reuse
+    the prepared reference solid for volume and mass requirements.
+    rust/crates/feruscad/src/verify.rs:250
+    rust/crates/feruscad/src/verify.rs:274
+    Regression covers modeled size of a placed reference part. Existing
+    volume and mass checks cover a reference with overlapping bodies.
+    rust/crates/feruscad/tests/references.rs:455
+    rust/crates/feruscad/tests/references.rs:499
+
+Verification
+
+cargo fmt --check passed.
+cargo clippy --locked --workspace --all-targets -- -D warnings passed.
+
+Original workspace run, including doctests
+cargo test --locked -p feruscad -p feruscad-check -p feruscad-view \
+  -p feruscad-lang -p feruscad-cli --no-fail-fast
+
+Package                     Passed   Failed   Ignored
+feruscad                       726        0         0
+feruscad-check                 215        0         0
+feruscad-view                   88        0         0
+feruscad-lang                  327        1         1
+feruscad-cli                   172        0         1
+Workspace total               1528        1         2
+
+Proof suites (cargo test --locked --no-fail-fast)
+
+Suite                       Passed   Failed   Ignored
+Language reference              30        0         0
+Language semantics              25        0         5
+
+Language integration follow-up
+
+The original workspace run and the parallel language-target retry both
+failed broken::every_text_gets_an_answer at seed 425. The original text
+returned a Geometry diagnostic, and the formatted text built.
+
+Run                         Passed   Failed   Ignored
+Parallel language retry         305        1         1
+Serial language retry           306        0         1
+R2 parallel language run        305        1         1
+
+The serial run exercised the full language integration target with
+--test-threads=1 and its default 3,000 fuzz inputs. The isolated R3 run
+for seeds 400 through 449 also passed (1 test).
+The same parallel failure and diagnostic mismatch reproduced on the
+unmodified R2 base at seed 425. The R2 seed-range check passed in
+isolation (1 test).
