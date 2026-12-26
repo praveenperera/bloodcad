@@ -211,7 +211,7 @@ feruscad check bitstand.fcad
 printer "my printer, 0.4 mm nozzle, PLA" from printer.json, which lies beside the model
 part stand: size (80.7mm, 18.45mm, 25mm), from (-40.35mm, -9.225mm, 0mm), volume 32531.498mm3
 ..
-note nobody has measured these values of the printer, so they are defaults: first_layer.relief_mm, first_layer.height_mm
+note nobody has measured these values of the printer, so they are defaults: first_layer.relief_mm, first_layer.height_mm [evidence: none]
 ..
 ok, ..
 ```
