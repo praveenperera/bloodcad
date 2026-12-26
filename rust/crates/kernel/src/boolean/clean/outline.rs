@@ -148,9 +148,7 @@ impl Outline {
             spots,
         })
     }
-}
 
-impl Outline {
     /// Which places the sides have also without the borders
     pub(super) fn spots_of_rim(&self) -> Table<Spot, bool> {
         let sides = self.sides;

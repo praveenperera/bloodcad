@@ -197,24 +197,22 @@ fn scaled_late(round: Round) -> f64 {
 }
 
 #[test]
-fn a_cut_at_a_thousandth_of_the_size_flattens_round_sides() {
-    let off = |radius: f64, apart: f64| scaled_late(Round { radius, apart });
-    // points closer than a speck (0.02 mm once resized) still flatten by about a speck, while the
-    // two-speck drift cap keeps runs of short edges from walking farther away
-    let close = [
+fn a_cut_at_a_thousandth_of_the_size_keeps_round_sides() {
+    // a speck is 0.02 mm once these are resized. Even where the points are closer than that, the
+    // edges between the flat pieces stay, though many pieces lie within a speck of one plane
+    for (radius, apart) in [
         (1.0, 0.015),
         (2.5, 0.015),
         (2.5, 0.019),
         (10.0, 0.015),
         (25.0, 0.019),
-    ];
-    let worst = close
-        .map(|(r, a)| off(r, a))
-        .into_iter()
-        .fold(0.0, f64::max);
-    assert!(worst > 0.01 && worst < 0.05, "{worst}");
-    // with all others it stays at a speck or two
-    let wide = [(2.5, 0.0201), (10.0, 0.0201), (25.0, 0.03), (25.0, 0.05)];
-    let worst = wide.map(|(r, a)| off(r, a)).into_iter().fold(0.0, f64::max);
-    assert!(worst < 0.05, "{worst}");
+        (2.5, 0.0201),
+        (10.0, 0.0201),
+        (25.0, 0.03),
+        (25.0, 0.05),
+    ] {
+        let round = Round { radius, apart };
+        let off = scaled_late(round);
+        assert!(off < 0.001, "{round:?}: {off}");
+    }
 }
