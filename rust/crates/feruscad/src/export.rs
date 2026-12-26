@@ -1,9 +1,11 @@
 //! Files for slicers
 
+mod diff;
 mod files_in;
 mod report;
 mod step;
 
+pub use diff::{Change, DesignDelta, PartDelta, ReportFile, diff_reports};
 pub use files_in::FilesIn;
 
 use std::borrow::Cow;
@@ -33,12 +35,18 @@ pub struct ReadyExport {
     files: Vec<File>,
     leftovers: Leftovers,
     notes: Vec<String>,
+    delta: Option<DesignDelta>,
 }
 
 impl ReadyExport {
     /// The files as they will be, for somebody who looks at them first
     pub fn files(&self) -> &[File] {
         &self.files
+    }
+
+    /// What this changes in the size of the design, as in [`Export::delta`]
+    pub fn delta(&self) -> Option<&DesignDelta> {
+        self.delta.as_ref()
     }
 
     /// Writes the files, as [`Verified::export`] does
@@ -49,6 +57,7 @@ impl ReadyExport {
             files,
             leftovers,
             mut notes,
+            delta,
         } = self;
         let mut paths: Vec<String> = files.iter().map(|f| f.path().into()).collect();
         let saved = lock.save(&files, leftovers)?;
@@ -59,12 +68,13 @@ impl ReadyExport {
             files: paths.iter().map(|path| folder.join(path)).collect(),
             saved,
             notes,
+            delta,
         })
     }
 }
 
 /// What an export did with the files of a folder
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Export {
     /// All files of the design, in the order they were made
@@ -72,8 +82,14 @@ pub struct Export {
     /// Which of them are new, and what else is in the folder, with paths inside of it
     pub saved: Saved,
     /// What the pictures show that somebody should look at, as in [`Pictures::notes`], and which
-    /// pictures or viewer files were not written
+    /// pictures or viewer files were not written. Also why there is no [`delta`](Self::delta) where the
+    /// report of the export before cannot be read
     pub notes: Vec<String>,
+    /// How the parts, their sizes and the volume differ from the export that was in the folder. None
+    /// where it had no report
+    ///
+    /// It is not in `report.json`, as the same design gives the same bytes whatever was there before
+    pub delta: Option<DesignDelta>,
 }
 
 impl PieceSet {
@@ -97,6 +113,16 @@ impl PieceSet {
         self.check_whole()?;
         Plates::of(&self.pieces, bed, before)
     }
+}
+
+/// Compares the report among new files with the one that is in the folder
+fn delta_to(folder: &Path, files: &[File]) -> Result<Option<DesignDelta>> {
+    let new = files.iter().find(|file| file.path() == report::PATH);
+    let (Some(new), Some(old)) = (new, ReportFile::in_folder(folder)?) else {
+        return Ok(None);
+    };
+    let new = ReportFile::parse(new.bytes())?;
+    Ok(Some(diff_reports(&old, &new)))
 }
 
 impl Verified {
@@ -183,6 +209,16 @@ impl Verified {
             Err(e) if e.code == FaultCode::OverBudget => return Err(e),
             Err(e) => notes.push(format!("viewer.html: there is no viewer. {e}")),
         }
+        // nobody else can write there now, so this is the export that the new one replaces
+        let delta = match delta_to(folder, &files) {
+            Ok(delta) => delta,
+            Err(e) => {
+                notes.push(format!(
+                    "report.json: nobody can tell what changed since the last export. {e}"
+                ));
+                None
+            }
+        };
         lock.check(&files, leftovers)?;
         Ok(ReadyExport {
             lock,
@@ -190,6 +226,7 @@ impl Verified {
             files,
             leftovers,
             notes,
+            delta,
         })
     }
 

@@ -130,6 +130,38 @@ impl Drawing {
         self.mixed(others, Mix::Cut)
     }
 
+    /// The same areas with more holes, each of them inside the material of one area
+    ///
+    /// Unlike a cut, this never opens an outline, lets two holes run together or makes an area of its
+    /// own. A hole that would do so fails with `SelfCrossing` or `StrayHole`. All other curves stay as
+    /// they are, and the direction of the holes does not matter
+    pub fn with_holes(&self, holes: &[Loop]) -> Result<Self, ShapeError> {
+        if holes.is_empty() {
+            return Ok(self.clone());
+        }
+        let curves = self.loops().map(|l| l.curves().len()).sum();
+        let mut found: Vec<Vec<Loop>> = vec![Vec::new(); self.profiles.len()];
+        for hole in holes {
+            step(curves)?;
+            let is_home = |p: &Profile| {
+                let mut starts = hole.curves().iter().map(|c| c.at(0.0));
+                starts.any(|at| p.side_of(at) != PointSide::Outside)
+            };
+            // one that lies in no area is as wrong in the first as in any other, which its proof tells
+            let home = self.profiles.iter().position(is_home).unwrap_or(0);
+            found[home].push(hole.clone());
+        }
+        let holed = |(p, new): (&Profile, Vec<Loop>)| {
+            if new.is_empty() {
+                return Ok(p.clone());
+            }
+            let old = p.loops()[1..].iter().cloned();
+            Profile::with_holes(p.loops()[0].clone(), old.chain(new).collect())
+        };
+        let profiles = self.profiles.iter().zip(found).map(holed);
+        Self::checked(profiles.collect::<Result<_, _>>()?)
+    }
+
     /// Copies at several places, joined where they overlap
     pub fn copies(&self, places: &[Affine2]) -> Result<Self, ShapeError> {
         let curves: usize = self.loops().map(|l| l.curves().len()).sum();

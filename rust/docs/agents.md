@@ -52,7 +52,7 @@ feruscad check ledge.fcad | grep -E '^(dbg|part|warns|error|fails|not_|refused|o
 
 ```text
 dbg ledge.fcad:14: body.find_features(features().holes().through())?.len() = 2
-part ledge: size (60mm, 30mm, 40mm), from (-30mm, 0mm, 0mm), volume 19341.411mm3
+part ledge: size (60mm, 30mm, 40mm), from (-30mm, 0mm, 0mm), volume 19341.411mm3, rough solid mass 24g
 warns foot:ledge: -7.0475deg (should be at least 10deg) warning: is how far it can lean before its own weight tips it over. ..
 warns overhang:ledge: 1529.4314mm2 (should be at most 1mm2) warning: faces down within 40 degrees of level, ..
 ok, with 2 warnings, ..

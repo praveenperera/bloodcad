@@ -92,7 +92,7 @@ impl Build {
     }
 
     /// The design that was judged
-    fn design(&self) -> Option<&Design> {
+    pub fn design(&self) -> Option<&Design> {
         match &self.judged {
             Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Stopped(_) => None,
             Judged::Refused(own) => Some(&own.design),

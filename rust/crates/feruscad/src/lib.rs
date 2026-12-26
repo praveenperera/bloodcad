@@ -31,6 +31,7 @@ mod digest;
 mod directions;
 mod drawing;
 mod edge;
+mod estimate;
 mod export;
 mod extrude;
 mod face;
@@ -103,7 +104,10 @@ pub use digest::Digest;
 pub use directions::{DirectionGain, DirectionOptions, PrintDirection, PrintDirections, PrintGoal};
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
-pub use export::{Export, FilesIn, ReadyExport};
+pub use estimate::{Plastic, SolidEstimate};
+pub use export::{
+    Change, DesignDelta, Export, FilesIn, PartDelta, ReadyExport, ReportFile, diff_reports,
+};
 pub use extrude::{ExtrudeOptions, LoftCourse, LoftOptions, PunchOptions};
 pub use face::{Corner, Edge, EdgeShape, Edges, Face, Faces, Surface};
 pub use fault::{Fault, FaultCode, FaultDetails, FaultPlace, Result};

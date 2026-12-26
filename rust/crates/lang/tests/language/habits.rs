@@ -178,7 +178,6 @@ fn a_call_on_the_wrong_kind_of_shape_says_what_works_on_it() {
             "direction(toward: (1, 0, 0.5))",
             "`direction(toward: (1mm, 0mm, 1mm))?`",
         ),
-        ("drawing.with_holes([outline])", "`drawing.cut(hole)?`"),
         ("side.join(a)", "`.filled()?`"),
         ("beam.moved((0mm, 0mm, 1mm))", "`frame(bars)?`"),
         ("part(\"side\", side)", "`.with_thickness(2mm, .Back)?`"),

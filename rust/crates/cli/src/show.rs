@@ -15,6 +15,7 @@ use feruscad_lang::{
 };
 
 use crate::blame::Blame;
+use crate::growth::{delta_json, mass_field, total_json, total_text};
 use crate::list::shell_word;
 use crate::model::{
     Build, Compared, Done, EndsTried, Files, FilesThere, Judged, Misnamed, Results, StepWritten,
@@ -390,6 +391,10 @@ impl Shown<'_> {
                     "notes",
                     Json::List(export.notes.iter().map(|own| own.clone().into()).collect()),
                 ),
+                (
+                    "delta",
+                    export.delta.as_ref().map_or(Json::Null, delta_json),
+                ),
                 ("step", step.as_ref().map_or(Json::Null, step_json)),
                 ("write_ms", in_ms(written.time)),
             ]),
@@ -425,6 +430,9 @@ fn files_text(out: &mut String, written: &Written, files: &Files) {
     }
     if let Some(step) = &files.step {
         step_text(out, step);
+    }
+    if let Some(delta) = &files.export.delta {
+        let _ = writeln!(out, "{delta}");
     }
 }
 
@@ -476,6 +484,7 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
         ("problems", Json::List(problems)),
         ("log", Json::List(log.collect())),
         ("parts", parts),
+        ("solid", total_json(build.design())),
         ("pieces", pieces),
         ("report", report),
         ("check_ms", in_ms(outcome.check_time)),
@@ -782,14 +791,16 @@ fn parts_text(out: &mut String, design: &feruscad::Design) {
             };
             let _ = writeln!(
                 out,
-                "part {}{own}: size {}, from {}, volume {:.3}",
+                "part {}{own}: size {}, from {}, volume {:.3}, rough solid mass {}",
                 part.name(),
                 corner(bounds.size()),
                 corner(bounds.low()),
-                solid.volume()
+                solid.volume(),
+                body.solid_estimate().mass_text()
             );
         }
     }
+    total_text(out, design);
 }
 
 /// What a split part prints as. Any other part prints as one piece with its own name
@@ -866,6 +877,7 @@ fn parts_json(design: &feruscad::Design) -> Json {
         Json::Object(vec![
             ("name", part.name().as_str().into()),
             ("bodies", Json::List(bodies.collect())),
+            mass_field(&part.solid_estimate()),
         ])
     });
     Json::List(parts.collect())

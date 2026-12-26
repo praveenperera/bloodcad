@@ -134,7 +134,11 @@ Arguments of type `Option<T>` may be left out, and take a plain `T`. Records and
 
 - `rectangle`, `circle`, `rounded_rectangle`, `regular(sides: 6, across: 7mm)?`, `polygon(points)?` and `path(from)?.line(to)?..close()?` give a `Loop`. All but the last two lie around
   the origin, or around a point as in `circle(radius: 2mm, at: (9mm, 0mm))?`. Loops and drawings join and cut each other,
-  and `outline.with_holes(loops)?` takes many holes at once. `join_all(drawings)?` and `drawing.cut_all(others)?` take a list of either in one step
+  and `join_all(drawings)?` and `drawing.cut_all(others)?` take a list of either in one step
+- `drawing.with_holes(holes)?` makes many holes at once, as in `plate.with_holes(for x in [-9mm, 9mm] { circle(radius: 2mm, at: (x, 0mm))? })?`.
+  The drawing and each hole may be a loop or a drawing, such as `slot.rounded(1mm)?`, and holes that are there already stay. Each new one lies inside
+  the material. One that reaches over an edge, touches another hole or lies beside the drawing is refused with its place, where a cut would take
+  it without a word. A ring is no hole either, as its middle would hang on nothing: `drawing.cut(ring)?` makes an area of its own there
 - `drawing.extrude(5mm)?` goes up from the ground. `on: plane` puts the drawing elsewhere: `GROUND` faces up, `FRONT` faces -Y with the y of the drawing
   upward, and `SIDE` faces X. `FRONT.moved((0mm, 10mm, 0mm))?` is farther back, and `plane(at, facing)?` is any other. The y of a
   drawing goes up on every plane that is not level, and `.with_x(X)?` turns it there

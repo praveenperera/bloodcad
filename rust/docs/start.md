@@ -58,7 +58,7 @@ feruscad check bitstand.fcad
 
 ```text
 printer with defaults, as no printer.json lies beside the model
-part stand: size (81.6mm, 18.6mm, 25mm), from (-40.8mm, -9.3mm, 0mm), volume 33041.065mm3
+part stand: size (81.6mm, 18.6mm, 25mm), from (-40.8mm, -9.3mm, 0mm), volume 33041.065mm3, rough solid mass 41g
 ..
 note nobody has measured these values of the printer, so they are defaults: ..
 digest ..
@@ -209,7 +209,7 @@ feruscad check bitstand.fcad
 
 ```text
 printer "my printer, 0.4 mm nozzle, PLA" from printer.json, which lies beside the model
-part stand: size (80.7mm, 18.45mm, 25mm), from (-40.35mm, -9.225mm, 0mm), volume 32531.498mm3
+part stand: size (80.7mm, 18.45mm, 25mm), from (-40.35mm, -9.225mm, 0mm), volume 32531.498mm3, rough solid mass 40.3g
 ..
 note nobody has measured these values of the printer, so they are defaults: first_layer.relief_mm, first_layer.height_mm
 ..

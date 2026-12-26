@@ -331,3 +331,24 @@ fn random_points_agree_with_booleans_and_offsets() {
         }
     }
 }
+
+#[test]
+fn holes_keep_every_curve_and_go_into_the_area_around_them() {
+    let two = plate_at(0.0, 0.0, 20.0, 20.0);
+    let two = two.join(&plate_at(30.0, 0.0, 20.0, 20.0)).unwrap();
+    let hole = |x: f64| circle(3.0).moved(Affine2::shift(x, 0.0)).unwrap();
+    // either direction makes a hole, and a mirror turns it around
+    let mirrored = hole(5.0).moved(Affine2::scale(-1.0, 1.0)).unwrap();
+    let made = two.with_holes(&[hole(30.0), mirrored, hole(5.0)]).unwrap();
+    let counts: Vec<usize> = made.profiles().iter().map(|p| p.loops().len()).collect();
+    assert_eq!(counts, [3, 2]);
+    assert_near(made.area(), 800.0 - 27.0 * PI, 1e-9);
+    let curves = |d: &Drawing| d.loops().map(|l| l.curves().len()).sum::<usize>();
+    assert_eq!(curves(&made), curves(&two) + 3 * circle(3.0).curves().len());
+
+    // between the areas, over an edge, and across both of them
+    assert_refused(two.with_holes(&[hole(15.0)]), ShapeErrorKind::StrayHole);
+    assert_refused(two.with_holes(&[hole(9.0)]), ShapeErrorKind::SelfCrossing);
+    let long = circle(12.0).moved(Affine2::shift(15.0, 0.0)).unwrap();
+    assert_refused(two.with_holes(&[long]), ShapeErrorKind::SelfCrossing);
+}
