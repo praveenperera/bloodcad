@@ -1,0 +1,8 @@
+part loadtest-bracket.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold round d 4.4 at 4 17 7 along 1 0 0 long 10
+hold round d 4.4 at 4 35 7 along 1 0 0 long 10
+load face 53 4 7 facing 0 1 0 size 3 14 along 1 0 0 force 0 -35 0

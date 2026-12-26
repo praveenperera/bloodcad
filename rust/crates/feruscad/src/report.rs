@@ -70,6 +70,8 @@ pub enum Subject {
     MassAtMost,
     /// The size of a part
     Size,
+    /// What a part holds
+    Strength,
     /// The gap that parts keep while they move
     Motion,
     /// How far loose parts climb while they move
@@ -110,6 +112,7 @@ impl Subject {
             Self::VolumeAtLeast => "volume-at-least",
             Self::MassAtMost => "mass-at-most",
             Self::Size => "size",
+            Self::Strength => "strength",
             Self::Motion => "motion",
             Self::Rest => "rest",
             Self::Play => "play",
@@ -156,6 +159,7 @@ impl Group {
             | Subject::VolumeAtLeast
             | Subject::MassAtMost
             | Subject::Size
+            | Subject::Strength
             | Subject::Motion
             | Subject::Rest
             | Subject::Play
@@ -369,6 +373,15 @@ pub struct Answer {
     pub text: String,
     /// What it takes for granted
     pub assumptions: Vec<String>,
+    /// What nobody knows and would have to be measured, for an answer about strength
+    pub gaps: Vec<String>,
+    /// The measurements that an answer about strength rests on, each with its source
+    pub evidence: Vec<String>,
+    /// The filament that an answer about strength is about, as its profile names it
+    pub filament: Option<String>,
+    /// What to know about that filament before it prints, such as another recipe that is sold in its place. It changes
+    /// no verdict, and the text has it too
+    pub filament_warnings: Vec<String>,
 }
 
 impl Answer {
@@ -385,6 +398,10 @@ impl Answer {
             place: None,
             text,
             assumptions: Vec::new(),
+            gaps: Vec::new(),
+            evidence: Vec::new(),
+            filament: None,
+            filament_warnings: Vec::new(),
         }
     }
 

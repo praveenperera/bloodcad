@@ -1,0 +1,82 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Technical data sheet F3 PC-CF 150, v12-2024",
+    "by": "Fiberthree",
+    "address": "https://www.fiberthree.de/downloads/F3-PC-CF-150_TDB_EN_v12-2024.pdf",
+    "published": "December 2024",
+    "revision": "v12-2024",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "The catalog has the strength of bars with all lines along the pull, which is the highest one. The column behind the values is a quality grade after VDI 3405, and no ±. A dot parts thousands, and a comma the decimals"
+  },
+  "shared": {
+    "product": {
+      "catalog": "fiberthree/PC/f3_cf_150",
+      "variant": "not said"
+    },
+    "made": "printed",
+    "print": {
+      "printer": "Intamsys F410, air at 90 °C",
+      "nozzle_mm": 0.6,
+      "layer_mm": 0.15,
+      "walls": "not said",
+      "infill_percent": "not said",
+      "pattern": "not said",
+      "raster": "not said",
+      "nozzle_celsius": 325,
+      "bed_celsius": 145,
+      "speed_mm_s": 50
+    },
+    "conditioning": "24 h at 23 °C and a humidity of 50 %",
+    "treated": "no",
+    "water": "not said",
+    "bars": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed",
+    "found": "Mechanical properties",
+    "note": "How much of the inside was plastic is not said. The maker calls the values targets for the best print"
+  },
+  "records": [
+    {
+      "id": "along-stiffness",
+      "direction": "along the lines",
+      "standard": "DIN EN ISO 527-2 type 1A, 1 mm/min",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "unnamed": 7545
+      }
+    }
+  ],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "fiberthree/PC/f3_cf_150"
+      ],
+      "print": {
+        "printer": "Intamsys F410, air at 90 °C",
+        "nozzle_mm": 0.6,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": "not said",
+        "pattern": "not said",
+        "raster": "not said",
+        "nozzle_celsius": 325,
+        "bed_celsius": 145,
+        "speed_mm_s": 50
+      },
+      "lines": "along the lines",
+      "conditioning": "24 h at 23 °C and a humidity of 50 %",
+      "treated": "no",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
+      "test_celsius": "not said",
+      "found": "The lines with x-y (0°), and the note with the star",
+      "note": "How much of the inside was plastic is not said. The maker calls the values targets for the best print"
+    }
+  ]
+}

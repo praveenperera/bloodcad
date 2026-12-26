@@ -1,0 +1,9 @@
+part slot-u05.stl
+sharp slot-u05-sharp
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 44 20 5 facing 0 1 0 size 2 10 along 1 0 0
+load face 4 0 5 facing 0 -1 0 size 2 10 along 1 0 0 force 0 215 0
+load face 84 0 5 facing 0 -1 0 size 2 10 along 1 0 0 force 0 215 0

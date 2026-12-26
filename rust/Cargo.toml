@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/*"]
-exclude = ["proofs"]
+exclude = ["proofs", "validation"]
 resolver = "3"
 
 [workspace.package]
@@ -13,9 +13,11 @@ publish = false
 [workspace.dependencies]
 feruscad = { path = "crates/feruscad" }
 feruscad-check = { path = "crates/check" }
+feruscad-filaments = { path = "crates/filaments" }
 feruscad-files = { path = "crates/files" }
 feruscad-kernel = { path = "crates/kernel" }
 feruscad-lang = { path = "crates/lang" }
+feruscad-strength = { path = "crates/strength" }
 feruscad-trig = { path = "crates/trig" }
 feruscad-units = { path = "crates/units" }
 feruscad-view = { path = "crates/view" }

@@ -1,0 +1,11 @@
+part shelf-bracket.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+lean face 0 12 25 facing -1 0 0 size 24 50 along 0 1 0
+pin round d 4.4 at 2.5 12 10 along 1 0 0 long 10
+pin round d 4.4 at 2.5 12 28 along 1 0 0 long 10
+lean face 5 12 10 facing 1 0 0 size 8 8 along 0 1 0
+lean face 5 12 28 facing 1 0 0 size 8 8 along 0 1 0
+load face 39 12 50 facing 0 0 1 size 12 24 along 1 0 0 force 0 0 -30

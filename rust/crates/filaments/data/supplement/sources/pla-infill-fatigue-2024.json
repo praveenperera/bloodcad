@@ -1,0 +1,1035 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Modeling of Effect of Infill Density Percentage on Rotating Bending Fatigue Behavior of Additive-Manufactured PLA Polymers",
+    "by": "E. Ftoutou, L. Allegue, H. Marouani, T. Hassine, Y. Fouad, H. Mrad",
+    "address": "https://doi.org/10.3390/ma17020471",
+    "published": "2024, Materials 17, 471",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The stress is that of a full section, whatever the filling was. Three higher stresses are only in graphs and are not taken. The load came 100 times in a second, and how warm the bars got is not told"
+  },
+  "shared": {
+    "product": {
+      "maker": "Anet",
+      "line": "PLA",
+      "variant": "not said"
+    },
+    "made": "printed",
+    "bars": 1,
+    "standard": "after ISO 1143:2010",
+    "direction": "across the layers",
+    "conditioning": "not said",
+    "treated": "not said",
+    "water": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "found": "Table 1",
+    "reading": "printed",
+    "note": "The bar was printed upright, as Figure 1 shows it"
+  },
+  "records": [
+    {
+      "id": "infill-25-bar-1",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 25300,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-2",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 43200,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-3",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 20000,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-4",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 23200,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-5",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 42800,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-6",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 16250,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-7",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 28500,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-8",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 31600,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-9",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 38800,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-25-bar-10",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 33100,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 25,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-1",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 146050,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-2",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 289800,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-3",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 222400,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-4",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 68200,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-5",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 321600,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-6",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 205100,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-7",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 330300,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-8",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 188100,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-9",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 290600,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-50-bar-10",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 303700,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 50,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-1",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 249250,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-2",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 1454800,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-3",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 485300,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-4",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 1451940,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-5",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 392150,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-6",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 1057400,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-7",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 1520200,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-8",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 872300,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-9",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 558350,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-75-bar-10",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 740150,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 75,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-1",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 1020750,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-2",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 424750,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-3",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 982700,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-4",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 762700,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-5",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 1055780,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-6",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 2284000,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-7",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 2605000,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-8",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 2552300,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-9",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 435000,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    },
+    {
+      "id": "infill-100-bar-10",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "bend",
+        "highest": 14,
+        "unit": "MPa",
+        "ratio": -1,
+        "hertz": 100,
+        "cycles": 499150,
+        "outcome": "broke"
+      },
+      "print": {
+        "printer": "Rise3D Pro2",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.15,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "square",
+        "raster": "-45°/45°",
+        "nozzle_celsius": 200,
+        "bed_celsius": 60,
+        "speed_mm_s": 50
+      }
+    }
+  ],
+  "catalog_bars": []
+}

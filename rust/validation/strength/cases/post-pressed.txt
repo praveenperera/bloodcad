@@ -1,0 +1,7 @@
+part post.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 0 0 0 facing 0 0 -1 size 40 40 along 1 0 0
+load face 0 0 40 facing 0 0 1 size 8 8 along 1 0 0 force 0 0 -520

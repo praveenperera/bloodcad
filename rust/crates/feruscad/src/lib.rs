@@ -43,6 +43,7 @@ mod font;
 mod frame;
 mod free;
 mod gears;
+mod holding;
 mod hull;
 mod implicit;
 mod import;
@@ -117,6 +118,8 @@ pub use feruscad_kernel::{FaceName, FrameBodies, LatticeSurface, MeshFaults, Pat
 pub use feruscad_kernel::{GearHand, GivesWay, InnerFacing, PlanetaryBase, ToothPlane};
 pub use feruscad_kernel::{Hand, SpringEnds};
 pub use feruscad_kernel::{RoundLetters, TextAlign};
+/// What a printed part holds: how a load is described, and what is known about a filament
+pub use feruscad_strength as strength;
 pub use feruscad_units::{
     Angle, Area, Clearance, Density, Dimension, Force, Length, Mass, Positive, Pressure, Quantity,
     Time, Torque, Typed, Volume,
@@ -134,6 +137,7 @@ pub use gears::{
     PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
     ToothStress, TrainStress, Undercut, WormGears, WormOptions,
 };
+pub use holding::{Holding, Inside, Touch};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
@@ -281,6 +285,10 @@ struct PatternsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/frames.md")]
 struct FramesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/strength.md")]
+struct StrengthGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/sweeps.md")]

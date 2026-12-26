@@ -12,7 +12,10 @@ repository stay as the reference that results are compared with.
 | `units` | quantities, dimensions, the table of units | `trig` |
 | `kernel` | solids, drawings, Booleans, rounds, text outlines, measuring. Plain `f64` in mm and degrees | `trig` |
 | `files` | readers and writers for the files of other programs. Plain `f64` in mm | `kernel` |
-| `feruscad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `check`, `view` |
+| `strength` | whether a printed part holds a load, and the types for what is known about a filament | `units`, `kernel` |
+| `filaments` | which products there are, and what was measured on them, with its data. See `docs/filaments.md` | `units`, `strength` |
+| `filaments-update` | makes and checks the data of `filaments` | `filaments` |
+| `feruscad` (SDK) | typed geometry, sizes, printers and fits, designs, requirements, verification, files, pictures of a design | `units`, `kernel`, `files`, `strength`, `check`, `view` |
 | `check` | reads finished files and judges them against facts | nothing here, on purpose |
 | `view` | pictures of parts as PNG files, the self-contained offline HTML 3D viewer, and the program that builds both | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |

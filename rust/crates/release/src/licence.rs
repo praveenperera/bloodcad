@@ -48,7 +48,7 @@ const DEMANDING: [(&str, &str); 8] = [
 ];
 
 /// Packages with such a text for which somebody has read what it asks for, and NOTICES.md does that
-const CLEARED: [&str; 0] = [];
+const CLEARED: [&str; 1] = ["faer"];
 
 /// Parentheses in parentheses. No package has more than one, and each takes a step of the stack
 const DEEPEST: usize = 16;

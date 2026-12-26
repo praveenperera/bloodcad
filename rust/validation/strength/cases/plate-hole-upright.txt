@@ -1,0 +1,7 @@
+part plate-hole.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 1 0 0
+hold face 0 15 1.5 facing -1 0 0 size 30 3 along 0 1 0
+load face 80 15 1.5 facing 1 0 0 size 30 3 along 0 1 0 force 510 0 0

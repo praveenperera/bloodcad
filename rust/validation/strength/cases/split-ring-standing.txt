@@ -1,0 +1,8 @@
+part split-ring.stl
+stiffness 1900 ratio 0.38
+allowed along 0.015 across 0.008
+solid
+up 1 0 0
+hold face 13.67 -1.5 4 facing 0 1 0 size 8 8 along 1 0 0
+load face 13.67 1.5 4 facing 0 -1 0 size 8 8 along 1 0 0 force 0 1 0
+opens 10

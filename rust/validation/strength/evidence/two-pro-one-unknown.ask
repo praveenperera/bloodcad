@@ -1,0 +1,9 @@
+case peg-pulled
+may not-supported
+because only the other PLA Pro has a strength across the layers
+filament Acme | PLA Pro | - | red
+safety 2
+at 23
+strength along mean 60 weakest 54 bars 5 printed at 23 of Acme | PLA Pro | - | -
+strength across mean 8 weakest 7 bars 5 printed at 23 of Bolt | PLA Pro | - | -
+strength across mean 45 weakest 38 bars 5 printed at 23 of Cork | PLA Pro | - | -

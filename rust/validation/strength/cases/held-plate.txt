@@ -1,0 +1,8 @@
+part held-plate.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 0 10 1 facing -1 0 0 size 20 2 along 0 1 0
+hold face 50 10 1 facing 1 0 0 size 20 2 along 0 1 0
+load face 25 10 2 facing 0 0 1 size 6 20 along 1 0 0 force 0 0 -90

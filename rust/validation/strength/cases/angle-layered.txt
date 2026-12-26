@@ -1,0 +1,7 @@
+part angle.stl
+stiffness 2800 ratio 0.35 across 2100
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 0 12 25 facing -1 0 0 size 24 50 along 0 1 0
+load face 38 12 50 facing 0 0 1 size 10 24 along 1 0 0 force 0 0 -30

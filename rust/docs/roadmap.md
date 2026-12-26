@@ -1,6 +1,6 @@
 # Roadmap of the language
 
-What the [language](language.md) may get after the first release. Nothing here works yet, and the order can change.
+Planned additions for upcoming `0.x` releases of the [language](language.md). Nothing here works yet, and the order can change.
 
 ## Next
 

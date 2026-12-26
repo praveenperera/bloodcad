@@ -1,0 +1,8 @@
+part wide-groove-upright.stl
+stiffness 2700 ratio 0.36
+allowed along 0.0123 across 0.009
+solid
+up 0 0 1
+hold face 5 6 45 facing 0 1 0 size 10 2 along 1 0 0
+load face 5 0 10 facing 0 -1 0 size 10 2 along 1 0 0 force 0 5 0
+load face 5 0 80 facing 0 -1 0 size 10 2 along 1 0 0 force 0 5 0
