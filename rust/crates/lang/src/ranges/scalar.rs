@@ -115,12 +115,16 @@ impl Interval {
         self.low <= 0.0 && self.high >= 0.0
     }
 
+    fn valid_divisor(self) -> bool {
+        self.low.is_finite() && self.high.is_finite() && !self.contains_zero()
+    }
+
     fn arithmetic(self, op: Binary, other: Self) -> Option<Self> {
         match op {
             Binary::Add => Self::rounded(self.low + other.low, self.high + other.high),
             Binary::Subtract => Self::rounded(self.low - other.high, self.high - other.low),
             Binary::Multiply => self.corners(other, |a, b| a * b),
-            Binary::Divide if !other.contains_zero() => self.corners(other, |a, b| a / b),
+            Binary::Divide if other.valid_divisor() => self.corners(other, |a, b| a / b),
             _ => None,
         }
     }
@@ -338,14 +342,6 @@ impl<'a> Environment<'a> {
     }
 
     fn eval(&self, expr: &Expr) -> Option<Value> {
-        let value = self.value(expr);
-        if value.is_none() && self.syntax.divisions.contains(&expr.span) {
-            self.division.set(Some(expr.span));
-        }
-        value
-    }
-
-    fn value(&self, expr: &Expr) -> Option<Value> {
         if let Some((op, input)) = self.syntax.math.get(&expr.span) {
             return self.eval(input)?.math(*op);
         }
@@ -377,7 +373,19 @@ impl<'a> Environment<'a> {
                     }
                     _ => {
                         let b = self.eval(right);
-                        a?.binary(*operator, b?)
+                        let result = a.zip(b).and_then(|(a, b)| a.binary(*operator, b));
+                        // Keep the first unresolved division. A missing numerator alone
+                        // leaves the result unknown without introducing a division guard.
+                        if *operator == Binary::Divide
+                            && result.is_none()
+                            && self.division.get().is_none()
+                            && self.syntax.divisions.contains(&expr.span)
+                            && (a.is_some()
+                                || !b.and_then(Value::real).is_some_and(Interval::valid_divisor))
+                        {
+                            self.division.set(Some(expr.span));
+                        }
+                        result
                     }
                 }
             }

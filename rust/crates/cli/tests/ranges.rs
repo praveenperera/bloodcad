@@ -83,6 +83,30 @@ fn exhausts_the_discrete_product_and_reports_an_exact_remainder() {
 }
 
 #[test]
+fn raises_the_region_budget_for_explicit_build_limits() {
+    let model = CONTINUOUS
+        .replace(
+            "input width: Length = 10mm in 10mm..=18mm",
+            "input steps: Int = 1 in 1..=2049",
+        )
+        .replace(
+            "    design(parts:",
+            "    let width = 10mm + steps * 0.001mm\n    design(parts:",
+        );
+    let folder = Folder::new("large-discrete", &[("model.fcad", &model)]);
+    let (exit, report) = check(
+        &folder,
+        &["--all-sizes", "--builds", "2049", "--seconds", "60"],
+    );
+    let ranges = &report["ranges"];
+    assert_eq!(ranges["builds"], 2049, "{:?}", regions(&report, "open"));
+    assert_eq!(exit, 0);
+    assert_eq!(ranges["all_proven"], true);
+    assert_eq!(regions(&report, "proven").len(), 2049);
+    assert!(regions(&report, "open").is_empty());
+}
+
+#[test]
 fn finds_an_interior_integer_that_breaks_geometry() {
     let model = DISCRETE.replace("10mm + holes * 1mm", "if holes == 3 { -1mm } else { 10mm }");
     let folder = Folder::new("integer-hole", &[("model.fcad", &model)]);
@@ -118,6 +142,49 @@ fn proves_a_wall_bound_and_samples_its_geometry() {
     assert_eq!(sampled.len(), 4);
     for region in sampled {
         assert_eq!(region["guards"][0]["verdict"], "proven", "{report}");
+        assert_eq!(region["samples"], 3);
+    }
+}
+
+#[test]
+fn samples_a_division_with_an_unsupported_numerator_and_a_nonzero_divisor() {
+    let model = CONTINUOUS
+        .replace(
+            "fn build() -> Result<Design> {",
+            "/// Raise the part\ninput tall: Bool = false\n\nfn build() -> Result<Design> {\n    let height = if tall { 8mm } else { 6mm }\n    let half = height / 2",
+        )
+        .replace("height: 5mm, center: (0mm, 0mm, 2.5mm)", "height: height, center: (0mm, 0mm, half)");
+    let folder = Folder::new("known-divisor", &[("model.fcad", &model)]);
+    let (exit, report) = check(&folder, &["--all-sizes"]);
+    let open = regions(&report, "open");
+    assert!(open.is_empty(), "{:?}", open.first());
+    assert_eq!(exit, 0, "{report}");
+    let sampled = regions(&report, "sampled");
+    assert_eq!(sampled.len(), 8);
+    assert!(
+        sampled
+            .iter()
+            .all(|region| region["guards"] == json!([]) && region["samples"] == 3)
+    );
+}
+
+#[test]
+fn reports_the_unknown_divisor_in_a_chain_of_divisions() {
+    let model = CONTINUOUS.replace(
+        "    design(parts:",
+        "    let divisor = if width > 14mm { 1 } else { 2 }\n    let width = width / divisor / 2\n    design(parts:",
+    );
+    let folder = Folder::new("unknown-divisor", &[("model.fcad", &model)]);
+    let (exit, report) = check(&folder, &["--all-sizes"]);
+    assert_eq!(exit, 1, "{report}");
+    assert!(regions(&report, "failed").is_empty());
+    let open = regions(&report, "open");
+    assert_eq!(open.len(), 64);
+    for region in open {
+        let guards = region["guards"].as_array().unwrap();
+        assert_eq!(guards.len(), 1, "{region}");
+        assert_eq!(guards[0]["condition"], "width / divisor", "{region}");
+        assert_eq!(guards[0]["verdict"], "open", "{region}");
         assert_eq!(region["samples"], 3);
     }
 }

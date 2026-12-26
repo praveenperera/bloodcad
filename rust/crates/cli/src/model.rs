@@ -839,6 +839,7 @@ fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
         let mut limits = RangeLimits::default();
         if let Some(builds) = args.builds {
             limits.builds = builds;
+            limits.regions = limits.regions.max(builds.saturating_mul(4));
         }
         let result = check_ranges(&job, limits, |outcome, time| {
             let build = session.judge(outcome, time, &Exceptions::none());
