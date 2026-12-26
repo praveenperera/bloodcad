@@ -1,0 +1,127 @@
+Hardware and fasteners, second pass
+===================================
+
+Code commit: 036f65869c03539c9b201fb77ee297b937726abd (cloud/hardware-fasteners-r2)
+Base:        7a16d93554894a840747e2ffaf61e21551f99260 (cloud/hardware-fasteners)
+
+All 14 findings of the review are fixed. Test names are those of the regression
+tests. "Before" says what a test did on the base commit.
+
+High
+----
+1. Springs. Material in the room of the coil is now a failure and never a
+   guide, whether it is a solid block, a post that is too thick or a channel
+   that is too narrow. check_spring takes `without` for a part that is the
+   spring itself.
+   material_in_the_room_of_a_coil_is_no_guide,
+   a_cover_may_hold_a_spring_shorter_but_guides_nothing,
+   a_spring_that_the_design_has_does_not_block_itself
+2. Holes for a thread in plastic or metal have to let the core of the screw
+   through. a_hole_too_narrow_for_the_core_of_a_screw_holds_no_thread
+3. The rim and the wall of a recess are looked for as far out as the socket of
+   a hex bolt needs, and not twice the head.
+   the_wide_counterbore_of_a_small_bolt_is_measured
+4. Each part is measured in the layers where it has material around the hole,
+   so thin lids and spacers are neither missed nor refused.
+   thin_parts_are_measured_where_they_are,
+   each_wall_of_a_hollow_part_is_measured
+
+Medium
+------
+5. An M6 nut is 5.2 mm high (ISO 4032), and the heads of hex bolts have the
+   largest height of ISO 4014 grade A. The tables in the tests say so.
+6. An insert or a nut has to start at or below the end of the head.
+   an_insert_or_a_nut_goes_around_the_shank_and_not_the_head
+7. Only what closes a blind hole is its floor.
+   a_wall_far_below_a_through_hole_is_not_its_floor
+8. A nut needs room for its corners in at least one position.
+   a_nut_needs_room_for_its_corners
+9. The tolerance of a countersink grows with the depth of the head, the mouth
+   is measured however deep the head sits, and the floor is measured along the
+   whole seat of the cone.
+   a_countersink_has_ninety_degrees_at_any_size,
+   a_deep_countersink_has_a_mouth,
+   a_countersink_that_breaks_through_leaves_no_floor
+10. calls.txt, names.txt and the order of `screw` and `bolt` in the second
+    evaluator are in step with the language, and a test compares the lists with
+    the product from now on. the_lists_of_the_second_evaluator_have_every_call
+11. Gaps, spare depths, the room for a tool and the sizes of a thread are
+    checked where they are given, and the refusal names them.
+    sizes_that_make_no_sense_are_refused_by_name,
+    a_thread_without_a_shape_has_no_flank
+
+Low
+---
+12. check --features: the search for features and the one for the thinnest wall
+    have 15 s each. JSON has `problem` and `wall_problem` for a search that ran
+    out of time, the outline of a pocket or a post as numbers, and no -0.
+    a_check_lists_the_holes_of_each_part_when_asked,
+    a_search_without_time_is_told_apart_from_one_that_finds_nothing
+13. A throated worm drive builds only the throated wheel, and a wheel whose
+    tips are already narrow keeps its height in place of a refusal.
+    a_wheel_with_narrow_tips_gets_a_throat_too,
+    a_throat_goes_with_no_play_and_with_a_thick_wheel
+14. - A check of hardware is told from another by its kind and its direction
+      too, so a spring cannot stand for a lost check of a screw.
+      a_check_of_other_hardware_at_the_same_place_does_not_stand_for_a_lost_one
+    - A head that is flush enough reports its measured depth.
+      a_head_that_is_flush_enough_has_its_measured_depth
+    - What begins where the tool ends is not in its way.
+      a_part_that_begins_where_the_tool_ends_is_not_in_its_way
+    - The wall around an insert is the one that its maker asks for, unless the
+      model gives another. a_boss_as_wide_as_its_insert_asks_for_holds
+    - The comment on the plate in the command tests says what is on it.
+
+Documentation: docs/hardware.md and docs/command.md agree with the code on the
+heights of nuts and heads, on springs, on walls around inserts and on the JSON.
+
+Also fixed on the way
+---------------------
+- Two tests of the second evaluator failed on the base commit. They expected one
+  ID for both limits of a volume, which an earlier change had split. They and the
+  README of the evaluator now follow the split, and no ID may come twice.
+- The older test for a lost check of a screw passed because of another error.
+  It now asks for `lost_requirement` itself.
+
+Before and after
+----------------
+Every High and Medium finding has a test that failed on the base commit for the
+reason in the finding, and passes now. So do 12, 13 and 14, except for:
+- a_search_without_time_...: it tests code that the base commit does not have
+- a_throat_goes_with_no_play_...: it passes on both, and covers a case that the
+  review asked to run
+- the wheel that was built for nothing, and the comment: no test shows them
+
+Checks at the code commit
+-------------------------
+cargo fmt --check                                                      clean
+cargo clippy --locked --workspace --all-targets -- -D warnings         clean
+cargo test --locked --workspace --exclude feruscad-stress --no-fail-fast
+    3927 passed, 0 failed, 2 ignored
+
+    feruscad          757      feruscad-models     14
+    feruscad-check    212      feruscad-release    27
+    feruscad-cli      171      feruscad-trig        3
+    feruscad-compare   47      feruscad-units      21
+    feruscad-files    204      feruscad-view       85
+    feruscad-kernel  2050
+    feruscad-lang     336
+
+proofs/language/reference: fmt and clippy clean, 29 passed, 0 failed
+
+The two ignored tests were ignored before: one needs Docker and OrcaSlicer, the
+other is a known question about how `dbg(0)` prints.
+
+Remaining limits
+----------------
+- feruscad-stress was not run, as asked. Neither were the slicer in Docker, the
+  musl build, or macOS and Windows.
+- Two tests make a folder read-only, and fail for a root user, who may write to
+  it all the same. The run above was made without that privilege.
+- Blends in models have a budget of time. With three suites at once on four cores
+  one of them ran out of it in the comparison of the two evaluators. The same
+  test passed in every run without other suites beside it.
+- Fasteners and springs are measured along lines, for a fastener 48 ways around
+  the axis at 12 heights of each layer, and 240 ways for a nut. A rib or a slit
+  that is thinner than the space between two lines can be missed.
+- The sizes come from the tables of the standards. No printed part was measured.
