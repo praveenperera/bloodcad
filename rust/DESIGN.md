@@ -246,9 +246,9 @@ What a release promises, and what sees to it:
 - **Papers.** Each archive has `LICENSE`, `NOTICES.md`, `LICENSES.txt` with the text for each package that goes into a program, and
   `RUST-LIBRARY.html`, which the Rust project makes for its standard library. A package without the text of its licence stops the release until somebody
   puts it into `release/texts`, where that of the C library for Linux is
-- **Data of others.** `NOTICES.md` beside this file is for what is no package. It may be missing only as long as no package that goes into a program
-  has a file with a licence in its folder. The run then says so, and the archive has a page that says so too. With such a file, `NOTICES.md` has to
-  have its whole text. Keep the same file in `crates/cli/NOTICES.md` for the published CLI crate
+- **Data of others.** `NOTICES.md` beside this file is for what is no package. If a package that goes into a program has a licence for work of others in
+  its folder, `NOTICES.md` has to have the whole licence text. Keep the same file in `crates/cli/NOTICES.md` for the published CLI crate. When there is
+  no such work and `NOTICES.md` is absent, the run and the archive say so
 
 No job has a right that it does not need: all read the repository, only the one that makes the draft may write, and only the two that publish can say to
 npm and crates.io who they are. There are no secrets, no cache that another run could fill, and no actions but those of GitHub, each by its full hash. Nothing is signed, since that needs keys.

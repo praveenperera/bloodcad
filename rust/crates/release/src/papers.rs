@@ -66,7 +66,9 @@ pub fn write_papers(
         .into_iter()
         .partition(|package| packages.is_ours(package));
 
-    let notices = notices(&packages.root.join("NOTICES.md"), &ours)?;
+    let path = packages.root.join("../LICENSE");
+    let licence = read_to_string(&path).map_err(Fault::io(&path))?;
+    let notices = notices(&packages.root.join("NOTICES.md"), &ours, &licence)?;
     let said = match &notices {
         Some(_) => "NOTICES.md goes along",
         None => {
@@ -75,12 +77,8 @@ pub fn write_papers(
     };
     let nothing = "# Notices\n\nNo data that others made is a part of these programs. The licences of the code that they use are in \
         LICENSES.txt and RUST-LIBRARY.html\n";
-    let licence = packages.root.join("../LICENSE");
     let papers = [
-        (
-            "LICENSE",
-            read_to_string(&licence).map_err(Fault::io(&licence))?,
-        ),
+        ("LICENSE", licence),
         (
             "README.md",
             filled(&own.join("archive.md"), &release.values)?,
@@ -99,17 +97,18 @@ pub fn write_papers(
 }
 
 /// The notices of the workspace about data of others in its own packages. Without the file, those packages may have no licence of
-/// others in their folders, and with it, it has to have the text of each
-fn notices(file: &Path, ours: &[&Package]) -> Result<Option<String>, Fault> {
+/// others in their folders, and with it, it has to have the text of each. Copies of the repository licence are covered by LICENSE
+fn notices(file: &Path, ours: &[&Package], licence: &str) -> Result<Option<String>, Fault> {
     let text = match read_to_string(file) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => return Err(Fault::io(file)(e)),
     };
     let held = plain(text.as_deref().unwrap_or_default());
+    let repository_licence = tidy(licence);
     for package in ours {
         for licence in texts_in(package.folder()?)? {
-            if !held.contains(&plain(&licence)) {
+            if licence != repository_licence && !held.contains(&plain(&licence)) {
                 let first = licence.lines().next().unwrap_or_default();
                 return Err(Fault::Notice(format!("{first:?} in {}", package.name)));
             }
