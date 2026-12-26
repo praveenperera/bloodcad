@@ -15,6 +15,7 @@ mod machine;
 pub mod nearest;
 mod parser;
 mod place;
+pub mod ranges;
 mod run;
 mod sdk;
 pub mod source;

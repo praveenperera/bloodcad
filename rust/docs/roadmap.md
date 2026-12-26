@@ -41,8 +41,8 @@ What the [language](language.md) may get after the first release. Nothing here w
 
 - **Motion verification over whole ranges.** Extending geometry certification from stationary positions to continuous motion ranges, with clear
   coverage limits showing which motions and claims are covered and which are not
-- **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
-  and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
+- **Geometry proofs over input ranges.** [`check --all-sizes`](command.md#all-sizes-at-once) checks finite products, bounds supported
+  scalar guards and samples continuous geometry. Extend proofs to dimensional requirements derived from the geometry itself
 - **Automated design optimization.** Exploring bounded model parameters and print orientation to minimize weight, print time or cost while
   every explicit geometry, fit and printability requirement holds. Finalists are built and checked with slicer results, uncertain or
   unsupported strength constraints stay visible and never count as passes, and the search says when its limit ended it

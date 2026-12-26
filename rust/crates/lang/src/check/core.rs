@@ -414,6 +414,21 @@ impl Checker<'_> {
         };
         let receiver = &Receiver { value, ..*receiver };
         let own = &receiver.value;
+        if let Some(ranges) = &mut self.ranges {
+            use crate::ranges::scalar::Math;
+            let math = match function.does {
+                Does::Abs => Some(Math::Abs),
+                Does::Squared => Some(Math::Squared),
+                Does::Ensure => {
+                    ranges.guards.insert(span, receiver.expr.clone());
+                    None
+                }
+                _ => None,
+            };
+            if let Some(math) = math {
+                ranges.math.insert(span, (math, receiver.expr.clone()));
+            }
+        }
         let real = |value: &Typed| match value.ty {
             Type::Whole => value.code::<i64>().map(|code| code.map(Real::from)),
             _ => value.code::<Real>(),

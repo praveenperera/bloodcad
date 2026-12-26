@@ -254,6 +254,11 @@ impl Checker<'_> {
         span: Span,
     ) -> Checked {
         if let (Some(one), Some(other)) = (a.ty.dimension(), b.ty.dimension()) {
+            if operator == Binary::Divide
+                && let Some(ranges) = &mut self.ranges
+            {
+                ranges.divisions.insert(span);
+            }
             if a.ty == Type::Whole && b.ty == Type::Whole && operator != Binary::Divide {
                 let zip = a.code::<i64>().zip(b.code::<i64>());
                 let code = zip.map(|(a, b)| {

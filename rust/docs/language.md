@@ -90,6 +90,21 @@ nobody sees, such as U+200B from a page on the web, is refused with its place. A
 from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds,
 and `report.json` has its SHA-256 beside the other inputs with their units.
 
+### Scalar guards across ranges
+
+[`check --all-sizes`](command.md#all-sizes-at-once) can bound a direct `ensure(condition, "reason")?` in `build`
+when the condition is expressed in terms of numeric inputs, scalar bindings, arithmetic and comparisons. For example:
+
+```bcad
+let wall = (outside - hole) / 2
+ensure(wall > 0.8mm, "the hole needs a thicker wall")?
+```
+
+The bound applies to the scalar condition wherever the build reaches it. A model can express dimensions such as wall thickness,
+clearance and the distance between a hole and a boss this way. The geometry is still checked at concrete sizes. Unsupported
+expressions and bounds that may include a zero denominator leave the guard open. Boolean operators keep their short-circuit behavior.
+
+
 ## Values and types
 
 - `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`).

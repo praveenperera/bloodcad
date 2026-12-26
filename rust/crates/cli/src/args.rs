@@ -16,6 +16,7 @@ pub struct Args {
 #[derive(Subcommand)]
 pub enum Command {
     /// Check a model, build it, and look at everything that it has to hold
+    #[command(group(clap::ArgGroup::new("range_mode").args(["ends", "all_sizes"])))]
     Check(CheckArgs),
     /// The same, and write files for a slicer if all of it holds
     Export(ExportArgs),
@@ -221,8 +222,11 @@ pub struct CheckArgs {
     /// no failure
     #[arg(long)]
     pub ends: bool,
-    /// The most builds of sizes that stand at an end together. Without it, 40
-    #[arg(long, value_name = "N", requires = "ends")]
+    /// Check all declared ranges. The time limit then applies to the whole search
+    #[arg(long, visible_alias = "ranges", conflicts_with_all = ["ends", "sizes", "values", "except", "out"])]
+    pub all_sizes: bool,
+    /// Most builds at the ends (default 40) or across all sizes (default 256)
+    #[arg(long, value_name = "N", requires = "range_mode")]
     pub builds: Option<usize>,
 }
 

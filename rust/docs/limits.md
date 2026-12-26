@@ -71,6 +71,16 @@ When a place is fine as it is, say so in the model. `part("jar", jar, most_reach
 holds it, where a flat roof between two walls counts with half its length. `most_overhang: 60mm2` takes so much area. **Anything larger
 then stops the export.** For supports, write `supports: .Everywhere`.
 
+## Checks over input ranges
+
+A [range check](command.md#all-sizes-at-once) visits discrete products within a build budget. For continuous sizes, scalar bounds cover
+supported expressions in explicit guards. An unresolved division in a straight-line scalar binding also leaves a box open. A computed measurement, a guard inside a helper or loop, and an unsupported scalar function
+can leave a guard open. Dependency matters: two reads of the same input are bounded independently, so a narrow range can require further splits.
+
+Mesh validity, geometry requirements and dimensional relationships calculated from the finished geometry are checked at sample points.
+A narrow interval of bad geometry can fall between all the samples. Text inputs leave their character-count domain open.
+External file contents are held at the declared defaults when checking ranges.
+
 ## What the program cannot do
 
 - **Curves are flat pieces.** They stay within 0.01 mm of the true curve on a cylinder or a cone, up to 0.02 mm on a ball or a ring,

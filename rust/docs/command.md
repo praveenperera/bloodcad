@@ -7,6 +7,7 @@ feruscad list models/starter.fcad                                    # its sizes
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
 feruscad check models/starter.fcad --file sizes.json                # sizes from a file
 feruscad check models/starter.fcad --ends                           # also with the sizes at the ends of their ranges
+feruscad check models/starter.fcad --all-sizes --seconds 30         # check declared ranges within a shared time budget
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
@@ -89,6 +90,37 @@ In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold
 `sets` has all sizes low, all high, and each combination that goes wrong or warns about something new. `warned_again` counts those that only
 repeat a warning. A warning has `times`, the builds with it, `of` as many as came to a design, and `first` and `worst` with the answer
 there.
+
+## All sizes at once
+
+`check --all-sizes` (also `--ranges`) walks the product of the declared input domains.
+It checks each integer, boolean and enum choice in combination with the other inputs.
+It divides continuous ranges into boxes, bounds supported scalar `ensure` conditions, and checks the geometry
+at the corners and midpoint of each sampled box. File inputs use their declared defaults.
+
+The command reports four kinds of regions:
+
+| Region | What the evidence covers |
+| --- | --- |
+| Proven | Every assignment in a finite case passed the build and its checks |
+| Sampled | Corner and midpoint checks passed across a continuous box |
+| Failed | At least one concrete assignment failed, with its values and the diagnostics or requirement failures |
+| Open | A budget, unsupported bound, or indeterminate check left the region unresolved |
+
+A failing `ensure` is a counterexample in this mode. Each continuous region can also carry scalar guard verdicts.
+A guard can be proven or refuted throughout a box even when the box needs concrete geometry checks.
+The default budget is 256 builds, 4096 visited regions and six continuous splits along a path. `--builds N` sets the build budget.
+`--seconds N` gives the whole search a shared time limit. Size assignments, sizes files, check exceptions and export-folder
+options belong to the single-size and end checks.
+
+With `--json`, `ranges` holds `all_proven`, `builds`, and the `proven`, `sampled`, `failed` and `open` lists.
+Each entry has `region`, `samples` (successful concrete checks) and `guards` with a source line, condition and verdict.
+Integer bounds and quantities are exact input strings. Continuous bounds are inclusive above and use `includes_low` below.
+Failed entries include `counterexamples`, and open entries give a `reason`. Concrete checks that could not reach a verdict are
+recorded under `undecided`. `ranges` is null when compilation fails.
+
+Exit code 0 means every region is proven or sampled. Exit code 1 means a region failed or is open.
+`all_proven` is true only when every region is proven.
 
 ## What a check answers
 

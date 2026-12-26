@@ -14,6 +14,7 @@ mod model;
 mod new;
 mod notices;
 mod printer;
+mod ranges;
 mod ready;
 mod show;
 mod values;

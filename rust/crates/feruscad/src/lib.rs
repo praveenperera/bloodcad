@@ -70,6 +70,7 @@ mod plates;
 mod point;
 mod print;
 mod printer;
+pub mod ranges;
 mod relief;
 mod repair;
 mod report;
