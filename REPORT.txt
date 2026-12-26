@@ -1,0 +1,88 @@
+LANGUAGE ERGONOMICS AND DESIGN DELTA
+
+Merge this commit (it is directly below this one, tip of cloud/ergonomics-diff):
+  d547e89c4f223a35ecd189d5c8415f0887c06a44
+Do not merge the commit that holds this file.
+Base: origin/master 76c4bb30e005fcffd06706a98150f26024da132e, which had no newer commits at the end, so no merge was needed.
+
+
+WHAT IT DOES
+
+1. drawing.with_holes(holes)? in .fcad, and Drawing::with_holes in Rust and the kernel
+   One operation takes a list of drawings and cuts them as holes. It fails instead of guessing where a hole crosses itself, meets an edge
+   or another hole, lies outside of the material or has no area.
+2. Rough solid mass in the output of check and export (text and JSON)
+   Each part and a line for all parts say volume in cm3 and "rough solid mass" in g at 100% solid, and that it is no sliced print mass.
+3. Design delta when export writes into a folder that has a report.json
+   Part count, volume, rough solid mass, new sizes and footprints per part, added and removed names. It never holds an export back.
+
+
+DESIGN DECISIONS
+
+- Holes go through the existing drawing validation (Region, Profile, Drawing). There is no second set of rules.
+- A ring as a hole is refused with LoosePiece, since its middle would fall out.
+- .fcad had with_holes only for a loop. The drawing form replaces it, and loops still work because they widen to drawings.
+  A hint and one test row that called drawing.with_holes an error are gone, because it is valid now.
+- Density comes from the plastic named in the filament, as PETG in "White PETG": PLA, PETG, PCTG, ABS, ASA, HIPS, TPU, PC, PA or nylon,
+  PP, PVA. Otherwise PLA at 1.24 g/cm3 stands in, and the output says "assumed".
+- The delta is not written into report.json. It depends on what the folder had before, and the same design must give the same bytes.
+  It is in Export::delta, the text of the command and "export.delta" of its JSON. Report format, readers and hashes are unchanged.
+- diff_reports(previous, current) compares any two parsed reports (ReportFile::parse, ReportFile::in_folder).
+- A part is named as resized from 0.1 mm on a side of its box or 1% of its volume. Texts name at most 12 parts, JSON has all.
+- No limits on part count, mass or complexity were added.
+- Export no longer derives Eq, because the delta holds floats. PartialEq stays.
+- No new dependencies.
+
+
+FILE MAP (below rust/)
+
+New
+  crates/feruscad/src/estimate.rs          Plastic, SolidEstimate, solid_estimate() of Body, Part and Design
+  crates/feruscad/src/export/diff.rs       ReportFile, Change, PartDelta, DesignDelta, diff_reports
+  crates/cli/src/growth.rs                 text and JSON of both for the command
+  crates/feruscad/tests/ergonomics.rs      15 tests
+  crates/lang/tests/language/holes.rs      5 tests
+  crates/cli/tests/growth.rs               3 tests
+Changed
+  crates/kernel/src/drawing.rs             Drawing::with_holes
+  crates/feruscad/src/drawing.rs           Drawing::with_holes with typed errors
+  crates/feruscad/src/export.rs, lib.rs    ReadyExport::delta, Export::delta, public names
+  crates/lang/src/sdk.rs, check/call.rs    the binding, and the hint that is no longer needed
+  crates/cli/src/{main,model,show}.rs      output of the command
+  crates/kernel/tests/drawings/booleans.rs, crates/lang/tests/language/{main,habits}.rs, crates/cli/tests/command.rs
+  DESIGN.md, docs/{agents,command,language,quick,start}.md, proofs/language/reference/calls.txt
+names.txt needed no change. docs/roadmap.md is untouched, so it still lists with_holes under "Later".
+
+
+CHECKS AT d547e89
+
+  cargo fmt --check                                                      clean
+  cargo clippy --locked --workspace --all-targets -- -D warnings         clean
+  Workspace tests, --locked --no-fail-fast, run as root in three parts that cover every crate, with doc tests:
+
+                                          passed  failed  ignored
+    all but stress, lang and cli            3384       1        0
+    feruscad-stress                          232       0        2
+    feruscad-lang and feruscad-cli           501       1        2
+    total                                   4117       2        4
+
+  The 2 failures come from running as root, for which permission bits refuse nothing:
+    feruscad      print::tests::save::a_failed_or_interrupted_save_loses_nothing
+    feruscad-cli  the_formatter_replaces_a_file_whole_or_not_at_all
+  Each passes when the same test binary runs as an ordinary user. The second also fails as root on master, the first was not tried there.
+  The 4 ignored tests were ignored before.
+
+  Seen once in an earlier run, and passed in the run above: broken::every_text_gets_an_answer (feruscad-lang) has limits of 5 seconds of
+  wall time and can fail on a busy machine. It did so on master as well.
+
+
+KNOWN LIMITS
+
+- There is no "feruscad show" command. The summaries are in check and export, and in ready and calibrate where these share the output.
+- A report.json that was changed by hand, damaged ones included, still stops the export with not_ours, as before. This protection was not
+  weakened. A report that the folder's own record knows but that cannot be read gives a note, and the export goes on.
+- A missing report.json gives no delta and no note, as for a first export.
+- Fibers, wood or metal in a filament are not part of the density.
+- The delta counts printed pieces and "all parts" counts the design as modeled, so a split part differs a little between them.
+- A renamed part shows as one added and one removed.
+- A change below the thresholds, or only in the place of a hole, is told in one line without the part's name.
