@@ -38,6 +38,11 @@ pub enum Sort {
     VolumeAtLeast,
     MassAtMost,
     FitsIn,
+    KeepsClear,
+    StaysDown,
+    SkipsRest,
+    Play,
+    AssemblyOrder,
 }
 
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
@@ -57,11 +62,11 @@ pub struct About<T> {
 
 impl<T> About<T> {
     /// It asks something of these parts
-    pub fn new<const N: usize>(ask: T, sort: Sort, parts: [&Part; N]) -> Self {
+    pub fn new<'p>(ask: T, sort: Sort, parts: impl IntoIterator<Item = &'p Part>) -> Self {
         Self {
             ask,
             sort,
-            parts: parts.map(Shape::of).into(),
+            parts: parts.into_iter().map(Shape::of).collect(),
         }
     }
 }
@@ -86,7 +91,7 @@ impl From<Requirement> for Ask {
 
 impl Ask {
     /// Which one it is, and the parameter of `design` that takes it
-    fn words(&self) -> (String, &'static str) {
+    fn words(&self, sort: Sort) -> (String, &'static str) {
         match self {
             Self::Fit(own) => {
                 let [first, second] = own.sides().map(FitSide::item);
@@ -96,10 +101,11 @@ impl Ask {
                 )
             }
             Self::Requirement(own) => (
-                own.part().map_or_else(
-                    || "the requirement on a motion".into(),
-                    |part| format!("the requirement on `{part}`"),
-                ),
+                match own.part() {
+                    Some(part) => format!("the requirement on `{part}`"),
+                    None if sort == Sort::AssemblyOrder => "the assembly order".into(),
+                    None => "the requirement on a motion".into(),
+                },
                 "requirements: [..]",
             ),
         }
@@ -189,8 +195,8 @@ impl Made {
     /// What it is about, whatever its limit is and whatever shape the parts had
     fn about(&self) -> (Sort, Vec<&Name>) {
         let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
-        // which one lies on the other matters, and a gap is the same from both sides
-        if self.sort != Sort::RestsOn {
+        // which one lies on the other or goes in first matters, and a gap is the same from both sides
+        if !matches!(self.sort, Sort::RestsOn | Sort::AssemblyOrder) {
             names.sort();
         }
         (self.sort, names)
@@ -354,7 +360,7 @@ impl Asks {
             if is_earlier && (!is_there || asked.contains(&own.about())) {
                 continue;
             }
-            let (what, place) = own.ask.words();
+            let (what, place) = own.ask.words(own.sort);
             if told.insert((own.span, what.clone())) {
                 lost.push((own.span, what, place, is_earlier));
             }

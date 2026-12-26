@@ -20,7 +20,8 @@ use self::orca::{Fill, Orca, PlateTold, Sliced, Trouble};
 use crate::args::ReadyArgs;
 use crate::ends::MOST_BUILDS;
 use crate::model::{
-    Build, Done, EndsTried, Judged, ReadyFiles, Run, Session, Wanted, Written, make_all, write_all,
+    Build, Done, EndsTried, Judged, ReadyFiles, Run, Scope, Session, Wanted, Written, make_all,
+    write_all,
 };
 use crate::new::STARTER;
 use crate::show::{Command, counted};
@@ -297,7 +298,7 @@ fn ready_all(args: &ReadyArgs) -> Result<Answer, Answer> {
         .map(|run| (run, session.main_build(run)))
         .collect();
     let wanted = Wanted {
-        is_anew: args.anew,
+        scope: if args.anew { Scope::Anew } else { Scope::Next },
         step: None,
     };
     let made = make_all(&runs, &wanted);

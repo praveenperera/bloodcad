@@ -394,7 +394,7 @@ impl<D: Drive> Motion<D> {
 }
 
 impl AnyMotion {
-    fn made(&self) -> &kernel::Motion {
+    pub(super) fn made(&self) -> &kernel::Motion {
         match self {
             Self::Turns(m) => &m.made,
             Self::Slides(m) => &m.made,
@@ -410,6 +410,10 @@ impl AnyMotion {
 }
 
 impl MotionRule {
+    pub(super) fn motion(&self) -> &AnyMotion {
+        &self.motion
+    }
+
     /// Refuses a design that has none of its parts, that has another shape or place under the same
     /// name, or whose press fits hold every part of a rest check
     pub(crate) fn check_parts(&self, parts: &[Part], fits: &[PartFit]) -> Result<()> {

@@ -10,12 +10,12 @@ Asked cli/src/model.rs main_build 76cb3d61c116abee
 Asked cli/src/model.rs build d57eae9d44e99d96
 Asked cli/src/model.rs export e17d63e6c590b94f
 Asked lang/src/run.rs run 065adfda26d16249
-Settled lang/src/asks.rs lost 54137741960d263d
+Settled lang/src/asks.rs lost b048f993a6cd1817
 Settled lang/src/asks.rs new 1bac27a6ac63e111
 Settled lang/src/asks.rs has 3fd744a1d798ab02
 Settled lang/src/asks.rs key a810685177560430
 Settled lang/src/asks.rs keep_first 8fe7b2a9d3be3e5d
-Settled lang/src/asks.rs about 4768bfce42d5d882
+Settled lang/src/asks.rs about e5d17eb458ac6da4
 Settled lang/src/asks.rs of 6f10bc3aee4e565d
 Settled lang/src/asks.rs to_held 97c49d60f5daaad4
 Settled lang/src/asks.rs given_up c936641364cdb4be

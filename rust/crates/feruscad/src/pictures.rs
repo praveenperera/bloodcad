@@ -9,6 +9,7 @@ use feruscad_view::{
 use crate::checks::OVERHANG_DEGREES;
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::filament::Color;
+use crate::motion::playback::tracks_of;
 use crate::piece::{Colors, PLAIN_COLOR, Piece, PieceSet};
 use crate::plates::{Laid, Plates};
 use crate::print::File;
@@ -17,7 +18,7 @@ use crate::verify::Verified;
 /// The one picture that shows everything, for a first look
 const OVERVIEW: &str = "pictures/overview.png";
 /// The interactive 3D viewer for a browser
-const VIEWER: &str = "viewer.html";
+pub(crate) const VIEWER: &str = "viewer.html";
 /// The folder with a picture of each part
 const PARTS: &str = "pictures/parts/";
 /// Width of pictures that have a whole row of the overview
@@ -63,13 +64,19 @@ impl Verified {
     /// Builds the self-contained, offline interactive 3D HTML viewer for a browser
     ///
     /// Parts have the colors of their filaments and can be switched between their assembled
-    /// positions and their build plates. The same design gives the same bytes
+    /// positions and their build plates. It plays each motion that the design asks something of, and
+    /// each [`AssemblyOrder`](crate::AssemblyOrder). The same design gives the same bytes
     pub fn viewer(&self) -> Result<File> {
         self.viewer_on(&self.plates.clone()?)
     }
 
     /// The interactive 3D viewer for another layout than the one that `verify` looked at
     pub(crate) fn viewer_on(&self, plates: &Plates) -> Result<File> {
+        self.viewer_page(plates).map(File::spare)
+    }
+
+    /// The same for somebody who wants nothing but the viewer, so that it is no spare file
+    pub(crate) fn viewer_page(&self, plates: &Plates) -> Result<File> {
         let bed = self.design().printer().bed();
         let bed =
             Bed::new(bed.width.in_mm(), bed.depth.in_mm()).map_err(refused_viewer("the bed"))?;
@@ -97,9 +104,10 @@ impl Verified {
         }
         let html = Viewer::new(self.design().name().as_str(), viewer_parts)
             .with_bed(bed)
+            .with_tracks(tracks_of(self.design().requirements(), &self.set.pieces))
             .render()
             .map_err(refused_viewer(VIEWER))?;
-        Ok(File::new(VIEWER, html.into_bytes())?.spare())
+        File::new(VIEWER, html.into_bytes())
     }
 
     /// The same for another layout than the one that `verify` looked at

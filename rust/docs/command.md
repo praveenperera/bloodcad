@@ -10,6 +10,7 @@ feruscad check models/starter.fcad --ends                           # also with 
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
+feruscad export models/starter.fcad --viewer-only                    # only viewer.html and report.json, for a quick look
 feruscad calls Solid                                                # what makes a Solid and what works on one
 feruscad explain open_path                                          # what a code in an error means, with an example
 feruscad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
@@ -134,6 +135,10 @@ know them by it. `--anew` lays them out as for the first time and removes the fi
 never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
 has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
 `--anew` such a file no longer fits the new ones, so do not open it together with them.
+
+`--viewer-only` checks the model as always and then writes only `viewer.html` and `report.json`, without files for a slicer and without
+pictures. It does not look at the places of parts from before, and it goes neither with `--anew` nor with `--step`. `is_preview` in `report.json`
+is true then, and `check` calls older files in the folder stale until the next export. More is in [motion.md](motion.md#a-quick-look).
 
 ## Before a print
 

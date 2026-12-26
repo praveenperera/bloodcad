@@ -46,7 +46,9 @@ pub use part::{Look, Part, usual_cut};
 pub use picture::{MOST_PIXELS, Picture, stacked};
 pub use scene::Bed;
 pub use sheet::{Drawing, MOST_VIEWS, NARROWEST, Sheet, WIDEST};
-pub use viewer::{MOST_VIEWER_TRIANGLES, PlateSpot, Viewer, ViewerPart};
+pub use viewer::{
+    DriveUnit, Insertion, MOST_VIEWER_TRIANGLES, Mover, PlateSpot, Track, Viewer, ViewerPart,
+};
 
 #[cfg(test)]
 mod test_support;

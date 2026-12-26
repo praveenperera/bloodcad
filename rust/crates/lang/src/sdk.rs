@@ -16,6 +16,7 @@ mod grids;
 mod hulls;
 mod imports;
 mod inlays;
+mod motion;
 mod paint;
 mod repairs;
 mod springs;
@@ -48,6 +49,9 @@ pub use features::FeatureFinder;
 pub use fits::{Item, Side};
 pub use grids::{Graded, Implicit};
 pub use imports::File;
+pub use motion::{
+    InsertStep, MotionPart, PlayLimit, SlideMotion, SlideMove, TurnMotion, TurnMove, WayUp,
+};
 pub use springs::SpringTip;
 pub use sweeps::Section;
 pub use textures::{CutGrip, LaidTexture, Reach};
@@ -1920,6 +1924,7 @@ fn designs(all: &mut Registry) {
             Requirement::fits_in(&part, size).map(|own| About::new(own, Sort::FitsIn, [&part]))
         },
     );
+    motion::register(all);
     all.function(
         "design",
         "parts of a finished object, with the fits between them and what else has to hold",

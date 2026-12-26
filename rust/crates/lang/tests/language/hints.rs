@@ -9,7 +9,7 @@ use feruscad::{Budget, FaultCode, Point3, Solid, mm};
 use feruscad_lang::{calls, hint_of, said_here};
 
 /// Names in advice about steps that the language does not have yet, or in a panic about the engine itself
-const NOT_REACHED: [&str; 4] = ["solid()", "faces_colored", "new", "with_touching"];
+const NOT_REACHED: [&str; 3] = ["solid()", "faces_colored", "new"];
 
 fn sources(folder: &Path, found: &mut Vec<(String, String)>) {
     for entry in fs::read_dir(folder).expect("the folder of the SDK") {

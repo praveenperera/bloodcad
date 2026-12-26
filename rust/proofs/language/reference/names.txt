@@ -442,6 +442,21 @@ fit_of(first: PartItem, second: PartItem, class: Fit, pulled: Point3) -> Result<
 press(first: PartItem, second: PartItem, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit> :: 3 within
 rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit> :: 2 down
 rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit> :: 3 within
+with_touching(motion: TurnMotion, first: Member, second: Member, deep: Option<Length>) -> Result<TurnMotion> :: 3 deep
+with_touching(motion: SlideMotion, first: Member, second: Member, deep: Option<Length>) -> Result<SlideMotion> :: 3 deep
+slides_free(part: Part, along: Direction, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 2 together_with
+slides_free(part: Part, along: Direction, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 3 without
+stops_at(part: Part, limit: PlayLimit, along: Option<Direction>, around: Option<Axis>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 2 along
+stops_at(part: Part, limit: PlayLimit, along: Option<Direction>, around: Option<Axis>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 3 around
+stops_at(part: Part, limit: PlayLimit, along: Option<Direction>, around: Option<Axis>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 4 together_with
+stops_at(part: Part, limit: PlayLimit, along: Option<Direction>, around: Option<Axis>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 5 without
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 1 along
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 2 around
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 3 at_most
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 4 at_least
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 5 locked
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 6 together_with
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 7 without
 InlayFit.Lip(width: Length, below: Length) :: 0 width
 InlayFit.Lip(width: Length, below: Length) :: 1 below
 SweepSize.Guides(right: Option<Wire>, left: Option<Wire>, top: Option<Wire>, bottom: Option<Wire>) :: 0 right

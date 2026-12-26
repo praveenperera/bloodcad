@@ -41,7 +41,7 @@ html, body {
   font-size: 13px; line-height: 1.35;
   -webkit-font-smoothing: antialiased;
 }
-#app { position: relative; width: 100%; height: 100%; height: 100dvh; }
+#app { position: relative; width: 100%; height: 100%; overflow: hidden; --controls: 48px; }
 #canvas {
   display: block; width: 100%; height: 100%;
   touch-action: none; user-select: none; -webkit-user-select: none;
@@ -97,8 +97,8 @@ button:disabled:hover { background: transparent; }
 .top-right .panel { padding: 3px; display: flex; gap: 2px; }
 .legend {
   position: absolute; top: 56px; right: 12px; z-index: 20;
-  width: 248px; max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 150px);
+  width: 262px; max-width: calc(100% - 24px);
+  max-height: calc(100% - 56px - var(--controls) - 32px);
   display: flex; flex-direction: column;
   overflow: hidden;
 }
@@ -140,6 +140,7 @@ button:disabled:hover { background: transparent; }
   flex: 0 0 auto;
 }
 .part-solo:hover { color: var(--text); }
+.part-row.ghost .swatch { opacity: 0.45; border-style: dashed; border-color: var(--muted); }
 .bottom {
   bottom: 12px; left: 12px; right: 12px;
   display: flex; justify-content: center;
@@ -181,11 +182,19 @@ input[type="range"]::-moz-range-thumb {
   background: var(--accent); border: 2px solid var(--surface-solid);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
+.play { flex-basis: 100%; }
+.play input[type="range"] { flex: 1 1 140px; width: auto; min-width: 90px; max-width: 420px; }
+.play .ctrl-val { min-width: 74px; text-align: left; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.play button { min-width: 48px; }
+select {
+  font: inherit; font-weight: 500; color: var(--text); background: var(--surface-solid);
+  border: 1px solid var(--border); border-radius: 7px; padding: 4px 6px; max-width: 210px;
+}
 .axis-pills { display: inline-flex; gap: 2px; }
 .axis-pills button { padding: 3px 7px; font-size: 11.5px; }
 .sep { width: 1px; height: 18px; background: var(--border); }
 .axes-badge {
-  position: absolute; bottom: 72px; left: 12px; z-index: 9;
+  position: absolute; bottom: calc(var(--controls) + 24px); left: 12px; z-index: 9;
   pointer-events: none; width: 52px; height: 52px;
 }
 .fallback {
@@ -204,7 +213,7 @@ input[type="range"]::-moz-range-thumb {
 .fallback-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .fallback-list li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .hint {
-  position: absolute; bottom: 64px; right: 12px; z-index: 8;
+  position: absolute; bottom: calc(var(--controls) + 18px); right: 12px; z-index: 8;
   pointer-events: none; font-size: 11px; color: var(--muted);
   opacity: 0.72;
 }
@@ -220,7 +229,19 @@ input[type="range"]::-moz-range-thumb {
   input[type="range"] { width: 92px; }
   .controls { gap: 6px 8px; padding: 6px 8px; }
   .controls button { padding: 4px 8px; font-size: 12px; }
-  .axes-badge { bottom: 84px; }
+  .play .ctrl-val { min-width: 58px; max-width: 120px; }
+}
+/* a page that shows this in a low frame still needs to see the part */
+@media (max-height: 380px) {
+  .hint, .axes-badge { display: none; }
+  .controls {
+    flex-wrap: nowrap; justify-content: flex-start; gap: 4px 8px; padding: 4px 8px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .controls .ctrl-group { flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-start; max-width: none; }
+  .play input[type="range"] { flex: 0 0 120px; }
+  .bottom { bottom: 6px; }
+  .top-left, .top-right { top: 6px; }
 }
 </style>
 </head>
@@ -243,6 +264,7 @@ input[type="range"]::-moz-range-thumb {
 
   <div class="hud top-right">
     <div class="panel">
+      <button id="btnUp" type="button" aria-label="Which axis points up" title="Which axis points up: Z for a part on the bed, Y for one on a wall">Z up</button>
       <button id="btnReset" type="button" title="Reset view (R)">Reset</button>
       <button id="btnLegend" type="button" title="Toggle parts list">Parts</button>
     </div>
@@ -258,6 +280,14 @@ input[type="range"]::-moz-range-thumb {
 
   <div class="hud bottom">
     <div id="controls" class="panel controls">
+      <div id="playGroup" class="ctrl-group play" style="display:none">
+        <select id="trackSelect" aria-label="What to play"></select>
+        <button id="btnPlay" type="button" title="Play or pause (Space)">Play</button>
+        <input id="playRange" type="range" min="0" max="1000" value="0" aria-label="Playback position">
+        <span id="playVal" class="ctrl-val"></span>
+        <button id="btnSpeed" type="button" aria-label="Playback speed" title="Playback speed">1×</button>
+        <button id="btnRewind" type="button" aria-label="Reset playback" title="Back to the assembled place">Reset</button>
+      </div>
       <div id="explodeGroup" class="ctrl-group" style="display:none">
         <span class="ctrl-label">Explode</span>
         <input id="explodeRange" type="range" min="0" max="100" value="0" aria-label="Explode assembly">
@@ -303,6 +333,9 @@ input[type="range"]::-moz-range-thumb {
   var DATA = __FCAD_DATA__;
   var BIN_B64 = "__FCAD_BIN__";
 
+__FCAD_STATE__
+
+  var app = document.getElementById("app");
   var canvas = document.getElementById("canvas");
   var axesSvg = document.getElementById("axesSvg");
   var overallDims = document.getElementById("overallDims");
@@ -310,12 +343,21 @@ input[type="range"]::-moz-range-thumb {
   var plateBar = document.getElementById("plateBar");
   var btnAssembled = document.getElementById("btnAssembled");
   var btnPlate = document.getElementById("btnPlate");
+  var btnUp = document.getElementById("btnUp");
   var btnReset = document.getElementById("btnReset");
   var btnLegend = document.getElementById("btnLegend");
   var legend = document.getElementById("legend");
   var legendTitle = document.getElementById("legendTitle");
   var legendList = document.getElementById("legendList");
   var btnShowAll = document.getElementById("btnShowAll");
+  var controls = document.getElementById("controls");
+  var playGroup = document.getElementById("playGroup");
+  var trackSelect = document.getElementById("trackSelect");
+  var btnPlay = document.getElementById("btnPlay");
+  var playRange = document.getElementById("playRange");
+  var playVal = document.getElementById("playVal");
+  var btnSpeed = document.getElementById("btnSpeed");
+  var btnRewind = document.getElementById("btnRewind");
   var explodeGroup = document.getElementById("explodeGroup");
   var ctrlSep = document.getElementById("ctrlSep");
   var explodeRange = document.getElementById("explodeRange");
@@ -420,6 +462,8 @@ input[type="range"]::-moz-range-thumb {
     "uniform int uClipOn;",
     "uniform vec4 uClipPlane;",
     "uniform float uDark;",
+    "uniform vec3 uUp;",
+    "uniform float uAlpha;",
     "varying vec3 vWorldPos;",
     "varying vec3 vWorldNorm;",
     "void main() {",
@@ -431,12 +475,12 @@ input[type="range"]::-moz-range-thumb {
     "    float ndl = max(dot(N, uKeyDir), 0.0) * 0.55 + max(dot(N, uFillDir), 0.0) * 0.25;",
     "    vec3 cutTint = mix(uColor * 0.58, vec3(0.84, 0.45, 0.28), 0.36);",
     "    vec3 col = cutTint * (0.42 + ndl);",
-    "    gl_FragColor = vec4(col, 1.0);",
+    "    gl_FragColor = vec4(col, uAlpha);",
     "    return;",
     "  }",
     "  float key = max(dot(N, uKeyDir), 0.0);",
     "  float fill = max(dot(N, uFillDir), 0.0);",
-    "  float hemi = N.z * 0.5 + 0.5;",
+    "  float hemi = dot(N, uUp) * 0.5 + 0.5;",
     "  vec3 ambLow = mix(vec3(0.24, 0.26, 0.30), vec3(0.16, 0.18, 0.22), uDark);",
     "  vec3 ambHigh = mix(vec3(0.42, 0.44, 0.48), vec3(0.34, 0.37, 0.42), uDark);",
     "  vec3 amb = mix(ambLow, ambHigh, hemi);",
@@ -444,7 +488,7 @@ input[type="range"]::-moz-range-thumb {
     "  float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.18;",
     "  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.08;",
     "  vec3 col = uColor * (amb + key * 0.62 + fill * 0.22) + vec3(spec + rim);",
-    "  gl_FragColor = vec4(min(col, vec3(1.0)), 1.0);",
+    "  gl_FragColor = vec4(min(col, vec3(1.0)), uAlpha);",
     "}"
   ].join("\n");
 
@@ -452,16 +496,25 @@ input[type="range"]::-moz-range-thumb {
     "attribute vec3 aPos;",
     "uniform mat4 uProj;",
     "uniform mat4 uView;",
-    "uniform vec3 uOffset;",
+    "uniform mat4 uModel;",
+    "varying vec3 vWorldPos;",
     "void main() {",
-    "  gl_Position = uProj * uView * vec4(aPos + uOffset, 1.0);",
+    "  vec4 wp = uModel * vec4(aPos, 1.0);",
+    "  vWorldPos = wp.xyz;",
+    "  gl_Position = uProj * uView * wp;",
     "}"
   ].join("\n");
 
   var lineFS = [
-    "precision mediump float;",
+    "precision highp float;",
     "uniform vec4 uColor;",
-    "void main() { gl_FragColor = uColor; }"
+    "uniform int uClipOn;",
+    "uniform vec4 uClipPlane;",
+    "varying vec3 vWorldPos;",
+    "void main() {",
+    "  if (uClipOn == 1 && dot(vWorldPos, uClipPlane.xyz) + uClipPlane.w > 0.0) discard;",
+    "  gl_FragColor = uColor;",
+    "}"
   ].join("\n");
 
   var gpuParts = DATA.parts.map(function (p, idx) {
@@ -476,6 +529,7 @@ input[type="range"]::-moz-range-thumb {
       plate: p.plate,
       plateMat: p.plateMat ? new Float32Array(p.plateMat) : null,
       visible: true,
+      ghost: false,
       rawChunks: p.chunks,
       chunks: []
     };
@@ -506,15 +560,19 @@ input[type="range"]::-moz-range-thumb {
       uFillDir: gl.getUniformLocation(meshProg, "uFillDir"),
       uClipOn: gl.getUniformLocation(meshProg, "uClipOn"),
       uClipPlane: gl.getUniformLocation(meshProg, "uClipPlane"),
-      uDark: gl.getUniformLocation(meshProg, "uDark")
+      uDark: gl.getUniformLocation(meshProg, "uDark"),
+      uUp: gl.getUniformLocation(meshProg, "uUp"),
+      uAlpha: gl.getUniformLocation(meshProg, "uAlpha")
     };
 
     lLoc = {
       aPos: gl.getAttribLocation(lineProg, "aPos"),
       uProj: gl.getUniformLocation(lineProg, "uProj"),
       uView: gl.getUniformLocation(lineProg, "uView"),
-      uOffset: gl.getUniformLocation(lineProg, "uOffset"),
-      uColor: gl.getUniformLocation(lineProg, "uColor")
+      uModel: gl.getUniformLocation(lineProg, "uModel"),
+      uColor: gl.getUniformLocation(lineProg, "uColor"),
+      uClipOn: gl.getUniformLocation(lineProg, "uClipOn"),
+      uClipPlane: gl.getUniformLocation(lineProg, "uClipPlane")
     };
 
     // Upload all part chunks to GPU buffers (rebuilt on context restore)
@@ -537,7 +595,10 @@ input[type="range"]::-moz-range-thumb {
           posBuf: posBuf,
           normBuf: normBuf,
           idxBuf: idxBuf,
-          ic: ch.ic
+          ic: ch.ic,
+          raw: ch,
+          edgeBuf: null,
+          ec: 0
         };
       });
     }
@@ -592,8 +653,16 @@ input[type="range"]::-moz-range-thumb {
     plateByNumber[String(plateList[pi].number)] = plateList[pi];
   }
 
-  // Camera math (Z-up)
+  // Camera math (Z-up, and turned as a whole where Y is up)
   var FOV = 40 * Math.PI / 180;
+  var LOOKS = {
+    iso: [0.62, 0.46], front: [0, 0], back: [Math.PI, 0], right: [Math.PI / 2, 0], left: [-Math.PI / 2, 0],
+    top: [0, 1.54], bottom: [0, -1.54]
+  };
+
+  // What the model says can be played: motions that it proves, and the order in which its parts go together
+  var tracks = Array.isArray(DATA.tracks) ? DATA.tracks : [];
+  var SPEEDS = [1, 2, 0.25, 0.5];
 
   // Application state
   var state = {
@@ -604,6 +673,15 @@ input[type="range"]::-moz-range-thumb {
     cutAxis: 1,
     cutFrac: 0.5,
     cutFlip: true,
+    track: 0,
+    trackOn: false,
+    time: 0,
+    way: 1,
+    playing: false,
+    speed: 1,
+    up: "z",
+    look: "iso",
+    moved: false,
     yaw: 0.62,
     pitch: 0.46,
     dist: 100,
@@ -636,14 +714,43 @@ input[type="range"]::-moz-range-thumb {
     return [d[0] * state.explode, d[1] * state.explode, d[2] * state.explode];
   }
 
+  function isPlayed() {
+    return state.mode === "assembled" && state.trackOn && tracks.length > 0;
+  }
+
+  // The box that each part stays in over all of a track, so that neither the floor nor a cut moves while it plays
+  var sweptBoxes = {};
+  function sweptBounds(number) {
+    if (sweptBoxes[number]) return sweptBoxes[number];
+    var track = tracks[number];
+    var end = FCAD.lengthOf(track);
+    var looks = track.kind === "assembly" ? end : 48;
+    var boxes = gpuParts.map(function () { return [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; });
+    for (var k = 0; k <= looks; k++) {
+      var places = FCAD.placesAt(track, end * k / looks);
+      for (var i = 0; i < gpuParts.length; i++) {
+        var own = gpuParts[i].assembledBounds;
+        var b = places[i] ? FCAD.movedBounds(own, places[i]) : own;
+        for (var j = 0; j < 3; j++) {
+          boxes[i][j] = Math.min(boxes[i][j], b[j]);
+          boxes[i][j + 3] = Math.max(boxes[i][j + 3], b[j + 3]);
+        }
+      }
+    }
+    sweptBoxes[number] = boxes;
+    return boxes;
+  }
+
   function activeCutBounds() {
-    if (state.mode !== "assembled" || state.explode <= 0 || !isMultiPart) {
+    var isExploded = state.mode === "assembled" && state.explode > 0 && isMultiPart;
+    if (!isExploded && !isPlayed()) {
       return activePartBounds();
     }
+    var swept = isPlayed() ? sweptBounds(state.track) : null;
     var lo0 = Infinity, lo1 = Infinity, lo2 = Infinity;
     var hi0 = -Infinity, hi1 = -Infinity, hi2 = -Infinity;
     for (var i = 0; i < gpuParts.length; i++) {
-      var pb = gpuParts[i].assembledBounds;
+      var pb = swept ? swept[i] : gpuParts[i].assembledBounds;
       var d = explodeOffset(i);
       if (pb[0] + d[0] < lo0) lo0 = pb[0] + d[0];
       if (pb[1] + d[1] < lo1) lo1 = pb[1] + d[1];
@@ -653,6 +760,11 @@ input[type="range"]::-moz-range-thumb {
       if (pb[5] + d[2] > hi2) hi2 = pb[5] + d[2];
     }
     return isFinite(lo0) ? [lo0, lo1, lo2, hi0, hi1, hi2] : DATA.assembledBounds;
+  }
+
+  // A build plate always lies under its parts
+  function upAxis() {
+    return state.mode === "plate" ? "z" : state.up;
   }
 
   function cutPosition(b) {
@@ -665,18 +777,28 @@ input[type="range"]::-moz-range-thumb {
     return cameraBasis().back[axis] < 0;
   }
 
+  // What the bars above and below leave free: its share of the height, and how far its middle is above that of the canvas
+  function freeRoom() {
+    var height = canvas.clientHeight || 600;
+    var above = 52 / height, below = (controls.offsetHeight + 20) / height;
+    // too low a frame keeps half of its height, behind the bars
+    var share = Math.max(0.5, 1 - above - below);
+    return { share: share, up: Math.min(below, 0.5) - Math.min(above, 0.5) };
+  }
+
   function fitDistance(r) {
-    var cw = canvas.clientWidth || window.innerWidth || 800;
-    var ch = canvas.clientHeight || window.innerHeight || 600;
+    var cw = canvas.clientWidth || app.clientWidth || 800;
+    var ch = canvas.clientHeight || app.clientHeight || 600;
     var aspect = Math.max(0.2, cw / Math.max(1, ch));
-    var vHalf = FOV * 0.5;
+    var vHalf = Math.atan(Math.tan(FOV * 0.5) * freeRoom().share);
     var hHalf = Math.atan(Math.tan(vHalf) * aspect);
     var minHalf = Math.min(vHalf, hHalf);
     var margin = cw < 640 ? 1.24 : 1.18;
     return (r / Math.sin(minHalf)) * margin;
   }
 
-  function resetCamera() {
+  // Brings all parts into view from where the camera is
+  function fitCamera() {
     var b = state.mode === "assembled" ? activeCutBounds() : activeBounds();
     var cx = (b[0] + b[3]) * 0.5;
     var cy = (b[1] + b[4]) * 0.5;
@@ -684,10 +806,20 @@ input[type="range"]::-moz-range-thumb {
     var sx = b[3] - b[0], sy = b[4] - b[1], sz = b[5] - b[2];
     var r = Math.hypot(sx, sy, sz) * 0.5 || 10;
     state.target = [cx, cy, cz];
-    state.yaw = 0.62;
-    state.pitch = 0.46;
     state.dist = fitDistance(r);
+    state.moved = false;
     state.dirty = true;
+  }
+
+  function lookFrom(name) {
+    state.look = name;
+    state.yaw = LOOKS[name][0];
+    state.pitch = LOOKS[name][1];
+    fitCamera();
+  }
+
+  function resetCamera() {
+    lookFrom("iso");
   }
 
   function updateHeaderDims() {
@@ -736,6 +868,10 @@ input[type="range"]::-moz-range-thumb {
     var showExplode = isMultiPart && state.mode === "assembled";
     explodeGroup.style.display = showExplode ? "flex" : "none";
     ctrlSep.style.display = showExplode ? "block" : "none";
+    playGroup.style.display = tracks.length > 0 && state.mode === "assembled" ? "flex" : "none";
+    btnUp.disabled = state.mode === "plate";
+    btnUp.textContent = upAxis() === "y" ? "Y up" : "Z up";
+    btnUp.classList.toggle("active", upAxis() === "y");
     updateHeaderDims();
     updateCutUI();
     renderLegend();
@@ -750,7 +886,7 @@ input[type="range"]::-moz-range-thumb {
     });
     for (var i = 0; i < activeParts.length; i++) {
       if (activeParts[i].visible) visibleCount++;
-      else anyHidden = true;
+      if (!activeParts[i].visible || activeParts[i].ghost) anyHidden = true;
     }
     legendTitle.textContent = activeParts.length === 1 ? "1 Part" : activeParts.length + " Parts";
     btnShowAll.style.display = anyHidden ? "inline-block" : "none";
@@ -758,7 +894,7 @@ input[type="range"]::-moz-range-thumb {
     for (var j = 0; j < activeParts.length; j++) {
       (function (part) {
         var row = document.createElement("div");
-        row.className = "part-row" + (part.visible ? "" : " hidden");
+        row.className = "part-row" + (part.visible ? "" : " hidden") + (part.ghost ? " ghost" : "");
         row.setAttribute("role", "button");
         row.setAttribute("tabindex", "0");
         row.title = "Click to hide or show " + part.name;
@@ -781,6 +917,21 @@ input[type="range"]::-moz-range-thumb {
         row.appendChild(sw);
         row.appendChild(info);
 
+        var ghost = document.createElement("button");
+        ghost.type = "button";
+        ghost.className = "part-solo" + (part.ghost ? " active" : "");
+        ghost.textContent = "Ghost";
+        ghost.title = "X-ray: see through " + part.name;
+        ghost.setAttribute("aria-pressed", part.ghost ? "true" : "false");
+        ghost.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          part.ghost = !part.ghost;
+          if (part.ghost) part.visible = true;
+          renderLegend();
+          changed();
+        });
+        row.appendChild(ghost);
+
         if (activeParts.length > 1) {
           var solo = document.createElement("button");
           solo.type = "button";
@@ -794,7 +945,7 @@ input[type="range"]::-moz-range-thumb {
               activeParts[k].visible = alreadySolo ? true : activeParts[k] === part;
             }
             renderLegend();
-            state.dirty = true;
+            changed();
           });
           row.appendChild(solo);
         }
@@ -802,11 +953,11 @@ input[type="range"]::-moz-range-thumb {
         function toggle() {
           part.visible = !part.visible;
           renderLegend();
-          state.dirty = true;
+          changed();
         }
         row.addEventListener("click", toggle);
         row.addEventListener("keydown", function (ev) {
-          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); }
+          if (ev.target === row && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); toggle(); }
         });
         legendList.appendChild(row);
       })(activeParts[j]);
@@ -825,15 +976,15 @@ input[type="range"]::-moz-range-thumb {
           state.plate = num;
           resetCamera();
           updateModeUI();
-          state.dirty = true;
+          changed();
         });
         plateBar.appendChild(b);
       })(plateList[pn].number);
     }
   }
 
-  // Collapse legend by default on narrow screens
-  if (window.innerWidth < 640) {
+  // Collapse legend by default on narrow or low screens
+  if (app.clientWidth < 640 || app.clientHeight < 380) {
     legend.classList.add("collapsed");
   }
   btnLegend.classList.toggle("active", !legend.classList.contains("collapsed"));
@@ -842,36 +993,50 @@ input[type="range"]::-moz-range-thumb {
   btnAssembled.addEventListener("click", function () {
     if (state.mode === "assembled") return;
     state.mode = "assembled";
+    if (state.playing) pause();
     resetCamera();
     updateModeUI();
-    state.dirty = true;
+    changed();
   });
   btnPlate.addEventListener("click", function () {
     if (state.mode === "plate") return;
     state.mode = "plate";
+    if (state.playing) pause();
     resetCamera();
     updateModeUI();
-    state.dirty = true;
+    changed();
   });
   btnReset.addEventListener("click", function () {
     resetCamera();
-    state.dirty = true;
+    changed();
+  });
+  btnUp.addEventListener("click", function () {
+    state.up = state.up === "y" ? "z" : "y";
+    resetCamera();
+    updateModeUI();
+    changed();
   });
   btnLegend.addEventListener("click", function () {
     var collapsed = legend.classList.toggle("collapsed");
     btnLegend.classList.toggle("active", !collapsed);
   });
   btnShowAll.addEventListener("click", function () {
-    for (var i = 0; i < gpuParts.length; i++) gpuParts[i].visible = true;
+    for (var i = 0; i < gpuParts.length; i++) {
+      gpuParts[i].visible = true;
+      gpuParts[i].ghost = false;
+    }
     renderLegend();
-    state.dirty = true;
+    changed();
   });
-  explodeRange.addEventListener("input", function () {
-    var pct = Number(explodeRange.value);
+  function setExplode(pct) {
     state.explode = pct / 100;
-    explodeVal.textContent = pct + "%";
+    explodeRange.value = String(pct);
+    explodeVal.textContent = fmt(pct) + "%";
     updateCutUI();
-    state.dirty = true;
+  }
+  explodeRange.addEventListener("input", function () {
+    setExplode(Number(explodeRange.value));
+    changed();
   });
   btnCut.addEventListener("click", function () {
     state.cutOn = !state.cutOn;
@@ -879,12 +1044,12 @@ input[type="range"]::-moz-range-thumb {
       state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
     }
     updateCutUI();
-    state.dirty = true;
+    changed();
   });
   btnFlip.addEventListener("click", function () {
     state.cutFlip = !state.cutFlip;
     updateCutUI();
-    state.dirty = true;
+    changed();
   });
   cutAxes.addEventListener("click", function (ev) {
     var ax = ev.target && ev.target.getAttribute && ev.target.getAttribute("data-axis");
@@ -892,21 +1057,171 @@ input[type="range"]::-moz-range-thumb {
     state.cutAxis = Number(ax);
     state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
     updateCutUI();
-    state.dirty = true;
+    changed();
   });
   cutRange.addEventListener("input", function () {
     state.cutFrac = Number(cutRange.value) / 1000;
     updateCutUI();
-    state.dirty = true;
+    changed();
   });
 
   window.addEventListener("keydown", function (ev) {
     if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "BUTTON")) return;
     if (ev.key === "r" || ev.key === "R") {
       resetCamera();
-      state.dirty = true;
+      changed();
+    } else if (ev.key === " " && tracks.length > 0 && state.mode === "assembled" && ev.target.tagName !== "SELECT") {
+      ev.preventDefault();
+      togglePlay();
     }
   });
+
+  // Playback. Nothing moves until somebody plays or scrubs, so the first look is the finished object
+  function updatePlayUI() {
+    if (!tracks.length) return;
+    var track = tracks[state.track];
+    playRange.value = String(Math.round(1000 * state.time / FCAD.lengthOf(track)));
+    var told = state.trackOn ? FCAD.toldAt(track, state.time) : "Assembled";
+    playVal.textContent = told;
+    playVal.title = told;
+    btnPlay.textContent = state.playing ? "Pause" : "Play";
+    btnPlay.classList.toggle("active", state.playing);
+    btnSpeed.textContent = state.speed + "×";
+    trackSelect.value = String(state.track);
+  }
+
+  function startTrack() {
+    if (state.trackOn) return;
+    state.trackOn = true;
+    if (!state.moved) fitCamera();
+    updateCutUI();
+  }
+
+  // Everything back to where the finished object has it
+  function rewind() {
+    state.playing = false;
+    state.trackOn = false;
+    state.way = 1;
+    var home = tracks.length ? FCAD.homeOf(tracks[state.track]) : null;
+    state.time = home === null ? 0 : home;
+    if (!state.moved) fitCamera();
+    updatePlayUI();
+    updateCutUI();
+  }
+
+  function pause() {
+    state.playing = false;
+    updatePlayUI();
+  }
+
+  function togglePlay() {
+    if (state.playing) {
+      pause();
+    } else {
+      var track = tracks[state.track];
+      // one that is all together starts again with its first step
+      if (track.kind === "assembly" && state.time >= FCAD.lengthOf(track)) state.time = 0;
+      startTrack();
+      state.playing = true;
+      updatePlayUI();
+    }
+    changed();
+  }
+
+  tracks.forEach(function (track, number) {
+    var option = document.createElement("option");
+    option.value = String(number);
+    option.textContent = track.name;
+    trackSelect.appendChild(option);
+  });
+  trackSelect.addEventListener("change", function () {
+    state.track = Number(trackSelect.value);
+    rewind();
+    changed();
+  });
+  btnPlay.addEventListener("click", togglePlay);
+  playRange.addEventListener("input", function () {
+    state.playing = false;
+    state.time = FCAD.lengthOf(tracks[state.track]) * Number(playRange.value) / 1000;
+    startTrack();
+    updatePlayUI();
+    changed();
+  });
+  btnSpeed.addEventListener("click", function () {
+    state.speed = SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length];
+    updatePlayUI();
+  });
+  btnRewind.addEventListener("click", function () {
+    rewind();
+    changed();
+  });
+
+  // The state behind the # of the address, so that a link shows what somebody saw
+  function namesWhere(is) {
+    return gpuParts.filter(is).map(function (p) { return p.name; });
+  }
+
+  function hashNow() {
+    return FCAD.writeHash({
+      mode: state.mode,
+      plate: state.plate,
+      look: state.look,
+      up: state.up,
+      cut: state.cutOn ? { axis: state.cutAxis, keeps: state.cutFlip ? "+" : "-", percent: state.cutFrac * 100 } : null,
+      explode: state.explode * 100,
+      track: state.trackOn
+        ? { number: state.track + 1, percent: 100 * state.time / FCAD.lengthOf(tracks[state.track]) } : null,
+      hide: namesWhere(function (p) { return !p.visible; }),
+      ghost: namesWhere(function (p) { return p.ghost; })
+    });
+  }
+
+  var hashTimer = null;
+  function changed() {
+    state.dirty = true;
+    clearTimeout(hashTimer);
+    hashTimer = setTimeout(function () {
+      // a frame without an address of its own has nowhere to keep it
+      try {
+        history.replaceState(null, "", hashNow() || location.pathname + location.search);
+      } catch (e) { return; }
+    }, 200);
+  }
+
+  function applyHash() {
+    var want = FCAD.readHash(location.hash);
+    var hide = want.hide || [], ghost = want.ghost || [];
+    gpuParts.forEach(function (p) {
+      p.visible = hide.indexOf(p.name) < 0;
+      p.ghost = ghost.indexOf(p.name) >= 0;
+    });
+    state.mode = want.mode === "plate" && hasPlates ? "plate" : "assembled";
+    if (want.plate && plateByNumber[String(want.plate)]) state.plate = want.plate;
+    state.up = want.up || "z";
+    state.moved = false;
+    if (tracks.length) {
+      var number = want.track ? want.track.number - 1 : 0;
+      state.track = number < tracks.length ? number : 0;
+      rewind();
+      if (want.track && number < tracks.length) {
+        state.trackOn = true;
+        state.time = FCAD.lengthOf(tracks[number]) * want.track.percent / 100;
+        updatePlayUI();
+      }
+    }
+    setExplode(want.explode || 0);
+    lookFrom(want.look || "iso");
+    state.cutOn = !!want.cut;
+    if (want.cut) {
+      state.cutAxis = want.cut.axis;
+      state.cutFrac = want.cut.percent / 100;
+      cutRange.value = String(Math.round(state.cutFrac * 1000));
+    }
+    state.cutFlip = want.cut && want.cut.keeps ? want.cut.keeps === "+" : defaultCutFlipForAxis(state.cutAxis);
+    updateModeUI();
+    state.dirty = true;
+  }
+  window.addEventListener("hashchange", applyHash);
 
   if (window.matchMedia) {
     var mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -918,16 +1233,8 @@ input[type="range"]::-moz-range-thumb {
   function cameraBasis() {
     var cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
     var sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
-    var eye = [
-      state.target[0] + state.dist * cp * sy,
-      state.target[1] - state.dist * cp * cy,
-      state.target[2] + state.dist * sp
-    ];
-    var zx = eye[0] - state.target[0];
-    var zy = eye[1] - state.target[1];
-    var zz = eye[2] - state.target[2];
-    var zl = Math.hypot(zx, zy, zz) || 1;
-    zx /= zl; zy /= zl; zz /= zl;
+    // the way back to the eye, for Z up. Its length is 1
+    var zx = cp * sy, zy = -cp * cy, zz = sp;
     // right = normalize(cross([0,0,1], z)) = normalize([-zy, zx, 0])
     var xx = -zy, xy = zx, xz = 0;
     var xl = Math.hypot(xx, xy) || 1;
@@ -936,7 +1243,17 @@ input[type="range"]::-moz-range-thumb {
     var yx = zy * xz - zz * xy;
     var yy = zz * xx - zx * xz;
     var yz = zx * xy - zy * xx;
-    return { eye: eye, right: [xx, xy, xz], up: [yx, yy, yz], back: [zx, zy, zz] };
+    // where Y is up, all of that turns by a quarter around X
+    var axis = upAxis();
+    var right = FCAD.oriented([xx, xy, xz], axis);
+    var up = FCAD.oriented([yx, yy, yz], axis);
+    var back = FCAD.oriented([zx, zy, zz], axis);
+    var eye = [
+      state.target[0] + state.dist * back[0],
+      state.target[1] + state.dist * back[1],
+      state.target[2] + state.dist * back[2]
+    ];
+    return { eye: eye, right: right, up: up, back: back };
   }
 
   function mat4Perspective(fovy, aspect, near, far) {
@@ -977,12 +1294,15 @@ input[type="range"]::-moz-range-thumb {
     state.target[0] += (-cam.right[0] * dx + cam.up[0] * dy) * scale;
     state.target[1] += (-cam.right[1] * dx + cam.up[1] * dy) * scale;
     state.target[2] += (-cam.right[2] * dx + cam.up[2] * dy) * scale;
+    state.moved = true;
     state.dirty = true;
   }
 
   function orbitBy(dx, dy) {
     state.yaw -= dx * 0.007;
     state.pitch = Math.max(-1.54, Math.min(1.54, state.pitch + dy * 0.007));
+    state.look = null;
+    state.moved = true;
     state.dirty = true;
   }
 
@@ -994,7 +1314,7 @@ input[type="range"]::-moz-range-thumb {
   canvas.addEventListener("dblclick", function (ev) {
     ev.preventDefault();
     resetCamera();
-    state.dirty = true;
+    changed();
   });
   canvas.addEventListener("mousedown", function (ev) {
     if (ev.button === 2 || ev.button === 1 || (ev.button === 0 && ev.shiftKey)) {
@@ -1022,6 +1342,7 @@ input[type="range"]::-moz-range-thumb {
     ev.preventDefault();
     var factor = Math.pow(1.0014, Math.max(-240, Math.min(240, ev.deltaY)));
     state.dist = clampZoom(state.dist * factor);
+    state.moved = true;
     state.dirty = true;
   }, { passive: false });
 
@@ -1063,6 +1384,7 @@ input[type="range"]::-moz-range-thumb {
       panBy(next.x - touchState.x, next.y - touchState.y);
       if (touchState.dist > 1 && next.dist > 1) {
         state.dist = clampZoom(state.dist * (touchState.dist / next.dist));
+        state.moved = true;
         state.dirty = true;
       }
     }
@@ -1115,18 +1437,26 @@ input[type="range"]::-moz-range-thumb {
     };
   }
 
-  function buildFloorLines(b) {
-    var cx = (b[0] + b[3]) * 0.5, cy = (b[1] + b[4]) * 0.5;
-    var span = Math.max(b[3] - b[0], b[4] - b[1], 40) * 0.85;
+  // Level lines under the parts. Where Y is up, the floor goes along X and Z
+  function buildFloorLines(b, up) {
+    var side = up === "y" ? 2 : 1, height = up === "y" ? 1 : 2;
+    var cx = (b[0] + b[3]) * 0.5, cy = (b[side] + b[side + 3]) * 0.5;
+    var span = Math.max(b[3] - b[0], b[side + 3] - b[side], 40) * 0.85;
     var step = span > 200 ? 25 : (span > 80 ? 10 : 5);
     var n = Math.min(20, Math.max(4, Math.ceil(span / step)));
     var half = n * step;
-    var z = b[2] - 0.03;
+    var z = b[height] - 0.03;
     var pts = [];
+    var add = function (x, y) {
+      if (up === "y") pts.push(x, z, y);
+      else pts.push(x, y, z);
+    };
     for (var i = -n; i <= n; i++) {
       var d = i * step;
-      pts.push(cx + d, cy - half, z, cx + d, cy + half, z);
-      pts.push(cx - half, cy + d, z, cx + half, cy + d, z);
+      add(cx + d, cy - half);
+      add(cx + d, cy + half);
+      add(cx - half, cy + d);
+      add(cx + half, cy + d);
     }
     return new Float32Array(pts);
   }
@@ -1153,17 +1483,30 @@ input[type="range"]::-moz-range-thumb {
   }
 
   var bedGrid = DATA.bed ? buildBedLines(DATA.bed[0], DATA.bed[1]) : null;
-  var floorLines = buildFloorLines(DATA.assembledBounds);
+  var floorLines = {
+    y: buildFloorLines(DATA.assembledBounds, "y"),
+    z: buildFloorLines(DATA.assembledBounds, "z")
+  };
 
-  var ZERO_OFFSET = [0, 0, 0];
+  var IDENTITY = new Float32Array(FCAD.identity());
 
-  function drawLines(verts, color, proj, view, offset) {
-    if (!verts || verts.length === 0) return;
+  function useLines(color, proj, view, model) {
     gl.useProgram(lineProg);
     gl.uniformMatrix4fv(lLoc.uProj, false, proj);
     gl.uniformMatrix4fv(lLoc.uView, false, view);
-    gl.uniform3fv(lLoc.uOffset, offset || ZERO_OFFSET);
+    gl.uniformMatrix4fv(lLoc.uModel, false, model || IDENTITY);
     gl.uniform4fv(lLoc.uColor, color);
+    gl.uniform1i(lLoc.uClipOn, 0);
+  }
+
+  function drawLines(verts, color, proj, view, offset) {
+    if (!verts || verts.length === 0) return;
+    var model = null;
+    if (offset) {
+      model = new Float32Array(IDENTITY);
+      model.set(offset, 12);
+    }
+    useLines(color, proj, view, model);
     gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
     gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(lLoc.aPos);
@@ -1172,11 +1515,7 @@ input[type="range"]::-moz-range-thumb {
   }
 
   function drawQuad(verts, color, proj, view) {
-    gl.useProgram(lineProg);
-    gl.uniformMatrix4fv(lLoc.uProj, false, proj);
-    gl.uniformMatrix4fv(lLoc.uView, false, view);
-    gl.uniform3fv(lLoc.uOffset, ZERO_OFFSET);
-    gl.uniform4fv(lLoc.uColor, color);
+    useLines(color, proj, view);
     gl.bindBuffer(gl.ARRAY_BUFFER, bedBuf);
     gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(lLoc.aPos);
@@ -1222,10 +1561,69 @@ input[type="range"]::-moz-range-thumb {
 
   window.addEventListener("resize", resize);
   if (typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(resize).observe(canvas);
+    new ResizeObserver(function () {
+      resize();
+      if (!state.moved) fitCamera();
+    }).observe(canvas);
+    // what lies above the controls makes room for them, however many rows they take
+    new ResizeObserver(function () {
+      app.style.setProperty("--controls", controls.offsetHeight + "px");
+      if (!state.moved) fitCamera();
+    }).observe(controls);
   }
 
   var workMat = new Float32Array(16);
+
+  // Where a part is now, or null for one that is not on this plate. `places` has what a track moves
+  function modelMatrix(i, places) {
+    var part = gpuParts[i];
+    if (state.mode === "plate") {
+      if (part.plate !== state.plate || !part.plateMat) return null;
+      workMat.set(part.plateMat);
+      return workMat;
+    }
+    workMat.set(places && places[i] ? FCAD.then(part.assembledMat, places[i]) : part.assembledMat);
+    var d = explodeOffset(i);
+    workMat[12] += d[0];
+    workMat[13] += d[1];
+    workMat[14] += d[2];
+    return workMat;
+  }
+
+  function drawChunks(part) {
+    for (var c = 0; c < part.chunks.length; c++) {
+      var ch = part.chunks[c];
+      gl.uniform3fv(mLoc.uColor, ch.color);
+      gl.bindBuffer(gl.ARRAY_BUFFER, ch.posBuf);
+      gl.enableVertexAttribArray(mLoc.aPos);
+      gl.vertexAttribPointer(mLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, ch.normBuf);
+      gl.enableVertexAttribArray(mLoc.aNorm);
+      gl.vertexAttribPointer(mLoc.aNorm, 3, gl.BYTE, true, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.idxBuf);
+      gl.drawElements(gl.TRIANGLES, ch.ic, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+
+  // The edges of a ghost, which are looked for when somebody asks for the first time
+  function drawEdges(part) {
+    for (var c = 0; c < part.chunks.length; c++) {
+      var ch = part.chunks[c];
+      if (!ch.edgeBuf) {
+        var edges = new Uint16Array(FCAD.creases(new Uint16Array(binBuf, ch.raw.io, ch.raw.ic)));
+        ch.edgeBuf = gl.createBuffer();
+        ch.ec = edges.length;
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.edgeBuf);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, edges, gl.STATIC_DRAW);
+      }
+      if (!ch.ec) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, ch.posBuf);
+      gl.enableVertexAttribArray(lLoc.aPos);
+      gl.vertexAttribPointer(lLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.edgeBuf);
+      gl.drawElements(gl.LINES, ch.ec, gl.UNSIGNED_SHORT, 0);
+    }
+  }
 
   function render() {
     if (contextLost || gl.isContextLost()) return;
@@ -1251,6 +1649,8 @@ input[type="range"]::-moz-range-thumb {
     var near = Math.max(state.dist * 0.004, r * 0.001);
     var far = Math.max(state.dist + r * 16, r * 28);
     var proj = mat4Perspective(FOV, w / h, near, far);
+    // moves the picture up into the room that the controls leave free, without a change of its shape
+    proj[9] = -freeRoom().up;
     var cam = cameraBasis();
     var view = mat4View(cam);
 
@@ -1267,8 +1667,10 @@ input[type="range"]::-moz-range-thumb {
       drawLines(bedGrid.border, borderC, proj, view);
     } else {
       var floorC = state.dark ? [1, 1, 1, 0.07] : [0.06, 0.09, 0.16, 0.07];
-      var floorZShift = Math.min(0, cutB[2] - DATA.assembledBounds[2]);
-      drawLines(floorLines, floorC, proj, view, [0, 0, floorZShift]);
+      var upAt = upAxis() === "y" ? 1 : 2;
+      var floorShift = [0, 0, 0];
+      floorShift[upAt] = Math.min(0, cutB[upAt] - DATA.assembledBounds[upAt]);
+      drawLines(floorLines[upAxis()], floorC, proj, view, floorShift);
     }
 
     // Clipping plane uniform (aligned with exploded bounds when Explode > 0)
@@ -1300,6 +1702,8 @@ input[type="range"]::-moz-range-thumb {
     gl.uniform1i(mLoc.uClipOn, state.cutOn ? 1 : 0);
     gl.uniform4fv(mLoc.uClipPlane, clipPlane);
     gl.uniform1f(mLoc.uDark, state.dark ? 1.0 : 0.0);
+    gl.uniform3fv(mLoc.uUp, FCAD.oriented([0, 0, 1], upAxis()));
+    gl.uniform1f(mLoc.uAlpha, 1.0);
 
     // Disable face culling when cross-section is active so backfaces render with distinct interior shading
     if (state.cutOn) {
@@ -1309,34 +1713,42 @@ input[type="range"]::-moz-range-thumb {
       gl.cullFace(gl.BACK);
     }
 
+    var places = isPlayed() ? FCAD.placesAt(tracks[state.track], state.time) : null;
+    var ghosts = [];
     for (var i = 0; i < gpuParts.length; i++) {
-      var part = gpuParts[i];
-      if (!part.visible) continue;
-      if (state.mode === "plate") {
-        if (part.plate !== state.plate || !part.plateMat) continue;
-        workMat.set(part.plateMat);
-      } else {
-        workMat.set(part.assembledMat);
-        if (state.explode > 0 && isMultiPart) {
-          var d = explodeOffset(i);
-          workMat[12] += d[0];
-          workMat[13] += d[1];
-          workMat[14] += d[2];
-        }
+      if (!gpuParts[i].visible) continue;
+      if (gpuParts[i].ghost) {
+        ghosts.push(i);
+        continue;
       }
-      gl.uniformMatrix4fv(mLoc.uModel, false, workMat);
-      for (var c = 0; c < part.chunks.length; c++) {
-        var ch = part.chunks[c];
-        gl.uniform3fv(mLoc.uColor, ch.color);
-        gl.bindBuffer(gl.ARRAY_BUFFER, ch.posBuf);
-        gl.enableVertexAttribArray(mLoc.aPos);
-        gl.vertexAttribPointer(mLoc.aPos, 3, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, ch.normBuf);
-        gl.enableVertexAttribArray(mLoc.aNorm);
-        gl.vertexAttribPointer(mLoc.aNorm, 3, gl.BYTE, true, 0, 0);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.idxBuf);
-        gl.drawElements(gl.TRIANGLES, ch.ic, gl.UNSIGNED_SHORT, 0);
-      }
+      var model = modelMatrix(i, places);
+      if (!model) continue;
+      gl.uniformMatrix4fv(mLoc.uModel, false, model);
+      drawChunks(gpuParts[i]);
+    }
+
+    // Ghosts come last and hide nothing: a faint skin, and the edges as a wireframe
+    if (ghosts.length) {
+      gl.depthMask(false);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      gl.uniform1f(mLoc.uAlpha, 0.14);
+      ghosts.forEach(function (i) {
+        var model = modelMatrix(i, places);
+        if (!model) return;
+        gl.uniformMatrix4fv(mLoc.uModel, false, model);
+        drawChunks(gpuParts[i]);
+      });
+      var edgeColor = state.dark ? [0.82, 0.88, 0.96, 0.42] : [0.16, 0.22, 0.32, 0.42];
+      ghosts.forEach(function (i) {
+        var model = modelMatrix(i, places);
+        if (!model) return;
+        useLines(edgeColor, proj, view, model);
+        gl.uniform1i(lLoc.uClipOn, state.cutOn ? 1 : 0);
+        gl.uniform4fv(lLoc.uClipPlane, clipPlane);
+        drawEdges(gpuParts[i]);
+      });
+      gl.depthMask(true);
     }
 
     // Draw cutting plane guide frame
@@ -1348,15 +1760,28 @@ input[type="range"]::-moz-range-thumb {
     updateAxesGizmo(cam);
   }
 
-  function frame() {
+  var lastFrame = 0;
+  function frame(now) {
+    // a page that slept goes on where it was
+    var seconds = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
+    lastFrame = now;
+    if (state.playing) {
+      var next = FCAD.advance(tracks[state.track], state.time, state.way, seconds * state.speed);
+      state.time = next.time;
+      state.way = next.way;
+      state.dirty = true;
+      if (next.ends) {
+        state.playing = false;
+        changed();
+      }
+      updatePlayUI();
+    }
     render();
     requestAnimationFrame(frame);
   }
 
   resize();
-  resetCamera();
-  state.cutFlip = defaultCutFlipForAxis(state.cutAxis);
-  updateModeUI();
+  applyHash();
   requestAnimationFrame(frame);
 })();
 </script>

@@ -794,6 +794,10 @@ impl Record {
         self.files.is_empty()
     }
 
+    pub(super) fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().map(|e| e.path.as_str())
+    }
+
     /// Whether an export was cut off that leaves files of two designs
     pub(super) fn is_mixed(&self) -> bool {
         self.is_mixed

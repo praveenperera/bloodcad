@@ -1,5 +1,6 @@
 //! The models of the page about the language and of the repository have no problems, and are formatted
 
+use feruscad::Exceptions;
 use feruscad_lang::source::Source;
 use feruscad_lang::{check_only, format};
 
@@ -18,14 +19,31 @@ fn assert_right(name: &str, text: &str) {
     assert_eq!(format(&source).as_deref(), Ok(text), "{name}");
 }
 
-#[test]
-fn the_page_shows_a_right_model() {
-    let page = include_str!("../../../../docs/language.md");
-    let models: Vec<&str> = page
-        .split("```fcad\n")
+/// The models on a page
+fn models_of(page: &str) -> Vec<&str> {
+    page.split("```fcad\n")
         .skip(1)
         .map(|rest| rest.split("```").next().expect("its end"))
-        .collect();
+        .collect()
+}
+
+#[test]
+fn the_page_about_motion_shows_models_that_hold() {
+    let models = models_of(include_str!("../../../../docs/motion.md"));
+    assert_eq!(models.len(), 2);
+    for model in models {
+        assert_right("motion.md", model);
+        let source = Source::new("motion.md", model);
+        let outcome = run_with(&source, &[]);
+        assert!(outcome.design.is_some(), "{:#?}", errors(&outcome));
+        let done = outcome.design.map(|own| own.verify(&Exceptions::none()));
+        assert!(matches!(done, Some(Ok(_))), "{done:#?}");
+    }
+}
+
+#[test]
+fn the_page_shows_a_right_model() {
+    let models = models_of(include_str!("../../../../docs/language.md"));
     assert_eq!(models.len(), 5);
     for model in models {
         assert_right("language.md", model);

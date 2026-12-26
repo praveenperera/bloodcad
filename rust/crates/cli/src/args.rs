@@ -238,6 +238,10 @@ pub struct ExportArgs {
     /// replaces a file that is there
     #[arg(long, value_name = "FILE", value_parser = step_file)]
     pub step: Option<PathBuf>,
+    /// Write only `viewer.html` and `report.json`, for a quick look while a design still changes. There are no files for a slicer and
+    /// no pictures, and places in the files of an earlier export do not count
+    #[arg(long, conflicts_with_all = ["anew", "step"])]
+    pub viewer_only: bool,
 }
 
 #[derive(ClapArgs)]

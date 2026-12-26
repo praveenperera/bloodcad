@@ -19,9 +19,6 @@ What the [language](language.md) may get after the first release. Nothing here w
 - **Non-printed reference parts.** First-class purchased or existing hardware (motors, bearings, springs, fasteners, rails) declared separately
   from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
   staying excluded from printability checks, plate layout, printable files and the printed overview limit
-- **Motion and assembly playback in `.fcad` and `viewer.html`.** Expose the engine's `Motion` and `PartPlay` checks directly in `.fcad`,
-  covering continuous travel ranges and ordered piece-by-piece `assembly_order` insertion checks, and emit declarative play/scrub and
-  step-explode tracks in `viewer.html`
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
 - **Rules between inputs.** Today each input has a range of its own, and `ensure` refuses sizes that do not go together once the model runs. A rule

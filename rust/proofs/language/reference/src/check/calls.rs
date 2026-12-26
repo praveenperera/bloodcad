@@ -55,7 +55,7 @@ const KNOWN: [(&str, &[&str]); 42] = [
 
 /// The calls of the product whose words say the order. The page names three of them and says "a few", so these are read from
 /// the list of the product
-const IN_ORDER: [&str; 28] = [
+const IN_ORDER: [&str; 31] = [
     "distance_to",
     "join",
     "cut",
@@ -75,6 +75,9 @@ const IN_ORDER: [&str; 28] = [
     "press",
     "rests_on",
     "pair",
+    "motion",
+    "with_touching",
+    "with_joined",
     "bar",
     "mesh",
     "blend",

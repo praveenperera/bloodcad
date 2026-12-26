@@ -15,6 +15,7 @@ use crate::solid::Solid;
 
 pub(crate) mod order;
 pub(crate) mod play;
+pub(crate) mod playback;
 pub(crate) mod rule;
 
 mod sealed {

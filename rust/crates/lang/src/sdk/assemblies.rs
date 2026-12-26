@@ -15,6 +15,13 @@ pub struct Member(String);
 #[derive(Clone, Debug)]
 pub struct MemberPair([Member; 2]);
 
+impl Member {
+    /// Its name
+    pub(super) fn name(&self) -> &str {
+        &self.0
+    }
+}
+
 impl Describe for Member {
     fn describe(&self) -> String {
         format!("Member({:?})", self.0)

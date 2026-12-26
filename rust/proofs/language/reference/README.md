@@ -40,7 +40,7 @@ a wrong type shows in a run too. It has no dependencies, and nothing of the prod
 - **Errors after the first one.** Both report several, and what follows from the first one is a matter of taste
 - **`feruscad fmt`**, `--json` and the other commands
 - **Limits of time and memory**, as they depend on the machine, and those of triangles
-- **Motion and joints**, which the language does not have yet
+- **Joints**, which the language does not have yet. Of motions, only the types of their calls are checked
 
 ### What it cannot find
 
@@ -63,7 +63,7 @@ outside, and the evaluator does the same. So where the product is wrong in one o
 | What does a run count as a step, an element and a letter? | See section 3 |
 | From where on is a number printed with an exponent? | From 1e15 |
 | How does `dbg` show a long list? | Its first 12 values, and how many there are in all |
-| Which calls take their values without names? | Parameters that `names.txt` does not list; for the 28 calls in `IN_ORDER`, those remaining unnamed parameters bind left to right. `names.txt` holds the 452 signature-qualified parameters (`<call line> :: <index> <param>`) that always need their name, and both lists are read from the product |
+| Which calls take their values without names? | Parameters that `names.txt` does not list; for the 31 calls in `IN_ORDER`, those remaining unnamed parameters bind left to right. `names.txt` holds the 467 signature-qualified parameters (`<call line> :: <index> <param>`) that always need their name, and both lists are read from the product |
 | What ID do `volume_at_most` and `volume_at_least` get in the report? | Both get `volume:<part>`. When one part has both volume limits, the two identical IDs are counted as `known: two answers with one ID`; any other duplicate ID fails |
 | Where does `lost_requirement` stand? | At the call that made the requirement |
 | Is `unanswered_check` told where the run ended by another error? | No. That error comes first, and the check stays the warning `unanswered_failure` |

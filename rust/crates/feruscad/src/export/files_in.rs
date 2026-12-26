@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::report::{FORMAT, LEGACY_FORMAT, MOST_BYTES, PATH, VERSION};
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
+use crate::pictures::VIEWER;
 use crate::print::{Listed, Reading, State, read_limited};
 
 /// What a folder holds of a design
@@ -16,7 +17,7 @@ use crate::print::{Listed, Reading, State, read_limited};
 /// as changed
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilesIn {
-    /// No files at all, or no such folder
+    /// No files at all, no such folder, or nothing but a [preview](crate::Verified::ready_preview)
     Nothing,
     /// All files of an export of this very design, as they were written, the report last
     OfThis(Vec<PathBuf>),
@@ -51,6 +52,8 @@ struct RawOrigin {
     format: String,
     version: u64,
     digest: String,
+    #[serde(default)]
+    is_preview: bool,
     files: Vec<Listed>,
 }
 
@@ -104,6 +107,9 @@ impl Design {
             return Err(fault.hint("export the design into this folder, or look into another one"));
         };
         let origin = RawOrigin::read(&path)?;
+        if origin.is_preview {
+            return Ok(beside_preview(folder, &reading));
+        }
         let is_ours = origin.digest == self.digest().to_string();
         let (mut all, mut stale, mut changed) = (Vec::new(), Vec::new(), Vec::new());
         let others = origin
@@ -129,6 +135,26 @@ impl Design {
             },
         })
     }
+}
+
+/// A preview replaces the report of the export before it, so nothing says any more of which design the other files are. None of
+/// them may pass for one of this design
+fn beside_preview(folder: &Path, reading: &Reading<'_>) -> FilesIn {
+    let others: Vec<PathBuf> = reading
+        .paths()
+        .filter(|path| ![PATH, VIEWER].contains(path))
+        .map(|path| folder.join(path))
+        .collect();
+    if others.is_empty() && reading.has_list() {
+        return FilesIn::Nothing;
+    }
+    let files = if others.is_empty() {
+        vec![folder.join(PATH)]
+    } else {
+        others
+    };
+    let changed = Vec::new();
+    FilesIn::Stale { files, changed }
 }
 
 fn shown(path: &Path) -> String {
