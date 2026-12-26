@@ -1457,7 +1457,7 @@ fn a_new_margin_needs_a_new_layout_and_says_what_moved() {
     let (exit, text) = export(&["--layout", "repack", "--json"]);
     assert_eq!((exit, field(&text, "layout")), (0, "\"repack\""), "{text}");
     let told: Value = serde_json::from_str(&text).expect("JSON");
-    let moved = told["files"]["moved"].as_array().expect("a list");
+    let moved = told["export"]["moved"].as_array().expect("a list");
     assert_eq!(moved.len(), 2);
     assert_eq!(moved[1]["part"], "b");
     assert_eq!(moved[1]["slot"], 2);

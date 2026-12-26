@@ -97,7 +97,7 @@ Take `repack` after a new margin, or after a part grew out of its place:
 feruscad export part.fcad --bed-margin 15 --layout repack
 ```
 
-It names each part that moved with its old and its new place, also in `moved` of the JSON and of `report.json`. A part that is gone keeps its
+It names each part that moved with its old and its new place, also in `moved` of `report.json`, and of `export` in the JSON. A part that is gone keeps its
 place in the list, and where that would put another part into it, `repack` is refused as well.
 
 When you saved the project of a design in OrcaSlicer, such as `out/part/part.3mf`, `repack` reads what you set for single parts there, such

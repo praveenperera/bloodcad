@@ -132,7 +132,7 @@ as the model before its last change, and names those that somebody changed by ha
 `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason` and `hint`. The
 lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as projects of OrcaSlicer
 know them by it. `--layout repack` [packs all parts again](printers.md#lay-the-plates-out-again) and still keeps
-each one's place in the list, with `layout` and `moved` in the JSON. `--layout regenerate`, or `--anew` for short, lays them out as for the
+each one's place in the list, with `layout` and `moved` in `export` of the JSON. `--layout regenerate`, or `--anew` for short, lays them out as for the
 first time and removes the files of parts that are gone. A file that somebody changed is
 never replaced, except that `repack` takes over a project with a copy beside it: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
 has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
