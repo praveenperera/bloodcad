@@ -1,237 +1,233 @@
 # One page for most parts
 
-A model is a program in Blood, a language that is **not Rust**. Change the one below. This page is enough to
-build, test, measure and print it. **Look up only the two or three calls that your main body needs, then
-build it**, and ask again when something fails. This prints one answer, in your own folder with
-`./bloodcad.sh guide`:
-
-```sh
-scripts/guide.sh snap fit           # a task
-scripts/guide.sh cad.threaded_rod   # calls or types
-scripts/guide.sh 'FAIL overlap'     # an error
-```
+A part is one text file that ends in `.fcad`. The command `feruscad` checks it, builds it and writes the files that a slicer opens.
+Change the model below: this page is enough for most parts. Look up the rest only when you need it, as the last section shows.
 
 ## From nothing to a file
 
-In your own folder, [once set up](start.md#start), with your program in `mypart/main.blood`:
-
-```
-./bloodcad.sh new mypart             # a starter to replace
-./bloodcad.sh check mypart width=90  # sizes, volume, thinnest wall, faults
-./bloodcad.sh ready mypart  # tests, slices. Open mypart/print/mypart.3mf
-```
-
-In a clone, [once set up](start.md#set-up):
+Install the command once, as [start.md](start.md#install) shows: `cargo install --locked --path crates/cli`, in a clone of this
+repository. Then save the model below as `sensorbox.fcad`, in any folder, and type there:
 
 ```sh
-. scripts/env.sh        # in every new shell
-mkdir -p build models/mypart
-sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/package.blood
-# write models/mypart/main.blood, like the one below
-blood build mypart.main --release -o build/mypart
-build/mypart check  # or: check width=90
-build/mypart export width=90 --out out/mypart
+feruscad check sensorbox.fcad                    # builds it, and tells what is wrong. It writes no part
+feruscad check sensorbox.fcad width=90mm vents=5 # the same in other sizes, without a change of the file
+feruscad check sensorbox.fcad --ends             # also with each size at both ends of its range
+feruscad export sensorbox.fcad                   # the same as `check`, and then writes the files
 ```
 
-`export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl` as they print, `assembled/*.stl` as you
-modeled them, and `pictures/overview.png` to look at. A `FAIL` writes no file. An overhang `WARN` is a
-question: ledges to 1 mm, bridges to 20 mm and level holes to 8 mm print fine. Run one `blood` at a time.
+The files are in `out/sensorbox`. Look at `pictures/overview.png` first (it marks overhangs and problems), also open `viewer.html` in a browser for an interactive offline 3D preview
+(orbit, build plate view, explode, cross-section), and open `sensorbox.3mf` in OrcaSlicer. For another slicer, take
+`plate-1.3mf`, or the parts one by one from `parts/`. A model with a fault writes no files.
+For a quick look between two checks, `feruscad look sensorbox.fcad --view iso --cut y=0` draws one picture.
+After a change `check` calls the old files stale, so `export` again before you print.
 
 ## A whole model
 
-Lengths are in mm, angles in degrees, +z is up.
+```fcad sensorbox.fcad
+//! A box for a circuit board, with a lid and two holes for screws into a wall
 
-```blood
-namespace sensorbox
+/// Outside, along x
+input width: Length = 70mm in 60mm..=200mm
+/// Outside, along y
+input depth: Length = 50mm in 40mm..=120mm
+/// Outside, without the lid
+input height: Length = 25mm in 15mm..=100mm
+/// How many slots let air in
+input vents: Int = 4 in 1..=5
+/// How tight the lid sits
+input fit: Fit = .Sliding
 
-struct Sizes { width: f64, depth: f64, height: f64, wall: f64, corner: f64, screw: f64, vents: u64, label: str, font: kit.File }
+/// Of the sides, the floor and the lid
+let wall = 2mm
+/// Of the upright edges
+let corner = 5mm
 
-impl kit.Model for Sizes {
-    fn id() -> str { "sensorbox" }
-    fn about() -> str { "an open box for a circuit board, screwed to a wall" }
-    fn folder() -> str { "models/sensorbox" }
+fn build() -> Result<Design> {
+    // a block with a bevel around its foot, hollow and open at the top
+    let block = rounded_rectangle(width, height: depth, radius: corner)?.extrude(height)?
+    let block = block.chamfer(edges().beside(faces().facing(-Z)), size: 0.8mm)?
+    let shell = block.shell(open: faces().facing(Z), wall)?
 
-    fn sizes(mut d: kit.Dimensions) -> Sizes {
-        Sizes {
-            width: d.length("width", .{ default: 70.0, min: 60.0, max: 200.0, about: "outside, along x" }),
-            depth: d.length("depth", .{ default: 50.0, min: 40.0, max: 200.0, about: "outside, along y" }),
-            height: d.length("height", .{ default: 20.0, min: 15.0, max: 100.0, about: "outside" }),
-            wall: d.length("wall", .{ default: 2.0, min: 2.0, max: 4.0, about: "sides and floor" }),
-            corner: d.length("corner", .{ default: 5.0, min: 2.5, max: 10.0, about: "upright edges" }),
-            screw: d.length("screw", .{ default: 2.5, min: 2.0, max: 4.0, about: "holes in the posts" }),
-            vents: d.count("vents", .{ default: 4, min: 1, max: 5, about: "slots in the floor" }),
-            label: d.text("label", .{ default: "BOX", max_len: 3, about: "on the floor" }),
-            font: d.file("../../fonts/inter/Inter-Bold-subset.ttf"),
-        }
+    // four posts for the board. They begin inside of the floor, so that all is one body
+    let (x, y) = (width / 2 - 8mm, depth / 2 - 8mm)
+    let posts = for at in [(-x, -y), (x, -y), (-x, y), (x, y)] {
+        let hole = circle(radius: printer.hole(2.5mm) / 2, at)?
+        circle(radius: 3.5mm, at)?.with_holes([hole])?.extrude(8mm, on: level(wall / 2)?)?
     }
-}
+    let body = shell.join_all(posts)?
 
-layer Build: kit.Builder {
-    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
-    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.FontError, cad.TextError } {
-        let s = chosen.read<Sizes>()?
-        let front = -s.depth / 2.0
-        // the outline rounds the upright edges, so each rim is smooth and one point on it picks all of it
-        let block = cad.Loop.rounded_rectangle(s.width, s.depth, s.corner)?.drawing()?.extrude(s.height)?
-        let block = cad.chamfer(block, block.edges_at([cad.v3(0.0, front, 0.0)])?, .Even(0.8))?
-        let body = cad.shell(block, block.faces_at([cad.v3(0.0, 0.0, s.height)])?, s.wall)?
-        body = cad.fillet(body, body.edges_at([cad.v3(0.0, front, s.height)])?, 0.8)?
-
-        // four posts as one drawing. They start inside of the floor, so that all is one body
-        let (x, y) = (s.width / 2.0 - s.wall - 6.0, s.depth / 2.0 - s.wall - 6.0)
-        let corners: Vec<cad.Affine2> = [cad.Affine2.shift(i * x, j * y) for (i, j) in [(-1.0f64, -1.0f64), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]]
-        let post = circle(s.screw / 2.0 + 2.0)?.cut(circle(printer.hole(s.screw) / 2.0)?)?
-        body = cad.union(body, post.copies(corners)?.extrude(8.0)?.moved(up(s.wall / 2.0))?)?
-
-        // screw holes from above, each with a cone for the head
-        for x in [-s.width / 4.0, s.width / 4.0] {
-            body = cad.drill(body, .{ at: cad.v3(x, 0.0, s.wall), axis: cad.Z_AXIS.reversed(), radius: 2.0, mouth: .Countersink { radius: 3.0, degrees: 90.0 } })?
-        }
-
-        // slots around the middle, cut from 1 mm below the floor to 1 mm above it
-        let slot = cad.Loop.rounded_rectangle(2.0, 10.0, 1.0)?.drawing()?
-        let row: Vec<cad.Affine2> = [cad.Affine2.shift((i.to_f64() - (s.vents - 1).to_f64() / 2.0) * 4.0, 0.0) for i in 0..s.vents]
-        body = cad.cut(body, slot.copies(row)?.extrude(s.wall + 2.0)?.moved(up(-1.0))?)?
-
-        // a notch in the front. On this plane x is x, y is z, and it faces -y, where the cut comes from
-        let notch = cad.Loop.rounded_rectangle(8.0, 12.0, 4.0)?.drawing()?.centered(cad.v2(0.0, s.height))?
-        body = body.punch(notch.on(cad.Plane.named(.Xz, -front)?), .{ depth: .Some(s.wall + 1.0) })?
-
-        // letters on the floor, 0.8 mm high
-        let words = cad.Font.parse(s.font.bytes())?.draw(s.label, .{ size: 10.0 })?.centered(cad.v2(0.0, front / 2.0))?
-        body = cad.union(body, words.extrude(1.8)?.moved(up(s.wall - 1.0))?)?
-
-        let design = kit.Design.new(printer)
-        let _ = design.part("box", body)?
-        design
+    // slots in the floor. They stick out on both sides, so that no skin stays
+    let slots = for i in 0..vents {
+        let at = ((i - (vents - 1) / 2) * 4mm, 0mm)
+        rounded_rectangle(width: 2mm, height: 12mm, radius: 1mm, at)?.extrude(wall + 2mm, on: level(-1mm)?)?
     }
-}
+    let body = body.cut_all(slots)?
 
-fn circle(radius: f64) -> cad.Drawing fails { cad.ShapeError } { cad.Loop.circle(radius)?.drawing()? }
-fn up(z: f64) -> cad.Affine { cad.Affine.shift(cad.v3(0.0, 0.0, z)) }
-
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
-    provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
-}
-
-test "the box has its holes" {
-    provide { std.sys.Host, std.tasks.PoolTasks, Build } {
-        let made = kit.make<Sizes>(["vents=5"], .unmeasured(), kit.files_of<Sizes>()?)?
-        assert made.passed()
-        let box = made.solid("box")?
-        assert box.contains(cad.v3(2.0, 0.0, 1.0)) && !box.contains(cad.v3(17.5, 0.0, 1.0))
+    // screw holes from above, each with a cone for the head
+    let body = for x in [-width / 4, width / 4] with body = body {
+        body.drill(at: (x, 0mm, wall), way: -Z, radius: 2mm, head: .Countersink(3.6mm, 90deg))?
     }
+
+    // the lid has a lip that goes into the box, smaller by the gap that the printer needs
+    let inset = wall + printer.gap(fit)
+    let lip = rounded_rectangle(width: width - 2 * inset, height: depth - 2 * inset, radius: corner - inset)?
+    let plate = rounded_rectangle(width, height: depth, radius: corner)?
+    let lid = plate.extrude(wall, on: level(height)?)?.join(lip.extrude(4mm, on: level(height - 3mm)?)?)?
+
+    let base = part("box", body)?
+    // modeled where it goes, and printed upside down
+    let lid = part("lid", lid, print: turn(180deg, around: X))?
+    design(parts: [base, lid], fits: [fit_of(base, lid, fit, pulled: Z * 1mm)?])
 }
+
+/// The level plane at a height
+fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
 ```
 
-`namespace`, `id` and `folder` have the name of the folder. Leave out `folder`, `font` and `kit.files_of` in a model with no
-font: its test calls `kit.make<Sizes>([])?`.
+## What the lines do
 
-## Compare the files with the request
+- `//!` says what the file makes, and `///` what a size means. Each `input` has a default and a range, and is a size that you can give
+  to the command. `let` above the functions is a size that stays
+- `fn build() -> Result<Design>` is where it starts. It ends with a `design`, which lists the `parts` and the `fits` between them
+- **`?` stands behind each step that can fail**, which is nearly every step that makes a shape. It takes the shape out, or ends the
+  run with the reason. The last line of a function is its result, and needs no `?`
+- A shape never changes. `shell.join_all(posts)?` gives a new one, and `let body = ..` gives it a name. The same name may be used again
+- `for .. { .. }` gives a list of what it makes, here posts and slots. `for .. with body = body { .. }` hands one shape from round to
+  round, and gives the last one
+- A drawing is flat. `extrude` makes it a solid, upward from the ground or from the plane after `on:`
+- `faces().facing(Z)` are the faces that look up, and `edges().beside(faces().facing(-Z))` the edges around the bottom. They are
+  still the right ones when a size changes
+- `printer.hole(2.5mm)` is the size to model for a hole that is 2.5 mm wide after printing, and `printer.gap(fit)` the room on each
+  side between two parts. Both come from the [profile of your printer](start.md#measure-your-printer), or are guesses until you have one
+- Model each part where it goes in the finished object. `print:` turns it to the way it prints
+- `fit_of` checks the room between the box and the lid. `pulled` lifts the lid by 1 mm first, since the lid lies on the box and there is no
+  room between them at all
 
-Each number of the request is a line. Write no program for it:
+Use a [type with a condition](language.md#types-with-a-condition) for a bound that several functions share.
+`type Wall = Length where value >= 0.8mm` lets a function take `wall: Wall`. Make one with `Wall(size)`, or declare
+`input wall: Wall = 1mm in 0.8mm..=4mm` to check the thickness when the caller gives it.
+
+## Read the answer
 
 ```sh
-blood build check.main --release -o build/check
-cat > facts.txt <<'END'
-part box
-bounds -45 -25 0 to 45 25 20
-bodies 1
-solid at 0 8 from 0 to 2          # material along z. Also `air`
-hole d 4 at +-22.5 0 from 0 to 1  # also `post`, and `rect 90 50 corner 5` for `d 4`
-END
-build/check facts out/mypart facts.txt  # or mypart/print
+feruscad check sensorbox.fcad
 ```
 
-Other lines are `volume`, `wall`, `face`, `edge round`, `thread`, `teeth`, `gap A B 0.2` and `free`: `scripts/guide.sh 'facts hole'`.
-In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only with `--dev`. For several, `dbg("$a $b")`. For parts that fit,
-`design.clearance(base, lid, .Sliding)?` checks the gap. Run tests once, at the end: `blood test models/mypart`.
+```text
+printer with defaults, as no printer.json lies beside the model
+part box: size (70mm, 50mm, 25mm), from (-35mm, -25mm, 0mm), volume 17875.328mm3, rough solid mass 22.2g
+part lid: size (70mm, 50mm, 5mm), from (-35mm, -25mm, 22mm), volume 15910.377mm3, rough solid mass 19.7g
+..
+holds clearance:box+lid/0,0,1: 0.194528mm (should be from 0.18mm to 0.22mm) wanted 0.2 mm for a sliding fit, ..
+..
+ok, ..
+```
+
+- **Compare the sizes and volumes with your own numbers.** The lid is a plate of 70 x 50 x 2 mm and a lip of 65.6 x 45.6 x 3 mm. That is
+  15974 mm3 before the corners are round, so 15910 can be right. A hole that is missing shows here
+- `holds` is fine. **`warns` is a question to you:** can this place print without supports? Is this wall thick enough? The files are
+  written all the same, and the last line counts them, as in `ok, with 2 warnings`
+- `fails` and `not_clear` keep the files from being written. Change the model, and do not look for a way around the check
+- An `error` names the line, what it found and what it expected, and most have a hint to copy
+
+No check knows whether a part is strong, or whether a hole is where you wanted it. So look at the picture.
 
 ## Traps
 
-- Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
-- `?` follows every call that can fail, also `cad.Path.start`, and no other. Helpers say
-  `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`.
-- Arguments have no names: `cad.box(10.0, 20.0, 5.0, .Center(p))`. Only fields in `.{ }` have them
-- Numbers do not mix: `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
-  every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
-- A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `w.sqrt()`
-  is refused. So is `for x in [-1.0, 1.0]`: write `[-1.0f64, 1.0]`
-- A list that grows, or one made with `for`, needs a name and a type first: `let tools: Vec<cad.Solid> = []`,
-  `let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]`
-- A list takes the solid itself, so put in `first.clone()` to use it again. Calls only read it
-- Points have no `+`: `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`. An `f64` has `abs`, `min`, `max` and `pow(2.0)`. Pi is `std.f64.PI`
-- Let cutters stick out by 1 mm, and solids to join overlap: faces that only touch leave skins or loose bodies. Put
-  many holes into one drawing, or use `cut_all`
-- Round and bevel edges before the cuts that cross them, or draw them into the outline
+| You wrote | What happens | Write |
+| --- | --- | --- |
+| `depth: 30` | Refused: a size needs its unit | `depth: 30mm` |
+| `cylinder(diameter: 8mm, ..)` | Refused: round shapes take half of it | `radius: 4mm` |
+| `box(40mm, 30mm, 5mm)` | Refused: sizes need their names | `box(width: 40mm, depth: 30mm, height: 5mm, center: (0mm, 0mm, 0mm))?` |
+| `box(..)` without a place | Refused: `box` needs its `center`, and `cylinder` and `cone` need `at`, the middle of their foot | `at: (0mm, 0mm, 0mm)` |
+| `rectangle(width, depth)` | Refused: a flat drawing has `width` along x and `height` along y | `rectangle(width, height: depth)?` |
+| `let b = ..` in a loop, to change the `b` outside | Refused: the shape outside stays as it was | `for x in places with b = b { .. }` |
+| `body.moved(..)?` on a line of its own | Refused: it changes nothing | `let body = body.moved(..)?` |
+| Two shapes that are a little apart, or meet in an edge alone | Refused: they are two bodies | Let them reach 1 mm into each other |
+| A cutter that ends just below the surface | **No word about it:** a thin skin closes the hole | Let it stick out by 1 mm |
+| A cutter beside the part | **No word about it:** nothing is cut | Compare the volume, look at the picture |
+| `drawing.extrude(10mm, on: FRONT)?` | It grows to the front, toward -y | Move the plane: `on: FRONT.moved((0mm, 10mm, 0mm))?` |
+| `edges().beside(faces().facing(Z))` after holes are cut | It takes the rims of the holes too | Round first, then cut |
 
 ## Calls
 
-A parameter without a type is an `f64`, a call without an arrow gives a `Solid`, `..` leaves something
-out, and so does every `tolerance`. A small first word is a value: `drawing.cut(other)?`.
+These are enough for most parts. A name before a colon goes into the call, and what has an `Option` may be left out. `a.f(b)` and `f(a, b)` are
+the same, so the first one can stand before the dot. All that give a `Result` need a `?`.
+
+Flat drawings lie around the origin, or around `at`. A `Loop` works wherever a `Drawing` does:
 
 ```calls
-fails cad.ShapeError
-cad.box(x, y, z, position: BoxPosition = .Corner(ORIGIN))
-cad.cylinder(radius, height, options: RoundOptions = .{})
-cad.cone(bottom_radius, top_radius, height, options: RoundOptions = .{})
-cad.sphere(radius, options: RingOptions = .{})  // `.{ at: ... }`
-cad.union(p: Solid, q: Solid)
-cad.cut(p: Solid, q: Solid)
-cad.intersect(p: Solid, q: Solid)
-solid.moved(m: Affine)
-cad.Loop.circle(radius) -> Loop  // all lie around the origin
-cad.Loop.rectangle(width, height, ..) -> Loop  // or `.Corner(at)`
-cad.Loop.rounded_rectangle(width, height, radius, ..) -> Loop  // a slot if radius = height / 2
-cad.Loop.polygon(points: [V2]) -> Loop
-cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, first on +y
-loop.drawing() -> Drawing
-cad.Path.start(at: V2) -> Path
-path.line_to(to: V2) -> ()
-path.arc_through(middle: V2, to: V2) -> ()
-path.close() -> Loop
-drawing.extrude(height)
-cad.Plane.named(name: PlaneName, offset = 0.0) -> Plane
-sheet.extrude(distance)
-cad.Profile.new(outline: Loop) -> Profile
-cad.revolve(profile: Profile, degrees = 360.0)  // around z: x is the radius, y is the height
-cad.loft(sections: [Section])  // outlines of equal edge count
-
-fails cad.DrawingError
-drawing.cut(other: Drawing) -> Drawing
-drawing.join(other: Drawing) -> Drawing
-drawing.copies(places: [Affine2]) -> Drawing
-drawing.moved(m: Affine2) -> Drawing
-drawing.offset(distance, join: CornerJoin = .Round) -> Drawing
-drawing.fillet(radius) -> Drawing
-solid.punch(s: Sheet, options: PunchOptions = .{})  // no depth: right through
-
-fails cad.FeatureError
-cad.cut_all(base: Solid, tools: [Solid])
-solid.edges_at(places: [V3]) -> ChosenEdges  // a point on each edge, not at its end
-solid.faces_at(places: [V3], ..) -> ChosenFaces
-cad.fillet(s: Solid, edges: ChosenEdges, radius)
-cad.chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, ..)
-cad.shell(s: Solid, open: ChosenFaces, thickness)
-cad.drill(s: Solid, options: DrillOptions)
-
-fails nothing, so without `?`
-drawing.on(plane: Plane) -> Sheet
-cad.Section.at_height(profile: Profile, z) -> Section
-cad.Affine.shift(by: V3) -> Affine  // also `turn_x`, `turn_y`
-cad.Affine.turn_z(degrees) -> Affine
-affine.then(next: Affine) -> Affine
-cad.Affine2.shift(x, y) -> Affine2  // also `turn`
-printer.hole(diameter) -> f64
-printer.gap(fit: Fit) -> f64  // on each side, for `.Press`, `.Snug`, `.Sliding` or `.Loose`
-
-RoundOptions { at: V3 = ORIGIN, axis: Direction = Z_AXIS, centered: bool = false }
-BoxPosition { Corner(V3), Center(V3) }
-DrillOptions { at: V3, axis: Direction = Z_AXIS, radius, depth: Option<f64> = .None, mouth: HoleMouth = .Plain }
-HoleMouth { Plain, Counterbore { radius, depth }, Countersink { radius, degrees } }
-ChamferSize { Even(f64), .. }
-PlaneName { Xy, Yz, Zx, Xz, .. }  // `Xz` faces -y, `Yz` +x, `Zx` +y
+rectangle(width: Length, height: Length, at: Option<Point2>) -> Result<Loop>
+rounded_rectangle(width: Length, height: Length, radius: Length, at: Option<Point2>) -> Result<Loop>
+circle(radius: Length, at: Option<Point2>) -> Result<Loop>
+regular(sides: Int, across: Length, at: Option<Point2>) -> Result<Loop>
+polygon(corners: List<Point2>) -> Result<Loop>
+path(from: Point2) -> Result<Path>
+line(path: Path, to: Point2) -> Result<Path>
+arc(path: Path, through: Point2, to: Point2) -> Result<Path>
+close(path: Path) -> Result<Loop>
+with_holes(drawing: Drawing, holes: List<Drawing>) -> Result<Drawing>
+join(drawing: Drawing, other: Drawing) -> Result<Drawing>
+cut(drawing: Drawing, other: Drawing) -> Result<Drawing>
+offset(drawing: Drawing, distance: Length) -> Result<Drawing>
+moved(drawing: Drawing, by: Point2) -> Result<Drawing>
 ```
 
-`design.part(id, solid, .{ ... })?` takes `print: cad.Affine.turn_x(180.0)` for a part modeled another way up, `bodies: 2` for
-separate pieces, and `supports: .Some(.Everywhere)`. There are also `d.angle`, `d.switch`, `d.fit` and `d.choice`.
+Solids:
+
+```calls
+extrude(drawing: Drawing, height: Length, on: Option<Plane>) -> Result<Solid>
+revolve(drawing: Drawing, around: Axis, angle: Option<Angle>, on: Option<Plane>) -> Result<Solid>
+box(width: Length, depth: Length, height: Length, center: Point3) -> Result<Solid>
+cylinder(radius: Length, height: Length, at: Point3) -> Result<Solid>
+cylinder_along(radius: Length, from: Point3, to: Point3) -> Result<Solid>
+cone(bottom: Length, top: Length, height: Length, at: Point3) -> Result<Solid>
+sphere(radius: Length, center: Point3) -> Result<Solid>
+join(solid: Solid, other: Solid) -> Result<Solid>
+cut(solid: Solid, other: Solid) -> Result<Solid>
+join_all(solid: Solid, others: List<Solid>) -> Result<Solid>
+cut_all(solid: Solid, tools: List<Solid>) -> Result<Solid>
+moved(solid: Solid, by: Move) -> Result<Solid>
+turn(angle: Angle, around: Axis) -> Move
+mirror(through: Plane) -> Move
+plane(at: Point3, facing: Direction) -> Result<Plane>
+drill(solid: Solid, at: Point3, way: Direction, radius: Length, depth: Option<Length>, ..
+fillet(solid: Solid, edges: EdgeChoice, radius: Length) -> Result<Solid>
+chamfer(solid: Solid, edges: EdgeChoice, size: Length) -> Result<Solid>
+shell(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid>
+bounds(solid: Solid) -> Bounds3
+volume(solid: Solid) -> Volume
+```
+
+Parts, fits and what has to hold. A gap is `.Press`, `.Snug`, `.Sliding`, `.Loose`, or a length such as `0.3mm`, and a `Part` works wherever a
+`FitSide` does:
+
+```calls
+hole(printer: Printer, diameter: Length) -> Length
+gap(printer: Printer, fit: Fit) -> Length
+part(name: Text, solid: Solid, print: Option<Move>, ..
+clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, ..
+rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit>
+mass_at_most(part: Part, limit: Mass, density: Density) -> Result<Requirement>
+design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List<Requirement>>) -> Result<Design>
+```
+
+- Directions are `X`, `Y`, `Z` and `-X`, `-Y`, `-Z`. The planes `GROUND`, `FRONT` and `SIDE` go through the origin and look up, to -y and to x
+- `sin`, `cos`, `min`, `max` and `abs` are there. `polar(radius: 20mm, angle: 60deg)` is a point on a circle
+- `edges()` narrows down with `.along(Z)`, `.round()`, `.convex()`, `.concave()`, `.with_radius(3mm)` and `.beside(faces)`, and `faces()` with
+  `.facing(Z)`, `.flat()`, `.cylinder()` and `.named("post")`
+- `require width > 2 * wall, "the walls leave no room"` beside the inputs refuses sizes that do not go together before anything is built.
+  `ensure(gap > 1mm, "the holes are too close")?` does so in a function, for what the model has to work out first, and `dbg(value)` prints a
+  value and gives it back
+
+## Look up the rest
+
+```sh
+feruscad guide round edges      # what these pages say about a task, or about a call or an error
+feruscad calls Drawing          # what makes a drawing and what works on one
+feruscad calls thread           # every call with this word in its name, and then those that tell of it
+feruscad explain no_edge_room   # what the code of an error means
+feruscad fmt sensorbox.fcad     # puts the file into the usual form
+```
+
+[language.md](language.md) has the whole language with an example of nearly everything, and `models/` complete models.

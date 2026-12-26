@@ -39,7 +39,7 @@ jobs:
           # what goes to crates.io and npm, before a release needs it: each crate builds from its own package
           - part: packages
             jobs: 2
-            run: node --test ../npm/scripts/npm.test.mjs && DRY_RUN=1 release/crates.sh
+            run: node --test npm/scripts/npm.test.mjs && DRY_RUN=1 release/crates.sh
           # sines, roots and powers have the same bits on a system whose own ones differ
           - part: same bits
             jobs: 4
@@ -48,9 +48,6 @@ jobs:
               cargo test --locked --target x86_64-unknown-linux-musl --package feruscad-trig --package feruscad-units
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: rust
     env:
       CARGO_BUILD_JOBS: ${{ matrix.jobs }}
       # nothing is built twice in one run
@@ -66,7 +63,7 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: crates-${{ hashFiles('rust/Cargo.lock') }}
+          key: crates-${{ hashFiles('Cargo.lock') }}
           restore-keys: crates-
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: ${{ matrix.run }}

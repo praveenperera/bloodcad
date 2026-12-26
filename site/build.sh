@@ -10,19 +10,16 @@ set -euo pipefail
 export LC_ALL=C
 
 site=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-repo=$(dirname "$site")
+root=$(dirname "$site")
 github=https://github.com/praveenperera/feruscad
 
-# the engine is in rust/ until it moves to the root of the repository. Both places work without a change here
-if [ -f "$repo/rust/Cargo.toml" ]; then engine=rust/; else engine=''; fi
-root=$repo/$engine
-[ -f "${root}Cargo.toml" ] || { echo "build: no Cargo.toml in $root" >&2; exit 1; }
+[ -f "$root/Cargo.toml" ] || { echo "build: no Cargo.toml in $root" >&2; exit 1; }
 
 if [ -n "${FERUSCAD_BIN:-}" ]; then
   bin=$FERUSCAD_BIN
 else
   (cd "$root" && cargo build --release --locked -p feruscad-cli --bin feruscad)
-  bin=${CARGO_TARGET_DIR:-${root}target}/release/feruscad
+  bin=${CARGO_TARGET_DIR:-$root/target}/release/feruscad
 fi
 if [[ "$bin" != */* ]]; then
   bin=$(command -v -- "$bin") || { echo "build: FERUSCAD_BIN is not on PATH" >&2; exit 1; }
@@ -58,12 +55,12 @@ demo() {
 
 # links between the pages of docs/ lead nowhere from one file, so they go to the repository
 page() {
-  local path=$1 docs=$github/blob/master/${engine}docs above=$github/blob/master/$engine
-  printf '\n\n<!-- source: %s -->\n\n' "$engine$path"
+  local path=$1 docs=$github/blob/master/docs above=$github/blob/master/
+  printf '\n\n<!-- source: %s -->\n\n' "$path"
   sed -E \
     -e "s#\]\(([A-Za-z0-9_-]+\.md)#](${docs}/\1#g" \
     -e "s#\]\(\.\./#](${above}#g" \
-    "$root$path"
+    "$root/$path"
 }
 
 for folder in "$site"/demos/*/; do demo "${folder%/}"; done

@@ -30,8 +30,8 @@ A version such as `0.2.0-rc.1` gets the tag `next`, so `npm i -g feruscad` never
 To try a program that you just built:
 
 ```sh
-(cd rust && cargo build --release --locked -p feruscad-cli)
-node npm/scripts/npm.mjs stage linux-x64 rust/target/release
+cargo build --release --locked -p feruscad-cli
+node npm/scripts/npm.mjs stage linux-x64 target/release
 node npm/scripts/npm.mjs smoke
 node --test npm/scripts/npm.test.mjs
 ```

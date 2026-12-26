@@ -36,12 +36,12 @@ async function temporary(t) {
 async function copyOfRoot(t) {
   const root = await temporary(t)
   const places = [
-    'LICENSE', 'rust/Cargo.toml', 'rust/Cargo.lock', 'rust/crates', 'rust/proofs/geometry/files/Cargo.lock',
+    'LICENSE', 'Cargo.toml', 'Cargo.lock', 'crates', 'proofs/geometry/files/Cargo.lock',
     ...['feruscad', ...names].flatMap((name) => ['package.json', 'README.md'].map((file) => `npm/packages/${name}/${file}`)),
     'npm/packages/feruscad/bin',
   ]
   for (const place of places) {
-    const isCrates = place === 'rust/crates'
+    const isCrates = place === 'crates'
     const filter = async (path) => !isCrates || basename(path) === 'Cargo.toml' || dirname(path) === join(ROOT, place) || path === join(ROOT, place)
     await cp(join(ROOT, place), join(root, place), { recursive: true, filter })
   }
@@ -85,7 +85,7 @@ test('a version is one of semantic versioning, and a tag has a v', () => {
 })
 
 test('each system has the same names in npm, in the archives and in Rust', async () => {
-  const scripts = await readFile(join(ROOT, 'rust/release/names.sh'), 'utf8')
+  const scripts = await readFile(join(ROOT, 'release/names.sh'), 'utf8')
   assert.deepEqual(PLATFORMS.map((own) => own.system).sort(), /^systems="(.*)"$/m.exec(scripts)[1].split(' ').sort())
   for (const own of PLATFORMS) {
     for (const name of [own.npm, own.system, own.target]) assert.equal(platformOf(name), own)
@@ -122,13 +122,13 @@ test('the versions of this repository agree', async () => {
 
 test('a new version goes to every place and to nothing else', async (t) => {
   const root = await copyOfRoot(t)
-  const lock = join(root, 'rust/Cargo.lock')
+  const lock = join(root, 'Cargo.lock')
   const before = await readFile(lock, 'utf8')
   const old = await checkVersions(root)
   assert.equal(await setVersion(root, '0.7.0-rc.1'), '0.7.0-rc.1')
   assert.equal(await checkVersions(root, 'v0.7.0-rc.1'), '0.7.0-rc.1')
 
-  const manifest = await readFile(join(root, 'rust/Cargo.toml'), 'utf8')
+  const manifest = await readFile(join(root, 'Cargo.toml'), 'utf8')
   assert.equal(manifest.match(/^feruscad[a-z-]* = \{ version = "=0\.7\.0-rc\.1", path = /gm).length, 9)
   const main = await readJson(join(root, 'npm/packages/feruscad/package.json'))
   assert.deepEqual(main.optionalDependencies, Object.fromEntries(names.map((name) => [`@feruscad/${name}`, '0.7.0-rc.1'])))
@@ -139,7 +139,7 @@ test('a new version goes to every place and to nothing else', async (t) => {
   assert.equal(after.replaceAll('0.7.0-rc.1', old), before)
 
   await setVersion(root, old)
-  for (const file of ['rust/Cargo.toml', 'rust/Cargo.lock', 'npm/packages/feruscad/package.json', 'rust/proofs/geometry/files/Cargo.lock']) {
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'npm/packages/feruscad/package.json', 'proofs/geometry/files/Cargo.lock']) {
     assert.equal(await readFile(join(root, file), 'utf8'), await readFile(join(ROOT, file), 'utf8'), file)
   }
   await assert.rejects(setVersion(root, 'newest'), /newest is no version/)
@@ -149,11 +149,11 @@ test('one place with another version is found and named', async (t) => {
   const root = await copyOfRoot(t)
   const version = await checkVersions(root)
   for (const [file, from, to, words] of [
-    ['rust/Cargo.toml', `feruscad-trig = { version = "=${version}"`, 'feruscad-trig = { version = "=9.9.9"', 'rust/Cargo.toml: feruscad-trig has 9.9.9'],
-    ['rust/Cargo.toml', `feruscad-trig = { version = "=${version}"`, `feruscad-trig = { version = "${version}"`, `feruscad-trig has ${version} without =`],
-    ['rust/Cargo.toml', `feruscad-trig = { version = "=${version}", `, 'feruscad-trig = { ', 'feruscad-trig has nothing without ='],
-    ['rust/Cargo.lock', `name = "feruscad-units"\nversion = "${version}"`, 'name = "feruscad-units"\nversion = "9.9.9"', 'rust/Cargo.lock: feruscad-units has 9.9.9'],
-    ['rust/crates/view/Cargo.toml', 'version.workspace = true', `version = "${version}"`, 'feruscad-view: a crate has version.workspace = true'],
+    ['Cargo.toml', `feruscad-trig = { version = "=${version}"`, 'feruscad-trig = { version = "=9.9.9"', 'Cargo.toml: feruscad-trig has 9.9.9'],
+    ['Cargo.toml', `feruscad-trig = { version = "=${version}"`, `feruscad-trig = { version = "${version}"`, `feruscad-trig has ${version} without =`],
+    ['Cargo.toml', `feruscad-trig = { version = "=${version}", `, 'feruscad-trig = { ', 'feruscad-trig has nothing without ='],
+    ['Cargo.lock', `name = "feruscad-units"\nversion = "${version}"`, 'name = "feruscad-units"\nversion = "9.9.9"', 'Cargo.lock: feruscad-units has 9.9.9'],
+    ['crates/view/Cargo.toml', 'version.workspace = true', `version = "${version}"`, 'feruscad-view: a crate has version.workspace = true'],
     ['npm/packages/linux-arm64/package.json', `"version": "${version}"`, '"version": "9.9.9"', 'npm/packages/linux-arm64 has 9.9.9'],
     ['npm/packages/feruscad/package.json', `"@feruscad/darwin-x64": "${version}"`, `"@feruscad/darwin-x64": "^${version}"`, `@feruscad/darwin-x64 has ^${version}`],
     ['npm/packages/feruscad/package.json', '"@feruscad/darwin-x64"', '"@feruscad/darwin-x86"', 'the optional dependencies have to be'],

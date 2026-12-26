@@ -16,4 +16,4 @@ feruscad export cable-box.fcad --out out/cable-box
 There are programs for Linux on x64 and arm64, with or without glibc, for macOS on both, and for Windows on x64. npm takes the one for your
 system as an optional dependency, so do not install with `--omit=optional`. No script runs at the install.
 
-[Other ways to install it](https://github.com/praveenperera/feruscad/blob/master/rust/docs/install.md) need no Node.
+[Other ways to install it](https://github.com/praveenperera/feruscad/blob/master/docs/install.md) need no Node.

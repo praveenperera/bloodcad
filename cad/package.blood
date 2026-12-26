@@ -1,9 +1,0 @@
-/// `cad`: solid modeling on triangle meshes, with the standard library only
-Package {
-    name: "cad"
-    version: "0.1.0"
-    src: "."
-    caps: []
-    test_caps: [.Fs, .Scheduler]
-    deps: []
-}

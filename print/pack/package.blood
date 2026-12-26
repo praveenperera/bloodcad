@@ -1,6 +1,0 @@
-/// `pack`: a command that turns the `parts.json` of any program into 3MF files
-Package {
-    name: "pack"
-    entry: "pack.main"
-    deps: [Dep { name: "print", source: .Path { path: ".." }, caps: [.Fs] }]
-}

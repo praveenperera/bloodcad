@@ -73,13 +73,13 @@ fn build() -> Result<Design> {
 ## Docs
 
 - [llms-full.txt](https://feruscad.com/llms-full.txt): quick start, recipes, guide for agents, installation and the whole command line reference in one file
-- [Quick start](https://github.com/praveenperera/feruscad/blob/master/rust/docs/quick.md): one page that is enough for most parts
-- [Recipes](https://github.com/praveenperera/feruscad/blob/master/rust/docs/recipes.md): short complete programs for lids, screws, hinges, gears and signs
-- [Guide for coding assistants](https://github.com/praveenperera/feruscad/blob/master/rust/docs/agents.md): how to work with the checks, and what to do before handing a part over
-- [Installation](https://github.com/praveenperera/feruscad/blob/master/rust/docs/install.md): systems, folders, updating and removing
-- [Command line](https://github.com/praveenperera/feruscad/blob/master/rust/docs/command.md): every command, its JSON and its exit codes
-- [Language](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md): the whole of `.fcad`
-- [Limits](https://github.com/praveenperera/feruscad/blob/master/rust/docs/limits.md): what a printer can do, and what no check tells you
+- [Quick start](https://github.com/praveenperera/feruscad/blob/master/docs/quick.md): one page that is enough for most parts
+- [Recipes](https://github.com/praveenperera/feruscad/blob/master/docs/recipes.md): short complete programs for lids, screws, hinges, gears and signs
+- [Guide for coding assistants](https://github.com/praveenperera/feruscad/blob/master/docs/agents.md): how to work with the checks, and what to do before handing a part over
+- [Installation](https://github.com/praveenperera/feruscad/blob/master/docs/install.md): systems, folders, updating and removing
+- [Command line](https://github.com/praveenperera/feruscad/blob/master/docs/command.md): every command, its JSON and its exit codes
+- [Language](https://github.com/praveenperera/feruscad/blob/master/docs/language.md): the whole of `.fcad`
+- [Limits](https://github.com/praveenperera/feruscad/blob/master/docs/limits.md): what a printer can do, and what no check tells you
 
 ## Examples
 
@@ -91,4 +91,4 @@ fn build() -> Result<Design> {
 ## Optional
 
 - [Repository](https://github.com/praveenperera/feruscad): source, issues and releases
-- [Proofs](https://github.com/praveenperera/feruscad/tree/master/rust/proofs): what Kani, Verus, Lean and WarpSpec prove, and what stays open
+- [Proofs](https://github.com/praveenperera/feruscad/tree/master/proofs): what Kani, Verus, Lean and WarpSpec prove, and what stays open

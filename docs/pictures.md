@@ -1,149 +1,139 @@
 # Pictures of parts
 
-`view` draws a part as a PNG file, in plain Blood without a graphics card. Look at
-the picture before you print. Volume and size do not tell you that a hole is on the
-wrong side, that a cavity is sealed or that two parts are in each other's way.
+A wall may be missing or a hole may end too early, and numbers do not show it. So every export draws the design too. The heading of a
+picture has the sizes and names what is wrong, and red marks show where.
 
-```sh
-. scripts/env.sh
-blood build view.main --release -o build/view
-build/view bracket.stl -o bracket.png
-```
-
-In a folder of your own designs, `./bloodcad.sh view bracket.stl -o bracket.png` does the same.
-
-`-o` makes the folder of the picture if it is not there.
-
-![A tray from four views, two of them cut open](pictures/tray.png)
-
-One sheet contains six views: top, isometric from above, isometric from below, front, right,
-and a cross-section through the middle. The cross-section's title shows where it cuts. The cut
-moves automatically in three cases:
-
-- The midpoint runs inside a wall (such as a tray divider), so the cut shifts to
-  the nearest adjacent plane that shows more
-- It misses every sealed cavity, so it moves through the largest one
-- It slices through empty air, so it moves through the largest body
-
-Flat pieces of a broken mesh may leave nothing to slice, omitting this view.
-The sheet is 1500 pixels wide so small labels stay readable.
-
-A model with `kit` gets its pictures from `export`: `pictures/overview.png` has all parts in one, each from above, from below and
-cut open, and [models.md](models.md) names the others.
-
-## Reading a sheet
-
-- The heading lists the size, min and max coordinates, volume, and
-  color of each part. It also names the largest sealed cavities (visible only in a cut)
-  and counts any remaining ones. A red bar flags a problem.
-- Orthographic views include rulers with part coordinates in mm so you can read
-  feature positions directly. Black labels mark part extents. These views share one
-  scale unless labeled "larger scale".
-- Every view has its own scale bar and axes: x red, y green, z blue.
-- Background paper visible inside a part indicates a through-hole. A pocket shows a floor in
-  the part's color with soft shading along its walls.
-- Hatched yellow shows solid material sliced by the cut plane. Dark lines mark outlines
-  and edges sharper than 30 degrees. Lines dense enough to blur together (such as hundreds
-  of narrow facets) are omitted; `--zoom` brings them back.
-
-| Mark | Meaning |
+| File | Shows |
 | --- | --- |
-| Orange | Leans out more than the angle given with `--overhangs` |
-| Pink | The face chosen with `--face` |
-| Ring with a cross, P1 | A place given with `--point`. It shows through the part |
-| Red area in a ring | Two parts are in the same place |
-| Thick red line | An edge without a triangle on each side, with `--flawed` |
-| Red surface | The inner side of a surface, so part of the mesh is inside out |
+| `pictures/overview.png` | all parts that print, for a first look. It has up to twelve |
+| `pictures/assembled.png` | the finished object from six sides, one of them cut open |
+| `pictures/plate-1.png` | a plate on the bed of the printer, one picture for each |
+| `pictures/parts/NAME.png` | a part the way it prints, with its overhangs in orange |
+| `viewer.html` | interactive offline 3D viewer for desktop and mobile browsers. It [plays motions and the assembly](motion.md#playback-in-the-viewer) |
 
-## Options
+Parts have the colors of their filaments, and [reference parts](reference-parts.md) their own. Those are in `assembled.png` and in
+`viewer.html`, where a button hides them. What a picture says is wrong does not stop an export, as the checks decide that, and neither
+does a picture or `viewer.html` that cannot be written. `Export::notes` has both in words, and one that somebody changed stays. `pictures`
+draws the PNGs without a folder, and `viewer` builds `viewer.html`:
 
-| Option | Use |
+```rust
+use feruscad::{Design, Exceptions, Part, Point3, Printer, Solid, mm};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let post = Solid::cylinder(mm(20.0), mm(12.0), Point3::ORIGIN)?;
+    let cap = Solid::cylinder(mm(24.0), mm(4.0), (mm(60.0), mm(0.0), mm(0.0)))?;
+    let parts = vec![Part::new("post", &post)?, Part::new("cap", &cap)?];
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![])?;
+
+    let verified = design.verify(&Exceptions::none())?;
+    let pictures = verified.pictures()?;
+    let names: Vec<&str> = pictures.files.iter().map(|f| f.path()).collect();
+    assert_eq!(names[0], "pictures/assembled.png");
+    assert_eq!(names[4], "pictures/overview.png");
+    assert!(pictures.notes.is_empty());
+
+    let viewer = verified.viewer()?;
+    assert_eq!(viewer.path(), "viewer.html");
+    assert!(viewer.bytes().starts_with(b"<!DOCTYPE html>"));
+    Ok(())
+}
+```
+
+## Links into the viewer
+
+What stands behind a `#` in the address of `viewer.html` says what it shows, so a link can point at a place. It needs no server:
+
+```text
+viewer.html#view=front&cut=z:12&explode=0.4&hide=lid
+```
+
+| Key | Value |
 | --- | --- |
-| `--sides LIST` | Any of `top`, `bottom`, `front`, `back`, `left`, `right`, `corner`, `under`, `cut` and `open`, joined by commas. One or two views come out larger |
-| `--cut PLACE` | Where `cut` and `open` cut. See below |
-| `--size PIXELS` | Width of the picture, 900 to 3000. Use `--zoom` for more detail |
-| `--title TEXT` | Heading of the picture |
-| `--see-through NAME` | Draws a part see-through, with its hidden edges. `all` means every part |
-| `--overhangs [DEGREES]` | Marks faces that need support, 45 if you give no angle |
-| `--zoom X,Y,Z,MM` | Shows only what is around a place, MM millimeters across. Use it for small features and collisions |
-| `--point X,Y,Z` | Marks a place |
-| `--face X,Y,Z` | Marks the face nearest to a place, up to its sharp edges |
-| `--flawed` | Draws a mesh that is not closed or is inside out |
+| `view` | `front`, `back`, `left`, `right`, `top`, `bottom` or `iso` |
+| `cut` | an axis and a place on it in mm, such as `x:0` or `z:12.5`. The half before the viewer goes away |
+| `explode` | a fraction from 0 to 1, or a percentage such as `40%` |
+| `hide` | names of parts with commas between them. A name with a comma, a `&` or a `%` in it is written as in any address, such as `%2C` |
 
-A value may follow a space or an equals sign: `--zoom 0,0,5,8` or `--zoom=0,0,5,8`.
+Each key can be left out, and is then as in a viewer that was just opened. A key or a value that the viewer does not know is ignored, and the
+others still count. The page also follows a change of the address while it is open. The sliders update the address. See [motion](motion.md#a-link-to-a-view) for playback and percentage cuts.
 
-You can give several files, `--see-through`, `--point` and `--face` several times.
-Parts are drawn where their files put them.
+## A picture before any check
 
-Cuts:
+`feruscad look` draws a model without a browser and without a check, and [command.md](command.md#a-picture-without-a-browser) has its options.
+`Design::look` is the same in Rust:
 
-| `--cut` | Takes away | Seen from |
-| --- | --- | --- |
-| `x`, `x=12` | what is right of the middle, or of x = 12 | the right |
-| `y`, `y=12` | what is in front of it | the front |
-| `z`, `z=12` | what is above it | the top |
-| `-x`, `-y=12`, ... | the other side | the other side |
-| `1,1,0@5,5,0` | the side that the direction 1,1,0 points to, from the point 5,5,0 | that side |
+```rust
+use feruscad::{Design, Direction, Look, LookFrom, Part, Plane, Point3, Printer, Solid, mm};
 
-With `--cut`, the bottom-corner view is replaced by an opened cutaway of the part. A cut that
-intersects no material is refused, including one through empty air between two parts.
+fn main() -> feruscad::Result<()> {
+    let post = Solid::cylinder(mm(20.0), mm(12.0), Point3::ORIGIN)?;
+    let cap = Solid::cylinder(mm(24.0), mm(4.0), (mm(0.0), mm(0.0), mm(12.5)))?;
+    let parts = vec![Part::new("post", &post)?, Part::new("cap", &cap)?];
+    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![])?;
 
-## Several parts
+    let cut = Plane::facing((mm(0.0), mm(0.0), mm(5.0)), Direction::Z)?;
+    let looked = design.look(&Look {
+        from: LookFrom::Top,
+        cut: Some(cut),
+        explode: 0.0,
+        hide: vec!["cap".into()],
+    })?;
+    assert!(looked.png.starts_with(b"\x89PNG"));
+    assert_eq!(looked.parts[0].name.as_str(), "post");
+    assert_eq!(looked.hidden[0].as_str(), "cap");
+    Ok(())
+}
+```
 
+## Pictures of files
+
+`feruscad-view` draws finished files as one PNG with several views and a cut through the middle, or writes a self-contained offline 3D
+HTML viewer when `-o` ends in `.html`. It needs no graphics card, window or network.
 ```sh
-build/view gear-a.stl gear-b.stl --sides top,corner --zoom 20,0,8,14 -o gears.png
+feruscad-view base.stl lid.stl -o parts.png                    # six views of two files
+feruscad-view out/box -o plate.png --plate 1                   # a folder with parts.json, as it lies on the plate
+feruscad-view out/box -o viewer.html                           # interactive offline 3D viewer from an export folder
+feruscad-view base.stl -o cut.png --cut x=12 --sides cut,open  # where a wall is thin
+feruscad-view base.stl -o hole.png --features --zoom 20,8,5,6  # 6 mm around a place, with the holes numbered
 ```
 
-![Two gears that collide, seen closely, with the shared space in red](pictures/gears.png)
+It finds two parts in the same place, a surface that is not closed, and a part that floats over its plate, and prints what the heading
+says. A broken file gives no picture but with `--flawed`, which shows its open edges.
 
-Parts overlapping by more than 0.05 mm are named in the heading and highlighted in red. Parts
-that only touch are fine. Overlap detection uses ray casting, so it can miss an overlap
-smaller than a hundredth of the bounding box where both parts overlap. The reported volume is an
-estimate.
+The library `feruscad_view` gives the same sheets to a program:
 
-A folder with `parts.json` (see [printing.md](printing.md)) is shown
-assembled. Bodies of one part use dotted names such as `sign.letters`, and parts, bodies,
-or painted faces with filament colors are drawn in those colors.
-With `--plate 1`, you see that plate's parts on the bed, plus warnings if any hang
-off the bed, float above it, or extend below it. Multi-body parts are treated as a whole here:
+```rust
+use feruscad_kernel::{BoxPosition, RoundOptions, block, cylinder, v3};
+use feruscad_view::{Cut, Mesh, Part, Sheet, View};
 
-```sh
-build/view out/bassinet --plate 2 --overhangs -o plate.png
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let plate = block(v3(40.0, 30.0, 6.0), BoxPosition::Corner(v3(0.0, 0.0, 0.0)))?;
+    let round = |z| RoundOptions { at: v3(20.0, 15.0, z), ..RoundOptions::default() };
+    let hole = cylinder(4.0, 10.0, round(-2.0))?;
+    let pin = cylinder(4.1, 12.0, round(0.0))?;
+    let parts = vec![
+        Part::new("plate", Mesh::of_solid(&plate.cut(&hole)?)?)?,
+        Part::new("pin", Mesh::of_solid(&pin)?)?,
+    ];
+
+    let views = vec![View::Corner, View::Cut(Cut::y(15.0))];
+    let drawing = Sheet::new("a pin in its hole", parts).with_views(views).with_width(1200).draw()?;
+
+    // the pin is 0.1 mm too thick all around
+    assert_eq!(drawing.overlaps[0].names(), ["plate", "pin"]);
+    assert!(drawing.problems[0].starts_with("collision 1: plate and pin share about"));
+    // where a point of the part shows, in pixels
+    let [x, _] = drawing.panes[1].pixel_of(v3(20.0, 15.0, 3.0));
+    assert!((0.0..1200.0).contains(&x));
+    let file: Vec<u8> = drawing.picture.to_png();
+    assert!(!file.is_empty());
+    Ok(())
+}
 ```
 
-## Mistakes
-
-`view` never silently renders a broken mesh. It writes no image and
-exits with 1 if a file is truncated, empty, open, or inverted, even if only one
-of its bodies is affected. To inspect the defect, add `--flawed`: open edges
-and inner faces render in red, with a red banner naming the fault.
-
-Exit code 2 means invalid command-line arguments. Exit code 0 only means an
-image was written; still check `problem:` lines on stdout or red banners in the image.
-
-Overhangs are evaluated in the rendered orientation, so inspect `--plate`, not
-the assembled view. `view` does not check a single part for self-intersections
-or thin walls; use `check` for self-intersections.
-
-## From Blood
-
-```blood
-let part = view.Part.new("tray", view.Mesh.from_solid(solid)?)?
-let cut = view.Cut.x(10.0)
-let drawing = view.Sheet.new("tray", [part]).with_views([.Corner, .Front, .Opened(cut), .Cut(cut)]).draw()?
-std.sys.Fs.write_atomic("tray.png", drawing.picture.to_png())?
-```
-
-`view/example/` is the whole program, and made the first picture on this page.
-
-- `Mesh.from_solid`, `Mesh.from_stl` and `Mesh.from_triangles` read a shape.
-- `Part.new` refuses an open or inverted mesh, and `Part.flawed` takes any.
-  `with_color`, `see_through`, `with_overhangs` and `with_face` change how it is drawn.
-- `Sheet.new` has the usual six views. `with_views`, `with_width`, `with_point`, `zoomed` and
-  `on_bed` change it.
-- A `Drawing` has the `picture`, the `problems` in words, the `overlaps` with their
-  places, and the `panes`. `Pane.pixel_of` tells where a point of the part is in the
-  picture, and `Picture.pixel` its color.
-
-The same input gives the same file, byte for byte. A mesh of 100,000 triangles takes
-about a quarter of a second.
+- The same parts give the same bytes on every machine and for any number of threads
+- `Part::new` refuses a surface that is open or inside out, and names a place. `Part::flawed` draws it with the fault in red
+- Overlaps are searched with rays. Common space less than 0.05 mm deep along a ray counts as touching, and the volume in the heading is
+  an estimate, a rough one for common space that is much thinner than wide
+- A picture is 900 to 3000 pixels wide and has at most 12 views, 20 million triangles and 100 million pixels. An interactive 3D viewer takes
+  at most 1 million triangles. More is refused before anything is drawn

@@ -1,0 +1,80 @@
+//! An open box for a circuit board, screwed to a wall
+
+/// Outside, along x
+input width: Length = 70mm in 60mm..=200mm
+/// Outside, along y
+input depth: Length = 50mm in 40mm..=200mm
+/// Outside
+input height: Length = 20mm in 15mm..=100mm
+/// Thickness of the sides and the floor
+input wall: Length = 2mm in 2mm..=4mm
+/// Radius of the upright edges
+input corner: Length = 5mm in 2.5mm..=10mm
+/// Diameter of the holes in the posts
+input screw: Length = 2.5mm in 2mm..=4mm
+/// Slots in the floor
+input vents: Int = 4 in 1..=5
+/// On the floor
+input label: Text = "BOX" in 1..=3
+/// For the label
+input font: Font = "../fonts/inter/Inter-Bold-subset.ttf"
+
+/// The bevel around the bottom, and the round of the rim
+let soft = 0.8mm
+/// A cut begins and ends this far outside of what it cuts, so that no skin stays
+let more = 1mm
+
+fn build() -> Result<Design> {
+    let box = tray()?
+        .join(posts()?)?
+        .cut(slots()?)?
+        .join(letters()?)?
+    let box = for x in [-width / 4, width / 4] with box = box {
+        // for the screws into the wall, each with a cone for the head
+        box.drill(at: (x, 0mm, wall), way: -Z, radius: 2mm, head: .Countersink(radius: 3mm, angle: 90deg))?
+    }
+    // a notch in the front for the cable, open at the top
+    let notch = rounded_rectangle(width: 8mm, height: 12mm, radius: 4mm, at: (0mm, height))?
+    let box = box.punch(notch, on: FRONT.moved((0mm, -depth / 2, 0mm))?, depth: wall + more)?
+    design(parts: [part("box", box)?])
+}
+
+/// The box without anything in it. The rim is round on its outer edge only
+fn tray() -> Result<Solid> {
+    rounded_rectangle(width, height: depth, radius: corner)?
+        .extrude(height)?
+        .chamfer(edges().beside(faces().facing(-Z)), size: soft)?
+        .shell(open: faces().facing(Z), wall)?
+        .fillet(edges().at((0mm, -depth / 2, height)), radius: soft)
+}
+
+/// Four posts with holes for the screws of the board. They start inside of the floor, so that all becomes one body
+fn posts() -> Result<Solid> {
+    let x = width / 2 - wall - 6mm
+    let y = depth / 2 - wall - 6mm
+    let places = [(-x, -y), (x, -y), (-x, y), (x, y)]
+    let start = GROUND.moved((0mm, 0mm, wall / 2))?
+    let posts = for at in places {
+        let around = circle(radius: screw / 2 + 2mm, at)?
+        around.cut(circle(radius: printer.hole(screw) / 2, at)?)?.extrude(8mm, on: start)?
+    }
+    join_all(posts)
+}
+
+/// Slots for the air, in a row around the middle of the floor
+fn slots() -> Result<Solid> {
+    let start = GROUND.moved((0mm, 0mm, -more))?
+    let slots = for i in 0..vents {
+        let x = 4mm * (i - (vents - 1) / 2)
+        rounded_rectangle(width: 2mm, height: 10mm, radius: 1mm, at: (x, 0mm))?.extrude(wall + 2 * more, on: start)?
+    }
+    join_all(slots)
+}
+
+/// Letters that stand 0.8 mm out of the floor, in front of the slots
+fn letters() -> Result<Solid> {
+    font.draw(label, size: 10mm)?
+        .centered()?
+        .extrude(more + 0.8mm)?
+        .moved((0mm, -depth / 4, wall - more))
+}

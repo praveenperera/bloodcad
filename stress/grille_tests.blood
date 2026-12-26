@@ -1,3 +1,0 @@
-namespace stress
-
-test "a honeycomb and a sieve with 144 holes are sound solids" { assert grilles_hold(12)? == (true, true) }

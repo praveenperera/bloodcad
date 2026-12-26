@@ -1,0 +1,35 @@
+[package]
+name = "feruscad-semantics-proofs"
+description = "Holds the checker of the language to its promises, with programs that run on the real thing"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+default-run = "semantics"
+
+# no part of the product needs this, so it is no member of the workspace around it
+[workspace]
+
+[dependencies]
+feruscad = { path = "../../../crates/feruscad" }
+feruscad-lang = { path = "../../../crates/lang" }
+clap = { version = "4.6", features = ["derive"] }
+color-eyre = "0.6"
+mimalloc = "0.1"
+rayon = "1.12"
+tempfile = "3"
+
+[[bin]]
+name = "semantics"
+path = "src/main.rs"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package.feruscad-lang]
+opt-level = 0
+debug = "line-tables-only"

@@ -1,206 +1,247 @@
-# A folder of your own
+# Your first part
 
-How to get from an empty machine to checked files for OrcaSlicer, in a folder that holds only your designs.
-You need Linux x86-64 and a shell.
+From an empty machine to a file that your slicer opens. You need a computer with Linux or macOS, and a terminal. For Windows,
+[install.md](install.md#windows) has the lines that install a release.
 
-## Start
+## Install
 
-Make a folder for your designs, outside of this repository, and start the first one:
+[install.md](install.md) installs a finished release. Until the first one is out, the command `feruscad` is built from its source.
+You do this once:
+
+1. Install Rust with [rustup](https://rustup.rs), and `git` if you do not have it
+2. Type:
 
 ```sh
-mkdir my-parts
-cd my-parts
-curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scripts/bloodcad.sh | sh -s -- new bitstand
+git clone https://github.com/praveenperera/feruscad
+cd feruscad
+cargo install --locked --path crates/cli
 ```
 
-This fetches BloodCAD at a fixed commit, installs the compiler, and writes `bitstand/` with a box with a lid as a first
-design, already built and checked. It also builds the programs that check, draw and measure parts, so from then on only your
-own design is left to build. All this takes about a minute. If clang or the linker is missing and `sudo` asks for a
-password, it stops and names the command that a person has to run once.
+This took more than six minutes on a machine with four cores. It needs up to 6 GB of memory. With less, add `-j 2` to the last line,
+and close other programs. Then `feruscad --version` works in every folder.
 
-From then on the folder has a `bloodcad.sh` of its own. Run it from there:
+## See what comes out
 
-| Command | What it does |
-| --- | --- |
-| `./bloodcad.sh new NAME` | Starts another design beside the first. A name is one word of lowercase letters and digits. One that cannot work, such as `match` or `std`, is refused at once |
-| `./bloodcad.sh check NAME` | Builds it, checks all parts and prints their sizes. For while you work |
-| `./bloodcad.sh test NAME` | Runs its tests |
-| `./bloodcad.sh ready NAME` | **Everything before a print**: lint, tests, all checks, the files with their pictures, and OrcaSlicer |
-| `./bloodcad.sh view`, `./bloodcad.sh measure` | Draws a part, or prints its size and faces |
-| `./bloodcad.sh guide WORDS` | Looks something up: a task, a call, or an error message. `./bloodcad.sh guide` alone lists all tasks |
-| `./bloodcad.sh blood ...` | The compiler |
-| `./bloodcad.sh update` | Moves BloodCAD to its newest commit. Nothing changes until you ask for it |
+This writes a finished model into the folder `demo`, checks it, and makes all files of an export. On a machine with a screen it also opens
+the 3D viewer in your browser:
 
-You need no other command, and never copy or rename a file. All of them load the compiler themselves, pick the build that is
-faster for the job, and wait for each other, so two at the same time are fine. Commit everything except what the
-`.gitignore` names. `new NAME --skill` also adds a [skill file](../skills/bloodcad/SKILL.md), which tells agents that open
-the folder later about these commands.
+```sh
+feruscad demo --to demo
+```
 
-Blood is a young language, and it is not Rust. [quick.md](quick.md) has what a model needs of it, `./bloodcad.sh blood guide language` and
-`./bloodcad.sh blood guide effects` have the rest, and [blood.md](blood.md) has the usual traps.
+```text
+wrote demo/tube-clamp.fcad, a clamp of two halves for a tube, with 5 sizes to change
+..
+all 24 checks hold. ..
+..
+Change a size with
+  feruscad check demo/tube-clamp.fcad tube=32mm
+```
 
-## The smallest full program
+## Make a part
 
-Give every program a design of its own with `new`. In a package, only the `main` named as the entry in
-`package.blood` can run a model. A second one fails with a message that does not explain why, such as
-`unsupported generics` or `cannot provide layer`.
+Make a folder for your own parts, and save this in it as `bitstand.fcad`:
 
-Replace `bitstand/main.blood` with this:
+```fcad bitstand.fcad
+//! A stand for drill bits
 
-```blood
-namespace bitstand
+/// How many holes
+input bits: Int = 6 in 1..=12
+/// Across the thickest bit
+input bit: Length = 6mm in 2mm..=13mm
 
-/// A block with a row of upright holes
-@derive(Copy) struct Sizes { bits: u64, bit: f64, space: f64, height: f64, floor: f64 }
+/// Between two holes, and around them
+let space = 6mm
 
-impl kit.Model for Sizes {
-    fn id() -> str { "bitstand" }
-    fn about() -> str { "a stand for drill bits" }
-
-    fn sizes(mut d: kit.Dimensions) -> Sizes {
-        Sizes {
-            bits: d.count("bits", .{ default: 8, min: 1, max: 12, about: "number of holes" }),
-            bit: d.length("bit", .{ default: 6.35, min: 2.0, max: 13.0, about: "across a drill bit" }),
-            space: d.length("space", .{ default: 6.0, min: 1.2, max: 20.0, about: "material around each hole" }),
-            height: d.length("height", .{ default: 25.0, min: 10.0, max: 100.0, about: "outside" }),
-            floor: d.length("floor", .{ default: 2.0, min: 0.8, max: 5.0, about: "material below the holes" }),
-        }
+fn build() -> Result<Design> {
+    // room for the bit on both sides, and a little more because holes print too small
+    let hole = printer.hole(bit + 2 * printer.gap(.Sliding))
+    let pitch = hole + space
+    let (width, depth) = (bits * pitch + space, hole + 2 * space)
+    let block = rounded_rectangle(width, height: depth, radius: 3mm)?.extrude(25mm)?
+    // each hole starts at the top and goes down 23 mm, so that 2 mm of floor stay
+    let stand = for i in 0..bits with stand = block {
+        let x = (i - (bits - 1) / 2) * pitch
+        stand.drill(at: (x, 0mm, 25mm), way: -Z, radius: hole / 2, depth: 23mm)?
     }
-}
-
-layer Build: kit.Builder {
-    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
-        fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError } {
-        let s = chosen.read<Sizes>()?
-        // room for the bit to slide, and a little more because holes print too small
-        let across = printer.hole(s.bit + 2.0 * printer.gap(.Sliding))
-        let pitch = across + s.space
-        let (width, depth) = (s.bits.to_f64() * pitch + s.space, across + 2.0 * s.space)
-        // sizes that are fine alone can be too much together
-        let bed = printer.bed().size()
-        if width > bed.x.max(bed.y) { fail kit.bad_combination("bits", "this row is ${std.text.fmt_f64_fixed(width, 0)} mm long, which is more than the bed has") }
-        let corner = (depth / 2.0 - 0.1).min(3.0)
-        let outline = cad.Loop.rounded_rectangle(width, depth, corner)?
-        let body = cad.extrude(cad.Profile.new(outline)?, s.height)?
-        for i in 0..s.bits {
-            let x = (i.to_f64() + 0.5) * pitch + s.space / 2.0 - width / 2.0
-            // sticks out at the top by 1 mm, so that the cut leaves no skin
-            let hole = cad.cylinder(across / 2.0, s.height - s.floor + 1.0, .{ at: cad.v3(x, 0.0, s.floor) })?
-            body = cad.cut(body, hole)?
-        }
-        let design = kit.Design.new(printer)
-        let _ = design.part("stand", body)?
-        design
-    }
-}
-
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
-    provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
+    design(parts: [part("stand", stand)?])
 }
 ```
 
-- `fails` lists every error type a step can return, and listing an unused one is harmless: `cad.DrawingError` is
-  for combined drawings, and `cad.FeatureError` is for `drill`, `fillet`, `shell`, `cut_all`, `join_all`, and the rest of
-  [features.md](features.md).
-- Dimension names can use dashes (such as `"wall-thickness"`), not underscores.
-- `about` is what the person reads in the output, so write your own.
-
-Build and check it:
+Then type in that folder:
 
 ```sh
-./bloodcad.sh check bitstand
+feruscad check bitstand.fcad
 ```
 
-```
-printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
-bitstand
-  part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
-  10 checks passed
+```text
+printer with defaults, as no printer.json lies beside the model
+part stand: size (81.6mm, 18.6mm, 25mm), from (-40.8mm, -9.3mm, 0mm), volume 33041.065mm3, rough solid mass 41g
+..
+note nobody has measured these values of the printer, so they are defaults: ..
+digest ..
+11 hold
+ok, ..
 ```
 
-Other sizes need no change to the program: `./bloodcad.sh check bitstand bits=5`. When the numbers are right, make the files:
+The second line has the size of your part: compare it with what you wanted. Every line that starts with `holds` is something that
+was checked and is fine. Read a line that starts with `warns`: the files are written all the same, and the last line then says
+`ok, with 1 warning`.
+
+To begin with another part, `feruscad new clip` writes a box with a lid into `clip.fcad`, for you to change. For a task,
+`feruscad guide round edges` shows what these pages say about it. To see the part before you check it, `feruscad look bitstand.fcad` draws
+it from six sides.
+
+`check` writes no part. It is for while you work, and takes less than a second for a part like this one.
+
+## Change a size
+
+Each `input` is a size that you can give behind the name of the file:
 
 ```sh
-./bloodcad.sh ready bitstand
+feruscad check bitstand.fcad bits=8 bit=10mm
 ```
 
-```
-ok   checks and files
-ok   lint
-ok   tests
-ok   parts
-ok   OrcaSlicer
-READY: open bitstand/print/bitstand.3mf in OrcaSlicer
+The range behind `in` says what is allowed. Anything else is refused, with the reason and what to do:
+
+```sh
+feruscad check bitstand.fcad bits=50
 ```
 
-Give the person `bitstand/print/bitstand.3mf` for OrcaSlicer. Only when `READY` stands at the end did everything pass, and
-nothing in `bitstand/print/` changes before that. Above it are the grams, layers and time of each plate, as in
-`74.5 g of PLA in 207 layers, 9 h 35 min at made-up slow speeds`. The person's printer is faster, so give them the grams
-and say that OrcaSlicer shows the time.
+```text
+printer with defaults, as no printer.json lies beside the model
+error[size_out_of_range]: bits=50 is outside of its range
+  --> argument bits=50
+  --> bitstand.fcad:4:7: the input
+   4 | input bits: Int = 6 in 1..=12
+     |       ^^^^
+  found: 50
+  expected: 1 to 12
+  hint: take a value from 1 to 12, or change the range in the model
 
-`ready` takes about a minute the first time and less than half of that after a change. On a busy machine it has taken
-three, so give it five before treating it as stuck. With other sizes, as in `ready bitstand bits=5`, it is a trial and
-writes to `out/bitstand/` instead. For a design that comes in several sizes, `ready bitstand --file bitstand/sizes.json` writes a folder in
-`bitstand/print/` for each: [models.md](models.md#variants).
+refused: 1 error, ..
+```
 
-## By hand
+A mistake in the file looks the same: it names the line, and most have a hint. To keep a new size, change the number behind `=` in the file.
+Before you give the file to others, try both ends of every range:
 
-What `new` writes is an ordinary Blood workspace, so you can also use the compiler in it, or add packages of your own:
+```sh
+feruscad check bitstand.fcad --ends
+```
 
-| | |
+## Write the files
+
+```sh
+feruscad export bitstand.fcad
+```
+
+This checks the part again, and writes the folder `out/bitstand`. When something does not hold, it writes nothing.
+
+| File | What it is |
 | --- | --- |
-| `bitstand/` | Your design: `main.blood`, `package.blood`, and after `ready` the files in `print/` |
-| `bloodcad.pin` | The commit of BloodCAD that your designs are made for. Commit it: a fresh clone of your folder fetches the same one again |
-| `bloodcad/` | BloodCAD at that commit. Git ignores it, and `update` refuses to move it over changes of yours |
-| `workspace.blood`, `package.lock` | Your designs and the packages of BloodCAD, side by side |
-| `out/`, `build/` | Trials and programs. Delete them whenever you like, unless you saved an OrcaSlicer project in `out/` |
+| `pictures/overview.png` | All parts at a glance. Look at it first |
+| `pictures/assembled.png` | The finished object from six sides, one of them cut open |
+| `pictures/parts/stand.png` | A part the way it prints, with what hangs over in orange |
+| `viewer.html` | Self-contained offline 3D viewer to open in any browser |
+| `bitstand.3mf` | All plates, for OrcaSlicer |
+| `plate-1.3mf` | One plate, for other slicers |
+| `parts/stand.stl` | One part, the way it prints |
 
-An error in one design stops the builds of all others in the folder, and a package with no source files fails with
-`matched no files`. Finish a design, or take it out of `workspace.blood`, before you go on with the next one. After you
-delete a design, take its name out of that line too and run `./bloodcad.sh blood pkg lock`.
+**Always look at the pictures, and also open `viewer.html`.** The pictures highlight overhangs, problem text, and red marks, while `viewer.html` lets you orbit and slice the part in 3D. The checks find a part that falls to pieces or two parts in the same place. They cannot know that a hole
+is on the wrong side. Look at the cut too (or drag the cross-section slider in `viewer.html`): is the floor as thick as you wanted, does each hole end where it should?
 
-## Without `kit`
+After a change, `check` calls these files stale. Then `export` again before you print.
 
-A standalone program can use `cad` alone, as `examples/bracket/` and `examples/label/` do.
-Run `check` yourself in that case, since nothing else checks the output. In a clone of this repository, such as the folder
-`bloodcad` of your designs:
+## Open it in the slicer
 
-```sh
-cd bloodcad
-. scripts/env.sh                # finds the compiler, in this shell only
-mkdir -p build
-blood build check.main --release -o build/check
-blood build bracket.main --dev -o build/bracket
-build/bracket                   # writes bracket.stl
-build/check bracket.stl         # exit status 1 if the mesh is open or crosses itself
-cd ..
-./bloodcad.sh view bloodcad/bracket.stl --overhangs -o out/bracket.png
-```
+1. Open `out/bitstand/bitstand.3mf` in OrcaSlicer, and choose your printer, filament and process
+2. Slice, and go through the layers in the preview. Look below everything that hangs over
+3. Print
 
-OrcaSlicer opens STL files as well.
-
-## A new version of an old part
-
-To see what is different from an STL file that you already have:
+With Docker on your computer, one command does everything before a print. It checks the part, tries both ends of every range, slices the
+file with OrcaSlicer, and writes the files only when all of it is right. The first time downloads about 500 MB:
 
 ```sh
-build/check over bloodcad/bracket.stl old-bracket.stl   # add 0.1 for exit status 1 above 0.1 mm
+feruscad ready bitstand.fcad
 ```
 
-It turns and moves the first part until most of the two surfaces coincide, so the files need not share an origin or a way up.
-Then it tells how much of them is the same, and the largest distance both ways with its place in the second file. What the new part
-has on top shows from first to second, and what it has lost from second to first. Only quarter turns are tried. Without `over`, `check`
-moves nothing, and needs the limit.
+To keep settings that you make there, save the project beside the 3MF file under another name. After the next `export`, open your
+project, right-click an empty spot of the plate and choose **Reload All**. Supports and seams that you painted are lost then.
+Leave the parts in the same order in the model, and add new ones at the end, because OrcaSlicer knows them by their place in the list.
 
-## Set up
+## Measure your printer
 
-Only for work in a clone of this repository, such as a change to BloodCAD itself, which starts with [design.md](design.md):
+Holes come out smaller than you drew them, and a lid that slides on one printer jams on another. Until you measure yours, FerusCAD takes
+these values, and says so at every run:
+
+| Value | What it is for | Default |
+| --- | --- | --- |
+| `press` | Goes in with force and stays | 0 mm |
+| `snug` | Goes in by hand and holds | 0.1 mm |
+| `sliding` | Moves freely, such as a lid | 0.2 mm |
+| `loose` | Drops in, or turns with room to spare | 0.3 mm |
+| `hole_allowance_mm` | Added across a round hole by `printer.hole` | 0.2 mm |
+| `bed_mm` | The space to print in | 256 x 256 x 256 mm |
+
+The first four are gaps on **one** side: a square peg of 10 mm slides in a hole of 10.4 mm.
+
+The calibration plate shows the values of yours. **Nobody has printed it yet**, so trust the parts that you try with your own hands more
+than its numbers. Measure a drill bit or a metal rod of 3 to 8 mm with a caliper first, and give that as `rod`:
 
 ```sh
-sudo bloodcad/scripts/setup-ubuntu.sh   # compiler, linker and npm, for Ubuntu 24.04 or 26.04
-bloodcad/scripts/setup-blood.sh         # Blood 0.0.19
-. bloodcad/scripts/env.sh               # puts Blood on the PATH, in this shell only
+feruscad calibrate rod=4.98mm
 ```
 
-Without `env.sh`, `blood` is not found, so load it again in every new shell.
+Open `out/calibration/calibration.3mf`. In the slicer, set its own corrections to 0 before you slice. OrcaSlicer calls them "Elephant foot
+compensation", "X-Y hole compensation" and "X-Y contour compensation". Print all parts as they lie, without supports, and let them cool.
 
+Put the key and the rod in from the side with the numbers. The slots for the key are in the two rows at the back, and the round holes
+for the rod in front of them.
+
+| Value | How to find it |
+| --- | --- |
+| `press` | The tightest slot that takes the end of the key with force, and holds it when shaken |
+| `snug` | The tightest slot that takes the key by hand, and holds it when you turn the plate over |
+| `sliding` | The tightest slot where the key slides through with a light push |
+| `loose` | The first slot where the key has room to move |
+| `hole_allowance_mm` | The tightest round hole that the rod goes through without force |
+
+Each value is the number at the slot or hole, divided by 100. Slot 15 is 0.15 mm. Only `press` may be less than 0.03 mm, and no value may
+be smaller than the one above it. [Printers](printers.md#print-the-calibration-plate) says what the seven small feet are for.
+
+Write what you found into a file `printer.json` beside your models, with the size of your bed. `feruscad init --list` shows printers whose
+bed is known already, and with `--printer` in place of `--list` it writes the file for one of them, without any of the values above. The numbers here are only an example:
+
+```json printer.json
+{
+  "format": "kit-printer",
+  "version": 1,
+  "name": "my printer, 0.4 mm nozzle, PLA",
+  "bed_mm": { "width": 220, "depth": 220, "height": 250 },
+  "fits_mm": { "press": 0, "snug": 0.05, "sliding": 0.15, "loose": 0.25 },
+  "hole_allowance_mm": 0.15
+}
+```
+
+```sh
+feruscad check bitstand.fcad
+```
+
+```text
+printer "my printer, 0.4 mm nozzle, PLA" from printer.json, which lies beside the model
+part stand: size (80.7mm, 18.45mm, 25mm), from (-40.35mm, -9.225mm, 0mm), volume 32531.498mm3, rough solid mass 40.3g
+..
+note nobody has measured these values of the printer, so they are defaults: first_layer.relief_mm, first_layer.height_mm [evidence: none]
+..
+ok, ..
+```
+
+The stand got narrower, since the holes need less room now. So the files from before are stale: `export` again. What you leave out of
+the profile stays a default, and the note names it. Every command uses this file by itself for the models beside it, and says so in the first
+line. For another printer, nozzle or material make another file, and name it with `--printer other.json`.
+
+## Go on
+
+- [quick.md](quick.md) explains a larger part line by line, with the usual traps and the calls that most parts need
+- [recipes.md](recipes.md) has short programs to copy: lids, screw holes, hinges, letters, gears
+- [language.md](language.md) has the whole language

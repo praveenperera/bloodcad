@@ -1,0 +1,16 @@
+//! A tag with raised letters and a hole for a string
+
+/// What it says
+input words: Text = "BOX 8" in 1..=6
+/// The typeface
+input font: Font = "../../fonts/inter/Inter-Bold-subset.ttf"
+
+fn build() -> Result<Design> {
+    let tag = rounded_rectangle(width: 70mm, height: 24mm, radius: 4mm)?.extrude(3mm)?
+    let hole = cylinder(radius: 2.5mm, height: 5mm, at: (-29mm, 0mm, -1mm))?
+    let words = font.draw(words, size: font.size_for_capitals(12mm)?)?.centered()?.moved((4mm, 0mm))?
+    ensure(words.bounds().high().x < 34mm && words.bounds().low().x > -25.5mm, "the words are longer than the room beside the hole")?
+    // the letters begin inside of the tag, so that all becomes one body
+    let letters = words.extrude(2.2mm, on: plane(at: (0mm, 0mm, 2mm), facing: Z)?)?
+    design(parts: [part("part", tag.cut(hole)?.join(letters)?)?])
+}

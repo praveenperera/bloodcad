@@ -21,7 +21,7 @@ answers that way.
 
 ```sh
 site/build.sh                                               # builds feruscad first, which takes some minutes
-FERUSCAD_BIN=rust/target/release/feruscad site/build.sh     # with a program that is built already
+FERUSCAD_BIN=target/release/feruscad site/build.sh     # with a program that is built already
 ```
 
 It stops when a demo is not formatted, or fails or warns in `feruscad check --ends`. The viewers, pictures and `llms-full.txt` come out the same each
@@ -47,6 +47,5 @@ git subtree push --prefix site origin gh-pages              # GitHub Pages, from
 ## When something is ready
 
 - When FerusCAD 0.1.0 ships, verify each install command before removing the pre-release notes in `index.html`, `llms.txt`, and
-  `rust/docs/install.md`. Rebuild `llms-full.txt` after updating the installation guide.
+  `docs/install.md`. Rebuild `llms-full.txt` after updating the installation guide.
 - **The demo video:** replace the `iframe` at `HERO SLOT` in `index.html`. The comment there has the tag
-- If the Rust workspace moves to the repository root, update the links and paths in the site source, then run `build.sh`.

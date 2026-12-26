@@ -75,18 +75,19 @@ npm i -g feruscad
 npx feruscad
 ```
 
-[rust/docs/install.md](rust/docs/install.md) has the supported systems, other versions and folders, and how to update or remove it.
+[docs/install.md](docs/install.md) has the supported systems, other versions and folders, and how to update or remove it.
 
 ## Build
 
-Build the CLI from `rust/` with stable Rust:
+Build the CLI from the repository root with stable Rust:
 
 ```sh
-cd rust
 cargo build --release -p feruscad-cli
-target/release/feruscad check ../examples/starter.fcad width=80mm
-target/release/feruscad export ../examples/starter.fcad --out out/starter
+target/release/feruscad check examples/starter.fcad width=80mm
+target/release/feruscad export examples/starter.fcad --out out/starter
 ```
+
+The compiler takes up to 6 GB for the crate `lang`. With little memory, add `-j 2`.
 
 `feruscad init --printer bambu-p1s` writes a `printer.json` with the bed of your printer beside a first model, and `feruscad init --list` shows the other printers. Fits stay defaults until you measure them with `feruscad calibrate`.
 
@@ -111,15 +112,15 @@ Without a skill, paste this into `AGENTS.md` or into a rule in `.cursor/rules`:
 - At the end run `feruscad check part.fcad --ends` and `feruscad export part.fcad`, and say which fits are not measured
 ```
 
-- Start with [rust/docs/agents.md](rust/docs/agents.md). The skill is in [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md)
-- Read [rust/docs/quick.md](rust/docs/quick.md) once to write most parts, and copy common patterns from [rust/docs/recipes.md](rust/docs/recipes.md)
+- Start with [docs/agents.md](docs/agents.md). The skill is in [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md)
+- Read [docs/quick.md](docs/quick.md) once to write most parts, and copy common patterns from [docs/recipes.md](docs/recipes.md)
 - Look up calls and errors from the CLI with `feruscad calls <word>` and `feruscad explain <code>`
-- Check [rust/docs/limits.md](rust/docs/limits.md) for what automated checks catch and what still needs a human look
+- Check [docs/limits.md](docs/limits.md) for what automated checks catch and what still needs a human look
 
 ## Examples and editor support
 
 - [examples/](examples/README.md) has 15 runnable `.fcad` models, including a parametric box, hex bolt, crank-slider assembly, and lithophane vase
-- [rust/models/ladder/](rust/models/ladder/) has 47 more `.fcad` models, including brackets and gearboxes
+- [models/ladder/](models/ladder/) has 47 more `.fcad` models, including brackets and gearboxes
 - [editors/](editors/README.md) has `.fcad` syntax highlighting for Zed (Tree-sitter), TextMate/Shiki editors, and GitHub
 
 ## What it does
@@ -132,12 +133,39 @@ Mechanisms and joints include spur, helical, herringbone, ring, rack, bevel, and
 
 Print checks and inspection test bed contact, first-layer stability, overhangs, thin walls, narrow gaps, split bodies, and clearances, and render six-view annotated PNGs. FerusCAD exports checked 3MF, STL, OBJ, and STEP files and imports STL, OBJ, 3MF, GLB, DXF, and SVG.
 
+## Documentation
+
+| To | Read |
+| --- | --- |
+| install FerusCAD and make a first part | [docs/start.md](docs/start.md) |
+| make most parts after one page | [docs/quick.md](docs/quick.md) |
+| copy a short program for a lid, a hinge, a sign or a gear | [docs/recipes.md](docs/recipes.md) |
+| know what a printer can do, and what no check tells you | [docs/limits.md](docs/limits.md) |
+| make parts as a coding assistant | [docs/agents.md](docs/agents.md) |
+| look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |
+| set up a printer | [docs/printers.md](docs/printers.md) |
+| check parts that move or go together, and play them in the viewer | [docs/motion.md](docs/motion.md) |
+| add up tolerances, and tell a proof from a try | [docs/tolerance.md](docs/tolerance.md) |
+| look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
+| write a model in Rust | `cargo doc --open -p feruscad`, the pages in `docs/`, and the models in `crates/models` |
+| prove the gaps between parts to somebody else | [docs/certificates.md](docs/certificates.md) |
+| judge a finished file | [crates/check/README.md](crates/check/README.md) |
+| compare the files of two engines | [crates/compare/README.md](crates/compare/README.md) |
+| change the engine, or make a release | [DESIGN.md](DESIGN.md), which says what each crate holds and how a release is made |
+| know what came from the engine in Blood | [PORTED.md](PORTED.md) and the pages that it links to |
+
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| [rust/](rust/README.md) | Rust geometry kernel, typed `feruscad` SDK, `.fcad` language, CLI, proofs, and [rust/DESIGN.md](rust/DESIGN.md) |
-| [npm/](npm/README.md) | npm packages for the `feruscad` command, and the script that stages and publishes them |
+| [crates/](crates/) | Rust geometry kernel, typed `feruscad` SDK, `.fcad` language, CLI, and judge. [DESIGN.md](DESIGN.md) says what each crate holds |
+| [docs/](docs/) | Guides for the CLI, the language, and the SDK |
+| [models/](models/) | The models that the tests build, with the [ladder](models/ladder/) |
+| [proofs/](proofs/README.md) | Proofs about the code, the geometry, the language, and how files are written |
+| [reference/](reference/) | Kept results of the older engine, which [feruscad-compare](crates/compare/README.md) reads |
+| [release/](release/) | Scripts that pack, try, and draft a release |
+| [npm/](npm/README.md) | npm packages for the `feruscad` command and the script that stages and publishes them |
+| [site/](site/README.md) | Website, interactive demos and documentation |
 | [examples/](examples/README.md) | Runnable `.fcad` example models |
 | [editors/](editors/README.md) | Tree-sitter grammar, Zed extension, and TextMate grammar for `.fcad` |
 | [skills/feruscad/SKILL.md](skills/feruscad/SKILL.md) | Agent skill for designing 3D-printed parts with FerusCAD |
@@ -146,15 +174,16 @@ Print checks and inspection test bed contact, first-layer stability, overhangs, 
 ## Tests
 
 ```sh
-cd rust
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Legacy Blood reference
+The same checks run on GitHub, see [rust.yml](.github/workflows/rust.yml). Tests of one crate run with `-p`, such as `cargo test -p feruscad-kernel`. The crate `stress` also judges random parts: `cargo run --release -p feruscad-stress -- skins all 1 1000`.
 
-The frozen Blood reference is still in this repository for reference tests (see [docs/agents.md](docs/agents.md)) and on the [legacy-blood](https://github.com/praveenperera/feruscad/tree/legacy-blood) branch.
+## History
+
+FerusCAD began as a set of packages in the Blood language. They are frozen on the [legacy-blood](https://github.com/praveenperera/feruscad/tree/legacy-blood) branch, and [reference/](reference/) keeps the results that this engine is still compared with.
 
 ## License
 

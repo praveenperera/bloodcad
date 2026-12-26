@@ -30,7 +30,6 @@ defaults:
   run:
     # also on Windows, where it comes with Git
     shell: bash
-    working-directory: rust
 
 jobs:
   build:
@@ -40,7 +39,7 @@ jobs:
       # one report shows every problem
       fail-fast: false
       matrix:
-        # the names are those in rust/release/names.sh
+        # the names are those in release/names.sh
         include:
           # programs without a C library of the system run on every distribution
           - system: linux-x64
@@ -69,7 +68,6 @@ jobs:
     steps:
       # Git of Windows would change the ends of lines, and with them the models and the scripts
       - run: git config --global core.autocrlf false
-        working-directory: .
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -79,7 +77,6 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends musl-tools
       # before anything is built, whether all crates and packages have the version of the tag
       - run: node npm/scripts/npm.mjs check-versions ${TAG:+"$TAG"}
-        working-directory: .
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       # the licences of all dependencies, and the installers with the shells of this system
@@ -92,8 +89,7 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       - run: release/try.sh target/pack/*-${{ matrix.system }}.* target/made/${{ matrix.system }}
       # the same program as npm brings it
-      - run: node npm/scripts/npm.mjs stage "$SYSTEM" "rust/target/$TARGET/release" && node npm/scripts/npm.mjs smoke
-        working-directory: .
+      - run: node npm/scripts/npm.mjs stage "$SYSTEM" "target/$TARGET/release" && node npm/scripts/npm.mjs smoke
         env:
           SYSTEM: ${{ matrix.system }}
           TARGET: ${{ matrix.target }}
@@ -101,14 +97,14 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archive-${{ matrix.system }}
-          path: rust/target/pack/*
+          path: target/pack/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: made-${{ matrix.system }}
-          path: rust/target/made/*
+          path: target/made/*
           # an export keeps a list of its files in a hidden one
           include-hidden-files: true
           if-no-files-found: error
@@ -127,24 +123,23 @@ jobs:
           persist-credentials: false
       - run: shellcheck --external-sources release/*.sh
       - run: node --test npm/scripts/npm.test.mjs
-        working-directory: .
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: made-*
           # each has the folder of its system in it
-          path: rust/target/made
+          path: target/made
           merge-multiple: true
       - run: release/same.sh target/made
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: archive-*
-          path: rust/target/pack
+          path: target/pack
           merge-multiple: true
       - run: release/sums.sh target/pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
-          path: rust/target/pack/*
+          path: target/pack/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
@@ -164,7 +159,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
-          path: rust/target/pack
+          path: target/pack
       - run: release/draft.sh "$TAG" target/pack
         env:
           TAG: ${{ github.ref_name }}
@@ -186,7 +181,6 @@ jobs:
           found=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq 'select(.draft == false) | .tag_name')
           [ "$found" = "$TAG" ] || { echo "there is no release $TAG that is out" >&2; exit 1; }
           echo "tag=$found" >> "$GITHUB_OUTPUT"
-        working-directory: .
         env:
           TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
           GH_TOKEN: ${{ github.token }}
@@ -201,9 +195,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    defaults:
-      run:
-        working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,7 +225,7 @@ jobs:
           ref: refs/tags/${{ needs.published.outputs.tag }}
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: node ../npm/scripts/npm.mjs check-versions "$TAG"
+      - run: node npm/scripts/npm.mjs check-versions "$TAG"
         env:
           TAG: ${{ needs.published.outputs.tag }}
       - run: release/crates.sh "$TAG"

@@ -1,9 +1,0 @@
-/// `handle`: a grip for a file or a scraper, a smooth surface through ovals
-Package {
-    name: "handle"
-    entry: "handle.main"
-    deps: [
-        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
-        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
-    ]
-}

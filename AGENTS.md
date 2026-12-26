@@ -1,4 +1,5 @@
 # For agents
 
-- For **FerusCAD** (Rust engine, SDK, and `.fcad` language in [rust/](rust/README.md)), start from [rust/docs/agents.md](rust/docs/agents.md) to make a part or [rust/DESIGN.md](rust/DESIGN.md) to change the engine.
-- For the frozen Blood reference implementation at the repository root, start from [docs/agents.md](docs/agents.md) to make a part or [docs/design.md](docs/design.md) to inspect it. `scripts/test.sh` runs the Blood reference checks.
+- To make a part, start from [docs/agents.md](docs/agents.md)
+- To change the engine, the SDK, or the `.fcad` language, start from [DESIGN.md](DESIGN.md)
+- [proofs/README.md](proofs/README.md) lists what is proven about the code, and how to run the checks

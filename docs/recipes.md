@@ -1,497 +1,938 @@
 # Recipes
 
-Answers to what comes up in most parts. The test suite builds every function here.
+35 things that parts often need, each with a short program that is complete. Copy the one that comes closest, and change it.
+If you have not made a part yet, begin with [quick.md](quick.md).
 
-## Many holes at once
-
-Draw them all and cut once. A plate with 100 holes took 3 seconds this way, compared with more than 40 seconds using a separate cut for each
-hole. The holes may overlap:
-
-```blood
-/// A plate with 7 x 4 holes of 5 mm, 10 mm apart
-fn perforated() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
-    let plate = cad.Loop.rounded_rectangle(80.0, 50.0, 4.0)?.drawing()?
-    let places: Vec<cad.Affine2> = []
-    // both counters start at zero, and the holes lie evenly around the middle
-    for i in 0..7u64 { for j in 0..4u64 { places.push(cad.Affine2.shift((i.to_f64() - 3.0) * 10.0, (j.to_f64() - 1.5) * 10.0)) } }
-    let holes = cad.Loop.circle(2.5)?.drawing()?.copies(places)?
-    plate.cut(holes)?.extrude(3.0)?
-}
-```
-
-One drawing holds up to 500,000 points, which is about 10,000 round holes of 3 to 5 mm. Exceeding that fails with `TooManyPoints`, which
-reports the count and limit. To fit more, draw each hole with fewer sides: `cad.Loop.polysides(2.5, 16)?` instead of a
-circle puts 16 vertices around it.
-
-In a honeycomb, each row shifts by half a step from the previous one, and rows are closer together than holes within
-a row. Replacing the hexagons with circles in the same loop produces staggered round holes:
-
-```blood
-/// A disk of 60 mm with 19 six-sided holes, 8 mm between their flat sides and 1.6 mm of material between them
-fn honeycomb() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
-    let (across, step) = (8.0f64, 9.6f64)
-    let (_, cosine) = cad.sin_cos_degrees(30.0)
-    let places: Vec<cad.Affine2> = []
-    // rows of 3, 4, 5, 4 and 3 holes. For a rectangle, shift every second row by half a step instead
-    for row in -2..=2i64 {
-        let count = 5 - row.abs()
-        for i in 0..count { places.push(cad.Affine2.shift((i.to_f64() - (count - 1).to_f64() / 2.0) * step, row.to_f64() * step * cosine)) }
-    }
-    // `polysides` takes the radius to the corners, and the first corner lies on +y. So flat sides face along x here
-    let hole = cad.Loop.polysides(across / 2.0 / cosine, 6)?.drawing()?
-    cad.Loop.circle(30.0)?.drawing()?.cut(hole.copies(places)?)?.extrude(3.0)?
-}
-```
-
-A slot with round ends is a rounded rectangle whose radius is half of its width:
-
-```blood
-/// A plate with three slots of 24 x 4 mm, 10 mm apart
-fn slotted() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
-    let slot = cad.Loop.rounded_rectangle(24.0, 4.0, 2.0)?.drawing()?
-    let slots = slot.copies([cad.Affine2.shift(0.0, -10.0), cad.Affine2.shift(0.0, 0.0), cad.Affine2.shift(0.0, 10.0)])?
-    cad.Loop.rectangle(60.0, 40.0)?.drawing()?.cut(slots)?.extrude(3.0)?
-}
-```
-
-## A part that finds its faces at every size
-
-A model often needs a face from an earlier step, such as rounding where a wall meets a plate or mounting a peg on that wall. Give
-each feature a name while it is still its own solid, then look up the face by that name. It stays the same face when the width,
-hole count, or corner radius changes:
-
-```blood
-/// A bracket: a plate with a row of holes, a wall with a rounded foot, and a peg on the wall
-fn bracket(width: f64, holes: u64, corner: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError, cad.FaceNameError } {
-    let outline = cad.Loop.rounded_rectangle(width, 40.0, corner)?
-    let plate = cad.extrude(cad.Profile.new(outline)?, 5.0)?.named("plate")?
-    // each feature gets its name while it is a solid of its own
-    let wall = cad.box(width - 2.0 * corner - 4.0, 6.0, 31.0, .Corner(cad.v3(2.0 + corner - width / 2.0, 10.0, 4.0)))?.named("wall")?
-    let part = cad.union(plate, wall)?
-    let foot = part.named_edges(cad.feature("wall").side(0, 4), cad.feature("plate").end())?
-    let part = cad.fillet(part, foot, 3.0)?.with_new_faces_named("foot", part)?
-    let tools: Vec<cad.Solid> = []
-    for i in 0..holes {
-        let x = ((i.to_f64() + 0.5) / holes.to_f64() - 0.5) * (width - 10.0)
-        tools.push(cad.cylinder(2.5, 7.0, .{ at: cad.v3(x, -8.0, -1.0) })?.named("holes")?)
-    }
-    let part = cad.cut_all(part, tools)?
-    // the peg starts 1 mm inside of the wall, wherever the front of the wall is
-    let cad.Surface.Flat { through, outward } = part.named_surface(cad.feature("wall").side(0, 4))? else { fail cad.FeatureError.NotFlat }
-    let peg = cad.cylinder(4.0, 13.0, .{ at: cad.v3(0.0, through.y + 1.0, 25.0), axis: outward })?.named("peg")?
-    cad.union(part, peg)?
-}
-```
-
-With a corner of 0, the plate has 4 sides instead of 8. `cad.feature("plate").side(0, 8)` then fails with `OtherSides` rather than
-silently matching another side. [inspect.md](inspect.md#names) lists what else named faces can do.
-
-## A round part
-
-`revolve` rotates half a cross-section around the z axis. In the drawing, x is the distance from that axis and y is
-the height, so no point may have a negative x:
-
-```blood
-/// A sleeve with a hole of 12 mm that narrows from 20 mm at the bottom to 16 mm at the top
-fn sleeve() -> cad.Solid fails { cad.ShapeError } {
-    let half = cad.Loop.polygon([cad.v2(6.0, 0.0), cad.v2(10.0, 0.0), cad.v2(8.0, 30.0), cad.v2(6.0, 30.0)])?
-    cad.revolve(cad.Profile.new(half)?)?
-}
-```
-
-Start at x = 0 for a solid part without a hole. `Sheet.revolve` revolves a drawing around any other axis. A `Path` draws a half-profile with
-curved sides:
-
-```blood
-/// A peg of 20 mm with half a ball on top, 15 mm high
-fn peg() -> cad.Solid fails { cad.ShapeError } {
-    let slant = 10.0 * cad.sin_cos_degrees(45.0).0
-    let half = cad.Path.start(cad.v2(0.0, 0.0))?
-    half.line_to(cad.v2(10.0, 0.0))?
-    half.line_to(cad.v2(10.0, 5.0))?
-    // through a point on the way to the end
-    half.arc_through(cad.v2(slant, 5.0 + slant), cad.v2(0.0, 15.0))?
-    // `close` draws the last line, here down the axis
-    cad.revolve(cad.Profile.new(half.close()?)?)?
-}
-```
-
-## A bevel or a round on one end only
-
-`extrude_beveled` bevels both ends. For one end only, extrude plain and then chamfer the edges on that end. One point
-picks the entire rim when the outline has no sharp corners, as with a circle or rounded rectangle:
-
-```blood
-/// A disk of 36 x 14 mm with a bevel of 1.5 mm around its top
-fn capped() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    let disk = cad.cylinder(18.0, 14.0)?
-    cad.chamfer(disk, disk.edges_at([cad.v3(18.0, 0.0, 14.0)])?, .Even(1.5))?
-}
-```
-
-With sharp corners, pass a point on each side of the outline. `fillet` works the same way. Cut grooves and holes
-afterward so the bevel does not have to follow them.
-
-## A screw hole from the top
-
-`at` is the mouth of the hole, and `axis` is the drill direction. From the top, that points downward:
-
-```blood
-/// A plate with a hole for a flat head screw of 4 mm
-fn countersunk() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    let plate = cad.box(30.0, 30.0, 5.0)?
-    // 0.25 mm of room around the screw, and a cone of 90 degrees for a head of 8 mm
-    cad.drill(plate, .{
-        at: cad.v3(15.0, 15.0, 5.0), axis: cad.Z_AXIS.reversed(), radius: 2.25, mouth: .Countersink { radius: 4.2, degrees: 90.0 },
-    })?
-}
-```
-
-The hole goes all the way through; `depth: .Some(4.0)` makes it blind. For a cap screw, use
-`.Counterbore { radius, depth }`.
-
-## Finer curves
-
-The default is finer than a printer can reproduce, so it works for nearly all parts. The facets of a curved face lie up to
-0.01 mm inside the true curve. When a request gives **exact sizes**, keep those numbers and pass a finer tolerance to each
-call that makes facets of a curve; adding extra material would distort the part. An outline such as `cad.Loop.circle` or
-`cad.Loop.rounded_rectangle` keeps its true arcs and takes no tolerance. The `extrude`, `revolve` or `loft` after it does.
-Only when a wall is a **minimum** may you instead add 0.02 mm:
-
-```blood
-/// A tube whose wall of 0.8 mm comes out at most 0.002 mm thinner
-fn exact_tube() -> cad.Solid fails { cad.ShapeError } {
-    // 0.002 mm between curve and facets, which turn by up to 4 degrees
-    let fine = cad.Tolerance.new(0.002, 4.0)?
-    let outside = cad.cylinder(8.0, 20.0, .{ tolerance: fine })?
-    cad.cut(outside, cad.cylinder(7.2, 22.0, .{ at: cad.v3(0.0, 0.0, -1.0), tolerance: fine })?)?
-}
-```
-
-The first number goes from 0.00002 to 10 mm, the second from 0.1 to 90 degrees. Others fail with `BadTolerance`. Very fine
-curves cost time and can fail with `TooFine`. The values above make about four times as many triangles as the default, so use
-[a release build](models.md#dev-or-release) with them. [features.md](features.md#accuracy) has the measured numbers.
-
-## Measure a part
-
-`check` prints the thinnest wall of each part and where it is. To measure an STL file:
+Save a program under the name of its part, and run it:
 
 ```sh
-./bloodcad.sh measure bitstand/print/parts/stand.stl --faces
+feruscad check tray.fcad
+feruscad export tray.fcad
 ```
 
-```
-size: 109.6 x 18.95 x 25 mm, from (-54.8, -9.475, 0) to (54.8, 9.475, 25)
-flat, faces (0, 0, -1), middle (0, 0, 0), 2069.1137 mm2
-outer round, radius 3 mm, axis through (51.8, 6.475, 12.5) along (0, 0, 1), 117.7257 mm2
-```
+`feruscad calls shell` shows what a call takes, here for `shell`.
+The numbers for screws and magnets are the usual ones: measure yours first.
+A program with `input file`, `font` or `logo` reads a file that lies beside it. Put yours there, and its name into the program.
 
-In a clone without a folder of your own, `blood build measure.main --dev -o build/measure` makes the same program, and
-`build/measure FILE.stl --faces` runs it.
+- **Boxes and lids:** [a tray with round corners](#a-tray-with-round-corners), [a round box with a lid](#a-round-box-with-a-lid), [a lid that clicks](#a-lid-that-clicks), [a lid that screws on](#a-lid-that-screws-on)
+- **Screws, nuts and magnets:** [a hole for a flat head screw](#a-hole-for-a-flat-head-screw), [a hole for a cap screw](#a-hole-for-a-cap-screw), [pockets for a magnet and a nut](#pockets-for-a-magnet-and-a-nut), [a bolt and a nut](#a-bolt-and-a-nut), [hang it on a screw](#hang-it-on-a-screw), [a plate for a motor](#a-plate-for-a-motor)
+- **Many of the same:** [rows of holes](#rows-of-holes), [holes in a circle](#holes-in-a-circle), [a honeycomb](#a-honeycomb), [a left and a right one](#a-left-and-a-right-one)
+- **Round and bent shapes:** [turned from half of a section](#turned-from-half-of-a-section), [a round at the top, a bevel at the foot](#a-round-at-the-top-a-bevel-at-the-foot), [from square to round](#from-square-to-round), [a bent tube](#a-bent-tube), [a spring](#a-spring)
+- **Strong, light, and easy to print:** [a bracket with a round inside](#a-bracket-with-a-round-inside), [a large hole from the side](#a-large-hole-from-the-side), [a slot below a bridge](#a-slot-below-a-bridge), [a light panel](#a-light-panel), [a limit for weight and size](#a-limit-for-weight-and-size), [longer than the bed](#longer-than-the-bed)
+- **Letters, pictures and colors:** [a sign](#a-sign), [letters around a cup](#letters-around-a-cup), [a picture from an SVG file](#a-picture-from-an-svg-file), [two colors](#two-colors)
+- **Parts that go together:** [a rail and a slide](#a-rail-and-a-slide), [a hinge with a pin](#a-hinge-with-a-pin), [two gears](#two-gears)
+- **More from one file:** [two kinds of one part](#two-kinds-of-one-part), [a knob with a grip](#a-knob-with-a-grip), [change a part from a file](#change-a-part-from-a-file)
 
-`--faces` lists each face: floor heights, hole and corner radii, axis locations, and cone
-angles. Passing a second file adds the distance between both parts, or how much material they share. Take both files from
-`assembled/`, where parts sit in their assembled positions; in `parts/` they are oriented for printing.
+## Boxes and lids
 
-When a request has many numbers, verify them all in one run. `check facts` takes them as plain lines, one for each fact, and needs no
-program for it. [facts.md](facts.md) lists what a line can say. In a clone of this repository, such as the folder `bloodcad` of
-your designs:
+### A tray with round corners
 
-```sh
-cd bloodcad
-. scripts/env.sh
-mkdir -p build out
-blood build bracket.main --dev -o build/bracket
-build/bracket                   # writes bracket.stl
-cat > out/bracket.txt <<'END'
-bounds 0 0 0 to 40 50 30
-tunnels 2
-solid along y at 20 15 from 0 to 5
-hole d 4.5 along x at 22 15, 40 15 from 0 to 2.75 through
-hole d 4.5 to 9 along x at 22 15, 40 15 from 2.75 to 5
-edge round 6 at 5 5 15
-END
-build/check facts bracket.stl out/bracket.txt
-```
+`shell` hollows a block out and leaves the wall, and since the round at the foot is larger than the wall, the inside gets one too.
 
-```
-ok      5 hole d 4.5 to 9 along x at 22 15, 40 15 from 2.75 to 5
-          all 2 are there, the first at 22, 15 from 2.604 to 5
-ok      6 edge round 6 at 5 5 15
-          at 5, 5, 15, 2.485 mm inside of the corner
-all 7 facts hold
+```fcad tray.fcad
+//! An open box that is round inside and outside
+
+/// Along x
+input width: Length = 80mm in 40mm..=200mm
+/// Thickness of the walls and the floor
+input wall: Length = 2mm in 1.2mm..=2.2mm
+
+fn build() -> Result<Design> {
+    let block = rounded_rectangle(width, height: 50mm, radius: 10mm)?.extrude(25mm)?
+    // the round at the foot is larger than the wall, so that the inside gets one too
+    let block = block.fillet(edges().beside(faces().facing(-Z)), radius: 2.5mm)?
+    let tray = block.shell(open: faces().facing(Z), wall)?
+    design(parts: [part("tray", tray)?])
+}
 ```
 
-For the few facts that no line can say, write a test in your design with the calls below: [models.md](models.md#test). For a part that
-comes as a file, start from a copy of `examples/measure`, which reads STL files:
+### A round box with a lid
 
-| To find | The program shows |
-| --- | --- |
-| The size, and where the part lies | `part.bounds()`, with `low`, `high` and `size()` |
-| The thickness of a wall at a place | [`material(part, from, to)`](#measure-a-groove-in-a-round-face) |
-| The depth of a pocket, the height of a step | `place(faces, direction, a, b)` for both faces. It gives the middle of each, so subtract their `z` |
-| Holes, rounded corners, the angle of a cone | `find_faces` and `surface()` |
-| The box around one face | `face.bounds()`, for a `Face` from `find_face` |
-| Whether a hole is open, or a rib is there | `part.contains(cad.v3(x, y, z))`, at a few points that have to be inside or outside |
-| The width and height of a bend | [`cuts_along`](#measure-along-a-bend) |
-| The depth and width of a groove or a letter in a round face | [`groove_size`](#measure-a-groove-in-a-round-face) |
-| The gap between two parts | `cad.closest_points(a, b).distance` |
-| The width, rise, turns and hand of a thread | [`thread_sizes`](#measure-a-thread) |
-| How far a curved surface is from its formula | [`farthest_off`](#compare-a-curved-surface-with-its-true-shape) |
+Two cups fit over each other, and `fit_of` proves that the room between them is right for the fit that you ask for.
 
-[inspect.md](inspect.md#measuring) lists what else can be measured. In a test, the same calls take
-`made.solid("stand")?` in place of a file: [models.md](models.md#test).
+```fcad lid.fcad
+//! A round box with a lid that goes over it
 
-`clearance` in a model checks the shortest gap between two parts. The helper below also catches an off-center lid by
-shifting it half a gap to each side and verifying the other half remains:
+/// Outside, across the box
+input across: Length = 50mm in 20mm..=150mm
+/// How tight the lid sits
+input fit: Fit = .Sliding
 
-```blood
-/// Whether a lid has the same gap to a box on all four sides
-///
-/// `lift` takes it off its seat, by more than the gap and less than the depth of its lip
-fn has_even_gap(base: cad.Solid, lid: cad.Solid, gap: f64, lift: f64) -> bool fails { cad.ShapeError } {
-    for (x, y) in [(0.5f64, 0.0f64), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)] {
-        let there = lid.moved(cad.Affine.shift(cad.v3(x * gap, y * gap, lift)))?
-        if (cad.closest_points(base, there).distance - gap / 2.0).abs() > 0.02 { return false }
+let wall = 2mm
+let height = 30mm
+
+fn build() -> Result<Design> {
+    let outer = across / 2
+    let box = cup(outer, height)?
+    // the lid is a cup too, wider by the wall and the gap, and turned over
+    let cap = cup(outer: outer + printer.gap(fit) + wall, height: 12mm)?
+    let cap = cap.moved(turn(180deg, around: X))?.moved((0mm, 0mm, height + wall))?
+
+    let box = part("box", box)?
+    let lid = part("lid", cap, print: turn(180deg, around: X))?
+    design(parts: [box, lid], fits: [fit_of(box, lid, fit, pulled: Z * 1mm)?, rests_on(lid, box)?])
+}
+
+/// A cylinder with a floor, open at the top
+fn cup(outer: Length, height: Length) -> Result<Solid> {
+    let room = cylinder(radius: outer - wall, height, at: (0mm, 0mm, wall))?
+    cylinder(radius: outer, height, at: (0mm, 0mm, 0mm))?.cut(room)
+}
+```
+
+### A lid that clicks
+
+Two arms bend inward and their hooks jump into windows in the walls; **no check tells whether an arm bends far enough or breaks**, so print it and try.
+
+```fcad snap.fcad
+//! A box with a cover whose two arms click into windows
+
+/// Along x
+input width: Length = 50mm in 30mm..=120mm
+
+let wall = 2mm
+let height = 30mm
+/// Between the cover and the box
+let gap = 0.3mm
+
+fn build() -> Result<Design> {
+    let block = box(width, depth: 30mm, height, center: (0mm, 0mm, height / 2))?
+    let body = block.shell(open: faces().facing(Z), wall)?
+    // one cutter goes through both walls
+    let window = box(width: width + 2mm, depth: 8mm + 2 * gap, height: 5mm, center: (0mm, 0mm, 12.5mm))?
+    let body = body.cut(window)?
+
+    // an arm from the side. Its hook is slanted below, to slide in, and flat on top, to hold
+    let inner = width / 2 - wall - gap
+    let side = [
+        (inner - 1.6mm, height + 1mm),
+        (inner - 1.6mm, 10mm),
+        (inner, 11mm),
+        (inner + 1mm, 13mm),
+        (inner + 1mm, 15mm - gap),
+        (inner, 15mm - gap),
+        (inner, height + 1mm),
+    ]
+    let arm = polygon(side)?.extrude(8mm, on: FRONT.moved((0mm, 4mm, 0mm))?)?
+    let plate = box(width, depth: 30mm, height: wall, center: (0mm, 0mm, height + gap + wall / 2))?
+    let cover = plate.join_all([arm, arm.moved(turn(180deg, around: Z))?])?
+
+    let body = part("body", body)?
+    let cover = part("cover", cover, print: turn(180deg, around: X))?
+    design(parts: [body, cover], fits: [clearance(body, cover, gap)?])
+}
+```
+
+### A lid that screws on
+
+A ridge on the neck and one in the lid run in each other's gaps, and `most_reach` accepts that each ridge hangs out a little.
+
+```fcad jar.fcad
+//! A jar with a lid that screws on
+
+/// Across the inside of the neck
+input across: Length = 40mm in 25mm..=80mm
+
+/// Of the jar, up to its rim
+let height = 50mm
+let wall = 2.4mm
+/// From one turn of the thread to the next
+let pitch = 4mm
+
+fn build() -> Result<Design> {
+    let neck = across / 2 + wall
+    let jar = cup(outer: neck, height)?.join(ridge(neck, inward: false)?)?
+
+    // the lid is wider by the ridge and half a millimeter. It hangs over the jar with 0.4 mm of air above the rim
+    let inner = neck + 2mm
+    let lid = cup(outer: inner + wall, height: 14mm)?.moved(turn(180deg, around: X))?
+    let lid = lid.moved((0mm, 0mm, height + wall + 0.4mm))?
+    // half a turn further, so that its ridge lies in the middle between two turns of the other one
+    let lid = lid.join(ridge(inner, inward: true)?.moved(turn(180deg, around: Z))?)?
+
+    let jar = part("jar", jar, most_reach: 1.6mm)?
+    let lid = part("lid", lid, most_reach: 1.6mm, print: turn(180deg, around: X))?
+    design(parts: [jar, lid], fits: [clearance(jar, lid, 0.4mm)?])
+}
+
+/// A cylinder with a floor, open at the top
+fn cup(outer: Length, height: Length) -> Result<Solid> {
+    let room = cylinder(radius: outer - wall, height, at: (0mm, 0mm, wall))?
+    cylinder(radius: outer, height, at: (0mm, 0mm, 0mm))?.cut(room)
+}
+
+/// One and a half turns of the thread, 1.5 mm high, on a round wall
+fn ridge(wall: Length, inward: Bool) -> Result<Solid> {
+    let turns = thread_ridge(radius: wall, pitch, height: 1.5 * pitch, depth: 1.5mm, half_width: 1.3mm, crest: 0.4mm, inward)?
+    turns.moved((0mm, 0mm, height - 9mm))
+}
+```
+
+## Screws, nuts and magnets
+
+### A hole for a flat head screw
+
+`drill` starts at `at` and goes the way of `way`, all the way through when it gets no `depth`, and `head` makes the cone.
+
+```fcad countersink.fcad
+//! A plate with a hole for a flat head screw of 4 mm
+
+/// Thickness of the plate
+input thick: Length = 5mm in 3mm..=20mm
+
+fn build() -> Result<Design> {
+    let plate = box(width: 30mm, depth: 30mm, height: thick, center: (0mm, 0mm, thick / 2))?
+    let hole = printer.hole(4.3mm) / 2
+    let plate = plate.drill(at: (0mm, 0mm, thick), way: -Z, radius: hole, head: .Countersink(4.2mm, 90deg))?
+    design(parts: [part("plate", plate)?])
+}
+```
+
+### A hole for a cap screw
+
+`.Counterbore` makes room for the whole head.
+
+```fcad capscrew.fcad
+//! A block with a hole for a cap screw, whose head goes in
+
+/// Height of the block
+input height: Length = 20mm in 10mm..=60mm
+
+fn build() -> Result<Design> {
+    let block = box(width: 24mm, depth: 24mm, height, center: (0mm, 0mm, height / 2))?
+    // an M4 screw, whose head is 7 mm wide and 4 mm high
+    let hole = printer.hole(4.3mm) / 2
+    let head = printer.hole(7.4mm) / 2
+    let block = block.drill(at: (0mm, 0mm, height), way: -Z, radius: hole, head: .Counterbore(radius: head, depth: 4.4mm))?
+    design(parts: [part("block", block)?])
+}
+```
+
+### Pockets for a magnet and a nut
+
+`drill` with a `depth` makes a round pocket, and `pocket` presses any drawing into a face.
+
+```fcad magnet.fcad
+//! A plate with a pocket for a round magnet and one for a nut
+
+/// Across the magnet
+input magnet: Length = 8mm in 4mm..=20mm
+
+let thick = 8mm
+
+fn build() -> Result<Design> {
+    let plate = box(width: 60mm, depth: 30mm, height: thick, center: (0mm, 0mm, thick / 2))?
+    // 0.2 mm deeper than the magnet is high, which is 3 mm
+    let room = printer.hole(magnet) / 2 + printer.gap(.Snug)
+    let plate = plate.drill(at: (-15mm, 0mm, thick), way: -Z, radius: room, depth: 3.2mm)?
+
+    // an M4 nut is 7 mm wide between its flat sides and 3.2 mm high, and its screw comes from below
+    let nut = regular(sides: 6, across: 7mm + 2 * printer.gap(.Snug))?.moved((15mm, 0mm))?
+    let plate = plate.pocket(faces().facing(Z).on_plane(GROUND.moved((0mm, 0mm, thick))?), nut, depth: 3.4mm)?
+    let plate = plate.drill(at: (15mm, 0mm, 0mm), way: Z, radius: printer.hole(4.3mm) / 2)?
+    design(parts: [part("plate", plate)?])
+}
+```
+
+### A bolt and a nut
+
+`threaded_rod` and `thread_cutter` take the same sizes, so the nut fits on the bolt.
+
+```fcad bolt.fcad
+//! A bolt with a six-sided head, and its nut
+
+/// Of the thread
+input length: Length = 20mm in 10mm..=60mm
+
+let across = 12mm
+let pitch = 1.75mm
+/// Between the bolt and the nut on each side. The flanks of the thread lean, so half of it is left between them
+let room = 0.4mm
+
+fn build() -> Result<Design> {
+    let hexagon = regular(sides: 6, across: 19mm)?
+    // the thread begins 1 mm inside of the head
+    let rod = threaded_rod(diameter: across, pitch, length: length + 1mm, clearance: room)?.moved((0mm, 0mm, 6mm))?
+    let bolt = hexagon.extrude(7mm)?.join(rod)?
+
+    // the same sizes as the rod, so that both fit
+    let hole = thread_cutter(diameter: across, pitch, length: 10mm, clearance: room)?
+    let nut = hexagon.extrude(10mm)?.cut(hole)?
+    // four turns along the thread, where the nut fits
+    let nut = nut.moved(Z * (6mm + 4 * pitch))?
+    let bolt = part("bolt", bolt, most_overhang: 22mm * length)?
+    let nut = part("nut", nut, most_reach: 1mm)?
+    design(parts: [bolt, nut], fits: [clearance(bolt, nut, room / 2, within: 0.03mm)?])
+}
+```
+
+### Hang it on a screw
+
+The head of the screw goes in at the round opening, and the slot above holds it.
+
+```fcad keyhole.fcad
+//! A plate that hangs on the head of a screw
+
+/// Across the head of the screw
+input head: Length = 8mm in 6mm..=12mm
+
+fn build() -> Result<Design> {
+    let opening = circle(radius: head / 2 + 0.5mm)?
+    let slot = rounded_rectangle(width: 4.5mm, height: head + 12mm, radius: 2.2mm, at: (0mm, head / 2 + 3mm))?
+    let keyhole = opening.join(slot)?
+    let plate = rounded_rectangle(width: 40mm, height: 60mm, radius: 4mm)?.cut(keyhole)?
+    design(parts: [part("plate", plate.extrude(3mm)?)?])
+}
+```
+
+### A plate for a motor
+
+The plate finds the screw holes in the STEP file of the motor, so you copy no numbers from a drawing.
+
+```fcad motor.fcad
+//! A plate for a motor, whose holes come from the STEP file of its maker
+
+/// The motor, from a file beside the model
+input file: File = "motor.step"
+/// Thickness of the plate
+input thick: Length = 4mm in 3mm..=10mm
+
+fn build() -> Result<Design> {
+    let motor = file.read_step()?.body("motor")?.solid()?
+    // the screw holes of the motor are 2.5 mm wide, for screws of 3 mm
+    let holes = motor.find_features(features().holes().with_radius(1.25mm))?
+    let screws = for hole in holes { circle(radius: printer.hole(3.2mm) / 2, at: (hole.at().x, hole.at().y))? }
+    // the ring around the shaft is 22 mm wide
+    let ring = circle(radius: 11mm + 0.3mm)?
+    let plate = rounded_rectangle(width: 50mm, height: 50mm, radius: 4mm)?.with_holes([screws, [ring]].flat())?
+    design(parts: [part("plate", plate.extrude(thick)?)?])
+}
+```
+
+## Many of the same
+
+### Rows of holes
+
+Put all holes into one drawing and make it solid once.
+
+```fcad perforated.fcad
+//! A plate with rows of holes
+
+/// How many holes stand side by side
+input columns: Int = 7 in 1..=20
+/// How many rows there are
+input rows: Int = 4 in 1..=20
+
+/// From the middle of one hole to the next
+let pitch = 10mm
+
+fn build() -> Result<Design> {
+    let holes = for i in 0..columns {
+        for j in 0..rows { circle(radius: 2.5mm, at: ((i + 0.5) * pitch, (j + 0.5) * pitch))? }
     }
-    true
+    let (width, height) = (columns * pitch, rows * pitch)
+    let outline = rounded_rectangle(width, height, radius: 3mm, at: (width / 2, height / 2))?
+    let plate = outline.with_holes(holes.flat())?.extrude(3mm)?
+    design(parts: [part("plate", plate)?])
 }
 ```
 
-In a test, `has_even_gap(made.solid("base")?, made.solid("lid")?, 0.2, 2.0)?` checks the starter model. For exported files, take
-both from `assembled/`.
+### Holes in a circle
 
-To inspect a value while debugging, wrap it in `dbg(...)` (such as `let volume = dbg(part.volume())`) and run the test with
-`./bloodcad.sh test bitstand`. There is no `print` function. A program writes text with
-`std.sys.Stdio.eprintln("...")` and lists `std.sys.Stdio` after `needs`.
+`polar` gives a point by its distance from the middle and its angle.
 
-A wall is measured where two faces are within 30 degrees of parallel. Where two faces meet directly, such as a wedge tip or the
-corner of a letter, the check reports `a sharp edge`. It also reports the thinnest wall across all faces that do not meet that way.
+```fcad flange.fcad
+//! A round flange with screw holes in a circle
 
-The shortest path through a solid can be slightly shorter than this wall measurement. The check measures from faces, and where two round
-passages cross, the nearest points lie on facet edges: it reported 2.505 mm for 2.5 mm. For the minimum wall
-between two holes, measure the two cutting solids directly: `cad.closest_points(first, second).distance`.
+/// How many screws hold it
+input screws: Int = 6 in 2..=12
 
-## Compare a curved surface with its true shape
+fn build() -> Result<Design> {
+    let holes = for i in 0..screws { circle(radius: printer.hole(5mm) / 2, at: polar(radius: 25mm, angle: 360deg * i / screws))? }
+    let ring = circle(radius: 32mm)?.with_holes(holes)?.cut(circle(radius: 12mm)?)?
+    design(parts: [part("flange", ring.extrude(5mm)?)?])
+}
+```
 
-Express the distance from a point to the true surface as a formula, then evaluate it across points on the part:
+### A honeycomb
 
-```blood
-/// How far the surface of a part is from its true shape, where `off` is the distance of a point from that shape
-///
-/// It looks at seven points of every triangle: its corners, and the middle of its sides and of itself. Flat pieces miss a
-/// curve most near these, so the result is close to the largest distance. It is no proof, and large triangles can hide more
-fn farthest_off(part: cad.Solid, off: cad.V3 -> f64) -> f64 {
-    let (points, corners) = (part.points(), part.corners())
-    let worst = 0.0f64
-    for t in 0..part.triangle_count() {
-        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
-        for p in [a, b, c, a.plus(b).times(0.5), b.plus(c).times(0.5), c.plus(a).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] {
-            worst = worst.max(off(p).abs())
-        }
+Every second row moves by half a step, and `.turned(90deg)` puts a corner of each hole on top.
+
+```fcad honeycomb.fcad
+//! A grille with holes that have six sides
+
+/// How many holes stand side by side
+input columns: Int = 6 in 2..=20
+/// How many rows there are
+input rows: Int = 5 in 2..=20
+
+/// From one flat side of a hole to the other
+let hole = 8mm
+/// From the middle of a hole to that of the next
+let step = hole + 1.6mm
+
+fn build() -> Result<Design> {
+    // `regular` stands on a flat side, so a quarter turn puts a corner up
+    let one = regular(sides: 6, across: hole)?.turned(90deg)?
+    let holes = for j in 0..rows {
+        // every second row is half a step further
+        for i in 0..columns { one.moved(((i + 0.5 * (j % 2)) * step, j * step * cos(30deg)))? }
     }
-    worst
-}
-
-/// How far a point is from a block of 40 x 30 x 20 mm around the origin with rounds of 4 mm: its surface lies 4 mm
-/// around a smaller block
-fn off_pebble(p: cad.V3) -> f64 {
-    let half = cad.v3(16.0, 11.0, 6.0)
-    p.minus(p.low(half).high(half.times(-1.0))).len() - 4.0
+    let width = (columns + 0.5) * step + 6mm
+    let height = (rows - 1) * step * cos(30deg) + hole + 10mm
+    let middle = ((columns - 0.5) * step / 2, (rows - 1) * step * cos(30deg) / 2)
+    let grille = rectangle(width, height, at: middle)?.with_holes(holes.flat())?
+    design(parts: [part("grille", grille.extrude(3mm)?)?])
 }
 ```
 
-`farthest_off(part, { p => off_pebble(p) })` returns the error in mm. For a 10 mm radius sphere around `middle`, the
-formula is `p.distance_to(middle) - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, on
-its cylindrical face only (excluding points at its ends). Expect up to the tolerance on a rod, twice as much on a sphere (which curves
-both ways), and up to 2.5 times as much [where rounds meet](features.md#accuracy).
+### A left and a right one
 
-It looks only at the faces that are there, so it does not notice a missing hole or rib. Test for those with
-`part.contains(point)`, inside the rib and in the middle of the hole.
+`mirror` turns the finished part into its mirror image, with everything that is in it.
 
-## Measure along a bend
+```fcad pair.fcad
+//! Two feet, one for the left and one for the right side
 
-A cut square to the path of a pipe or a handle shows its true width there:
+/// Along the foot
+input length: Length = 60mm in 40mm..=120mm
 
-```blood
-/// The width and height of a part in cuts square to a path, from its start to its end
-///
-/// The width counts across `up` and the path, and the height along `up`
-fn cuts_along(part: cad.Solid, path: cad.Wire, up: cad.Direction, cuts: u64) -> Vec<(f64, f64)> fails { cad.ShapeError, cad.FeatureError } {
-    let found: Vec<(f64, f64)> = []
-    for i in 0..cuts {
-        // from the middle of the first piece to that of the last one, as a cut at the very end finds nothing
-        let share = (i.to_f64() + 0.5) / cuts.to_f64()
-        let ahead = path.tangent(share)?
-        let across = cad.Direction.new(up.vector().cross(ahead.vector()))?
-        let size = part.section(cad.Plane.new(path.at(share)?, across, ahead)?)?.drawing().bounds()
-        found.push((size.width(), size.height()))
-    }
-    found
+fn build() -> Result<Design> {
+    let outline = polygon([(5mm, 0mm), (length, 0mm), (length, 8mm), (13mm, 8mm), (5mm, 25mm)])?
+    let right = outline.extrude(15mm)?.drill(at: (length - 8mm, 8mm, 7.5mm), way: -Y, radius: 2.1mm)?
+    let left = right.moved(mirror(through: SIDE))?
+    design(parts: [part("left", left)?, part("right", right)?])
 }
 ```
 
-`part.section(plane)` gives the cut itself. `drawing()` has its area and outlines too. A plane has no end, so where a part comes back
-past the same plane, cut away its other leg first.
+## Round and bent shapes
 
-## Measure a groove in a round face
+### Turned from half of a section
 
-This works for a stroke of an engraved letter too:
+Draw the right half of the section with `path`, and `revolve` turns it around the axis.
 
-```blood
-/// How many mm of the way from one place to another run through material
-priv fn material(part: cad.Solid, from: cad.V3, to: cad.V3) -> f64 fails { cad.ShapeError } {
-    let way = to.minus(from)
-    let needle = cad.cylinder(0.01, way.len(), .{ at: from, axis: cad.Direction.new(way)? })?
-    let shared = cad.intersect(part, needle) catch { cad.ShapeError.Nothing => return 0.0, _ => ? }
-    way.len() * shared.volume() / needle.volume()
-}
+```fcad sleeve.fcad
+//! A knob turned from half of its section, with a hole for a shaft
 
-/// How deep and how wide a groove is in a round part around the z axis with this `radius`, at an angle around it and a height
-fn groove_size(part: cad.Solid, radius: f64, degrees: f64, z: f64) -> (f64, f64) fails { cad.ShapeError } {
-    let (s, c) = cad.sin_cos_degrees(degrees)
-    let (out, across) = (cad.v3(c, s, 0.0), cad.v3(-s, c, 0.0))
-    // from 5 mm inside the part to its old surface. What is missing there is the depth
-    let outside = cad.v3(0.0, 0.0, z).plus(out.times(radius))
-    let depth = 5.0 - material(part, outside.minus(out.times(5.0)), outside)?
-    // to both sides, halfway down. This has to stay inside the part, and reach past the groove
-    let middle = outside.minus(out.times(depth / 2.0))
-    let width = 4.0 - material(part, middle.minus(across.times(2.0)), middle.plus(across.times(2.0)))?
-    (depth, width)
+/// Of the shaft
+input shaft: Length = 6mm in 3mm..=10mm
+
+fn build() -> Result<Design> {
+    let hole = printer.hole(shaft) / 2
+    // x is the distance from the axis, and y the height
+    let half = path(from: (hole, 0mm))?
+        .line(to: (12mm, 0mm))?
+        .line(to: (12mm, 4mm))?
+        .arc(through: (10mm, 9mm), to: (12mm, 14mm))?
+        .line(to: (12mm, 18mm))?
+        .line(to: (hole, 18mm))?
+        .close()?
+    design(parts: [part("knob", half.revolve(around: Z, on: FRONT)?)?])
 }
 ```
 
-## Measure a thread
+### A round at the top, a bevel at the foot
 
-Thin needles parallel to the axis slice each turn of a thread into a separate segment:
+Pick the edges by the face that they lie beside, and the bevel at the foot prints without supports.
 
-```blood
-/// What a thread around the z axis measures, `radius` mm from that axis
-@derive(Copy) struct ThreadSizes {
-    /// Of the tooth along the axis
-    width: f64
-    /// From one turn to the next, along the axis
-    rise: f64
-    /// To within a twelfth
-    turns: f64
-    right_handed: bool
-}
+```fcad oneend.fcad
+//! A disk with a round at its top and a bevel at its foot
 
-/// From where to where a part has material on an upright line beside the z axis, from low to high
-///
-/// A thin needle goes through the part, and each piece of it is one turn of the thread
-fn turns_along(part: cad.Solid, radius: f64, degrees: f64) -> Vec<(f64, f64)> fails { cad.ShapeError } {
-    let (sine, cosine) = cad.sin_cos_degrees(degrees)
-    let all = part.bounds()
-    let needle = cad.cylinder(0.01, all.size().z + 2.0, .{ at: cad.v3(radius * cosine, radius * sine, all.low.z - 1.0) })?
-    let shared = cad.intersect(part, needle) catch { cad.ShapeError.Nothing => return [], _ => ? }
-    let found: Vec<(f64, f64)> = [(b.bounds().low.z, b.bounds().high.z) for b in shared.bodies()]
-    found.sort_by({ a, b => a.0.cmp(b.0) })
-    found
-}
+/// Of the round
+input round: Length = 3mm in 1mm..=6mm
 
-/// Measures a thread, or gives `None` where it has less than two turns
-///
-/// Take a `radius` between the foot and the crest of the tooth, so that the needles meet nothing else
-fn thread_sizes(part: cad.Solid, radius: f64) -> Option<ThreadSizes> fails { cad.ShapeError } {
-    let (here, further) = (turns_along(part, radius, 45.0)?, turns_along(part, radius, 135.0)?)
-    if here.len() < 2 || further.is_empty() { return .None }
-    let (low, high) = here[0]
-    let rise = here[1].0 - low
-    // a quarter turn further, a right-handed thread is a quarter of its rise higher, and another one three quarters
-    let higher = (further[0].0 - low) / rise
-    let pieces = 0u64
-    for i in 0..12u64 { pieces += turns_along(part, radius, 15.0 + 30.0 * i.to_f64())?.len() }
-    .Some(ThreadSizes { width: high - low, rise, turns: pieces.to_f64() / 12.0, right_handed: higher - higher.floor() < 0.5 })
+fn build() -> Result<Design> {
+    let disk = cylinder(radius: 18mm, height: 14mm, at: (0mm, 0mm, 0mm))?
+    let disk = disk.fillet(edges().beside(faces().facing(Z)), radius: round)?
+    let disk = disk.chamfer(edges().beside(faces().facing(-Z)), size: 1mm)?
+    design(parts: [part("disk", disk)?])
 }
 ```
 
-For a thread around a 30 mm neck with a 1.5 mm tall tooth, `thread_sizes(part, 15.75)?` measures at mid-tooth.
-Sample near the wall for the root width, and near the crest for the crest width. Transform the part first if
-its axis is not the z axis.
+### From square to round
 
-## Is this overhang fine?
+`loft` joins a drawing at the bottom with another one at the top.
 
-`kit` warns—and reports the location in print orientation—when more than 1 mm² of a part faces downward within 40 degrees of horizontal, because it cannot know what supports it.
-The first matching row says what to do. These are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
+```fcad adapter.fcad
+//! A funnel that goes from a square opening to a round one
 
-| What hangs | What it needs |
-| --- | --- |
-| A horizontal round hole, up to 8 mm wide | None. It sags slightly, so give a screw 0.2 mm extra clearance |
-| A horizontal round hole, 8 to 20 mm wide | None if a rough, slightly flat top is acceptable. Otherwise add a 45-degree roof, as `teardrop` below does |
-| A horizontal round hole, wider than 20 mm | A 45-degree roof, or supports |
-| A rounded edge or barrel resting on the bed, radius up to 5 mm | None. Each layer extends less than 1 mm past the one below, though the bottom millimeter gets rough. For a clean edge, bevel at 45 degrees |
-| The same with a larger radius | Cut a flat with 45-degree sides below it, or use supports |
-| A ledge held at one side, up to 1 mm wide | None |
-| A ledge held at one side, 1 to 3 mm wide, such as a snap-fit hook | Bevel its underside at 45 degrees. Left horizontal, it droops |
-| A ledge held at one side, wider than 3 mm | Bevel it at 45 degrees, reorient the part, or use supports |
-| A flat roof supported at both ends or all around, up to 20 mm across, such as the end of a blind hole | None, it prints as a bridge. Its underside is rough |
-| A flat roof supported at both ends or all around, wider than 20 mm | Supports, or reorient the part |
-| A flat roof on separate points, such as lattice tips | Connect the points with beams first so the roof becomes bridges. Otherwise use supports |
-| The underside of a thread, up to 60 degrees from vertical and 1.5 mm wide | None. Each layer rests on most of the previous one, though the underside gets rough. No print has shown this yet |
-| The ceiling of a sealed hollow | Supports cannot be removed. Open the hollow, or make its ceiling a cone or arch |
+/// Across the round opening
+input across: Length = 20mm in 10mm..=30mm
 
-```blood
-/// A block with a hole of 14 mm on its side that prints without supports
-fn teardrop() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
-    let radius = 7.0f64
+let height = 40mm
+
+fn build() -> Result<Design> {
+    let outside = funnel(grow: 2mm, from: 0mm, to: height)?
+    design(parts: [part("funnel", outside.cut(funnel(grow: 0mm, from: 0mm, to: height)?)?)?])
+}
+
+/// The shape between the square and the round opening, larger on every side by `grow`
+fn funnel(grow: Length, from: Length, to: Length) -> Result<Solid> {
+    let square = rounded_rectangle(width: 40mm + 2 * grow, height: 40mm + 2 * grow, radius: 4mm + grow)?
+    let round = circle(radius: across / 2 + grow)?
+    loft([section(square, on: level(from)?), section(round, on: level(to)?)])
+}
+
+/// The level plane at a height
+fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
+```
+
+### A bent tube
+
+`sweep` takes a drawing along a path, and `supports` asks the slicer to hold up what hangs over.
+
+```fcad hose.fcad
+//! A bent tube with an open end on each side
+
+/// Inside, across the tube
+input bore: Length = 16mm in 6mm..=30mm
+
+fn build() -> Result<Design> {
+    let path = wire_bent([(0mm, 0mm, 0mm), (0mm, 0mm, 50mm), (60mm, 0mm, 50mm)], radius: 30mm)?
+    let tube = circle(radius: bore / 2 + 2mm)?.with_holes([circle(radius: bore / 2)?])?.sweep(path)?
+    design(parts: [part("tube", tube, supports: .Everywhere)?])
+}
+```
+
+### A spring
+
+`compression_spring` makes the shape, but no check knows how strong it pushes.
+
+```fcad spring.fcad
+//! A spring that can be pressed together
+
+/// Without a load
+input height: Length = 40mm in 25mm..=60mm
+
+fn build() -> Result<Design> {
+    let spring = compression_spring(wire: 2.4mm, coil: 20mm, turns: 6, rise: .Length(height), ends: .ClosedGround)?
+    ensure(spring.free_length() > 1.3 * spring.solid_length(), "the spring has hardly any way to go")?
+    design(parts: [part("spring", spring.solid()?, supports: .Everywhere)?])
+}
+```
+
+## Strong, light, and easy to print
+
+### A bracket with a round inside
+
+Name two shapes before you join them, and `named_edges` finds the edge where they meet at every size.
+
+```fcad shelfbracket.fcad
+//! A bracket with a wall on a plate, and a round where they meet
+
+/// Along the wall
+input width: Length = 60mm in 30mm..=200mm
+
+fn build() -> Result<Design> {
+    let plate = box(width, depth: 40mm, height: 5mm, center: (0mm, 0mm, 2.5mm))?.named("plate")?
+    // it begins 1 mm inside of the plate, so that both become one body
+    let wall = box(width, depth: 5mm, height: 36mm, center: (0mm, 17.5mm, 22mm))?.named("wall")?
+    let bracket = plate.join(wall)?
+    let foot = bracket.named_edges("wall".side(0, of: 4), "plate".end())?
+    let bracket = bracket.fillet(foot, radius: 8mm)?
+    design(parts: [part("bracket", bracket, print: turn(90deg, around: Y))?])
+}
+```
+
+### A large hole from the side
+
+A round hole gets a roof of 45 degrees, so that nothing hangs over far enough to need supports.
+
+```fcad teardrop.fcad
+//! A block with a large hole from the side that prints without supports
+
+/// Across the hole
+input hole: Length = 14mm in 8mm..=40mm
+
+fn build() -> Result<Design> {
+    let radius = hole / 2
     // a square on its corner, whose upper sides leave the circle at 45 degrees
-    let half = radius * cad.sin_cos_degrees(45.0).0
-    let roof = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(half, half), cad.v2(0.0, 2.0 * half), cad.v2(-half, half)])?.drawing()?
-    let hole = cad.Loop.circle(radius)?.drawing()?.join(roof)?
-    // seen from the front, with y of the drawing going up
-    cad.Loop.rectangle(30.0, 30.0)?.drawing()?.cut(hole)?.on(cad.Plane.named(.Xz)?).extrude(20.0)?
+    let half = radius * sin(45deg)
+    let roof = polygon([(0mm, 0mm), (half, half), (0mm, 2 * half), (-half, half)])?
+    let outline = rectangle(width: hole + 16mm, height: hole + 20mm)?
+    let block = outline.cut(circle(radius)?.join(roof)?)?
+    // seen from the front, with the y of the drawing going up
+    design(parts: [part("block", block.extrude(20mm, on: FRONT)?)?])
 }
 ```
 
-When an overhang is acceptable, record it in the model with slightly more than the warned area so any new overhang still
-shows up: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
+### A slot below a bridge
 
-In a model with dimensions the area changes with the size. Give `most_reach` instead: how far the overhang may reach out from the
-walls that carry it. That is the width of a ledge, and half the length of a bridge, since walls carry both of its ends. A roof
-that slopes counts from its lower wall alone, which is there first, and one that sags in the middle fails any limit. The
-`overhang` warning says how far the part reaches now.
+A flat roof between two walls that are up to 20 mm apart prints without supports, and the check knows that.
 
-```blood
-// the slot is a bridge, 12 mm from wall to wall, however long the rail is
-let rail = cad.cut(block(30.0, length, 20.0, 0.0)?, block(12.0, length + 2.0, 24.0, -12.0)?)?
-let _ = design.part("rail", rail, .{ most_reach: .Some(6.0) })?
+```fcad bridge.fcad
+//! A rail with a slot below it, whose roof is a short bridge
+
+/// Between both walls of the slot
+input slot: Length = 12mm in 5mm..=20mm
+
+fn build() -> Result<Design> {
+    let rail = box(width: slot + 16mm, depth: 60mm, height: 20mm, center: (0mm, 0mm, 10mm))?
+    let room = box(width: slot, depth: 62mm, height: 24mm, center: (0mm, 0mm, 0mm))?
+    design(parts: [part("rail", rail.cut(room)?)?])
+}
 ```
 
-A limit for a bridge also accepts a ledge half as wide, so look at the part once before you accept a long bridge.
+### A light panel
 
-When `check` prints a `tip` for the part, that orientation needs far less support, so try it first.
+`infilled` puts a lattice into a block, and the check warns about the closed hollows, since no support gets out of them.
 
-When a part needs supports, let the model ask for them: `design.part("arm", solid, .{ supports: .Some(.Everywhere) })?`. Supports are
-off in default profiles, and this turns them on for that part in the 3MF file. `.Some(.FromBed)` leaves no marks on the part itself,
-but reaches only what hangs over the bed. [models.md](models.md#supports-and-a-brim) has the details.
+```fcad panel.fcad
+//! A light panel: a lattice between two closed skins
 
-## A tall part on a small foot
+/// Along x
+input width: Length = 40mm in 20mm..=60mm
 
-`foot` warns about a part that is tall for what it stands on, such as a pole, or a thin wall on its edge. The nozzle can knock it off the bed
-or shake it, long before it is done. The first row that fits says what to do. These are common rules too, not tests of this project:
+fn build() -> Result<Design> {
+    let block = box(width, depth: 30mm, height: 15mm, center: (0mm, 0mm, 7.5mm))?
+    let light = block.infilled(lattice(.Gyroid, period: 8mm, wall: 1mm)?, wall: 1.2mm, cell: 0.4mm)?
+    design(parts: [part("panel", light)?])
+}
+```
 
-| What stands there | What to do |
-| --- | --- |
-| It can print lying down | Turn it with `print`. It gets stronger too, since a load then runs along the layers |
-| It has to stand, and an extra 5 mm around it is easy to cut off | `brim: .Some(.Width(5.0))`, or `.Some(.Auto)` to leave the width to the slicer |
-| The foot must stay clean, or the part is higher than about ten times the width of its foot | Model a wider foot, or a rib to break off, or print it in pieces with `split` |
+```sh
+feruscad check panel.fcad
+```
 
-A brim holds the foot, and does nothing about a thin part that sways higher up.
+```text
+..
+warns hollows:panel: 2 (should be at most 0) warning: sealed, so nobody sees them and no support can leave. ..
+..
+```
 
-`foot` also warns about a part whose weight is beside its foot, such as a hook that stands or a bent pipe, which tips over by itself.
-Turn it first. If it has to stand that way, supports below what reaches out hold it, and so does a brim of the width that the warning names.
+### A limit for weight and size
 
-## What to do about mid-air
+`mass_at_most` and `fits_in` hold no matter which size somebody asks for, and a `require` beside the inputs refuses sizes that make no sense before
+anything is built.
 
-`mid-air` flags an edge or point starting with nothing below it, such as the bottom edge of a bar whose sides lean at 45
-degrees. Its first printed line hangs in the air. It is not an overhang (or is at most 1 mm², like a blunted tip), so OrcaSlicer may not
-warn about it. With `supports` on, it held most such places in our tests, but it left out some edges with steep sides and some short
-ones. So the warning stays, and names what to look at in the preview.
+```fcad light.fcad
+//! A tray that has to fit into a drawer and to weigh little
 
-| What starts in the air | What to do |
-| --- | --- |
-| An edge between two posts, up to about 20 mm | It may print as a bridge, though a line on a sharp edge has little to anchor to. A 1 mm flat along the edge helps, and then counts as an overhang |
-| An edge or point with a free end | Reorient the part, connect it with a slope from the part or bed, or give it `supports: .Some(.Everywhere)` and look in the preview whether one stands there. If not, paint it in OrcaSlicer |
+/// Along x
+input width: Length = 80mm in 40mm..=150mm
+/// Of the walls
+input height: Length = 20mm in 10mm..=45mm
 
-When it is acceptable, record it with `most_mid_air: .Some(1)`. These are common rules too, not tests of this project.
+require width <= 6 * height, "a tray that is so long needs higher walls"
+
+fn build() -> Result<Design> {
+    let block = box(width, depth: 60mm, height, center: (0mm, 0mm, height / 2))?
+    let tray = part("tray", block.shell(open: faces().facing(Z), wall: 1.6mm)?)?
+    let light = mass_at_most(tray, 60g, density: 1.24g/cm3)?
+    design(parts: [tray], requirements: [light, fits_in(tray, (160mm, 70mm, 45mm))?])
+}
+```
+
+### Longer than the bed
+
+`split` cuts a part into pieces that fit on your printer, with holes for pins that hold them together.
+
+```fcad longrail.fcad
+//! A rail that is longer than the bed, in pieces with pins
+
+/// The whole rail
+input length: Length = 600mm in 100mm..=1200mm
+
+fn build() -> Result<Design> {
+    let rail = box(width: length, depth: 40mm, height: 20mm, center: (0mm, 0mm, 10mm))?
+    let joint: Joint = .Pins(diameter: 6mm, depth: 12mm, count: 2)
+    let pieces = printer.pieces_for(length, joint)?
+    let seams = rail.seams(along: X, pieces, joint)?
+    design(parts: [split("rail", rail, seams)?])
+}
+```
+
+## Letters, pictures and colors
+
+### A sign
+
+`draw` turns a text into a drawing, and the plate gets as wide as the words.
+
+```fcad nameplate.fcad
+//! A plate with a raised text on it and an engraved one below
+
+/// The raised text
+input text: Text = "Workshop" in 1..=16
+/// For the letters. Copy a font file beside the model
+input font: Font = "letters.ttf"
+
+let thick = 3mm
+
+fn build() -> Result<Design> {
+    let words = font.draw(text, size: 14mm)?.centered()?.moved((0mm, 6mm))?
+    let small = font.draw("No 7", size: 9mm)?.centered()?.moved((0mm, -8mm))?
+    let plate = rounded_rectangle(width: words.bounds().width + 12mm, height: 36mm, radius: 4mm)?.extrude(thick)?
+    // raised letters begin inside of the plate, and engraved ones end outside of it
+    let plate = plate.join(words.extrude(1.8mm, on: level(thick - 1mm)?)?)?
+    let plate = plate.cut(small.extrude(1.8mm, on: level(thick - 0.8mm)?)?)?
+    design(parts: [part("plate", plate)?])
+}
+
+/// The level plane at a height
+fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
+```
+
+### Letters around a cup
+
+`skin_at` finds a place on the wall, and `raised` bends the letters around it.
+
+```fcad roundtext.fcad
+//! A cup with a text around its wall
+
+/// On the cup
+input text: Text = "TEA" in 1..=6
+/// For the letters. Copy a font file beside the model
+input font: Font = "letters.ttf"
+
+fn build() -> Result<Design> {
+    let cup = cylinder(radius: 35mm, height: 60mm, at: (0mm, 0mm, 0mm))?
+    let cup = cup.cut(cylinder(radius: 32mm, height: 60mm, at: (0mm, 0mm, 3mm))?)?
+    // a place on the front of the cup, where the letters stand upright
+    let front = cup.skin_at(at: (0mm, -35mm, 30mm), up: Z)?
+    let cup = cup.raised(font.draw(text, size: 16mm)?.centered()?, on: front, height: 0.6mm)?
+    design(parts: [part("cup", cup)?])
+}
+```
+
+### A picture from an SVG file
+
+`read_svg` reads the drawing, and `scaled` makes it as large as the part allows.
+
+```svg logo.svg
+<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
+  <path d="M5 35 L20 8 L30 26 L36 16 L55 35 Z"/>
+  <circle cx="46" cy="9" r="5"/>
+</svg>
+```
+
+```fcad logo.fcad
+//! A coaster with a drawing from an SVG file pressed into it
+
+/// The drawing, from a file beside the model
+input logo: File = "logo.svg"
+/// Across the coaster
+input across: Length = 90mm in 50mm..=150mm
+
+fn build() -> Result<Design> {
+    let drawing = logo.read_svg()?.drawing()?.centered()?
+    // as large as it can be with 10 mm of space around it
+    let size = drawing.bounds()
+    let drawing = drawing.scaled((across - 20mm) / hypot(size.width, size.height))?
+    let coaster = cylinder(radius: across / 2, height: 4mm, at: (0mm, 0mm, 0mm))?
+    let coaster = coaster.cut(drawing.extrude(2mm, on: GROUND.moved((0mm, 0mm, 3mm))?)?)?
+    design(parts: [part("coaster", coaster)?])
+}
+```
+
+### Two colors
+
+`inlaid` gives the button with a pocket and the star that fills it, and each one gets its own filament.
+
+```fcad twocolors.fcad
+//! A button with a star of a second color, flush with its face
+
+/// Across the button
+input across: Length = 30mm in 20mm..=80mm
+
+fn build() -> Result<Design> {
+    let points = for i in 0..10 { polar(radius: across * if i % 2 == 0 { 0.4 } else { 0.17 }, angle: 90deg + 36deg * i) }
+    let button = cylinder(radius: across / 2, height: 4mm, at: (0mm, 0mm, 0mm))?
+    let top = button.skin_at(at: (0mm, 0mm, 4mm), up: Y)?
+    let both = button.inlaid(polygon(points)?, on: top, depth: 0.8mm)?
+    let white = filament(slot: 1, name: "white", color: rgb(240, 240, 240))?
+    let red = filament(slot: 2, name: "red", color: rgb(200, 30, 30))?
+    let button = part_of_bodies("button", [body("base", both.body, white)?, body("star", both.inlay, red)?])?
+    design(parts: [button])
+}
+```
+
+## Parts that go together
+
+### A rail and a slide
+
+Draw the rail once, and the slot is the same drawing, larger by the gap on every side.
+
+```fcad dovetail.fcad
+//! A holder that slides onto a rail from the end
+
+/// Along the rail
+input length: Length = 40mm in 20mm..=100mm
+
+fn build() -> Result<Design> {
+    let gap = printer.gap(.Sliding)
+    let tail = polygon([(-6mm, 3mm), (6mm, 3mm), (10mm, 9mm), (-10mm, 9mm)])?.drawing()
+    let ground = box(width: 50mm, depth: length, height: 4mm, center: (0mm, 0mm, 2mm))?
+    let rail = ground.join(along(tail, by: length)?)?
+    // the slot is larger by the gap on every side, and sticks out at both ends
+    let block = box(width: 50mm, depth: length, height: 10mm, center: (0mm, 0mm, 9mm + gap))?
+    let holder = block.cut(along(tail.offset(gap)?, by: length + 2mm)?)?
+
+    let rail = part("rail", rail)?
+    let holder = part("holder", holder, print: turn(180deg, around: X))?
+    design(parts: [rail, holder], fits: [clearance(rail, holder, .Sliding)?])
+}
+
+/// A drawing seen from the front, as a bar along y around the middle
+fn along(drawing: Drawing, by: Length) -> Result<Solid> {
+    drawing.extrude(by, on: FRONT.moved((0mm, by / 2, 0mm))?)
+}
+```
+
+### A hinge with a pin
+
+Knuckles of the two leaves take turns along the pin; the checks prove the gaps in the position that you modeled, and not that the hinge turns.
+
+```fcad hinge.fcad
+//! A hinge of two leaves with a loose pin
+
+/// Along the axis
+input length: Length = 50mm in 30mm..=120mm
+
+/// From the axis to the outside of the barrel
+let barrel = 5mm
+/// Of the pin
+let pin = 2mm
+/// Between two knuckles
+let gap = 0.4mm
+
+fn build() -> Result<Design> {
+    let left = leaf([0, 2], way: -1)?
+    let right = leaf([1], way: 1)?
+    // the pin has a head, and goes through all knuckles
+    let head = cylinder_along(from: (0mm, -3mm, barrel), to: (0mm, -gap, barrel), radius: 4mm)?
+    let pin = cylinder_along(from: (0mm, -1mm, barrel), to: (0mm, length + 1mm, barrel), radius: pin)?.join(head)?
+
+    let left = part("left", left)?
+    let right = part("right", right)?
+    let pin = part("pin", pin, print: turn(90deg, around: X), brim: .Width(5mm))?
+    let fits = [clearance(left, pin, .Loose)?, clearance(right, pin, .Loose)?, clearance(left, right, gap)?]
+    design(parts: [left, right, pin], fits)
+}
+
+/// A plate to one side of the axis, with some of the three knuckles
+fn leaf(knuckles: List<Int>, way: Int) -> Result<Solid> {
+    let plate = box(width: 20mm, depth: length, height: 3mm, center: (way * (barrel + 11mm), length / 2, 1.5mm))?
+    let each = (length - 2 * gap) / 3
+    let knuckles = for i in knuckles {
+        let start = i * (each + gap)
+        // eight sides in place of a circle, so that it lies flat and nothing hangs over
+        let round = regular(sides: 8, across: 2 * barrel, at: (0mm, barrel))?
+            .extrude(each, on: FRONT.moved((0mm, start + each, 0mm))?)?
+        // from the axis into the plate
+        round.join(box(width: 8mm, depth: each, height: 3mm, center: (way * 4mm, start + each / 2, 1.5mm))?)?
+    }
+    let hole = cylinder_along(from: (0mm, -1mm, barrel), to: (0mm, length + 1mm, barrel), radius: pin + printer.gap(.Loose))?
+    plate.join_all(knuckles)?.cut(hole)
+}
+```
+
+### Two gears
+
+`mate` makes the second gear for the first one, and `mesh` tells how far apart they go.
+
+```fcad gears.fcad
+//! Two gears that turn on the pins of a plate
+
+/// Of the larger gear
+input teeth: Int = 30 in 20..=60
+
+let bore = 6mm
+
+fn build() -> Result<Design> {
+    let small = gear(teeth: 18, module: 2mm, backlash: 0.2mm, thickness: 6mm, bore)?
+    let large = small.mate(teeth, bore)?
+    // this proves that both turn, and tells where the second one goes
+    let mesh = small.mesh(large)?
+    let far = mesh.center_distance
+    let up: Point3 = (0mm, 0mm, 3mm)
+
+    let pins = for x in [0mm, far] { cylinder(radius: bore / 2 - printer.gap(.Loose), height: 10mm, at: (x, 0mm, 0mm))? }
+    let plate = box(width: far + 16mm, depth: 16mm, height: 3mm, center: (far / 2, 0mm, 1.5mm))?.join_all(pins)?
+    let plate = part("plate", plate)?
+    let small = part("small", small.solid().moved(up)?)?
+    let large = part("large", large.solid().moved(mesh.place)?.moved(up)?)?
+    design(parts: [plate, small, large], fits: [rests_on(small, plate)?, rests_on(large, plate)?])
+}
+```
+
+## More from one file
+
+### Two kinds of one part
+
+An `enum` names the kinds, and `match` gives each one its own numbers.
+
+```fcad kinds.fcad
+//! A hook for one screw or for two
+
+/// How the hook is held
+enum Hold { OneScrew, TwoScrews }
+
+/// One screw or two
+input hold: Hold = .OneScrew
+
+fn build() -> Result<Design> {
+    let height = match hold {
+        .OneScrew => 30mm,
+        .TwoScrews => 50mm,
+    }
+    let places = match hold {
+        .OneScrew => [8mm],
+        .TwoScrews => [-17mm, 17mm],
+    }
+    let holes = for y in places { circle(radius: printer.hole(4.3mm) / 2, at: (0mm, y))? }
+    let plate = rounded_rectangle(width: 24mm, height, radius: 4mm)?.with_holes(holes)?.extrude(4mm)?
+    // the hook begins 1 mm inside of the plate
+    let hook = cylinder(radius: 4mm, height: 20.5mm, at: (0mm, -5mm, 3mm))?
+    // it gets wider at 45 degrees, which prints without supports
+    let tip = cone(bottom: 4mm, top: 7mm, height: 3mm, at: (0mm, -5mm, 23mm))?
+    design(parts: [part("hook", plate.join_all([hook, tip])?)?])
+}
+```
+
+### A knob with a grip
+
+`gripped` cuts grooves for the fingers all around, and the flat side of the hole takes the shaft along.
+
+```fcad knob.fcad
+//! A knob with grooves for the fingers and a hole for a flat shaft
+
+/// Across the knob
+input across: Length = 24mm in 16mm..=60mm
+
+fn build() -> Result<Design> {
+    let knob = cylinder(radius: across / 2, height: 16mm, at: (0mm, 0mm, 0mm))?
+    let knob = knob.chamfer(edges().beside(faces().facing(Z)), size: 1mm)?
+    let side = knob.skin_at(at: (0mm, -across / 2, 8mm), up: Z)?
+    let knob = knob.gripped(on: side, length: 10mm)?.solid
+    // the shaft is 6 mm wide and has a flat side, 4.5 mm from the other one
+    let shaft = circle(radius: printer.hole(6mm) / 2)?.cut(rectangle(width: 10mm, height: 10mm, at: (0mm, 6.6mm))?)?
+    let knob = knob.cut(shaft.extrude(12mm, on: GROUND.moved((0mm, 0mm, -1mm))?)?)?
+    design(parts: [part("knob", knob)?])
+}
+```
+
+### Change a part from a file
+
+`read_stl` takes a part from somebody else, and `resize_feature` makes one of its holes wider.
+
+```fcad drilled.fcad
+//! A part from somebody else with a wider hole and two new ones
+
+/// The part, from a file beside the model
+input file: File = "bracket.stl"
+/// Across the hole in the middle
+input hole: Length = 8mm in 5mm..=12mm
+
+fn build() -> Result<Design> {
+    let given = file.read_stl(unit: .Millimeter)?.solid()?
+    // the only round hole that goes through
+    let old = given.find_feature(features().holes().through())?
+    let wider = given.resize_feature(old, radius: printer.hole(hole) / 2)?
+    // from the top, wherever the file has it
+    let top = wider.bounds().high().z
+    let middle = wider.bounds().center()
+    let new = for x in [-20mm, 20mm] with new = wider {
+        new.drill(at: (middle.x + x, middle.y, top), way: -Z, radius: printer.hole(3mm) / 2)?
+    }
+    design(parts: [part("bracket", new)?])
+}
+```

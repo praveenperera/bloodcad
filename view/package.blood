@@ -1,8 +1,0 @@
-/// `view`: pictures of parts as PNG files, drawn in software. Only `solid.blood` knows `cad`
-Package {
-    name: "view"
-    version: "0.1.0"
-    entry: "view.main"
-    caps: [.Fs, .Stdio, .Env]
-    deps: [Dep { name: "cad", source: .Path { path: "../cad" } }]
-}

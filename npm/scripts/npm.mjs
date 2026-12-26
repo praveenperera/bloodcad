@@ -10,8 +10,6 @@ import { fileURLToPath } from 'node:url'
 import { Registry } from './registry.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-/** Where the workspace of Cargo is, from the root of the repository */
-const RUST = 'rust'
 const RELEASES = 'https://github.com/praveenperera/feruscad/releases'
 const PROGRAM = 'feruscad'
 
@@ -92,7 +90,7 @@ const LOCKED = /(\[\[package\]\]\nname = "([^"]+)"\nversion = ")([^"]*)("\n)(?!s
 
 /** The names of the crates in the workspace, and which of them do not take its version */
 async function readCrates(root) {
-  const folder = join(root, RUST, 'crates')
+  const folder = join(root, 'crates')
   const names = []
   const others = []
   for (const own of (await readdir(folder)).sort()) {
@@ -106,14 +104,14 @@ async function readCrates(root) {
 
 /** The lock file of the workspace, and those of the proofs, which use its crates */
 async function lockFiles(root) {
-  const found = [join(root, RUST, 'Cargo.lock')]
+  const found = [join(root, 'Cargo.lock')]
   const look = async (folder) => {
     for (const own of await readdir(folder, { withFileTypes: true })) {
       if (own.isDirectory() && own.name !== 'target') await look(join(folder, own.name))
       else if (own.name === 'Cargo.lock') found.push(join(folder, own.name))
     }
   }
-  if (await exists(join(root, RUST, 'proofs'))) await look(join(root, RUST, 'proofs'))
+  if (await exists(join(root, 'proofs'))) await look(join(root, 'proofs'))
   return found
 }
 
@@ -121,17 +119,17 @@ async function lockFiles(root) {
 async function readVersions(root) {
   const { names, others } = await readCrates(root)
   if (others.length > 0) throw new Problem(`${others.join(', ')}: a crate has version.workspace = true`)
-  const manifest = await readFile(join(root, RUST, 'Cargo.toml'), 'utf8')
+  const manifest = await readFile(join(root, 'Cargo.toml'), 'utf8')
   const workspace = WORKSPACE_VERSION.exec(manifest)
-  if (!workspace) throw new Problem(`${RUST}/Cargo.toml has no version for the workspace`)
-  const all = [[`${RUST}/Cargo.toml`, workspace[2]]]
+  if (!workspace) throw new Problem('Cargo.toml has no version for the workspace')
+  const all = [['Cargo.toml', workspace[2]]]
   const dependencies = manifest.split(/^\[workspace\.dependencies\]$/m)[1]?.split(/^\[/m)[0] ?? ''
   for (const line of dependencies.split('\n')) {
     const name = /^(feruscad[a-z-]*)\b/.exec(line)?.[1]
     if (!name) continue
     const pin = new RegExp(PIN.source).exec(line)?.[3]
     // only `=` in front keeps crates of two releases apart
-    all.push([`${RUST}/Cargo.toml: ${name}`, pin?.startsWith('=') ? pin.slice(1) : `${pin ?? 'nothing'} without =`])
+    all.push([`Cargo.toml: ${name}`, pin?.startsWith('=') ? pin.slice(1) : `${pin ?? 'nothing'} without =`])
   }
   for (const path of await lockFiles(root)) {
     const said = path.slice(root.length + 1)
@@ -170,7 +168,7 @@ export async function setVersion(root, text) {
   const { version } = parseVersion(text)
   const { names } = await readCrates(root)
   const change = async (path, edit) => writeFile(path, edit(await readFile(path, 'utf8')))
-  await change(join(root, RUST, 'Cargo.toml'), (own) =>
+  await change(join(root, 'Cargo.toml'), (own) =>
     own.replace(WORKSPACE_VERSION, `$1${version}$3`).replace(PIN, `$1=${version}$4`))
   for (const path of await lockFiles(root)) {
     await change(path, (own) =>
@@ -336,7 +334,7 @@ export async function smoke(root = ROOT) {
   if (!(await exists(join(folderOf(root, host.npm), 'bin', program)))) {
     throw new Problem(`there is no program for this system. Run npm.mjs stage ${host.npm} FOLDER first`)
   }
-  const model = join(root, RUST, 'models/starter.fcad')
+  const model = join(root, 'models/starter.fcad')
   // npm tells where it really is, and a folder for such files can be a link
   const work = await realpath(await mkdtemp(join(tmpdir(), 'feruscad-npm-')))
   const registry = new Registry()
@@ -441,7 +439,7 @@ const USAGE = `usage: npm.mjs version X.Y.Z                  gives this version 
 async function main([command, ...args]) {
   const is = (name, least, most = least) => command === name && args.length >= least && args.length <= most
   if (is('version', 1)) {
-    console.log(`all crates and packages have the version ${await setVersion(ROOT, args[0])}. ${RUST}/release/notes.md needs it in its first line`)
+    console.log(`all crates and packages have the version ${await setVersion(ROOT, args[0])}. release/notes.md needs it in its first line`)
   } else if (is('check-versions', 0, 1)) {
     console.log(`all crates and packages have the version ${await checkVersions(ROOT, args[0] ?? null)}`)
   } else if (is('stage', 2)) {
