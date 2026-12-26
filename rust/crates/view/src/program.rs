@@ -353,12 +353,7 @@ fn run_html(args: Args) -> Result<String, ProgramError> {
         for item in placed {
             let part = build_part(&item.loaded)?;
             let mut vp = ViewerPart::assembled(part).with_assembled(item.assembled);
-            if let Some(spot) = item.plate {
-                vp = vp.with_plate(spot.plate, spot.place);
-            }
-            if item.is_reference {
-                vp = vp.as_reference();
-            }
+            vp.role = item.role;
             parts.push(vp);
         }
         (parts, part_count, set.model, Some(set.bed))
