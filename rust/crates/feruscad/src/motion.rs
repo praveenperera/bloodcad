@@ -242,6 +242,15 @@ impl<D: Drive> Motion<D> {
         }
     }
 
+    pub(crate) fn kernel(&self) -> &kernel::Motion {
+        &self.made
+    }
+
+    /// Both ends of the drive, in degrees or mm
+    pub(crate) fn ends(&self) -> [f64; 2] {
+        self.range.map(sealed::Counted::count)
+    }
+
     /// Adds a part that makes all of these moves, one after the other
     ///
     /// The axis of a later move does not follow the earlier ones. A planet of a gear turns around

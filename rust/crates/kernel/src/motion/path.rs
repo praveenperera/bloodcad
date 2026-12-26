@@ -241,6 +241,22 @@ impl PartPath {
         self.keys.iter().map(place)
     }
 
+    /// The same path for a part that something else moves afterwards, such as the play of the bearing
+    /// that carries it. It is as right as this one, as nothing is looked at again
+    #[must_use]
+    pub fn then(&self, next: Placement) -> Self {
+        let carried = |key: &Key| Key {
+            share: key.share,
+            place: key.place.then(next.map()),
+        };
+        Self {
+            from: self.from,
+            to: self.to,
+            middle: self.middle,
+            keys: self.keys.iter().map(carried).collect(),
+        }
+    }
+
     /// The place in the modeled part that goes straight in each piece, while the part turns
     /// around it
     pub fn middle(&self) -> V3 {

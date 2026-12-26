@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use feruscad::{
-    Answer as Found, Fault, FaultCode, Limits, Name, PrintedPiece, Report, Solid, Subject, Verdict,
+    Answer as Found, Fault, FaultCode, Length, Limits, Name, OffCenterPose, PlayEvidence,
+    PrintedPiece, Quantity, Report, Solid, Subject, Verdict,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
@@ -895,7 +896,7 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
         Limits::Between(low, high) => format!("{low} to {high}"),
     });
     let texts = |all: &[String]| Json::List(all.iter().map(|own| own.as_str().into()).collect());
-    vec![
+    let mut fields = vec![
         ("id", own.id().into()),
         ("verdict", own.verdict.as_str().into()),
         ("is_warning", Json::Bool(own.is_warning)),
@@ -910,7 +911,110 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
             Json::text_or_null(own.place.map(|own| own.to_string())),
         ),
         ("assumptions", texts(&own.assumptions)),
-    ]
+    ];
+    if let Some(evidence) = &own.evidence {
+        fields.push(("evidence", evidence_json(evidence)));
+    }
+    fields
+}
+
+/// Without the last digits, which come from the math
+fn tidy(value: f64) -> Json {
+    Json::Number((value * 1e6).round() / 1e6 + 0.0)
+}
+
+/// How sure a clearance with play is, field for field as `report.json` has it, so that a program can read
+/// both alike. What does not go with its kind is left out
+fn evidence_json(own: &PlayEvidence) -> Json {
+    let mm = |length: &Length| tidy(length.in_mm());
+    let between =
+        |a: &String, b: &String| Json::List([a, b].map(|name| Json::from(name.as_str())).into());
+    let mut fields: Vec<(&'static str, Json)> = vec![
+        ("kind", own.kind().into()),
+        ("is_proven", Json::Bool(own.verdict() == Verdict::Holds)),
+    ];
+    let mut tell = |name, value: Option<Json>| fields.extend(value.map(|value| (name, value)));
+    match own {
+        PlayEvidence::Proven {
+            first,
+            second,
+            nominal_min_gap,
+            max_displacement_margin,
+            shape_error,
+            path_error,
+            proven_min_gap,
+            ..
+        } => {
+            tell("between", Some(between(first, second)));
+            tell("nominal_min_gap_mm", Some(mm(nominal_min_gap)));
+            tell(
+                "max_displacement_margin_mm",
+                Some(mm(max_displacement_margin)),
+            );
+            tell("shape_error_mm", Some(mm(shape_error)));
+            tell("path_error_mm", Some(mm(path_error)));
+            tell("proven_min_gap_mm", Some(mm(proven_min_gap)));
+        }
+        PlayEvidence::Sampled {
+            first,
+            second,
+            nominal_min_gap,
+            worst_sampled_gap,
+            poses_checked,
+            worst_pose,
+            at_drive,
+            ..
+        } => {
+            tell("between", Some(between(first, second)));
+            tell("nominal_min_gap_mm", nominal_min_gap.as_ref().map(mm));
+            tell("worst_gap_mm", Some(mm(worst_sampled_gap)));
+            tell("poses_checked", Some((*poses_checked).into()));
+            tell("drive", at_drive.map(quantity_json));
+            tell("pose", Some(pose_json(worst_pose)));
+        }
+        PlayEvidence::Collides {
+            first,
+            second,
+            at_drive,
+            off_center_pose,
+            penetration_or_gap,
+            shared,
+            ..
+        } => {
+            tell("between", Some(between(first, second)));
+            tell("worst_gap_mm", Some(mm(penetration_or_gap)));
+            tell("shared_mm3", shared.map(|both| tidy(both.in_mm3())));
+            tell("drive", at_drive.map(quantity_json));
+            tell("pose", Some(pose_json(off_center_pose)));
+        }
+        PlayEvidence::NotProven { reason, .. } => tell("reason", Some(reason.as_str().into())),
+        _ => {}
+    }
+    Json::Object(fields)
+}
+
+/// A value with its unit, which is always the same one for a kind
+fn quantity_json(own: Quantity) -> Json {
+    let (value, unit) = own.in_usual_unit();
+    Json::Object(vec![("value", Json::Number(value)), ("unit", unit.into())])
+}
+
+/// The parts that are not where they are modeled
+fn pose_json(pose: &OffCenterPose) -> Json {
+    let triple = |all: [f64; 3]| Json::List(all.map(tidy).into());
+    let parts = pose.parts.iter().map(|own| {
+        let axis = own.turn_axis.map(|way| triple([way.x(), way.y(), way.z()]));
+        Json::Object(vec![
+            ("part", own.part.as_str().into()),
+            (
+                "shift_mm",
+                triple([own.shift.x, own.shift.y, own.shift.z].map(Length::in_mm)),
+            ),
+            ("turn_axis", axis.unwrap_or(Json::Null)),
+            ("turn_degrees", tidy(own.turn.in_degrees())),
+        ])
+    });
+    Json::List(parts.collect())
 }
 
 fn report_json(report: &Report) -> Json {
@@ -1007,4 +1111,123 @@ fn fault_json(fault: &Fault) -> Json {
         ("place", Json::text_or_null(fault.place.map(place_text))),
         ("hint", Json::text_or_null(hint_of(fault))),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use feruscad::{
+        BearingPlay, Design, Direction, Exceptions, LoadDisplacement, Motion, Part, PlayEnvelope,
+        PlayEvidence, PlaySource, Point3, Printer, Pushed, Requirement, ShaftClearance, Solid,
+        degrees, mm,
+    };
+    use serde_json::Value;
+
+    use super::evidence_json;
+
+    fn block(name: &str, size: [f64; 3], middle: [f64; 3]) -> Part {
+        let [x, y, z] = size.map(mm);
+        let [a, b, c] = middle.map(mm);
+        let solid = Solid::block(x, y, z, Point3::new(a, b, c)).expect("a block");
+        Part::new(name, &solid).expect("a part")
+    }
+
+    /// The evidence of a design with one clearance with play, and the same as its report has it
+    fn both(parts: &[&Part], rule: Requirement) -> (PlayEvidence, Value) {
+        let parts = parts.iter().map(|&p| p.clone()).collect();
+        let made =
+            Design::new(&Printer::unmeasured(), parts, vec![], vec![rule]).expect("a design");
+        let open: Vec<String> = match made.clone().verify(&Exceptions::none()) {
+            Ok(_) => Vec::new(),
+            Err(refused) => refused.report.open().map(|a| a.id()).collect(),
+        };
+        let done = made.verify(&Exceptions::named(open)).expect("files");
+        let own = done
+            .report()
+            .answers
+            .iter()
+            .find_map(|a| a.evidence.clone());
+        let folder = tempfile::tempdir().expect("a folder");
+        done.export(folder.path()).expect("files");
+        let text = fs::read_to_string(folder.path().join("report.json")).expect("a report");
+        let report: Value = serde_json::from_str(&text).expect("JSON");
+        let answers = report["answers"].as_array().expect("answers");
+        let written = answers.iter().find_map(|a| a.get("evidence")).cloned();
+        (own.expect("evidence"), written.expect("evidence"))
+    }
+
+    /// The same with every number as an `f64`, as one file writes 0 and the other one 0.0
+    fn alike(value: Value) -> Value {
+        match value {
+            Value::Number(n) => n.as_f64().into(),
+            Value::Array(all) => all.into_iter().map(alike).collect(),
+            Value::Object(all) => all.into_iter().map(|(name, v)| (name, alike(v))).collect(),
+            other => other,
+        }
+    }
+
+    #[test]
+    fn evidence_is_the_same_for_programs_here_and_in_a_report() {
+        let still = |gap: f64, source: PlaySource, tall: f64| {
+            let post = block("post", [4.0; 3], [4.4, 0.0, tall / 2.0]);
+            let bar = block("bar", [4.0, 4.0, tall], [0.0, 0.0, tall / 2.0]);
+            let loose = [PlayEnvelope::new(&bar, source).expect("play")];
+            let rule = Requirement::clearance_with_play(&[&bar, &post], mm(gap), &[], &loose);
+            both(&[&bar, &post], rule.expect("a rule"))
+        };
+        let moving = |gap: f64, source: PlaySource| {
+            let slider = block("slider", [4.0; 3], [0.0; 3]);
+            let post = block("post", [4.0; 3], [10.0, 4.5, 0.0]);
+            let loose = [PlayEnvelope::new(&slider, source).expect("play")];
+            let rule = Motion::new(mm(0.0), mm(20.0))
+                .and_then(|m| m.with_part(&slider, &[Pushed::along(Direction::X)]))
+                .and_then(|m| m.with_part(&post, &[]))
+                .and_then(|m| m.keeps_clear_with_play(mm(gap), &loose));
+            both(&[&slider, &post], rule.expect("a rule"))
+        };
+        let bearing = |radial: f64, tilt: f64| -> PlaySource {
+            let middle = feruscad::Axis {
+                through: Point3::new(mm(0.0), mm(0.0), mm(50.0)),
+                direction: Direction::Z,
+            };
+            let own = BearingPlay::new(middle, mm(radial));
+            let own = own.and_then(|b| b.with_tilt(degrees(tilt)));
+            own.expect("a bearing").into()
+        };
+        let shaft = |radial: f64| -> PlaySource {
+            let own = ShaftClearance::radial_gap(Direction::X, mm(radial));
+            own.expect("a shaft").into()
+        };
+        let turned = LoadDisplacement::toward(Point3::ORIGIN)
+            .and_then(|l| l.with_turn(Direction::Z, degrees(0.0), degrees(2.0)))
+            .expect("a load");
+        // each with a field that it is here for
+        let cases = [
+            (
+                still(0.1, bearing(0.1, 0.0), 100.0),
+                "proven",
+                "path_error_mm",
+            ),
+            (
+                still(0.15, bearing(0.1, 0.5), 100.0),
+                "sampled",
+                "nominal_min_gap_mm",
+            ),
+            (
+                still(0.1, bearing(0.6, 0.5), 100.0),
+                "collides",
+                "shared_mm3",
+            ),
+            (moving(0.1, shaft(0.6)), "collides", "drive"),
+            (moving(0.4, turned.into()), "collides", "drive"),
+        ];
+        for ((own, written), kind, field) in cases {
+            let shown = evidence_json(&own).to_string();
+            let shown: Value = serde_json::from_str(&shown).expect("JSON");
+            assert_eq!(shown["kind"], kind, "{own}");
+            assert!(shown.get(field).is_some(), "{field}: {shown}");
+            assert_eq!(alike(shown), alike(written), "{own}");
+        }
+    }
 }

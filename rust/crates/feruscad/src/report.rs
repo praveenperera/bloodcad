@@ -6,6 +6,7 @@ use feruscad_units::Quantity;
 
 use crate::answers::Answers;
 use crate::digest::Digest;
+use crate::displacement::PlayEvidence;
 use crate::name::Name;
 use crate::place::{Axis, Direction};
 use crate::point::Point3;
@@ -78,6 +79,8 @@ pub enum Subject {
     Play,
     /// What it takes to open a latch
     Latch,
+    /// The gap that parts keep wherever their play lets them go
+    PlayClearance,
 }
 
 impl Subject {
@@ -114,6 +117,7 @@ impl Subject {
             Self::Rest => "rest",
             Self::Play => "play",
             Self::Latch => "latch",
+            Self::PlayClearance => "play-clearance",
         }
     }
 }
@@ -159,7 +163,8 @@ impl Group {
             | Subject::Motion
             | Subject::Rest
             | Subject::Play
-            | Subject::Latch => Self::Requirements,
+            | Subject::Latch
+            | Subject::PlayClearance => Self::Requirements,
         }
     }
 }
@@ -271,6 +276,14 @@ pub enum Detail {
         /// Whether it asks for at most, at least or free travel
         limit: PlayLimit,
     },
+    /// Which parts have play in a clearance, as in `play-clearance:frame+rotor/loose:rotor`, or
+    /// `play-clearance:frame+rotor/moving/loose:rotor` where the parts follow a drive
+    Loose {
+        /// The parts with play, in the order in which the requirement names them
+        parts: Vec<String>,
+        /// Whether it is about a whole motion
+        is_moving: bool,
+    },
 }
 
 impl Detail {
@@ -309,6 +322,10 @@ impl fmt::Display for Detail {
                 write!(f, "{}", parts.join("/"))
             }
             Self::Way(name) => write!(f, "{name}"),
+            Self::Loose { parts, is_moving } => {
+                let moving = if *is_moving { "moving/" } else { "" };
+                write!(f, "{moving}loose:{}", parts.join("+"))
+            }
             Self::Play {
                 way,
                 without,
@@ -369,6 +386,9 @@ pub struct Answer {
     pub text: String,
     /// What it takes for granted
     pub assumptions: Vec<String>,
+    /// How sure a clearance with play is and what shows it. None for every other subject, and where a
+    /// press fit holds parts together that the motion moves apart, as nothing is looked at then
+    pub evidence: Option<PlayEvidence>,
 }
 
 impl Answer {
@@ -385,6 +405,7 @@ impl Answer {
             place: None,
             text,
             assumptions: Vec::new(),
+            evidence: None,
         }
     }
 
