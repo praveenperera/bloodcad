@@ -3,7 +3,7 @@
 use feruscad_units::Length;
 
 use super::fastener::lathe;
-use super::size::{HoleFit, MetricSize, checked};
+use super::size::{HoleFit, MetricSize, checked, not_below_zero};
 use crate::fault::Result;
 use crate::point::{Point2, Point3};
 use crate::solid::Solid;
@@ -178,7 +178,8 @@ impl NemaMotor {
         let top = checked("plate of a motor", plate)? + past;
         let mut tools = self.holes(self.screw().clearance_hole(fit), -past, top)?;
         let foot = Point3::new(Length::ZERO, Length::ZERO, -past);
-        let pilot = self.pilot_diameter() * 0.5 + pilot_gap;
+        let gap = not_below_zero("gap around the pilot of a motor", pilot_gap)?;
+        let pilot = self.pilot_diameter() * 0.5 + gap;
         tools.push(Solid::cylinder(pilot, top + past, foot)?);
         Solid::join_all(&tools)
     }

@@ -154,7 +154,7 @@ impl Joint {
 #[test]
 fn heads_have_the_sizes_of_their_standards() {
     use FastenerKind::{ButtonHead, Countersunk, HexBolt, SocketHeadCap};
-    use MetricSize::{M2, M2_5, M3, M4, M5, M8, M10};
+    use MetricSize::{M2, M2_5, M3, M4, M5, M6, M8, M10};
     for (kind, size, diameter, height, across) in [
         (SocketHeadCap, M2, 3.8, 2.0, 1.5),
         (SocketHeadCap, M2_5, 4.5, 2.5, 2.0),
@@ -165,8 +165,14 @@ fn heads_have_the_sizes_of_their_standards() {
         (ButtonHead, M8, 14.0, 4.4, 5.0),
         (Countersunk, M3, 6.72, 1.86, 2.0),
         (Countersunk, M5, 11.2, 3.1, 3.0),
-        (HexBolt, M3, 6.350_852_961, 2.0, 5.5),
-        (HexBolt, M10, 18.475_208_614, 6.4, 16.0),
+        (HexBolt, M2, 4.618_802_154, 1.525, 4.0),
+        (HexBolt, M2_5, 5.773_502_692, 1.825, 5.0),
+        (HexBolt, M3, 6.350_852_961, 2.125, 5.5),
+        (HexBolt, M4, 8.082_903_769, 2.925, 7.0),
+        (HexBolt, M5, 9.237_604_307, 3.65, 8.0),
+        (HexBolt, M6, 11.547_005_384, 4.15, 10.0),
+        (HexBolt, M8, 15.011_106_999, 5.45, 13.0),
+        (HexBolt, M10, 18.475_208_614, 6.58, 16.0),
     ] {
         let head = Fastener::new(kind, size, mm(20.0)).unwrap().head();
         assert!((head.diameter - mm(diameter)).abs() < mm(1e-6), "{head:?}");
@@ -243,7 +249,11 @@ fn nuts_washers_and_inserts_have_the_sizes_of_their_tables() {
     let nut = HexNut(MetricSize::M3);
     assert_eq!((nut.across_flats(), nut.height()), (mm(5.5), mm(2.4)));
     assert_eq!(nut.across_corners(), mm(6.01));
-    assert_eq!(HexNut(MetricSize::M8).height(), mm(6.8));
+    // the greatest heights of ISO 4032, of which DIN 934 has others
+    let heights = [1.6, 2.0, 2.4, 3.2, 4.7, 5.2, 6.8, 8.4];
+    for (size, height) in MetricSize::ALL.into_iter().zip(heights) {
+        assert_eq!(HexNut(size).height(), mm(height), "{size}");
+    }
     let size = nut.solid().unwrap().bounds().size();
     assert!((size.y - mm(5.5)).abs() < mm(1e-9) && (size.z - mm(2.4)).abs() < mm(1e-9));
 
@@ -321,14 +331,16 @@ fn a_clean_joint_of_each_kind_of_screw_holds() {
                 // the counterbore for a socket is wide
                 joint.lid = slab(30.0, 0.0, 6.0);
             }
-            joint.options.is_recessed = kind != FastenerKind::HexBolt;
-            let found = joint.report();
-            assert_holds(&found);
-            assert!(
-                told(&found, Subject::ToolAccess, "/-z")
-                    .1
-                    .contains("is free")
-            );
+            for is_recessed in [true, false] {
+                joint.options.is_recessed = is_recessed;
+                let found = joint.report();
+                assert_holds(&found);
+                let (_, text) = told(&found, Subject::ToolAccess, "/-z");
+                assert!(text.contains("is free"), "{text}");
+                let has_recess = is_recessed || kind == FastenerKind::Countersunk;
+                let (_, text) = told(&found, Subject::Fastener, "/head");
+                assert_eq!(text.contains("rests on a face"), !has_recess, "{text}");
+            }
         }
     }
     // the thread is as long as the screw goes into the base
@@ -888,4 +900,576 @@ fn threads_keep_the_gap_that_their_flanks_ask_for() {
             "{room:?}"
         );
     }
+}
+
+/// How far off the measured length of an answer may be, in mm
+#[track_caller]
+fn assert_measured(report: &Report, end: &str, wanted: f64, within: f64) {
+    let own = report.answers.iter().find(|own| own.id().ends_with(end));
+    let measured: Length = own.and_then(|own| own.measured).unwrap().typed().unwrap();
+    assert!((measured - mm(wanted)).abs() < mm(within), "{measured}");
+}
+
+/// A spring of 6 mm that is 30 mm long, whose coil takes the room from 4.8 to 6 mm around the axis
+fn long_spring() -> StandardSpring {
+    StandardSpring::new(mm(6.0), mm(0.6), mm(30.0), 12.0).unwrap()
+}
+
+fn cylinder(diameter: f64, low: f64, high: f64) -> Solid {
+    Solid::cylinder(mm(diameter / 2.0), mm(high - low), at(0.0, 0.0, low)).unwrap()
+}
+
+/// What the check of the long spring says when it stands on the origin
+fn spring_told(parts: &[Part]) -> (Verdict, String) {
+    let install = SpringInstall::new(long_spring(), Point3::ORIGIN, Direction::Z, &parts[0]);
+    told(&report(parts, vec![install.into()]), Subject::Spring, "/+z")
+}
+
+#[test]
+fn material_in_the_room_of_a_coil_is_no_guide() {
+    let foot = slab(20.0, -4.0, 0.0);
+    let block = slab(20.0, -4.0, 40.0);
+    for (what, own) in [
+        ("a block without a hole", block.clone()),
+        (
+            "a post wider than the coil",
+            foot.join(&cylinder(7.0, -1.0, 30.0)).unwrap(),
+        ),
+        (
+            "a post as wide as its middle",
+            foot.join(&cylinder(5.4, -1.0, 30.0)).unwrap(),
+        ),
+        (
+            "a channel narrower than the coil",
+            bored(&block, 5.0, 0.0, 41.0),
+        ),
+        // it begins higher up, where the spring is a third of the way
+        (
+            "a channel that gets narrower",
+            bored(&bored(&block, 6.4, 0.0, 10.0), 5.5, 9.0, 41.0),
+        ),
+    ] {
+        let (verdict, text) = spring_told(&[part("base", &own)]);
+        assert_eq!(verdict, Verdict::Fails, "{what}: {text}");
+        assert!(text.contains("base is in it"), "{what}: {text}");
+    }
+    for (what, own) in [
+        ("a post", foot.join(&cylinder(4.6, -1.0, 30.0)).unwrap()),
+        (
+            "a post as wide as the coil inside",
+            foot.join(&cylinder(4.8, -1.0, 30.0)).unwrap(),
+        ),
+        ("a channel", bored(&block, 6.2, 0.0, 41.0)),
+    ] {
+        let (verdict, text) = spring_told(&[part("base", &own)]);
+        assert_eq!(verdict, Verdict::Holds, "{what}: {text}");
+    }
+}
+
+#[test]
+fn a_cover_may_hold_a_spring_shorter_but_guides_nothing() {
+    let foot = slab(20.0, -4.0, 0.0);
+    let with_cover = |post: f64, low: f64| {
+        let base = foot.join(&cylinder(4.6, -1.0, post)).unwrap();
+        spring_told(&[
+            part("base", &base),
+            part("cover", &slab(20.0, low, low + 20.0)),
+        ])
+    };
+    let (verdict, text) = with_cover(15.0, 20.0);
+    assert_eq!(verdict, Verdict::Holds, "{text}");
+    assert!(text.contains("held at 20mm"), "{text}");
+    // 18 of 20 mm have no guide, which is 27 of the 30 mm that the spring has
+    let (verdict, text) = with_cover(2.0, 20.0);
+    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert!(text.contains("/+z: 27mm"), "{text}");
+    // the coils touch at 8.4 mm
+    let (verdict, text) = with_cover(2.0, 8.0);
+    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert!(text.contains("cover is in it"), "{text}");
+}
+
+#[test]
+fn a_spring_that_the_design_has_does_not_block_itself() {
+    let spring = StandardSpring::new(mm(12.0), mm(1.5), mm(16.0), 2.0).unwrap();
+    let parts = [
+        part("base", &slab(20.0, -4.0, 0.0)),
+        part("spring", &spring.solid().unwrap()),
+    ];
+    let install = SpringInstall::new(spring, Point3::ORIGIN, Direction::Z, &parts[0]);
+    let look = |own: SpringInstall| told(&report(&parts, vec![own.into()]), Subject::Spring, "/+z");
+    assert_eq!(look(install.clone()).0, Verdict::Fails);
+    let own = install.clone().without(&[&parts[1]]).unwrap();
+    assert_eq!(look(own.clone()).0, Verdict::Holds);
+    // the part that it stands on counts, and no part is named twice
+    assert!(install.without(&[&parts[0]]).is_err());
+    assert!(own.without(&[&parts[1]]).is_err());
+}
+
+/// A screw along -z that is measured from this height, through solids from the one under its head to the
+/// one with its thread
+fn fixed(screw: Fastener, seat: f64, solids: &[&Solid], medium: Medium) -> Report {
+    let parts: Vec<Part> = solids
+        .iter()
+        .enumerate()
+        .map(|(k, own)| part(["lid", "second", "third"][k], own))
+        .collect();
+    let [under, between @ .., last] = &parts[..] else {
+        panic!("a screw needs two parts");
+    };
+    let between: Vec<&Part> = between.iter().collect();
+    let install = FastenerInstall::new(
+        screw,
+        at(0.0, 0.0, seat),
+        -Direction::Z,
+        under,
+        last,
+        medium,
+    )
+    .unwrap()
+    .through(&between)
+    .unwrap();
+    report(&parts, vec![install.into()])
+}
+
+#[test]
+fn a_hole_too_narrow_for_the_core_of_a_screw_holds_no_thread() {
+    let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M8, mm(30.0)).unwrap();
+    let lid = bored(&slab(40.0, 0.0, 6.0), 9.0, -1.0, 7.0);
+    let base = |diameter: f64| bored(&slab(40.0, -40.0, 0.0), diameter, -28.0, 1.0);
+    for medium in [Medium::Plastic, Medium::Metal] {
+        // a pinhole, the hole for the thread of M2, and the one for M6
+        for diameter in [1.0, 1.6, 5.0, 6.2] {
+            let found = fixed(screw, 6.0, &[&lid, &base(diameter)], medium);
+            let (verdict, text) = told(&found, Subject::Fastener, "/thread");
+            assert_eq!(verdict, Verdict::Fails, "{diameter}: {text}");
+            assert!(
+                text.contains("the core of the screw does not get through"),
+                "{text}"
+            );
+            assert!(text.contains("a hole of 6.75mm"), "{text}");
+            assert_measured(&found, "/thread", diameter, 0.03);
+        }
+        for diameter in [6.5, 6.75, 7.0] {
+            assert_holds(&fixed(screw, 6.0, &[&lid, &base(diameter)], medium));
+        }
+    }
+    // it stops at the pinhole too, whatever holds its thread
+    let found = fixed(screw, 6.0, &[&lid, &base(1.0)], Medium::Plastic);
+    let (verdict, text) = told(&found, Subject::Fastener, "/tip");
+    assert_eq!(verdict, Verdict::Fails, "{text}");
+    let insert = HeatSetInsert::new(MetricSize::M8).unwrap();
+    let base = base(1.0).cut(&insert.hole(mm(0.0)).unwrap()).unwrap();
+    let grip = mm(6.0);
+    let found = fixed(
+        screw,
+        6.0,
+        &[&lid, &base],
+        Medium::HeatSetInsert { insert, grip },
+    );
+    let (verdict, text) = told(&found, Subject::Fastener, "/tip");
+    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert!(
+        text.contains("gets too narrow for the screw 18.7mm below"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_wide_counterbore_of_a_small_bolt_is_measured() {
+    for size in [
+        MetricSize::M2,
+        MetricSize::M2_5,
+        MetricSize::M3,
+        MetricSize::M5,
+    ] {
+        let screw = Fastener::new(FastenerKind::HexBolt, size, mm(16.0)).unwrap();
+        for gap in [0.5, 1.0] {
+            let wide = screw.recess(mm(gap)).unwrap().in_mm();
+            let made = |width: f64, deep: f64| {
+                let clear = size.clearance_hole(HoleFit::Medium).in_mm();
+                let lid = bored(&slab(width, 0.0, 4.0 + deep), clear, -1.0, 20.0);
+                let lid = bored(&lid, wide, 4.0, 20.0);
+                let hole = size.thread_hole().in_mm();
+                let base = bored(&slab(width, -20.0, 0.0), hole, -14.0, 1.0);
+                fixed(screw, 4.0, &[&lid, &base], Medium::Plastic)
+            };
+            let high = screw.head().height.in_mm();
+            assert_holds(&made(30.0, high));
+            // half a millimeter too shallow
+            let found = made(30.0, high - 0.5);
+            let (verdict, text) = told(&found, Subject::Fastener, "/head");
+            assert_eq!(verdict, Verdict::Fails, "{text}");
+            assert!(text.contains("stands 0.5mm out of lid"), "{text}");
+            assert_measured(&found, "/head", high - 0.5, 1e-6);
+            // 0.4 mm are left beside the counterbore
+            let found = made(wide + 0.8, high);
+            assert_fails(&found, &["wall"]);
+            let (_, text) = told(&found, Subject::Fastener, "/wall");
+            assert!(text.contains("around the counterbore in lid"), "{text}");
+            assert_measured(&found, "/wall", 0.4, 0.05);
+        }
+    }
+}
+
+#[test]
+fn thin_parts_are_measured_where_they_are() {
+    // 0.42 mm of this lid lie below the head
+    let screw = Fastener::new(FastenerKind::Countersunk, MetricSize::M4, mm(16.0)).unwrap();
+    let hole = screw.hole(&HoleOptions::default()).unwrap();
+    let base = bored(&slab(20.0, -30.0, 0.0), 3.3, -20.0, 1.0);
+    for thick in [2.9, 2.5, 2.4] {
+        let lid = slab(20.0, 0.0, thick);
+        let lid = lid.cut(&hole.moved(at(0.0, 0.0, thick)).unwrap()).unwrap();
+        let found = fixed(screw, thick, &[&lid, &base], Medium::Plastic);
+        let (verdict, text) = told(&found, Subject::Fastener, "/hole");
+        assert_eq!(verdict, Verdict::Holds, "{thick}: {text}");
+        assert_measured(&found, "/hole", 4.5, 0.1);
+    }
+
+    // a spacer of 2 mm lies between two heights of a long screw
+    let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M4, mm(30.0)).unwrap();
+    let lid = bored(&slab(20.0, 0.0, 6.0), 4.5, -1.0, 7.0);
+    for low in [-4.0, -4.7, -5.4, -6.1] {
+        let base = bored(&slab(20.0, low - 30.0, low), 3.3, low - 26.0, 0.0);
+        let made = |width: f64, diameter: f64| {
+            let spacer = bored(&slab(width, low, low + 2.0), diameter, low - 1.0, low + 3.0);
+            fixed(screw, 6.0, &[&lid, &spacer, &base], Medium::Plastic)
+        };
+        assert_holds(&made(20.0, 4.5));
+        assert_fails(&made(20.0, 3.5), &["hole"]);
+        let found = made(5.5, 4.5);
+        assert_fails(&found, &["wall"]);
+        let (_, text) = told(&found, Subject::Fastener, "/wall");
+        assert!(text.contains("around the hole in second"), "{text}");
+        assert_measured(&found, "/wall", 0.5, 0.05);
+    }
+}
+
+#[test]
+fn each_wall_of_a_hollow_part_is_measured() {
+    // two plates of 2 mm, 18 mm apart, and only the lower one has a hole that is too narrow
+    let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M4, mm(35.0)).unwrap();
+    let hollow = slab(20.0, 0.0, 22.0);
+    let inside = Solid::block(mm(30.0), mm(16.0), mm(18.0), at(0.0, 0.0, 11.0)).unwrap();
+    let hollow = bored(&hollow.cut(&inside).unwrap(), 4.5, 10.0, 23.0);
+    let base = bored(&slab(20.0, -30.0, 0.0), 3.3, -20.0, 1.0);
+    let made = |diameter: f64| {
+        let lid = bored(&hollow, diameter, -1.0, 11.0);
+        fixed(screw, 22.0, &[&lid, &base], Medium::Plastic)
+    };
+    assert_holds(&made(4.5));
+    assert_fails(&made(3.5), &["hole"]);
+}
+
+#[test]
+fn an_insert_or_a_nut_goes_around_the_shank_and_not_the_head() {
+    let screw = Fastener::new(FastenerKind::Countersunk, MetricSize::M4, mm(20.0)).unwrap();
+    let (lid, base) = (
+        part("lid", &slab(20.0, 0.0, 6.0)),
+        part("base", &slab(20.0, -20.0, 0.0)),
+    );
+    let nut = HexNut(MetricSize::M4);
+    let insert = HeatSetInsert::new(MetricSize::M4).unwrap();
+    let new = |screw: Fastener, medium: Medium| {
+        FastenerInstall::new(screw, at(0.0, 0.0, 6.0), -Direction::Z, &lid, &base, medium)
+    };
+    // the head is 2.48 mm high
+    for (grip, is_right) in [
+        (0.0, false),
+        (2.47, false),
+        (2.48, true),
+        (8.0, true),
+        (20.0, false),
+    ] {
+        let grip = mm(grip);
+        for medium in [
+            Medium::Nut { nut, grip },
+            Medium::HeatSetInsert { insert, grip },
+        ] {
+            assert_eq!(new(screw, medium).is_ok(), is_right, "{medium:?}");
+        }
+    }
+    let grip = mm(1.0);
+    let fault = new(screw, Medium::Nut { nut, grip }).unwrap_err();
+    assert!(fault.to_string().contains("above the shank"), "{fault}");
+    // a head that lies on its face takes nothing of the length
+    let flat = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M4, mm(20.0)).unwrap();
+    assert!(new(flat, Medium::Nut { nut, grip: mm(0.0) }).is_ok());
+    assert!(
+        new(
+            flat,
+            Medium::Nut {
+                nut,
+                grip: mm(-0.1)
+            }
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_wall_far_below_a_through_hole_is_not_its_floor() {
+    let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M4, mm(16.0)).unwrap();
+    let lid = bored(&slab(30.0, 0.0, 4.0), 4.5, -1.0, 5.0);
+    // a bracket with a top of 8 mm, and a lower wall of 1 mm far below
+    let whole = slab(30.0, -60.0, 0.0);
+    let inside = Solid::block(mm(30.0), mm(26.0), mm(51.0), at(4.0, 0.0, -33.5)).unwrap();
+    let bracket = bored(&whole.cut(&inside).unwrap(), 3.3, -9.0, 1.0);
+    assert_holds(&fixed(screw, 4.0, &[&lid, &bracket], Medium::Plastic));
+    // the same thickness below a blind hole is a floor
+    let thin = bored(&slab(30.0, -14.0, 0.0), 3.3, -13.0, 1.0);
+    let found = fixed(screw, 4.0, &[&lid, &thin], Medium::Plastic);
+    assert_fails(&found, &["floor"]);
+    assert_measured(&found, "/floor", 1.0, 1e-6);
+    // and so it is below a hole that is much deeper than the screw
+    let deep = bored(&slab(30.0, -41.0, 0.0), 3.3, -40.0, 1.0);
+    assert_fails(
+        &fixed(screw, 4.0, &[&lid, &deep], Medium::Plastic),
+        &["floor"],
+    );
+}
+
+#[test]
+fn a_nut_needs_room_for_its_corners() {
+    let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M4, mm(16.0)).unwrap();
+    let nut = HexNut(MetricSize::M4);
+    let lid = bored(&slab(20.0, 0.0, 4.0), 4.5, -1.0, 5.0);
+    let base = bored(&slab(20.0, -8.0, 0.0), 4.5, -9.0, 1.0);
+    let grip = mm(8.0);
+    let look = |room: &Solid| {
+        let base = base.cut(room).unwrap();
+        fixed(screw, 4.0, &[&lid, &base], Medium::Nut { nut, grip })
+    };
+    // 7 mm across its flats and 8.08 mm across its corners
+    for (diameter, is_right) in [(7.1, false), (7.9, false), (8.2, true)] {
+        let found = look(&cylinder(diameter, -9.0, -4.0));
+        if is_right {
+            assert_holds(&found);
+            continue;
+        }
+        assert_fails(&found, &["thread"]);
+        let (_, text) = told(&found, Subject::Fastener, "/thread");
+        assert!(text.contains("across its corners"), "{text}");
+        assert_measured(&found, "/thread", diameter, 0.08);
+    }
+    // a hexagon has them whichever way it is turned
+    for degrees_off in [0.0, 7.3, 15.0, 29.9, 44.4] {
+        let turn = Move::turn(degrees(degrees_off), Direction::Z).then(at(0.0, 0.0, -9.0));
+        let pocket = nut.pocket(mm(0.05), mm(5.0)).unwrap();
+        assert_holds(&look(&pocket.moved(turn).unwrap()));
+    }
+}
+
+#[test]
+fn a_countersink_has_ninety_degrees_at_any_size() {
+    for size in MetricSize::ALL {
+        let screw = Fastener::new(FastenerKind::Countersunk, size, mm(40.0)).unwrap();
+        let wide = screw.head().diameter.in_mm() / 2.0;
+        let clear = size.clearance_hole(HoleFit::Medium).in_mm();
+        let hole = size.thread_hole().in_mm();
+        let base = bored(&slab(40.0, -40.0, 0.0), hole, -36.0, 1.0);
+        for angle in [60.0, 82.0, 90.0, 100.0] {
+            // as wide as the head at the face
+            let deep = wide / degrees(angle / 2.0).tan();
+            let cone = Solid::cone(mm(0.0), mm(wide), mm(deep), at(0.0, 0.0, 10.0 - deep));
+            let lid = slab(40.0, 0.0, 10.0).cut(&cone.unwrap()).unwrap();
+            let lid = bored(&lid, clear, -1.0, 11.0);
+            let found = fixed(screw, 10.0, &[&lid, &base], Medium::Plastic);
+            let (verdict, text) = told(&found, Subject::Fastener, "/head");
+            let is_right = verdict == Verdict::Holds;
+            assert_eq!(is_right, angle == 90.0, "{size} at {angle}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_deep_countersink_has_a_mouth() {
+    let mut joint = Joint::new(FastenerKind::Countersunk, MetricSize::M4, 16.0);
+    joint.lid = slab(20.0, 0.0, 12.0);
+    for sink in [0.5, 1.5, 4.0] {
+        joint.options.sink = mm(sink);
+        let hole = joint.screw.hole(&joint.options).unwrap();
+        let lid = joint
+            .lid
+            .cut(&hole.moved(at(0.0, 0.0, 12.0 - sink)).unwrap());
+        let base = bored(&joint.base, 3.3, -12.0, 1.0);
+        let found = fixed(
+            joint.screw,
+            12.0 - sink,
+            &[&lid.unwrap(), &base],
+            Medium::Metal,
+        );
+        let (verdict, text) = told(&found, Subject::Fastener, "/head");
+        assert_eq!(verdict, Verdict::Holds, "{text}");
+        // facets take a little of the 8.96 mm that the tool has
+        assert!(text.contains("and 8.9"), "{text}");
+    }
+    // the way down gets a little wider above the head, so its upper wall begins beyond it
+    let hole = joint.screw.hole(&HoleOptions::default()).unwrap();
+    let lid = joint.lid.cut(&hole.moved(at(0.0, 0.0, 8.0)).unwrap());
+    let lid = bored(&bored(&lid.unwrap(), 8.96, 8.0, 13.0), 9.2, 9.5, 13.0);
+    let base = bored(&joint.base, 3.3, -12.0, 1.0);
+    let found = fixed(joint.screw, 8.0, &[&lid, &base], Medium::Metal);
+    let (verdict, text) = told(&found, Subject::Fastener, "/head");
+    assert_eq!(verdict, Verdict::Holds, "{text}");
+    assert!(
+        text.contains("and 9.1") || text.contains("and 9.2"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_countersink_that_breaks_through_leaves_no_floor() {
+    let screw = Fastener::new(FastenerKind::Countersunk, MetricSize::M10, mm(30.0)).unwrap();
+    let hole = screw.hole(&HoleOptions::default()).unwrap();
+    let base = bored(&slab(40.0, -40.0, 0.0), 8.5, -30.0, 1.0);
+    let floor = |thick: f64| {
+        let lid = slab(40.0, 0.0, thick);
+        let lid = lid.cut(&hole.moved(at(0.0, 0.0, thick)).unwrap()).unwrap();
+        fixed(screw, thick, &[&lid, &base], Medium::Plastic)
+    };
+    // the cone goes 5.7 mm deep at the edge of its hole
+    let found = floor(5.0);
+    let (verdict, text) = told(&found, Subject::Fastener, "/floor");
+    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_measured(&found, "/floor", 0.0, 0.45);
+    let found = floor(6.7);
+    let (verdict, text) = told(&found, Subject::Fastener, "/floor");
+    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert_measured(&found, "/floor", 1.0, 0.3);
+    assert_holds(&floor(7.5));
+}
+
+#[test]
+fn sizes_that_make_no_sense_are_refused_by_name() {
+    let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M4, mm(16.0)).unwrap();
+    let bolt = Fastener::new(FastenerKind::HexBolt, MetricSize::M4, mm(16.0)).unwrap();
+    let motor = NemaMotor::new(NemaFrame::Nema17);
+    let insert = HeatSetInsert::new(MetricSize::M4).unwrap();
+    let install = Joint::new(FastenerKind::SocketHeadCap, MetricSize::M4, 16.0)
+        .made()
+        .1;
+    // the room for a tool begins 0.05 mm above the head
+    for length in [-1.0, 0.0, 0.03, 0.05, f64::NAN, f64::INFINITY] {
+        for (own, tool) in [
+            (screw, DriveTool::HexKey),
+            (screw, DriveTool::Round(mm(9.0))),
+            (bolt, DriveTool::Socket),
+        ] {
+            let fault = own.tool_room(tool, mm(length)).unwrap_err();
+            assert!(fault.to_string().contains("room for the tool"), "{fault}");
+        }
+        let rules = FastenerRules {
+            access: mm(length),
+            ..FastenerRules::default()
+        };
+        assert!(install.clone().with_rules(rules).is_err(), "{length}");
+    }
+    assert!(screw.tool_room(DriveTool::HexKey, mm(0.06)).is_ok());
+    for gap in [-0.01, -20.0, f64::NAN, f64::INFINITY] {
+        let gap = mm(gap);
+        assert!(screw.recess(gap).is_err() && bolt.recess(gap).is_err());
+        assert!(insert.hole(gap).is_err());
+        assert!(motor.mount(mm(5.0), HoleFit::Medium, gap).is_err());
+        let options = HoleOptions {
+            head_gap: gap,
+            ..HoleOptions::default()
+        };
+        assert!(screw.hole(&options).is_err());
+    }
+    assert_eq!(screw.recess(mm(0.0)).unwrap(), mm(7.0));
+    assert!(insert.hole(mm(0.0)).is_ok());
+    assert!(motor.mount(mm(5.0), HoleFit::Medium, mm(0.0)).is_ok());
+}
+
+#[test]
+fn a_thread_without_a_shape_has_no_flank() {
+    let usual = ThreadOptions::default();
+    let with_depth = |depth: f64| ThreadOptions {
+        depth: Some(mm(depth)),
+        ..usual
+    };
+    assert_eq!(usual.half_angle(mm(2.0)).unwrap(), degrees(30.0));
+    assert!(with_depth(1.0).half_angle(mm(2.0)).is_ok());
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(usual.half_angle(mm(bad)).is_err(), "a pitch of {bad}");
+        assert!(
+            with_depth(1.0).half_angle(mm(bad)).is_err(),
+            "a pitch of {bad}"
+        );
+        assert!(
+            with_depth(bad).half_angle(mm(2.0)).is_err(),
+            "a depth of {bad}"
+        );
+    }
+    // the flats count without a depth too
+    for (crest, root) in [
+        (0.5, 0.5),
+        (0.9, 0.3),
+        (-0.1, 0.2),
+        (f64::NAN, 0.2),
+        (0.1, f64::INFINITY),
+    ] {
+        for depth in [None, Some(mm(1.0))] {
+            let own = ThreadOptions {
+                crest,
+                root,
+                depth,
+                ..usual
+            };
+            assert!(own.half_angle(mm(2.0)).is_err(), "{own:?}");
+        }
+    }
+}
+
+#[test]
+fn a_boss_as_wide_as_its_insert_asks_for_holds() {
+    let sizes = MetricSize::ALL
+        .into_iter()
+        .filter(|own| *own != MetricSize::M10);
+    for size in sizes {
+        let insert = HeatSetInsert::new(size).unwrap();
+        let grip = mm(4.0);
+        let length = (grip + insert.length()).in_mm().ceil() + 1.0;
+        let screw = Fastener::new(FastenerKind::SocketHeadCap, size, mm(length)).unwrap();
+        let clear = size.clearance_hole(HoleFit::Medium).in_mm();
+        let lid = bored(&slab(40.0, 0.0, 4.0), clear, -1.0, 5.0);
+        let boss = cylinder(insert.boss_diameter().in_mm(), -length - 6.0, 0.0);
+        let base = boss.cut(&insert.hole(mm(4.0)).unwrap()).unwrap();
+        assert_holds(&fixed(
+            screw,
+            4.0,
+            &[&lid, &base],
+            Medium::HeatSetInsert { insert, grip },
+        ));
+    }
+}
+
+#[test]
+fn a_head_that_is_flush_enough_has_its_measured_depth() {
+    let screw = Fastener::new(FastenerKind::SocketHeadCap, MetricSize::M3, mm(16.0)).unwrap();
+    let base = bored(&slab(20.0, -20.0, 0.0), 2.5, -14.0, 1.0);
+    let lid = bored(
+        &bored(&slab(20.0, 0.0, 5.97), 3.4, -1.0, 7.0),
+        6.5,
+        3.0,
+        7.0,
+    );
+    let found = fixed(screw, 3.0, &[&lid, &base], Medium::Plastic);
+    assert_holds(&found);
+    assert_measured(&found, "/head", 2.97, 1e-6);
+}
+
+#[test]
+fn a_part_that_begins_where_the_tool_ends_is_not_in_its_way() {
+    let joint = Joint::new(FastenerKind::SocketHeadCap, MetricSize::M4, 16.0);
+    let (mut parts, install) = joint.made();
+    // the head has its top at 6 mm, and the tool comes from 40 mm above it
+    parts.push(part("roof", &slab(20.0, 46.0, 50.0)));
+    assert_holds(&report(&parts, vec![install.clone().into()]));
+    parts[2] = part("roof", &slab(20.0, 45.9, 50.0));
+    let found = report(&parts, vec![install.into()]);
+    assert_fails(&found, &["tool-access"]);
+    assert_measured(&found, "/-z", 39.9, 1e-6);
 }

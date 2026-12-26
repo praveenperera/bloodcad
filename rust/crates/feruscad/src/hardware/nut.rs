@@ -2,8 +2,8 @@
 
 use feruscad_units::Length;
 
-use super::fastener::{hexagon, lathe};
-use super::size::MetricSize;
+use super::fastener::{corners, hexagon, lathe};
+use super::size::{MetricSize, not_below_zero};
 use crate::digest::{Digested, Digester};
 use crate::fault::Result;
 use crate::joints::InsertSizes;
@@ -54,6 +54,11 @@ impl HexNut {
         self.row()[1]
     }
 
+    /// Across sharp corners, which no nut goes beyond
+    pub(super) fn sharp_corners(self) -> Length {
+        corners(self.across_flats())
+    }
+
     /// The greatest height
     pub fn height(self) -> Length {
         self.row()[2]
@@ -66,7 +71,7 @@ impl HexNut {
             MetricSize::M3 => [5.5, 6.01, 2.4],
             MetricSize::M4 => [7.0, 7.66, 3.2],
             MetricSize::M5 => [8.0, 8.79, 4.7],
-            MetricSize::M6 => [10.0, 11.05, 5.0],
+            MetricSize::M6 => [10.0, 11.05, 5.2],
             MetricSize::M8 => [13.0, 14.38, 6.8],
             MetricSize::M10 => [16.0, 17.77, 8.4],
         }
@@ -214,6 +219,7 @@ impl HeatSetInsert {
     /// What to cut from a part: a hole that is deeper than the insert by `spare`, for the plastic
     /// that it pushes down and the tip of the screw. It reaches 1 mm past the face
     pub fn hole(self, spare: Length) -> Result<Solid> {
+        let spare = not_below_zero("spare depth below a heat-set insert", spare)?;
         let radius = self.hole_diameter().in_mm() / 2.0;
         let low = -(self.length() + spare).in_mm();
         lathe(&[(0.0, low), (radius, low), (radius, 1.0), (0.0, 1.0)])

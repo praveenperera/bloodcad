@@ -4,7 +4,7 @@ mod look;
 
 use feruscad_units::Length;
 
-use super::fastener::{DriveTool, Fastener};
+use super::fastener::{DriveTool, Fastener, checked_access};
 use super::nut::{HeatSetInsert, HexNut};
 use super::size::checked;
 use crate::digest::{Digested, Digester};
@@ -49,7 +49,7 @@ pub struct FastenerRules {
     /// 1 time in metal, and all of an insert or a nut
     pub engagement: Option<Length>,
     /// The least material around the hole and its recess, and below both. When left out it is 1.6 mm,
-    /// and around an insert as much as its maker asks for if that is more
+    /// and around an insert as much as its maker asks for
     pub wall: Option<Length>,
     /// The least room between the tip of the screw and the end of its hole. A pitch when left out
     pub tip_room: Option<Length>,
@@ -136,20 +136,30 @@ impl FastenerInstall {
         medium: Medium,
     ) -> Result<Self> {
         let size = fastener.size();
-        let (what, own, grip) = match medium {
-            Medium::Plastic | Medium::Metal => ("", size, Length::ZERO),
-            Medium::HeatSetInsert { insert, grip } => ("insert", insert.size(), grip),
-            Medium::Nut { nut, grip } => ("nut", nut.size(), grip),
+        let held_by = match medium {
+            Medium::Plastic | Medium::Metal => None,
+            Medium::HeatSetInsert { insert, grip } => Some(("insert", insert.size(), grip)),
+            Medium::Nut { nut, grip } => Some(("nut", nut.size(), grip)),
         };
-        let subject = format!("{fastener} in {}", last.name());
-        if own != size {
-            let reason = format!("the {what} is for {own}, and the screw is {size}");
-            return Err(Fault::new(FaultCode::BadOptions, subject, reason));
-        }
-        if !(grip >= Length::ZERO && grip < fastener.length()) {
-            let reason = format!("the {what} lies beyond the tip of the screw or above its head");
-            let fault = Fault::new(FaultCode::OutOfRange, subject, reason);
-            return Err(fault.measured(grip, fastener.length()));
+        if let Some((what, own, grip)) = held_by {
+            let subject = format!("{fastener} in {}", last.name());
+            if own != size {
+                let reason = format!("the {what} is for {own}, and the screw is {size}");
+                return Err(Fault::new(FaultCode::BadOptions, subject, reason));
+            }
+            // it goes around the shank, which begins below a countersunk head
+            let (neck, tip) = (fastener.head_depth(), fastener.length());
+            let is_on_shank = grip >= neck && grip < tip;
+            if !is_on_shank {
+                let (place, limit) = if grip < neck {
+                    ("above the shank of the screw", neck)
+                } else {
+                    ("beyond the tip of the screw", tip)
+                };
+                let reason = format!("the {what} lies {place}");
+                let fault = Fault::new(FaultCode::OutOfRange, subject, reason);
+                return Err(fault.measured(grip, limit));
+            }
         }
         let mut stack = vec![under_head.name().clone()];
         if last.name() != under_head.name() {
@@ -210,11 +220,11 @@ impl FastenerInstall {
             ("least engagement of a screw", rules.engagement),
             ("least wall around a screw", rules.wall),
             ("least room at the tip of a screw", rules.tip_room),
-            ("room for the tool of a screw", Some(rules.access)),
         ];
         for (what, own) in limits {
             own.map(|own| checked(what, own)).transpose()?;
         }
+        checked_access(rules.access)?;
         if let Some(tool) = rules.tool {
             self.fastener.tool_diameter(tool)?;
         }

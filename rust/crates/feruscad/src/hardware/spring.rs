@@ -1,5 +1,6 @@
 //! Compression springs from a data sheet, and whether they buckle
 
+use feruscad_kernel::{self as kernel, V3, v3};
 use feruscad_units::Length;
 
 use super::lines::{Lines, Stretch, ways};
@@ -22,6 +23,17 @@ const MOST_SLENDER: f64 = 4.0;
 /// How many heights and ways a guide is looked for at
 const HEIGHTS: usize = 40;
 const WAYS: usize = 12;
+
+/// How many ways around the axis are looked along for something in the room of the coil
+const COIL_WAYS: usize = 48;
+
+/// How far something may reach into the room of the coil, in mm, which facets of curves take up. The
+/// face that the spring stands on may be off by as much
+const SKIN: f64 = 0.05;
+
+/// The share of the coil that has to meet a flat face for the face to be a seat for the end of the
+/// spring
+const LEAST_SEAT: f64 = 0.75;
 
 /// A compression spring of round wire with closed and ground ends, by the numbers of its data sheet
 ///
@@ -137,7 +149,9 @@ impl StandardSpring {
 /// A spring in its place in the finished object, which has to stay straight
 ///
 /// A slender one needs a post inside or a channel around it. The check looks for either in all parts
-/// of the design, and counts only the longest piece of the spring that has neither
+/// of the design, and counts only the longest piece of the spring that has neither. No part may lie in
+/// the room of the coil itself. Only a flat face may end it, such as a cover that holds the spring
+/// under load, as long as the coils do not touch there
 ///
 /// ```
 /// # use feruscad::{Direction, Part, Point3, Requirement, Solid, SpringInstall, StandardSpring, mm};
@@ -154,6 +168,21 @@ pub struct SpringInstall {
     up: Direction,
     on: Name,
     play: Length,
+    /// Parts that are not in the way, such as the spring itself
+    without: Vec<Name>,
+}
+
+/// What the parts of a design leave for the coil of a spring
+enum Room {
+    /// It reaches up to this height, in mm, which is the free length or a flat face below that
+    Open(f64),
+    /// A part reaches into the coil, or ends it where the coils touch already
+    Blocked {
+        by: Name,
+        /// How far up from the foot it begins, in mm
+        height: f64,
+        at: V3,
+    },
 }
 
 impl SpringInstall {
@@ -166,7 +195,22 @@ impl SpringInstall {
             up,
             on: on.name().clone(),
             play: spring.mean_diameter() * 0.1,
+            without: Vec::new(),
         }
+    }
+
+    /// The same without parts that do not count, such as the spring itself where the design has it as
+    /// a part. The part that it stands on always counts
+    pub fn without(mut self, parts: &[&Part]) -> Result<Self> {
+        for part in parts {
+            if self.names().any(|own| own == part.name()) {
+                let reason = "it is named twice for one spring";
+                let name = part.name().as_str();
+                return Err(Fault::new(FaultCode::NameTaken, name, reason));
+            }
+            self.without.push(part.name().clone());
+        }
+        Ok(self)
     }
 
     /// The same with another gap that a post or a channel may leave on each side and still guide. A
@@ -181,11 +225,15 @@ impl SpringInstall {
         &self.on
     }
 
+    /// All parts that it names
+    pub(crate) fn names(&self) -> impl Iterator<Item = &Name> {
+        std::iter::once(&self.on).chain(&self.without)
+    }
+
     pub(crate) fn answer(&self, parts: &[Part]) -> Answer {
-        let answer = match self.unguided(parts) {
-            Ok(longest) => self.judged(longest),
-            Err(fault) => Answer::new(Subject::Spring, Verdict::NotClear, fault.to_string()),
-        };
+        let answer = self.looked(parts).unwrap_or_else(|fault| {
+            Answer::new(Subject::Spring, Verdict::NotClear, fault.to_string())
+        });
         Answer {
             parts: vec![self.on.clone()],
             detail: Some(Detail::Placed {
@@ -193,12 +241,51 @@ impl SpringInstall {
                 way: self.up,
                 ask: None,
             }),
-            place: Some(self.at),
+            place: answer.place.or(Some(self.at)),
             ..answer
         }
     }
 
-    fn judged(&self, longest: f64) -> Answer {
+    /// The answer from the parts around the spring
+    fn looked(&self, parts: &[Part]) -> Result<Answer> {
+        let frame = Plane::facing(self.at, self.up)?.0;
+        let free = self.spring.free_length.in_mm();
+        let far = self.spring.outer.in_mm() / 2.0;
+        let mut around = Vec::new();
+        for part in parts {
+            if !self.without.contains(part.name()) {
+                let solid = part.placed_whole()?;
+                around.push((part.name(), Lines::new(&solid, frame, [0.0, free], far)));
+            }
+        }
+        Ok(match self.room(&around) {
+            Room::Open(length) => self.judged(self.unguided(&around, length), length),
+            Room::Blocked { by, height, at } => {
+                let place = kernel::Affine::onto(frame).point(at);
+                self.blocked(&by, height, place)
+            }
+        })
+    }
+
+    fn blocked(&self, by: &Name, height: f64, place: V3) -> Answer {
+        let least = self.spring.solid_height();
+        let text = format!(
+            "of room for the coil, and then {by} is in it. The coil takes the room from {} to {} around its axis. Its coils touch at {least}",
+            self.spring.inner_diameter(),
+            self.spring.outer,
+        );
+        Answer {
+            measured: Some(Length::mm(tidy((height * 1e4).round() / 1e4)).into()),
+            place: Some(place.into()),
+            assumptions: vec![format!(
+                "measured along {COIL_WAYS} ways around the axis, so a rib between them is not seen"
+            )],
+            ..Answer::new(Subject::Spring, Verdict::Fails, text)
+        }
+    }
+
+    /// The answer for a spring that is held at a length, with the longest piece that nothing guides
+    fn judged(&self, longest: f64, held: f64) -> Answer {
         let mean = self.spring.mean_diameter().in_mm();
         let free = self.spring.free_length.in_mm();
         let most = Length::mm(tidy(MOST_SLENDER * mean));
@@ -206,7 +293,8 @@ impl SpringInstall {
         let slender = plain((self.spring.slenderness() * 100.0).round() / 100.0);
         let start =
             format!("without a guide, as it is {slender} times as long as its coil is wide");
-        let text = match (is_right, longest < free) {
+        let is_guided = longest < free - 1e-9;
+        let text = match (is_right, is_guided) {
             (true, false) => format!("{start}, and stays straight on its own"),
             (true, true) => format!("{start}, and a post or a channel guides the rest"),
             (false, _) => format!(
@@ -214,6 +302,12 @@ impl SpringInstall {
                 self.spring.inner_diameter(),
                 self.spring.outer
             ),
+        };
+        let text = if held < free {
+            let held = Length::mm(tidy((held * 100.0).round() / 100.0));
+            format!("{text}. It is held at {held}, and counts with its free length")
+        } else {
+            text
         };
         let verdict = if is_right {
             Verdict::Holds
@@ -230,57 +324,79 @@ impl SpringInstall {
         }
     }
 
-    /// The longest piece of the spring that nothing guides, in mm
-    fn unguided(&self, parts: &[Part]) -> Result<f64> {
-        let frame = Plane::facing(self.at, self.up)?;
+    /// How far the coil has room, from the foot up
+    fn room(&self, around: &[(&Name, Lines)]) -> Room {
         let free = self.spring.free_length.in_mm();
+        let wire = self.spring.wire.in_mm();
+        let inside = self.spring.inner_diameter().in_mm() / 2.0;
+        // the inner side of the coil, its middle and its outer side
+        let off = SKIN.min(wire / 4.0);
+        let radii = [inside + off, inside + wire / 2.0, inside + wire - off];
+        let spots: Vec<V3> = ways(COIL_WAYS)
+            .flat_map(|way| radii.map(|radius| v3(way.x * radius, way.y * radius, 0.0)))
+            .collect();
+        // where the first material begins above each spot
+        let mut met: Vec<(f64, V3, &Name)> = Vec::new();
+        for spot in &spots {
+            let all = around.iter().flat_map(|(name, lines)| {
+                let above = lines.upright(kernel::v2(spot.x, spot.y)).into_iter();
+                let above = above.filter(|own| own.to > SKIN && own.from < free - SKIN);
+                above.map(|own| (own.from.max(0.0), *spot, *name))
+            });
+            met.extend(all.min_by(|a, b| a.0.total_cmp(&b.0)));
+        }
+        let lowest = met.iter().min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some(&(height, spot, by)) = lowest else {
+            return Room::Open(free);
+        };
+        let level = met.iter().filter(|own| own.0 <= height + SKIN).count();
+        let is_seat = level as f64 >= LEAST_SEAT * spots.len() as f64;
+        let has_play = height >= self.spring.solid_height().in_mm() - SKIN;
+        if is_seat && has_play {
+            return Room::Open(height);
+        }
+        Room::Blocked {
+            by: by.clone(),
+            height,
+            at: v3(spot.x, spot.y, height),
+        }
+    }
+
+    /// The longest piece of the spring that nothing guides, in mm of its free length, when it is held
+    /// at a length
+    fn unguided(&self, around: &[(&Name, Lines)], held: f64) -> f64 {
         let play = self.play.in_mm();
         let inside = self.spring.inner_diameter().in_mm() / 2.0;
         let outside = self.spring.outer.in_mm() / 2.0;
-        let mut lines = Vec::new();
-        for part in parts {
-            lines.push(Lines::new(
-                &*part.placed_whole()?,
-                frame.0,
-                [0.0, free],
-                0.0,
-            ));
-        }
-        // a wall counts from the coil to as far as it may stand off
+        // a wall counts from the coil to as far as it may stand off. The room of the coil is clear
         let guides = |found: &[Stretch]| {
-            let is_near = |own: &Stretch, from: f64, to: f64| own.within(from, to).is_some();
+            let has_wall =
+                |from: f64, to: f64| found.iter().any(|own| own.within(from, to).is_some());
             [
-                found
-                    .iter()
-                    .any(|own| is_near(own, (inside - play).max(0.0), inside)),
-                found
-                    .iter()
-                    .any(|own| is_near(own, outside, outside + play)),
+                has_wall((inside - play).max(0.0), inside),
+                has_wall(outside, outside + play),
             ]
         };
         let is_guided = |height: f64| {
-            let mut around = [true; 2];
+            let mut all_around = [true; 2];
             for way in ways(WAYS) {
                 let mut here = [false; 2];
-                for own in &lines {
-                    let [post, channel] = guides(&own.outward(way, height));
+                for (_, lines) in around {
+                    let [post, channel] = guides(&lines.outward(way, height));
                     here = [here[0] || post, here[1] || channel];
                 }
-                around = [around[0] && here[0], around[1] && here[1]];
+                all_around = [all_around[0] && here[0], all_around[1] && here[1]];
             }
-            around[0] || around[1]
+            all_around[0] || all_around[1]
         };
-        let step = free / HEIGHTS as f64;
-        let (mut longest, mut run) = (0.0_f64, 0.0);
+        // each height stands for as much of the spring, also when it is held shorter
+        let (mut longest, mut run) = (0, 0);
         for k in 0..HEIGHTS {
-            run = if is_guided(step * (k as f64 + 0.5)) {
-                0.0
-            } else {
-                run + step
-            };
+            let share = (k as f64 + 0.5) / HEIGHTS as f64;
+            run = if is_guided(held * share) { 0 } else { run + 1 };
             longest = longest.max(run);
         }
-        Ok(longest)
+        self.spring.free_length.in_mm() * f64::from(longest) / HEIGHTS as f64
     }
 }
 
@@ -311,7 +427,8 @@ impl Digested for SpringInstall {
             up,
             on,
             play,
+            without,
         } = self;
-        d.all(&[spring, at, up, on, play]);
+        d.all(&[spring, at, up, on, play, without]);
     }
 }

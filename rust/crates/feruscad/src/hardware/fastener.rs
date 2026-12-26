@@ -4,7 +4,7 @@ use std::fmt;
 
 use feruscad_units::{Angle, Length};
 
-use super::size::{HoleFit, MetricSize, checked};
+use super::size::{HoleFit, MetricSize, checked, not_below_zero};
 use crate::digest::{Digested, Digester};
 use crate::drawing::{Drawing, Loop};
 use crate::fault::{Fault, FaultCode, Result};
@@ -152,6 +152,18 @@ pub(super) fn corners(across: Length) -> Length {
     across * (1.0 / Angle::degrees(30.0).cos())
 }
 
+/// Refuses a room for a tool that ends where it starts, a little above the head
+pub(super) fn checked_access(length: Length) -> Result<Length> {
+    let what = "room for the tool of a screw";
+    checked(what, length)?;
+    let least = Length::mm(LIFT);
+    if length > least {
+        return Ok(length);
+    }
+    let reason = format!("it starts {least} above the head, so it has to be longer than that");
+    Err(Fault::new(FaultCode::OutOfRange, what, reason).measured(length, least))
+}
+
 impl Fastener {
     /// The longest thread that every length has under its head: twice the diameter and 12 mm
     const THREAD_MORE: f64 = 12.0;
@@ -227,12 +239,17 @@ impl Fastener {
         self.thread
     }
 
+    /// How far the head reaches down from where the screw is measured from
+    pub(super) fn head_depth(self) -> Length {
+        match self.kind {
+            FastenerKind::Countersunk => self.head().height,
+            _ => Length::ZERO,
+        }
+    }
+
     /// What of it is below the head
     pub(super) fn shank(self) -> Length {
-        match self.kind {
-            FastenerKind::Countersunk => self.length - self.head().height,
-            _ => self.length,
-        }
+        self.length - self.head_depth()
     }
 
     /// How high the head reaches above where the screw is measured from
@@ -271,14 +288,14 @@ impl Fastener {
             (FastenerKind::Countersunk, M6) => [13.44, 3.72, 4.0, 2.2],
             (FastenerKind::Countersunk, M8) => [17.92, 4.96, 5.0, 2.9],
             (FastenerKind::Countersunk, M10) => [22.4, 6.2, 6.0, 3.5],
-            (FastenerKind::HexBolt, M2) => [0.0, 1.4, 4.0, 4.32],
-            (FastenerKind::HexBolt, M2_5) => [0.0, 1.7, 5.0, 5.45],
-            (FastenerKind::HexBolt, M3) => [0.0, 2.0, 5.5, 6.01],
-            (FastenerKind::HexBolt, M4) => [0.0, 2.8, 7.0, 7.66],
-            (FastenerKind::HexBolt, M5) => [0.0, 3.5, 8.0, 8.79],
-            (FastenerKind::HexBolt, M6) => [0.0, 4.0, 10.0, 11.05],
-            (FastenerKind::HexBolt, M8) => [0.0, 5.3, 13.0, 14.38],
-            (FastenerKind::HexBolt, M10) => [0.0, 6.4, 16.0, 17.77],
+            (FastenerKind::HexBolt, M2) => [0.0, 1.525, 4.0, 4.32],
+            (FastenerKind::HexBolt, M2_5) => [0.0, 1.825, 5.0, 5.45],
+            (FastenerKind::HexBolt, M3) => [0.0, 2.125, 5.5, 6.01],
+            (FastenerKind::HexBolt, M4) => [0.0, 2.925, 7.0, 7.66],
+            (FastenerKind::HexBolt, M5) => [0.0, 3.65, 8.0, 8.79],
+            (FastenerKind::HexBolt, M6) => [0.0, 4.15, 10.0, 11.05],
+            (FastenerKind::HexBolt, M8) => [0.0, 5.45, 13.0, 14.38],
+            (FastenerKind::HexBolt, M10) => [0.0, 6.58, 16.0, 17.77],
         }
         .map(Length::mm);
         let is_bolt = self.kind == FastenerKind::HexBolt;
@@ -420,17 +437,12 @@ impl Fastener {
     pub fn hole(self, options: &HoleOptions) -> Result<Solid> {
         let mm = Length::in_mm;
         let name = || format!("hole for {self}");
-        let refused = |what: &str, found: Length, required: Length| {
-            Fault::new(FaultCode::OutOfRange, name(), what).measured(found, required)
-        };
         for (what, own) in [
-            ("the gap around the head is 0 mm or more", options.head_gap),
-            ("the head goes 0 mm or more into the part", options.sink),
-            ("the hole is as deep as the screw or deeper", options.tip),
+            ("gap around the head", options.head_gap),
+            ("depth of the head below the face", options.sink),
+            ("depth of the hole below the tip", options.tip),
         ] {
-            if !(own >= Length::ZERO && own.is_finite()) {
-                return Err(refused(what, own, Length::ZERO));
-            }
+            not_below_zero(&format!("{what} in the {}", name()), own)?;
         }
         let is_cone = self.kind == FastenerKind::Countersunk;
         let free = mm(self.size.clearance_hole(options.fit)) / 2.0;
@@ -447,7 +459,8 @@ impl Fastener {
             let is_inside = -mm(grip) < neck && -mm(grip) > low;
             if !is_inside {
                 let what = "the clearance hole ends between the head and the end of the hole";
-                return Err(refused(what, grip, self.length));
+                let fault = Fault::new(FaultCode::OutOfRange, name(), what);
+                return Err(fault.measured(grip, self.length));
             }
             let narrow = mm(self.size.thread_hole()) / 2.0;
             outline.extend([(narrow, low), (narrow, -mm(grip)), (free, -mm(grip))]);
@@ -469,6 +482,7 @@ impl Fastener {
 
     /// The diameter of a counterbore with this gap around the head, and around the socket of a bolt
     pub fn recess(self, gap: Length) -> Result<Length> {
+        let gap = not_below_zero("gap around the head of a screw", gap)?;
         let around = match self.kind {
             FastenerKind::HexBolt => self
                 .head()
@@ -484,7 +498,7 @@ impl Fastener {
     /// A socket goes around the head, so its room starts at the foot of the head
     pub fn tool_room(self, tool: DriveTool, length: Length) -> Result<Solid> {
         let radius = self.tool_diameter(tool)? * 0.5;
-        checked("room for the tool of a screw", length)?;
+        checked_access(length)?;
         let top = self.head_top();
         let foot = match tool {
             DriveTool::Socket => Length::ZERO,

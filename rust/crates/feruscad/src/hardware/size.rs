@@ -151,3 +151,14 @@ pub(super) fn checked(what: &str, length: Length) -> Result<Length> {
     let reason = "it has to be above 0 mm and in reach";
     Err(Fault::new(FaultCode::OutOfRange, what, reason).measured(length, Length::ZERO))
 }
+
+/// Refuses a gap or a depth that is below zero, no number, or out of reach
+pub(super) fn not_below_zero(what: &str, length: Length) -> Result<Length> {
+    let most = Length::mm(feruscad_kernel::REACH);
+    if length >= Length::ZERO && length <= most {
+        return Ok(length);
+    }
+    let reason = "it has to be 0 mm or more and in reach";
+    let nearest = if length > most { most } else { Length::ZERO };
+    Err(Fault::new(FaultCode::OutOfRange, what, reason).measured(length, nearest))
+}

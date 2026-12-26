@@ -109,16 +109,28 @@ impl ThreadSize {
 impl ThreadOptions {
     /// The angle of a flank to a plane across the axis, which is 30 degrees unless there is a `depth`
     pub fn half_angle(&self, pitch: Length) -> Result<Angle> {
+        let refused = |reason: &str| {
+            let step = "flank of a thread";
+            Err(Fault::new(FaultCode::BadSize, step, reason))
+        };
+        let is_size = |own: Length| own > Length::ZERO && own.is_finite();
+        if !is_size(pitch) {
+            return refused("the pitch is above 0 mm");
+        }
+        // a flat that is no number is in no range either
+        let is_flat = |own: f64| (0.0..1.0).contains(&own);
+        if !(is_flat(self.crest) && is_flat(self.root) && self.crest + self.root < 1.0) {
+            return refused("the flats at the crest and the root leave something of the pitch");
+        }
         let Some(depth) = self.depth else {
+            // the depth follows the flats, so that the flanks stay those of ISO
             return Ok(Angle::degrees(30.0));
         };
-        let run = pitch * ((1.0 - self.crest - self.root) / 2.0);
-        if run > Length::ZERO && depth > Length::ZERO {
-            return Ok(Angle::atan2(run, depth));
+        if !is_size(depth) {
+            return refused("the depth is above 0 mm");
         }
-        let reason =
-            "a thread without a depth, or whose flats leave nothing of the pitch, has no flank";
-        Err(Fault::new(FaultCode::BadSize, "flank of a thread", reason))
+        let run = pitch * ((1.0 - self.crest - self.root) / 2.0);
+        Ok(Angle::atan2(run, depth))
     }
 }
 

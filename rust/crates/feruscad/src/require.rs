@@ -900,6 +900,7 @@ impl Requirement {
         match &self.0 {
             Asked::Play(play) => play.names().collect(),
             Asked::Fastener(install) => install.names().collect(),
+            Asked::Spring(install) => install.names().collect(),
             _ => self.part().into_iter().collect(),
         }
     }
