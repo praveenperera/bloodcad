@@ -5,7 +5,7 @@ const PARTS = {
   "wall-bracket": "An L-bracket with a gusset and four countersunk holes for M4 screws. It prints with its back on the bed and needs no supports.",
   "sensor-enclosure": "A base with four posts for a circuit board and a USB-C opening, and a lid whose two arms click into windows. The check measures the gap between them.",
   "barrel-hinge": "Two leaves that leave the printer as one piece and turn on hidden cones. Cut it open with Cross-section to see them.",
-  "spur-gears": "A 18-tooth pinion and a 36-tooth wheel on the pins of a frame. Building the model already proves that both turn freely.",
+  "spur-gears": "An 18-tooth pinion and a 36-tooth wheel on the pins of a frame. Building the model already proves that both turn freely.",
 };
 
 /* ---- tabs, with the arrow keys as well */
@@ -46,6 +46,7 @@ for (const button of document.querySelectorAll("[data-open]")) {
 
 /* ---- copy */
 for (const button of document.querySelectorAll(".copy")) {
+  let resetTimer;
   button.setAttribute("aria-live", "polite");
   button.addEventListener("click", async () => {
     const code = button.parentElement.querySelector("code");
@@ -57,7 +58,8 @@ for (const button of document.querySelectorAll(".copy")) {
       getSelection().selectAllChildren(code);
       button.textContent = "Selected";
     }
-    setTimeout(() => { button.textContent = "Copy"; }, 1600);
+    clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => { button.textContent = "Copy"; }, 1600);
   });
 }
 
@@ -142,8 +144,12 @@ function show(tab) {
   const view = byId("demo-view");
   view.title = `Interactive 3D view: ${tab.textContent}`;
   view.closest(".stage").querySelector(".shield")?.removeAttribute("hidden");
-  // replaces the page in the frame without a step in the history of the browser
-  view.contentWindow.location.replace(new URL(`${folder}/viewer.html`, location.href));
+  // Replace the frame without adding a browser history entry when its location is accessible.
+  try {
+    view.contentWindow.location.replace(new URL(`${folder}/viewer.html`, location.href));
+  } catch {
+    view.src = `${folder}/viewer.html`;
+  }
 }
 show(document.querySelector("[data-demo][aria-selected=true]"));
 

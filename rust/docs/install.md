@@ -9,13 +9,13 @@ and nothing outside of it changes.
 | macOS 11 or newer | chips of Apple, Intel |
 | Windows 10 or newer | x86_64 |
 
-Until the first release is out, the installer says that it finds none. The [README](../README.md#build) says how to build the programs
-yourself, which is also the way for any other system.
+FerusCAD 0.1.0 has yet to ship. The installers below require a published release. [Build from source](../README.md#build) to try
+FerusCAD before the release or to use it on another system.
 
 ## Linux and macOS
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/praveenperera/feruscad/master/rust/release/install.sh | sh
+curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh
 ```
 
 This takes the newest release into `~/.feruscad`. The [script](../release/install.sh) is short, so read it first if you like. It finds your
@@ -27,7 +27,7 @@ At the end it prints the line that makes your shell find the programs by their n
 Another version or folder goes at the end of the command:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/praveenperera/feruscad/master/rust/release/install.sh | sh -s -- --version 0.1.0 --to ~/tools/cad
+curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh -s -- --version 0.1.0 --to ~/tools/cad
 ```
 
 The folder has to be new or empty, or have an earlier version in it.

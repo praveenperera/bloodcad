@@ -52,7 +52,7 @@
   <div class="installer" data-tabs>
     <div class="bar">
       <h2>Install FerusCAD</h2>
-      <div class="tabs" role="tablist" aria-label="Way to install">
+      <div class="tabs" role="tablist" aria-label="Installation method">
         <button role="tab" id="t-curl" aria-controls="p-curl" aria-selected="true">curl</button>
         <button role="tab" id="t-npm" aria-controls="p-npm" aria-selected="false" tabindex="-1">npm</button>
         <button role="tab" id="t-cargo" aria-controls="p-cargo" aria-selected="false" tabindex="-1">cargo</button>
@@ -66,11 +66,11 @@
     <div class="cmd" role="tabpanel" id="p-ps" aria-labelledby="t-ps" hidden><code>irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1 | iex</code><button class="copy" type="button">Copy</button></div>
     <div class="cmd" role="tabpanel" id="p-git" aria-labelledby="t-git" hidden><code>cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli</code><button class="copy" type="button">Copy</button></div>
     <!-- PRE-RELEASE NOTE: remove this paragraph once the release, the npm package and the crate are published -->
-    <p class="note"><b>The first release is not out yet.</b> curl, npm, cargo and PowerShell start to work with it. <button class="link" type="button" data-open="t-git">Install from source</button> works today.</p>
+    <p class="note"><b>FerusCAD 0.1.0 has yet to ship.</b> Use the curl, npm, cargo, or PowerShell commands once their release assets or packages are published. You can <button class="link" type="button" data-open="t-git">install from source</button> today.</p>
   </div>
   <div class="installer">
     <div class="bar"><h2>Install Agent Skill</h2></div>
-    <div class="cmd"><code>npx skills add praveenperera/feruscad</code><button class="copy" type="button">Copy</button></div>
+    <div class="cmd"><code>npx skills add praveenperera/feruscad --skill feruscad</code><button class="copy" type="button">Copy</button></div>
     <p class="note">Teaches a coding agent to write a <code>.fcad</code> model, check it and read the answers.</p>
   </div>
 </section>
@@ -120,7 +120,7 @@
         <div><dt>CadQuery</dt><dd style="--v:92.22%"><i></i>13.98 s</dd></div>
         <div><dt>build123d</dt><dd style="--v:100%"><i></i>15.16 s</dd></div>
       </dl>
-      <p>3.16× faster than CadQuery 2.8.0 and 3.43× faster than build123d 0.15.0. Against build123d, up to 12.5× on embossed text, 9.1× on M8 helical threads and 6.3× on involute spur gears.</p>
+      <p>3.16× faster than CadQuery 2.8.0 and 3.43× faster than build123d 0.15.0. Against CadQuery, up to 12.5× on embossed text, 9.1× on M8 helical threads and 6.3× on involute spur gears.</p>
     </figure>
     <figure>
       <figcaption><h3>Agent time, start to finish</h3><span>wall clock, 9 parts together</span></figcaption>
@@ -167,9 +167,9 @@
       </figure>
       <div>
         <h4>STEP files of smooth lofts</h4>
-        <p>On smooth curved lofts, such as the hose adapter (<code>p04_hose_adapter</code>), CadQuery and build123d write compact analytic NURBS STEP. FerusCAD writes faceted STEP.</p>
+        <p>On smooth curved lofts, such as the hose adapter, CadQuery and build123d write compact analytic NURBS STEP. FerusCAD writes faceted STEP.</p>
         <h4>Strength is not tested yet</h4>
-        <p>A tenth part that has to carry a load, a cantilever hook in PLA under 15 N (<code>p08_cantilever_hook</code>), is being added with the upcoming release of the strength engine.</p>
+        <p>A tenth part that has to carry a load, a cantilever hook in PLA under 15 N, is being added with the upcoming release of the strength engine.</p>
       </div>
     </div>
   </div>
@@ -212,7 +212,7 @@
     </article>
     <article>
       <h3>Lean 4</h3>
-      <p class="on">On formulas written down from the code</p>
+      <p class="on">On formulas derived from the Rust implementation</p>
       <p>With <code>f64</code> rounding modeled, the signs that decide where solids cross all fit one and the same solid, so ties cannot contradict each other. No <code>sorry</code> and no <code>native_decide</code>.</p>
       <p class="where"><a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/lean">proofs/lean</a> <a href="https://github.com/praveenperera/feruscad/tree/master/rust/proofs/language">proofs/language</a></p>
     </article>
@@ -231,7 +231,7 @@
     </div>
     <div>
       <h3>Stamps</h3>
-      <p>A model proves little once the code has moved on. Each function that a model copies has a stamp of its text, and a check names those that changed since they were last compared. Ordinary tests also run the model and the code on the same inputs.</p>
+      <p>A model proves little once the code has moved on. A check compares each modeled function’s source hash against its recorded hash and flags any changes. Ordinary tests also run the model and the code on the same inputs.</p>
     </div>
     <div>
       <h3>Not proven</h3>

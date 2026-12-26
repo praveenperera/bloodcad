@@ -131,7 +131,7 @@ pre code { font-size: 1em; }
 .answer h3 { margin-bottom: 0.6rem; font-weight: 400; overflow-wrap: anywhere; }
 .answer pre { height: auto; max-height: 22rem; }
 .answer pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.w { color: var(--t-word); } .t { color: var(--t-type); } .n { color: var(--t-size); } .c { color: var(--t-note); }
+.w { color: var(--t-word); } .t { color: var(--t-type); } .n { color: var(--t-size); } .c, .s { color: var(--t-note); }
 .holds { color: var(--t-type); } .warns { color: var(--t-bad); } .ok { font-weight: 700; }
 
 /* ---- the benchmark */

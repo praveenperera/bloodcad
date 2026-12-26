@@ -2,7 +2,7 @@
 # build.sh: makes everything in site/ that comes from the program or the docs
 #
 #   site/build.sh                        builds feruscad, then writes demos/*/{viewer.html,check.txt,preview.png} and llms-full.txt
-#   FERUSCAD_BIN=/path/to/feruscad site/build.sh    the same with a program that is built already
+#   FERUSCAD_BIN=feruscad site/build.sh   uses a built program on PATH or at a supplied path
 #
 # demos/<slug>/model.fcad is the source of each demo and is written by hand. A model that fails `check` or `check --ends`, or warns, stops
 # the script before any file of that demo changes
@@ -23,6 +23,9 @@ if [ -n "${FERUSCAD_BIN:-}" ]; then
 else
   (cd "$root" && cargo build --release --locked -p feruscad-cli --bin feruscad)
   bin=${CARGO_TARGET_DIR:-${root}target}/release/feruscad
+fi
+if [[ "$bin" != */* ]]; then
+  bin=$(command -v -- "$bin") || { echo "build: FERUSCAD_BIN is not on PATH" >&2; exit 1; }
 fi
 [ -x "$bin" ] || { echo "build: $bin is no program" >&2; exit 1; }
 # the script changes folders below

@@ -10,7 +10,7 @@ FerusCAD is early software under Apache-2.0. For most parts, read `llms-full.txt
 cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli
 ```
 
-**Install a release.** The first release is not out yet, so do not run these before https://github.com/praveenperera/feruscad/releases lists one:
+**Install a release.** FerusCAD 0.1.0 has yet to ship. Use these commands once the corresponding release assets or packages are published. Releases appear at https://github.com/praveenperera/feruscad/releases.
 
 ```sh
 curl -fsSL https://github.com/praveenperera/feruscad/releases/latest/download/install.sh | sh   # Linux and macOS
@@ -22,7 +22,7 @@ irm https://github.com/praveenperera/feruscad/releases/latest/download/install.p
 **Install the agent skill:**
 
 ```sh
-npx skills add praveenperera/feruscad
+npx skills add praveenperera/feruscad --skill feruscad
 ```
 
 **Commands:**

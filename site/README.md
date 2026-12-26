@@ -27,7 +27,7 @@ FERUSCAD_BIN=rust/target/release/feruscad site/build.sh     # with a program tha
 It stops when a demo is not formatted, or fails or warns in `feruscad check --ends`. The viewers, pictures and `llms-full.txt` come out the same each
 time. `check.txt` differs in its last line, which says how long the check took.
 
-Run it after a change of a demo, of the docs or of the options of a command. For a new demo, make `demos/<slug>/model.fcad`, run the
+Rebuild whenever a demo, the documentation, or the CLI options change. For a new demo, make `demos/<slug>/model.fcad`, run the
 script, and add a tab in `index.html` and its text in `app.js`.
 
 ## Deploy
@@ -46,7 +46,7 @@ git subtree push --prefix site origin gh-pages              # GitHub Pages, from
 
 ## When something is ready
 
-- **The first release:** remove the paragraph at `PRE-RELEASE NOTE` in `index.html` and the sentence about it in `llms.txt`, after each
-  command was tried. `REPORT.txt` lists what each one still needs
+- When FerusCAD 0.1.0 ships, verify each install command before removing the pre-release notes in `index.html`, `llms.txt`, and
+  `rust/docs/install.md`. Rebuild `llms-full.txt` after updating the installation guide.
 - **The demo video:** replace the `iframe` at `HERO SLOT` in `index.html`. The comment there has the tag
-- **`rust/` becomes the root:** see the end of `REPORT.txt`
+- If the Rust workspace moves to the repository root, update the links and paths in the site source, then run `build.sh`.
