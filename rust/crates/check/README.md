@@ -9,6 +9,7 @@ feruscad-check part.stl                      # closed, without crossings, folds 
 feruscad-check first.stl second.stl 0.05     # are both surfaces within 0.05 mm of each other
 feruscad-check over first.stl second.stl     # the same, after a turn and a move that lay one over the other
 feruscad-check parts folder                  # the parts of a kit, and whether they overlap
+feruscad-check certificate folder own.json   # does a certificate prove the gaps between the parts of a kit
 feruscad-check facts part.stl facts.txt      # does a part have what a list of facts says
 ```
 
@@ -16,6 +17,7 @@ The exit status is 0 when all is well, 1 when something is wrong or could not be
 no fact was measured. A reader that leaves early, such as `head`, does not change it.
 
 [docs/facts.md](../../../docs/facts.md) describes the lines of a list, and `feruscad-check facts --kinds` prints them all.
+[docs/certificates.md](../../docs/certificates.md) says what a certificate proves and how that is looked at.
 [PORTED.md](PORTED.md) says where this judge and the one written in Blood differ.
 
 ## What `free` and `stopped` promise

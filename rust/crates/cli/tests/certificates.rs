@@ -1,0 +1,268 @@
+//! From a model to a certificate that another program proves again
+
+#[path = "shared/folder.rs"]
+mod folder;
+
+use std::fs;
+use std::path::Path;
+
+use feruscad_check::{CertificateReport, Limits, check_certificate};
+use folder::{Folder, assert_has};
+use serde_json::{Value, json};
+
+/// A lid on a box, with a lip that has a gap to the walls
+const BOX: &str = r#"//! A box with its lid
+
+/// Between the lip and each wall
+input play: Length = 0.3mm in -1mm..=1mm
+
+fn build() -> Result<Design> {
+    let cup = box(width: 40mm, depth: 30mm, height: 20mm, center: (0mm, 0mm, 10mm))?
+    let cup = cup.cut(box(width: 36mm, depth: 26mm, height: 20mm, center: (0mm, 0mm, 12mm))?)?
+    let lip = box(width: 36mm - 2 * play, depth: 26mm - 2 * play, height: 3mm, center: (0mm, 0mm, 18.5mm))?
+    let lid = box(width: 40mm, depth: 30mm, height: 2mm, center: (0mm, 0mm, 21mm))?.join(lip)?
+    let cup = part("cup", cup)?
+    let lid = part("lid", lid, print: turn(180deg, around: X))?
+    design(parts: [cup, lid], fits: [
+        rests_on(lid, cup)?,
+        clearance(cup, lid, gap: 0.3mm, pulled: (0mm, 0mm, 0.5mm))?,
+    ])
+}
+"#;
+
+/// A frame around a rail that is closed at both ends
+const CAUGHT: &str = r#"//! A ring on a spool
+
+fn disk(z: Length) -> Result<Solid> { cylinder(radius: 10mm, height: 2mm, at: (0mm, 0mm, z)) }
+
+fn build() -> Result<Design> {
+    let spool = cylinder(radius: 4mm, height: 20mm, at: (0mm, 0mm, 0mm))?
+    let spool = spool.join(disk(0mm)?)?.join(disk(18mm)?)?
+    let ring = cylinder(radius: 9mm, height: 5mm, at: (0mm, 0mm, 7mm))?
+    let ring = ring.cut(cylinder(radius: 5mm, height: 7mm, at: (0mm, 0mm, 6mm))?)?
+    design(parts: [part("spool", spool)?, part("ring", ring)?])
+}
+"#;
+
+fn judged(folder: &Folder, export: &str, certificate: &str) -> CertificateReport {
+    let [export, certificate] = [export, certificate].map(|name| folder.0.join(name));
+    check_certificate(&export, &certificate, &Limits::USUAL).expect("the files can be read")
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).expect("a file")).expect("JSON")
+}
+
+#[test]
+fn an_export_with_its_certificate_is_proven_again() {
+    let folder = Folder::new("certified", &[("box.fcad", BOX)]);
+    let export = [
+        "export",
+        "box.fcad",
+        "--out",
+        "out",
+        "--certificate",
+        "out/box.json",
+    ];
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    let told = "wrote out/box.json: 3 certified, 0 refuted, 0 unsupported\nok, ";
+    assert_has(&text, &[told]);
+    let report = judged(&folder, "out", "out/box.json");
+    assert!(report.is_certified(), "{report:?}");
+    assert_eq!(report.counts(), [3, 0, 0, 0]);
+
+    let (_, answer) = folder.told(&[&export[..], &["--json"]].concat());
+    let answer: Value = serde_json::from_str(&answer).expect("JSON");
+    let own = &answer["certificate"];
+    assert_eq!(own["file"], json!("out/box.json"));
+    let counts = ["certified", "refuted", "unsupported"].map(|word| own[word].as_u64());
+    assert_eq!(counts, [Some(3), Some(0), Some(0)]);
+    assert_eq!(own["claims"][0]["outcome"], json!("certified"));
+    assert_eq!(own["claims"][0]["reason"], Value::Null);
+}
+
+/// A check writes no other files, and the certificate is the one for the files that an export writes
+#[test]
+fn a_check_gives_the_certificate_of_the_export() {
+    let folder = Folder::new("certified-check", &[("box.fcad", BOX)]);
+    let (exit, text) = folder.told(&["check", "box.fcad", "--certificate", "box.json"]);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &["wrote box.json: 3 certified, 0 refuted, 0 unsupported\n"],
+    );
+    assert!(!folder.0.join("out").exists());
+    let (exit, text) = folder.told(&["export", "box.fcad", "--out", "out"]);
+    assert_eq!(exit, 0, "{text}");
+    assert!(!text.contains("certified"), "{text}");
+    assert!(judged(&folder, "out", "box.json").is_certified());
+
+    // other sizes give other files, and the certificate is not about them
+    let (exit, text) = folder.told(&["export", "box.fcad", "play=0.31mm", "--out", "other"]);
+    assert_eq!(exit, 0, "{text}");
+    let report = judged(&folder, "other", "box.json");
+    assert!(!report.is_certified());
+    assert_eq!(
+        report.faults,
+        ["the certificate is about another mesh of lid"]
+    );
+}
+
+#[test]
+fn a_certificate_that_somebody_changed_is_rejected() {
+    let folder = Folder::new("certified-changed", &[("box.fcad", BOX)]);
+    let (exit, text) = folder.told(&[
+        "export",
+        "box.fcad",
+        "--out",
+        "out",
+        "--certificate",
+        "box.json",
+    ]);
+    assert_eq!(exit, 0, "{text}");
+    let whole = read_json(&folder.0.join("box.json"));
+    let claims = whole["claims"].as_array().expect("a list");
+    let gap = claims.iter().position(|own| own["claim"] == "clearance");
+    let gap = gap.expect("a clearance");
+    let steps = format!("/claims/{gap}/separation/steps");
+    let all = whole.pointer(&steps).and_then(Value::as_array);
+    let plane = all.and_then(|all| all.iter().position(|step| step.get("plane").is_some()));
+    let plane = format!("{steps}/{}/plane", plane.expect("a plane"));
+    let changes = [
+        (format!("/claims/{gap}/min_gap_mm"), json!(0.31)),
+        (format!("{plane}/normal"), json!([0.0, 0.6, 0.8])),
+        (format!("{plane}/offset_mm"), json!(100.0)),
+        (format!("{steps}/0"), json!({"split_first": 0})),
+        (format!("/claims/{gap}/separation/first_order/0"), json!(1)),
+        (format!("/claims/{gap}/first"), json!("lid")),
+    ];
+    for (at, to) in changes {
+        let mut own = whole.clone();
+        *own.pointer_mut(&at).expect("it is there") = to;
+        fs::write(folder.0.join("changed.json"), own.to_string()).expect("a file");
+        let report = judged(&folder, "out", "changed.json");
+        assert_eq!(report.counts(), [2, 0, 0, 1], "{at}");
+        assert!(!report.is_certified());
+    }
+
+    // one bit of one corner, as a file that went bad or was made better by hand
+    let mesh = folder.0.join("out/parts/cup.stl");
+    let mut bytes = fs::read(&mesh).expect("a file");
+    bytes[84 + 12] ^= 1;
+    fs::write(&mesh, bytes).expect("a file");
+    let [out, certificate] = ["out", "box.json"].map(|name| folder.0.join(name));
+    let refused = check_certificate(&out, &certificate, &Limits::USUAL);
+    let why = refused.expect_err("another file").to_string();
+    assert_has(&why, &["cup.stl is not the file that parts.json describes"]);
+}
+
+/// The checks pass, and the certificate says what it has no proof for
+#[test]
+fn parts_that_catch_each_other_are_told_as_unsupported() {
+    let folder = Folder::new("certified-caught", &[("ring.fcad", CAUGHT)]);
+    let export = [
+        "export",
+        "ring.fcad",
+        "--out",
+        "out",
+        "--certificate",
+        "ring.json",
+    ];
+    let (exit, text) = folder.told(&export);
+    assert_eq!(exit, 0, "{text}");
+    assert_has(
+        &text,
+        &[
+            "unsupported spool and ring share no material deeper than 0.001mm: no straight way was found",
+            "wrote ring.json: 0 certified, 0 refuted, 1 unsupported\n",
+        ],
+    );
+    let report = judged(&folder, "out", "ring.json");
+    assert_eq!(report.counts(), [0, 0, 1, 0]);
+    assert!(!report.is_certified());
+    let own = read_json(&folder.0.join("ring.json"));
+    assert_eq!(own["claims"][0]["outcome"], json!("unsupported"));
+    assert_eq!(own["claims"][0]["reason"], json!("no_straight_way"));
+}
+
+/// A design that is refused has witnesses, but an export of it writes nothing
+#[test]
+fn parts_in_each_other_are_refuted() {
+    let folder = Folder::new("certified-refuted", &[("box.fcad", BOX)]);
+    let wide = ["box.fcad", "play=-0.5mm", "--certificate", "box.json"];
+    let (exit, text) = folder.told(&[&["check"], &wide[..]].concat());
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &[
+            "refuted cup and lid share no material deeper than 0.001mm: a ball ",
+            "wrote box.json: 0 certified, 3 refuted, 0 unsupported\n",
+            "refused: ",
+        ],
+    );
+    let whole = fs::read(folder.0.join("box.json")).expect("a file");
+    let (exit, text) = folder.told(&[&["export"], &wide[..]].concat());
+    assert_eq!(exit, 1, "{text}");
+    let told = "note no certificate was written, as the design does not hold\n";
+    assert_has(&text, &[told]);
+    assert_eq!(fs::read(folder.0.join("box.json")).expect("a file"), whole);
+}
+
+#[test]
+fn a_real_design_is_certified_whole() {
+    let bassinet = include_str!("../../../models/bassinet.fcad");
+    let folder = Folder::new("certified-bassinet", &[("bassinet.fcad", bassinet)]);
+    let (exit, text) = folder.told(&[
+        "export",
+        "bassinet.fcad",
+        "--out",
+        "out",
+        "--certificate",
+        "own.json",
+    ]);
+    assert_eq!(exit, 0, "{text}");
+    let report = judged(&folder, "out", "own.json");
+    assert!(report.is_certified(), "{:#?}", report.claims);
+    assert_eq!(report.counts(), [7, 0, 0, 0]);
+}
+
+#[test]
+fn a_file_that_cannot_be_written_is_told() {
+    let sizes = r#"{"variants": {"tight": {"play": "0.3mm"}, "loose": {"play": "0.5mm"}}}"#;
+    let folder = Folder::new(
+        "certified-nowhere",
+        &[("box.fcad", BOX), ("sizes.json", sizes)],
+    );
+    let nowhere = ["--certificate", "none/box.json"];
+    for command in ["check", "export"] {
+        let (exit, text) = folder.told(&[&[command, "box.fcad"], &nowhere[..]].concat());
+        assert_eq!(exit, 2, "{text}");
+        assert_has(
+            &text,
+            &[
+                "certificate none/box.json",
+                "name a file in a folder that is there",
+                "failed: the certificate is not written, ",
+            ],
+        );
+    }
+    // the model is no place for it, and one file is not for several designs
+    let slip = folder.run(&["check", "box.fcad", "--certificate", "box.fcad"]);
+    assert_eq!(slip.status.code(), Some(2));
+    let kept = fs::read_to_string(folder.0.join("box.fcad")).expect("the model");
+    assert_eq!(kept, BOX);
+    let all = ["--file", "sizes.json", "--certificate", "own.json"];
+    let (exit, text) = folder.told(&[&["check", "box.fcad"], &all[..]].concat());
+    assert_eq!(exit, 2, "{text}");
+    assert_has(&text, &["--certificate is for one build"]);
+}
+
+#[test]
+fn a_check_without_it_says_nothing_about_it() {
+    let folder = Folder::new("certified-not", &[("box.fcad", BOX)]);
+    let (_, text) = folder.told(&["check", "box.fcad"]);
+    assert!(!text.contains("certif"), "{text}");
+    let (_, answer) = folder.told(&["check", "box.fcad", "--json"]);
+    assert_has(&answer, &[r#""certificate":null"#]);
+}

@@ -15,7 +15,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use feruscad_check::{self as check, ClaimVerdict, Limits, PartFiles};
-use feruscad_kernel::{in_parallel, outside_budget};
+use feruscad_kernel::{V3, in_parallel, outside_budget};
 use feruscad_units::{Clearance, Length};
 
 use self::format::Entry;
@@ -522,13 +522,33 @@ fn certify(
         Asked::Claim(claim) => {
             let part = |name: &Name| filed.iter().find(|f| f.piece.name == *name);
             match (part(claim.first()), part(claim.second())) {
-                (Some(first), Some(second)) => outcome(claim, search(claim, first, second)),
+                (Some(first), Some(second)) => {
+                    outcome(claim, search(claim, first, second, ways_off(claim, &fits)))
+                }
                 _ => without(claim, UnsupportedReason::NoFiles),
             }
         }
         Asked::Unsupported(own) => CertificateOutcome::Unsupported(own.clone()),
     });
     confirmed(&filed, found)
+}
+
+/// The ways by which the design takes the second part of a claim off, which are likely ways out
+fn ways_off(claim: &Claim, fits: &[&PartFit]) -> Vec<V3> {
+    let names = [claim.first(), claim.second()];
+    let way = |fit: &&PartFit| {
+        let FitRule::Clearance { pull, .. } = fit.rule else {
+            return None;
+        };
+        let sides = fit.sides().map(|side| side.item().name());
+        let pull = V3::from(pull);
+        if [&sides[0], &sides[1]] == names {
+            Some(pull)
+        } else {
+            ([&sides[1], &sides[0]] == names).then_some(-pull)
+        }
+    };
+    fits.iter().filter_map(way).collect()
 }
 
 fn without(claim: &Claim, reason: UnsupportedReason) -> CertificateOutcome {

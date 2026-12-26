@@ -89,6 +89,8 @@ struct Pair<'a> {
     second: &'a Filed<'a>,
     shape: Arc<Shape>,
     moved: V3,
+    /// What to try before all other ways
+    ways: Vec<V3>,
 }
 
 impl From<NoWay> for UnsupportedReason {
@@ -107,8 +109,14 @@ impl From<Limit> for UnsupportedReason {
     }
 }
 
-/// Looks for what proves or refutes a claim about two parts
-pub(super) fn search(claim: &Claim, first: &Filed<'_>, second: &Filed<'_>) -> Found {
+/// Looks for what proves or refutes a claim about two parts. `ways` are those that the design takes the
+/// second part off by
+pub(super) fn search(
+    claim: &Claim,
+    first: &Filed<'_>,
+    second: &Filed<'_>,
+    mut ways: Vec<V3>,
+) -> Found {
     if let Err(e) = check_budget() {
         return Found::Nothing(stopped(&e));
     }
@@ -116,9 +124,11 @@ pub(super) fn search(claim: &Claim, first: &Filed<'_>, second: &Filed<'_>) -> Fo
         Claim::Clearance { second_moved, .. } => (*second_moved).into(),
         Claim::NoOverlap { .. } | Claim::Contact { .. } => feruscad_kernel::ORIGIN,
     };
+    ways.insert(0, moved);
     let pair = Pair {
         first,
         second,
+        ways,
         shape: if moved.len() == 0.0 {
             second.shape.clone()
         } else {
@@ -141,7 +151,7 @@ type Search<T> = Result<T, UnsupportedReason>;
 
 impl Pair<'_> {
     fn way_out(&self, wanted: Wanted) -> Result<Separation, NoWay> {
-        let found = find(&self.first.shape, &self.shape, wanted, &[self.moved]);
+        let found = find(&self.first.shape, &self.shape, wanted, &self.ways);
         found.map(|(separation, _)| separation)
     }
 

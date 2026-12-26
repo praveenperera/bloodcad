@@ -10,6 +10,7 @@ feruscad check models/starter.fcad --ends                           # also with 
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
+feruscad export models/starter.fcad --certificate starter.json        # also proofs of its gaps, which feruscad-check proves again
 feruscad calls Solid                                                # what makes a Solid and what works on one
 feruscad explain open_path                                          # what a code in an error means, with an example
 feruscad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
@@ -134,6 +135,16 @@ know them by it. `--anew` lays them out as for the first time and removes the fi
 never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
 has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
 `--anew` such a file no longer fits the new ones, so do not open it together with them.
+
+## A certificate
+
+`check` and `export` take `--certificate FILE.json`, and write [proofs for the gaps and contacts](certificates.md) that `feruscad-check
+certificate` proves again. The answer names each claim that is refuted or unsupported, with the reason, and how many there are of each. That
+changes nothing about whether the design holds or about the exit code, which is 2 only when no certificate could be made or written. The
+search has as much time as the checks. It is for one build, so a file with variants needs one `--variant`.
+
+In the JSON `certificate` is `null` when nobody asked or there is no design, and else has `file`, `certified`, `refuted`, `unsupported`,
+`claims` with `outcome`, `reason` and `text`, and `certify_ms`, or `problem` when it failed.
 
 ## Before a print
 

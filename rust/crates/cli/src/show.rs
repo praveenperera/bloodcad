@@ -15,6 +15,7 @@ use feruscad_lang::{
 };
 
 use crate::blame::Blame;
+use crate::certificate::Certified;
 use crate::list::shell_word;
 use crate::model::{
     Build, Compared, Done, EndsTried, Files, FilesThere, Judged, Misnamed, Results, StepWritten,
@@ -199,6 +200,10 @@ impl Shown<'_> {
                 Err(fault) => fault_text(out, fault),
             }
         }
+        done.certificate.text(out);
+        if let Certified::Failed(fault) = &done.certificate {
+            fault_text(out, fault);
+        }
         if let Some(there) = &done.there {
             // only an export would have written something
             let start = match self.command {
@@ -281,6 +286,9 @@ impl Shown<'_> {
             Judged::Verified(_) => match (&done.ends, held.filter(|_| done.written.is_none())) {
                 (EndsTried::Tried(ends), _) if !ends.is_good() => {
                     format!("refused: {}", ends.failures())
+                }
+                _ if !done.certificate.is_good() => {
+                    "failed: the certificate is not written".to_string()
                 }
                 _ if done.ready.is_some() && done.pass().is_none() => "see each FAIL above".into(),
                 (_, Some(why)) => format!("held back: {why}"),
@@ -396,6 +404,7 @@ impl Shown<'_> {
             Err(fault) => Json::Object(vec![("problem", fault_json(fault))]),
         });
         fields.push(("export", files.unwrap_or(Json::Null)));
+        fields.push(("certificate", done.certificate.json()));
         let there = done.there.as_ref();
         let there = there.map(|there| there_json(&done.run.out, there));
         fields.push(("files_there", there.unwrap_or(Json::Null)));
@@ -601,7 +610,7 @@ fn ms(time: Duration) -> String {
     }
 }
 
-fn in_ms(time: Duration) -> Json {
+pub fn in_ms(time: Duration) -> Json {
     Json::Number((time.as_secs_f64() * 1e6).round() / 1e3)
 }
 
@@ -967,7 +976,7 @@ fn fault_text(out: &mut String, fault: &Fault) {
     }
 }
 
-fn fault_json(fault: &Fault) -> Json {
+pub fn fault_json(fault: &Fault) -> Json {
     Json::Object(vec![
         ("code", fault.code.as_str().into()),
         ("severity", "error".into()),
