@@ -1,0 +1,2039 @@
+FerusCAD installation channel review
+
+Code commit 45a3a2208e4035add3ecf540fbdf8e7e222f5885
+Reviewed base d226bccef66716ee6c3fd5ba9af56afb763d9013
+
+M1  All nine publishable crates ship the repository LICENSE. The
+    release tests compare the copies with the original and check
+    Cargo's package lists. The release archive's LICENSE satisfies
+    these first-party copies in the notices check.
+M2  The feruscad-check README uses cargo install --locked and links
+    to docs/facts.md and PORTED.md on GitHub.
+M3  npm uses System32 tar.exe on Windows to extract archives,
+    including ZIP. Tests cover the configured Windows directory
+    and its fallback, and use the same tar for Windows fixtures.
+L4  GNU Linux x86-64 and ARM64 use the corresponding musl archives
+    in cargo-binstall. The archive mapping test checks both targets.
+L5  The publishing script reports a non-JSON token response from
+    crates.io and uses printf to mask a token. Tests cover both.
+L6  The CLI notices must match a NOTICES.md at the Rust workspace
+    or repository root when present.
+L7  PowerShell suppresses errors when removing the empty install
+    folder during cleanup.
+L8  The feruscad SDK README example drops the unused Length import.
+
+Cargo and npm agree on 0.1.0. The release guide records the 0.x
+sequence starting with 0.1.0, 0.2.0, and 0.3.0.
+
+Verification ran from rust/ with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only. Each command exited 0.
+The Windows tar path was unit-tested and the PowerShell installer
+suite ran under PowerShell on Linux.
+
+$ cargo fmt --check
+(no output)
+
+$ cargo clippy --locked --workspace --all-targets -- -D warnings
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.30s
+
+$ cargo test --locked -p feruscad-release --no-fail-fast
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (target/debug/build/feruscad-release/f0b7ff7f4a1e5bba/out/feruscad_release-f0b7ff7f4a1e5bba)
+
+running 12 tests
+test licence::tests::a_licence_needs_its_text ... ok
+test licence::tests::a_text_that_asks_for_more_than_the_package_says_is_found ... ok
+test licence::tests::only_what_the_list_names_is_allowed ... ok
+test papers::tests::a_licence_counts_also_where_it_only_builds_or_tests ... ok
+test licence::tests::what_is_not_written_as_a_licence_is_none ... ok
+test papers::tests::the_short_readme_is_filled_in_whole ... ok
+test papers::tests::what_cargo_does_not_describe_is_refused ... ok
+test papers::tests::work_of_others_in_our_packages_needs_the_notices ... ok
+test version::tests::a_tag_and_a_text_of_another_version_are_refused ... ok
+test papers::tests::a_path_dependency_outside_the_workspace_is_checked_as_third_party ... ok
+test papers::tests::each_paper_is_there ... ok
+test papers::tests::a_package_without_the_text_of_its_licence_is_refused ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/main.rs (target/debug/build/feruscad-release/26edfd030fea9d65/out/feruscad_release-26edfd030fea9d65)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/install.rs (target/debug/build/feruscad-release/1818722a11da6e6c/out/install-1818722a11da6e6c)
+
+running 8 tests
+test a_program_that_does_not_run_is_not_installed ... ok
+test a_system_without_the_tools_is_told_which_ones ... ok
+test a_system_without_a_release_is_refused ... ok
+test a_wrong_command_line_is_refused ... ok
+test a_download_that_is_not_what_it_should_be_leaves_nothing ... ok
+test a_version_and_a_folder_can_be_named_and_a_newer_one_replaces_it ... ok
+test folders_of_somebody_else_stay_as_they_are ... ok
+test each_system_gets_its_own_archive ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+
+     Running tests/install_windows.rs (target/debug/build/feruscad-release/11f817db37e8523c/out/install_windows-11f817db37e8523c)
+
+running 4 tests
+test the_newest_release_goes_into_a_hidden_folder_of_the_home ... ok
+test a_version_and_a_folder_can_be_named_and_a_newer_one_replaces_it ... ok
+test folders_of_somebody_else_stay_as_they_are ... ok
+test what_is_not_as_it_should_be_leaves_nothing ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.52s
+
+     Running tests/scripts.rs (target/debug/build/feruscad-release/520e95ec887ed720/out/scripts-520e95ec887ed720)
+
+running 5 tests
+test a_release_is_only_ever_a_draft_and_made_once ... ok
+test a_file_that_one_system_makes_otherwise_is_named ... ok
+test the_sums_are_of_one_archive_for_each_system ... ok
+test a_system_without_files_agrees_with_nothing ... ok
+test only_crates_that_are_not_out_are_published ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running tests/workspace.rs (target/debug/build/feruscad-release/6a5d4091c1c17d98/out/workspace-6a5d4091c1c17d98)
+
+running 7 tests
+test cargo_binstall_finds_the_archive_of_each_system ... ok
+test the_cli_has_the_root_notices ... ok
+test each_crate_for_others_is_in_the_list_after_those_that_it_needs ... ok
+test the_text_of_the_release_is_about_this_version ... ok
+test every_dependency_has_an_allowed_licence ... ok
+test each_publishable_crate_packages_the_licence ... ok
+test the_programs_have_their_papers_for_every_system ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+   Doc-tests feruscad_release
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+$ node --test ../npm/scripts/npm.test.mjs
+✔ a version is one of semantic versioning, and a tag has a v (13.312546ms)
+✔ each system has the same names in npm, in the archives and in Rust (68.97769ms)
+✔ no package needs others or runs a script, and each is for one system (16.755277ms)
+✔ the versions of this repository agree (887.968795ms)
+✔ a new version goes to every place and to nothing else (489.239402ms)
+✔ one place with another version is found and named (654.655549ms)
+✔ a program is staged with its papers, and only for its own system (162.631176ms)
+✔ a system without a program is told what else there is (1395.626328ms)
+✔ the program gets its arguments and its input as they are, and its status comes back (308.667732ms)
+✔ a signal goes on to the program, and the program ends first (30380.155352ms)
+✔ Windows archives use System32 tar even when another tar is on PATH (0.849861ms)
+staged feruscad-0.1.0-linux-x64.tar.gz
+staged feruscad-0.1.0-linux-arm64.tar.gz
+staged feruscad-0.1.0-macos-arm64.tar.gz
+staged feruscad-0.1.0-macos-x64.tar.gz
+staged feruscad-0.1.0-windows-x64.zip
+staged feruscad-0.1.0-linux-x64.tar.gz
+staged feruscad-0.1.0-linux-arm64.tar.gz
+staged feruscad-0.1.0-macos-arm64.tar.gz
+staged feruscad-0.1.0-linux-x64.tar.gz
+✔ a release is taken whole, and only if each archive has its checksum (745.312541ms)
+npm notice
+npm notice 📦  @feruscad/linux-x64@0.1.0
+npm notice Tarball Contents
+npm notice 21B LICENSE
+npm notice 26B LICENSES.txt
+npm notice 24B NOTICES.md
+npm notice 250B README.md
+npm notice 31B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 647B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/linux-x64
+npm notice version: 0.1.0
+npm notice filename: feruscad-linux-x64-0.1.0.tgz
+npm notice package size: 697 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 4b4927158c3ffb5f5737e06992fa1847bbb6343a
+npm notice integrity: sha512-/kTet6lRZDG9X[...]caHx6IrIm3O0w==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access (dry-run)
++ @feruscad/linux-x64@0.1.0
+tried @feruscad/linux-x64 0.1.0
+npm notice
+npm notice 📦  @feruscad/linux-arm64@0.1.0
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 251B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 652B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/linux-arm64
+npm notice version: 0.1.0
+npm notice filename: feruscad-linux-arm64-0.1.0.tgz
+npm notice package size: 697 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 5d28ea0c72eb4af138c13b8ac31ba67b7cd7f10b
+npm notice integrity: sha512-EZ4HcO9rGLGNH[...]JIN8eV5ziMqCA==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access (dry-run)
++ @feruscad/linux-arm64@0.1.0
+tried @feruscad/linux-arm64 0.1.0
+npm notice
+npm notice 📦  @feruscad/darwin-arm64@0.1.0
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 261B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 664B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/darwin-arm64
+npm notice version: 0.1.0
+npm notice filename: feruscad-darwin-arm64-0.1.0.tgz
+npm notice package size: 713 B
+npm notice unpacked size: 1.2 kB
+npm notice shasum: ca0250ae4cd0e066a14abef666de76f442a06ee3
+npm notice integrity: sha512-y0H6vMjIN6V2x[...]ru+AhmoJbsNMw==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access (dry-run)
++ @feruscad/darwin-arm64@0.1.0
+tried @feruscad/darwin-arm64 0.1.0
+npm notice
+npm notice 📦  @feruscad/darwin-x64@0.1.0
+npm notice Tarball Contents
+npm notice 21B LICENSE
+npm notice 26B LICENSES.txt
+npm notice 24B NOTICES.md
+npm notice 250B README.md
+npm notice 31B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 649B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/darwin-x64
+npm notice version: 0.1.0
+npm notice filename: feruscad-darwin-x64-0.1.0.tgz
+npm notice package size: 706 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: efd4d3ae6569ec57963e28f07bf451acde816740
+npm notice integrity: sha512-qfvpT7vkFABkI[...]nwFMeLaVuS6Tw==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access (dry-run)
++ @feruscad/darwin-x64@0.1.0
+tried @feruscad/darwin-x64 0.1.0
+npm notice
+npm notice 📦  @feruscad/win32-x64@0.1.0
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 252B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad.exe
+npm notice 653B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/win32-x64
+npm notice version: 0.1.0
+npm notice filename: feruscad-win32-x64-0.1.0.tgz
+npm notice package size: 711 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 5b0299966aada319c7e6ec0ad56d1d12af8084d7
+npm notice integrity: sha512-iRn40sFRWcZEe[...]bcPfnfe7fTGkg==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access (dry-run)
++ @feruscad/win32-x64@0.1.0
+tried @feruscad/win32-x64 0.1.0
+npm notice
+npm notice 📦  feruscad@0.1.0
+npm notice Tarball Contents
+npm notice 11.4kB LICENSE
+npm notice 905B README.md
+npm notice 2.3kB bin/feruscad
+npm notice 964B package.json
+npm notice Tarball Details
+npm notice name: feruscad
+npm notice version: 0.1.0
+npm notice filename: feruscad-0.1.0.tgz
+npm notice package size: 5.9 kB
+npm notice unpacked size: 15.5 kB
+npm notice shasum: ca13f99062a1508b872435a4d068a9ba48503b71
+npm notice integrity: sha512-SLXJsenepSXLv[...]oBg1/9HecNMMg==
+npm notice total files: 4
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access (dry-run)
++ feruscad@0.1.0
+tried feruscad 0.1.0
+@feruscad/linux-x64 0.1.0 is there already
+npm notice
+npm notice 📦  @feruscad/linux-arm64@0.1.0
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 251B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 652B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/linux-arm64
+npm notice version: 0.1.0
+npm notice filename: feruscad-linux-arm64-0.1.0.tgz
+npm notice package size: 697 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 5d28ea0c72eb4af138c13b8ac31ba67b7cd7f10b
+npm notice integrity: sha512-EZ4HcO9rGLGNH[...]JIN8eV5ziMqCA==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access
++ @feruscad/linux-arm64@0.1.0
+published @feruscad/linux-arm64 0.1.0
+npm notice
+npm notice 📦  @feruscad/darwin-arm64@0.1.0
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 261B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 664B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/darwin-arm64
+npm notice version: 0.1.0
+npm notice filename: feruscad-darwin-arm64-0.1.0.tgz
+npm notice package size: 713 B
+npm notice unpacked size: 1.2 kB
+npm notice shasum: ca0250ae4cd0e066a14abef666de76f442a06ee3
+npm notice integrity: sha512-y0H6vMjIN6V2x[...]ru+AhmoJbsNMw==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access
++ @feruscad/darwin-arm64@0.1.0
+published @feruscad/darwin-arm64 0.1.0
+npm notice
+npm notice 📦  @feruscad/darwin-x64@0.1.0
+npm notice Tarball Contents
+npm notice 21B LICENSE
+npm notice 26B LICENSES.txt
+npm notice 24B NOTICES.md
+npm notice 250B README.md
+npm notice 31B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 649B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/darwin-x64
+npm notice version: 0.1.0
+npm notice filename: feruscad-darwin-x64-0.1.0.tgz
+npm notice package size: 706 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: efd4d3ae6569ec57963e28f07bf451acde816740
+npm notice integrity: sha512-qfvpT7vkFABkI[...]nwFMeLaVuS6Tw==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access
++ @feruscad/darwin-x64@0.1.0
+published @feruscad/darwin-x64 0.1.0
+npm notice
+npm notice 📦  @feruscad/win32-x64@0.1.0
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 252B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad.exe
+npm notice 653B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/win32-x64
+npm notice version: 0.1.0
+npm notice filename: feruscad-win32-x64-0.1.0.tgz
+npm notice package size: 711 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 5b0299966aada319c7e6ec0ad56d1d12af8084d7
+npm notice integrity: sha512-iRn40sFRWcZEe[...]bcPfnfe7fTGkg==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access
++ @feruscad/win32-x64@0.1.0
+published @feruscad/win32-x64 0.1.0
+npm notice
+npm notice 📦  feruscad@0.1.0
+npm notice Tarball Contents
+npm notice 11.4kB LICENSE
+npm notice 905B README.md
+npm notice 2.3kB bin/feruscad
+npm notice 964B package.json
+npm notice Tarball Details
+npm notice name: feruscad
+npm notice version: 0.1.0
+npm notice filename: feruscad-0.1.0.tgz
+npm notice package size: 5.9 kB
+npm notice unpacked size: 15.5 kB
+npm notice shasum: ca13f99062a1508b872435a4d068a9ba48503b71
+npm notice integrity: sha512-SLXJsenepSXLv[...]oBg1/9HecNMMg==
+npm notice total files: 4
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag latest and public access
++ feruscad@0.1.0
+published feruscad 0.1.0
+@feruscad/linux-x64 0.1.0 is there already
+@feruscad/linux-arm64 0.1.0 is there already
+@feruscad/darwin-arm64 0.1.0 is there already
+@feruscad/darwin-x64 0.1.0 is there already
+@feruscad/win32-x64 0.1.0 is there already
+feruscad 0.1.0 is there already
+npm notice
+npm notice 📦  @feruscad/linux-x64@99.0.0-rc.1
+npm notice Tarball Contents
+npm notice 21B LICENSE
+npm notice 26B LICENSES.txt
+npm notice 24B NOTICES.md
+npm notice 250B README.md
+npm notice 31B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 653B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/linux-x64
+npm notice version: 99.0.0-rc.1
+npm notice filename: feruscad-linux-x64-99.0.0-rc.1.tgz
+npm notice package size: 702 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 3b98f07eae244a0d174975a42c1a4d9461cbd6cf
+npm notice integrity: sha512-fiWEplFKknJlh[...]NETL/TbMHmyRw==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag next and public access
++ @feruscad/linux-x64@99.0.0-rc.1
+published @feruscad/linux-x64 99.0.0-rc.1
+npm notice
+npm notice 📦  @feruscad/linux-arm64@99.0.0-rc.1
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 251B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 658B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/linux-arm64
+npm notice version: 99.0.0-rc.1
+npm notice filename: feruscad-linux-arm64-99.0.0-rc.1.tgz
+npm notice package size: 705 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: ef3c200fa8c15fee9bb1234d9b417b6e82029ea9
+npm notice integrity: sha512-xsmNhT+DjKmjw[...]zIZji0ekuvQGw==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag next and public access
++ @feruscad/linux-arm64@99.0.0-rc.1
+published @feruscad/linux-arm64 99.0.0-rc.1
+npm notice
+npm notice 📦  @feruscad/darwin-arm64@99.0.0-rc.1
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 261B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 670B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/darwin-arm64
+npm notice version: 99.0.0-rc.1
+npm notice filename: feruscad-darwin-arm64-99.0.0-rc.1.tgz
+npm notice package size: 719 B
+npm notice unpacked size: 1.2 kB
+npm notice shasum: 048ff4ec9c53c124e8702793c94cb141f176c42d
+npm notice integrity: sha512-MkLUkJZClQ2LQ[...]PS6UG9S+aic0Q==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag next and public access
++ @feruscad/darwin-arm64@99.0.0-rc.1
+published @feruscad/darwin-arm64 99.0.0-rc.1
+npm notice
+npm notice 📦  @feruscad/darwin-x64@99.0.0-rc.1
+npm notice Tarball Contents
+npm notice 21B LICENSE
+npm notice 26B LICENSES.txt
+npm notice 24B NOTICES.md
+npm notice 250B README.md
+npm notice 31B RUST-LIBRARY.html
+npm notice 128B bin/feruscad
+npm notice 655B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/darwin-x64
+npm notice version: 99.0.0-rc.1
+npm notice filename: feruscad-darwin-x64-99.0.0-rc.1.tgz
+npm notice package size: 714 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 23584b91ae16587ab9731dba54057a9f46c2dabe
+npm notice integrity: sha512-Dsn/iINTZubQl[...]LTaytBO66fkJA==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag next and public access
++ @feruscad/darwin-x64@99.0.0-rc.1
+published @feruscad/darwin-x64 99.0.0-rc.1
+npm notice
+npm notice 📦  @feruscad/win32-x64@99.0.0-rc.1
+npm notice Tarball Contents
+npm notice 23B LICENSE
+npm notice 28B LICENSES.txt
+npm notice 26B NOTICES.md
+npm notice 252B README.md
+npm notice 33B RUST-LIBRARY.html
+npm notice 128B bin/feruscad.exe
+npm notice 659B package.json
+npm notice Tarball Details
+npm notice name: @feruscad/win32-x64
+npm notice version: 99.0.0-rc.1
+npm notice filename: feruscad-win32-x64-99.0.0-rc.1.tgz
+npm notice package size: 717 B
+npm notice unpacked size: 1.1 kB
+npm notice shasum: 35cfa4c3d5c06e740db44754192e29a13e2f12be
+npm notice integrity: sha512-RwJNMK3zxHuUo[...]Tz8Q6HZ1UZXUg==
+npm notice total files: 7
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag next and public access
++ @feruscad/win32-x64@99.0.0-rc.1
+published @feruscad/win32-x64 99.0.0-rc.1
+npm notice
+npm notice 📦  feruscad@99.0.0-rc.1
+npm notice Tarball Contents
+npm notice 11.4kB LICENSE
+npm notice 905B README.md
+npm notice 2.3kB bin/feruscad
+npm notice 1.0kB package.json
+npm notice Tarball Details
+npm notice name: feruscad
+npm notice version: 99.0.0-rc.1
+npm notice filename: feruscad-99.0.0-rc.1.tgz
+npm notice package size: 5.9 kB
+npm notice unpacked size: 15.6 kB
+npm notice shasum: a12b20d45be7842d50f730bb46f826efefbaa3ce
+npm notice integrity: sha512-lbjUSSlxTzZ6b[...]YAzDlOIY0M67Q==
+npm notice total files: 4
+npm notice
+npm notice Publishing to http://127.0.0.1:39987/ with tag next and public access
++ feruscad@99.0.0-rc.1
+published feruscad 99.0.0-rc.1
+✔ the packages of the systems are published first, and a second run goes on where the first one stopped (39392.904717ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 74881.758261
+
+$ shellcheck -x release/crates.sh
+(no output)
+
+$ node ../npm/scripts/npm.mjs check-versions v0.1.0
+all crates and packages have the version 0.1.0
+
+$ cargo package --list --locked --allow-dirty -p feruscad-trig
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+src/lib.rs
+tests/bits.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad-units
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+src/bounded/proofs.rs
+src/bounded.rs
+src/dimension/proofs.rs
+src/dimension.rs
+src/kinds/proofs.rs
+src/kinds.rs
+src/lib.rs
+src/quantity/proofs.rs
+src/quantity.rs
+src/text.rs
+src/unit/proofs.rs
+src/unit.rs
+tests/pairs.rs
+tests/quantities.rs
+tests/sizes.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad-kernel
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+src/affine.rs
+src/around/matched.rs
+src/around/paired.rs
+src/around.rs
+src/assembly/clearance.rs
+src/assembly/print.rs
+src/assembly/tests.rs
+src/assembly.rs
+src/ball/over/corner.rs
+src/ball/over/patch.rs
+src/ball/over/tests.rs
+src/ball/over.rs
+src/ball.rs
+src/boolean/assembly/proofs.rs
+src/boolean/assembly.rs
+src/boolean/clean/crumbs.rs
+src/boolean/clean/flatten.rs
+src/boolean/clean/merge/ties.rs
+src/boolean/clean/merge.rs
+src/boolean/clean/outline.rs
+src/boolean/clean/untangle.rs
+src/boolean/clean.rs
+src/boolean/cross/tests.rs
+src/boolean/cross.rs
+src/boolean/cutout.rs
+src/boolean/doubt.rs
+src/boolean/many.rs
+src/boolean/pieces.rs
+src/boolean/seams/balance.rs
+src/boolean/seams/tests.rs
+src/boolean/seams.rs
+src/boolean/tests.rs
+src/boolean/thin.rs
+src/boolean/which.rs
+src/boolean.rs
+src/bounds.rs
+src/budget/proofs.rs
+src/budget/tests.rs
+src/budget.rs
+src/bulge.rs
+src/chosen.rs
+src/clip/ears.rs
+src/clip/holes.rs
+src/clip/proofs.rs
+src/clip/tests.rs
+src/clip.rs
+src/curve/arcs.rs
+src/curve/meet.rs
+src/curve/nearest.rs
+src/curve/tests.rs
+src/curve.rs
+src/detail/cells.rs
+src/detail/cone.rs
+src/detail/error.rs
+src/detail/grip/exits.rs
+src/detail/grip/net.rs
+src/detail/grip.rs
+src/detail/heights.rs
+src/detail/inlay/column.rs
+src/detail/inlay/floor.rs
+src/detail/inlay.rs
+src/detail/landing.rs
+src/detail/lean.rs
+src/detail/net.rs
+src/detail/nozzle/picture.rs
+src/detail/nozzle.rs
+src/detail/places.rs
+src/detail/project.rs
+src/detail/stretch.rs
+src/detail/strips.rs
+src/detail/texture/build.rs
+src/detail/texture/drawn.rs
+src/detail/texture/ends.rs
+src/detail/texture/free/bent.rs
+src/detail/texture/free/net.rs
+src/detail/texture/free/tests.rs
+src/detail/texture/free/way.rs
+src/detail/texture/free.rs
+src/detail/texture/ground.rs
+src/detail/texture/net.rs
+src/detail/texture/sheet.rs
+src/detail/texture.rs
+src/detail/through.rs
+src/detail/tool.rs
+src/detail/whole.rs
+src/detail.rs
+src/drawing/gather.rs
+src/drawing/mix/chain.rs
+src/drawing/mix/cut.rs
+src/drawing/mix/link.rs
+src/drawing/mix.rs
+src/drawing/offset.rs
+src/drawing/seen.rs
+src/drawing/sort.rs
+src/drawing/tests.rs
+src/drawing/thin.rs
+src/drawing/widths.rs
+src/drawing.rs
+src/edge/apply.rs
+src/edge/ball.rs
+src/edge/blend.rs
+src/edge/build.rs
+src/edge/corner.rs
+src/edge/crossing.rs
+src/edge/cut.rs
+src/edge/error.rs
+src/edge/fit.rs
+src/edge/ground.rs
+src/edge/meeting.rs
+src/edge/miter.rs
+src/edge/narrow.rs
+src/edge/order.rs
+src/edge/pieces.rs
+src/edge/remake.rs
+src/edge/roll.rs
+src/edge/round.rs
+src/edge/row.rs
+src/edge/search.rs
+src/edge/tool.rs
+src/edge/walk.rs
+src/edge/ways.rs
+src/edge/wish.rs
+src/edge/work.rs
+src/edge.rs
+src/error.rs
+src/exact/proofs/settled.rs
+src/exact/proofs.rs
+src/exact/tests/proven.rs
+src/exact/tests.rs
+src/exact.rs
+src/faces/blur.rs
+src/faces/names.rs
+src/faces/naming.rs
+src/faces/numbering.rs
+src/faces.rs
+src/facet.rs
+src/features/again.rs
+src/features/cones.rs
+src/features/edit/drag.rs
+src/features/edit/error.rs
+src/features/edit/finish.rs
+src/features/edit.rs
+src/features/find.rs
+src/features/holes.rs
+src/features/kinds.rs
+src/features/passage.rs
+src/features/pockets.rs
+src/features/remove/across.rs
+src/features/remove.rs
+src/features/rims.rs
+src/features/rolled.rs
+src/features/rounds.rs
+src/features/rows.rs
+src/features/slots.rs
+src/features/strips.rs
+src/features/unround/joined.rs
+src/features/unround/strips.rs
+src/features/unround.rs
+src/features/walls.rs
+src/features.rs
+src/field/blend/contour.rs
+src/field/blend/lid.rs
+src/field/blend/nearest.rs
+src/field/blend/seam.rs
+src/field/blend/tests.rs
+src/field/blend.rs
+src/field/contour.rs
+src/field/error.rs
+src/field/facets.rs
+src/field/grid.rs
+src/field/hits.rs
+src/field/left.rs
+src/field/lost.rs
+src/field/mesh.rs
+src/field/pattern.rs
+src/field/shapes.rs
+src/field/tests.rs
+src/field.rs
+src/file_mesh/tests.rs
+src/file_mesh.rs
+src/flat_face.rs
+src/flat_hull.rs
+src/fold/place.rs
+src/fold/sides/tests.rs
+src/fold/sides.rs
+src/fold/spot.rs
+src/fold/wall.rs
+src/fold.rs
+src/font/cff/dict.rs
+src/font/cff/pen.rs
+src/font/cff.rs
+src/font/characters.rs
+src/font/data/proofs.rs
+src/font/data.rs
+src/font/directory.rs
+src/font/kerning.rs
+src/font/outline.rs
+src/font/test_support.rs
+src/font/tests.rs
+src/font/truetype.rs
+src/font.rs
+src/frame/error.rs
+src/frame/plan.rs
+src/frame.rs
+src/freeform/controls.rs
+src/freeform/error.rs
+src/freeform/fold.rs
+src/freeform/grid.rs
+src/freeform/loft/ends.rs
+src/freeform/loft/marks.rs
+src/freeform/loft/outline.rs
+src/freeform/loft/pull.rs
+src/freeform/loft/rows.rs
+src/freeform/loft.rs
+src/freeform/mesh.rs
+src/freeform/near.rs
+src/freeform/net.rs
+src/freeform/patch/judge.rs
+src/freeform/patch/mesh.rs
+src/freeform/patch.rs
+src/freeform/plate.rs
+src/freeform/sheet.rs
+src/freeform/tight.rs
+src/freeform/wall.rs
+src/freeform/web.rs
+src/freeform.rs
+src/gap.rs
+src/gear/bevel/side.rs
+src/gear/bevel.rs
+src/gear/drive.rs
+src/gear/error.rs
+src/gear/foot/tests.rs
+src/gear/foot.rs
+src/gear/outline.rs
+src/gear/pair.rs
+src/gear/planetary/in_place.rs
+src/gear/planetary/layout.rs
+src/gear/planetary.rs
+src/gear/rack.rs
+src/gear/ring_fit.rs
+src/gear/room.rs
+src/gear/solid.rs
+src/gear/tests.rs
+src/gear/wall.rs
+src/gear/worm/screw.rs
+src/gear/worm.rs
+src/gear.rs
+src/geneva/play.rs
+src/geneva/tests.rs
+src/geneva.rs
+src/heal/edge.rs
+src/heal/error.rs
+src/heal/wall.rs
+src/heal.rs
+src/hull/sums.rs
+src/hull.rs
+src/ids.rs
+src/implicit/graded.rs
+src/implicit/lattice.rs
+src/implicit/node.rs
+src/implicit/sweep.rs
+src/implicit.rs
+src/in_file/crossing.rs
+src/in_file/joined.rs
+src/in_file/proofs.rs
+src/in_file/tests.rs
+src/in_file.rs
+src/inspect_error.rs
+src/interference.rs
+src/joint/ball.rs
+src/joint/bayonet.rs
+src/joint/bend.rs
+src/joint/box_hinge.rs
+src/joint/check.rs
+src/joint/fault.rs
+src/joint/flat_hinge.rs
+src/joint/hinge.rs
+src/joint/latch/arm.rs
+src/joint/latch/change.rs
+src/joint/latch/seat.rs
+src/joint/latch.rs
+src/joint/lid.rs
+src/joint/outside.rs
+src/joint/pin.rs
+src/joint/pocket/bearing.rs
+src/joint/pocket/insert.rs
+src/joint/pocket/nut.rs
+src/joint/pocket.rs
+src/joint/shape.rs
+src/joint/size.rs
+src/joint/slide.rs
+src/joint/snap.rs
+src/joint/spring.rs
+src/joint/swing.rs
+src/joint/tongue.rs
+src/joint.rs
+src/lap/cover.rs
+src/lap/layer.rs
+src/lap/tests.rs
+src/lap.rs
+src/level.rs
+src/lib.rs
+src/machining/drill.rs
+src/machining/error.rs
+src/machining/ground.rs
+src/machining/raised.rs
+src/machining/relief.rs
+src/machining.rs
+src/mass.rs
+src/mates/geometry.rs
+src/mates/rule.rs
+src/mates/system.rs
+src/mates/tests.rs
+src/mates/together.rs
+src/mates.rs
+src/mesh/alike.rs
+src/mesh/edges.rs
+src/mesh.rs
+src/moments.rs
+src/motion/drop.rs
+src/motion/error.rs
+src/motion/leg.rs
+src/motion/moves.rs
+src/motion/pair.rs
+src/motion/path.rs
+src/motion/play.rs
+src/motion/rest.rs
+src/motion/ring.rs
+src/motion/search.rs
+src/motion/skin.rs
+src/motion/support.rs
+src/motion/tests/bounds.rs
+src/motion/tests/looks.rs
+src/motion/tests.rs
+src/motion.rs
+src/nearest.rs
+src/offset/build.rs
+src/offset/convex.rs
+src/offset/draft.rs
+src/offset/error.rs
+src/offset/even.rs
+src/offset/fit.rs
+src/offset/layer.rs
+src/offset/levels.rs
+src/offset/plan.rs
+src/offset/proof.rs
+src/offset/slab.rs
+src/offset/strip.rs
+src/offset/tests/handles.rs
+src/offset/tests.rs
+src/offset/tip.rs
+src/offset/wedge.rs
+src/offset.rs
+src/order.rs
+src/paint.rs
+src/path/chain.rs
+src/path/corner.rs
+src/path/noisy/band.rs
+src/path/noisy/beziers.rs
+src/path/noisy.rs
+src/path/pen.rs
+src/path/shapes.rs
+src/path/spline.rs
+src/path/svg.rs
+src/path/tidy.rs
+src/path.rs
+src/pattern.rs
+src/pick.rs
+src/pipe.rs
+src/placement.rs
+src/plane.rs
+src/plane_fit.rs
+src/primitive.rs
+src/printing/air.rs
+src/printing/bed.rs
+src/printing/bridges.rs
+src/printing/directions/better.rs
+src/printing/directions/choice.rs
+src/printing/directions/sides.rs
+src/printing/directions/steadiness.rs
+src/printing/directions/words.rs
+src/printing/directions.rs
+src/printing/grid/tests.rs
+src/printing/grid.rs
+src/printing/places.rs
+src/printing/reach.rs
+src/printing/sets.rs
+src/printing/unaided.rs
+src/printing.rs
+src/profile/tests.rs
+src/profile.rs
+src/proofs.rs
+src/proven.rs
+src/region.rs
+src/repair/bench.rs
+src/repair/bodies.rs
+src/repair/cut.rs
+src/repair/doubt.rs
+src/repair/error.rs
+src/repair/flaps.rs
+src/repair/holes.rs
+src/repair/report.rs
+src/repair.rs
+src/resize.rs
+src/roof/shrink.rs
+src/roof.rs
+src/section/halves.rs
+src/section/tests.rs
+src/section.rs
+src/shadow.rs
+src/sheet/drafted.rs
+src/sheet/lofts.rs
+src/sheet/nest.rs
+src/sheet/punch.rs
+src/sheet/tests.rs
+src/sheet/until.rs
+src/sheet/wires.rs
+src/sheet.rs
+src/shells/grid.rs
+src/shells/left.rs
+src/shells/level.rs
+src/shells/miss.rs
+src/shells/reach.rs
+src/shells/room.rs
+src/shells/tests/agree.rs
+src/shells/tests/branches.rs
+src/shells/tests/ends.rs
+src/shells/tests/missing.rs
+src/shells/tests/parts.rs
+src/shells/tests/sizes.rs
+src/shells/tests.rs
+src/shells.rs
+src/shown/bands.rs
+src/shown/faces.rs
+src/shown/grow.rs
+src/shown/net.rs
+src/shown/patches.rs
+src/shown/pieces.rs
+src/shown/proof.rs
+src/shown/round.rs
+src/shown/search.rs
+src/shown/snap.rs
+src/shown/starts.rs
+src/shown.rs
+src/side.rs
+src/simplify/error.rs
+src/simplify/ground/tests.rs
+src/simplify/ground.rs
+src/simplify/opposite/tests.rs
+src/simplify/opposite.rs
+src/simplify/pieces.rs
+src/simplify/plane_sum.rs
+src/simplify/proof.rs
+src/simplify/thinning.rs
+src/simplify.rs
+src/sketch/solve.rs
+src/sketch.rs
+src/skin/ball.rs
+src/skin/base.rs
+src/skin/outline.rs
+src/skin/span.rs
+src/skin/turned/gather.rs
+src/skin/turned/line.rs
+src/skin/turned.rs
+src/skin/unrolled.rs
+src/skin.rs
+src/slide/contact.rs
+src/slide/thin.rs
+src/slide/touch.rs
+src/slide.rs
+src/solid/bodies.rs
+src/solid/proofs.rs
+src/solid/shells.rs
+src/solid/tests.rs
+src/solid.rs
+src/sound/tests.rs
+src/sound.rs
+src/spring/coil.rs
+src/spring/compression.rs
+src/spring/hook.rs
+src/spring.rs
+src/stretch/error.rs
+src/stretch/prism.rs
+src/stretch/slab.rs
+src/stretch/tests.rs
+src/stretch.rs
+src/surface/beside.rs
+src/surface.rs
+src/sweep/along.rs
+src/sweep/bent.rs
+src/sweep/error.rs
+src/sweep/frames.rs
+src/sweep/guides.rs
+src/sweep/joined.rs
+src/sweep/laws.rs
+src/sweep/outline.rs
+src/sweep/prism.rs
+src/sweep/revolve.rs
+src/sweep/rings/meeting.rs
+src/sweep/rings/sides.rs
+src/sweep/rings.rs
+src/sweep/rod.rs
+src/sweep/round.rs
+src/sweep/screw.rs
+src/sweep/shaped.rs
+src/sweep/shares.rs
+src/sweep/smooth.rs
+src/sweep/stations.rs
+src/sweep/surface.rs
+src/sweep/wall/caps.rs
+src/sweep/wall/corner.rs
+src/sweep/wall/cuts.rs
+src/sweep/wall/moved.rs
+src/sweep/wall/progress.rs
+src/sweep/wall/ring.rs
+src/sweep/wall/skin.rs
+src/sweep/wall.rs
+src/sweep/walls.rs
+src/sweep.rs
+src/tangle/line.rs
+src/tangle/tests.rs
+src/tangle.rs
+src/test_support.rs
+src/text/facets.rs
+src/text/fill.rs
+src/text/heights.rs
+src/text/line.rs
+src/text/tests.rs
+src/text.rs
+src/thick/tests.rs
+src/thick.rs
+src/thin.rs
+src/threads/steps.rs
+src/threads.rs
+src/tolerance.rs
+src/topology/curvature.rs
+src/topology/edges.rs
+src/topology/faces.rs
+src/topology/finder/corners.rs
+src/topology/finder/edges.rs
+src/topology/finder/faces.rs
+src/topology/finder/walks.rs
+src/topology/finder/words.rs
+src/topology/finder.rs
+src/topology/found.rs
+src/topology/loops.rs
+src/topology/near.rs
+src/topology/rings.rs
+src/topology/short.rs
+src/topology/summary.rs
+src/topology.rs
+src/tree/proofs.rs
+src/tree/tests.rs
+src/tree.rs
+src/trimmed/curve.rs
+src/trimmed/detail.rs
+src/trimmed/edge_spline.rs
+src/trimmed/error.rs
+src/trimmed/facets.rs
+src/trimmed/fill.rs
+src/trimmed/flat.rs
+src/trimmed/knots.rs
+src/trimmed/rings.rs
+src/trimmed/roll.rs
+src/trimmed/sew.rs
+src/trimmed/sheet.rs
+src/trimmed/simplest.rs
+src/trimmed/surface.rs
+src/trimmed/swept.rs
+src/trimmed/tests.rs
+src/trimmed/unroll.rs
+src/trimmed/way.rs
+src/trimmed/work.rs
+src/trimmed.rs
+src/vector.rs
+src/walls/across.rs
+src/walls/floor.rs
+src/walls/tests.rs
+src/walls.rs
+src/winding/tests.rs
+src/winding.rs
+src/wire/curve.rs
+src/wire/function.rs
+src/wire.rs
+src/works.rs
+tests/bodies.rs
+tests/booleans.rs
+tests/chains.rs
+tests/detail/balls.rs
+tests/detail/grips.rs
+tests/detail/inlays.rs
+tests/detail/landing.rs
+tests/detail/letters.rs
+tests/detail/made.rs
+tests/detail/nozzle.rs
+tests/detail/projected.rs
+tests/detail/refused.rs
+tests/detail/room.rs
+tests/detail/textures.rs
+tests/detail/textures_around.rs
+tests/detail/textures_free.rs
+tests/detail/textures_open.rs
+tests/detail/through.rs
+tests/detail/turned.rs
+tests/detail/unrolled.rs
+tests/detail/wires.rs
+tests/detail.rs
+tests/drawings/booleans.rs
+tests/drawings/loops.rs
+tests/drawings/offsets.rs
+tests/drawings/smooth.rs
+tests/drawings/thin.rs
+tests/drawings/widths.rs
+tests/drawings.rs
+tests/edges/basics.rs
+tests/edges/chosen.rs
+tests/edges/corners.rs
+tests/edges/crossings.rs
+tests/edges/ends.rs
+tests/edges/faces.rs
+tests/edges/foot.rs
+tests/edges/openings.rs
+tests/edges/refusals.rs
+tests/edges/room.rs
+tests/edges/sharp.rs
+tests/edges/sizes.rs
+tests/edges/slants.rs
+tests/edges/support.rs
+tests/edges/walls.rs
+tests/edges.rs
+tests/editing/dials.rs
+tests/editing/drilled.rs
+tests/editing/finishes.rs
+tests/editing/halves.rs
+tests/editing/parts.rs
+tests/editing/pieces.rs
+tests/editing/removals.rs
+tests/editing.rs
+tests/engine/budgets.rs
+tests/engine/contacts.rs
+tests/engine/corners.rs
+tests/engine/curves.rs
+tests/engine/faces.rs
+tests/engine/files.rs
+tests/engine/main.rs
+tests/engine/maps.rs
+tests/engine/meshes.rs
+tests/engine/outlines.rs
+tests/engine/pens.rs
+tests/engine/planes.rs
+tests/engine/primitives.rs
+tests/engine/profiles.rs
+tests/engine/sheets.rs
+tests/engine/solids.rs
+tests/engine/support.rs
+tests/engine/sweeps.rs
+tests/features/files.rs
+tests/features/finding.rs
+tests/features/kinds.rs
+tests/features/parts.rs
+tests/features/rows.rs
+tests/features/slots.rs
+tests/features.rs
+tests/fields/blend.rs
+tests/fields/exact.rs
+tests/fields/implicit.rs
+tests/fields/lattice.rs
+tests/fields/repair.rs
+tests/fields/thin.rs
+tests/fields.rs
+tests/frame.rs
+tests/freeform/controls.rs
+tests/freeform/guides.rs
+tests/freeform/lofts.rs
+tests/freeform/patches.rs
+tests/freeform/surfaces.rs
+tests/freeform/sweeps.rs
+tests/freeform.rs
+tests/gaps.rs
+tests/gears/drives.rs
+tests/gears/pairs.rs
+tests/gears/planets.rs
+tests/gears/running.rs
+tests/gears/shapes.rs
+tests/gears.rs
+tests/hull.rs
+tests/joints/box_hinges.rs
+tests/joints/latches.rs
+tests/joints/lids.rs
+tests/joints/own_parts.rs
+tests/joints/refusals.rs
+tests/joints/seats.rs
+tests/joints/shapes.rs
+tests/joints/swings.rs
+tests/joints.rs
+tests/laps.rs
+tests/machining/drilling.rs
+tests/machining/pockets.rs
+tests/machining/reliefs.rs
+tests/machining/sketches.rs
+tests/machining.rs
+tests/measuring/mass.rs
+tests/measuring/outlines.rs
+tests/measuring.rs
+tests/motion/checks.rs
+tests/motion/cured.rs
+tests/motion/drives.rs
+tests/motion/errors.rs
+tests/motion/paths.rs
+tests/motion/plays.rs
+tests/motion/promises.rs
+tests/motion/rests.rs
+tests/motion/ways.rs
+tests/motion.rs
+tests/painting.rs
+tests/patterns.rs
+tests/pieces.rs
+tests/placements.rs
+tests/pressed.rs
+tests/printing/air.rs
+tests/printing/contact.rs
+tests/printing/directions.rs
+tests/printing/edges.rs
+tests/printing/ledges.rs
+tests/printing/reach.rs
+tests/printing/support.rs
+tests/printing.rs
+tests/repair/cut.rs
+tests/repair/doubt.rs
+tests/repair/flaps.rs
+tests/repair/mending.rs
+tests/repair/soups.rs
+tests/repair.rs
+tests/roofs.rs
+tests/shapes.rs
+tests/shells/any.rs
+tests/shells/cones.rs
+tests/shells/ends.rs
+tests/shells/facets.rs
+tests/shells/hollows.rs
+tests/shells/offsets.rs
+tests/shells/pipes.rs
+tests/shells/plates.rs
+tests/shells/support.rs
+tests/shells/tees.rs
+tests/shells.rs
+tests/shown/exact.rs
+tests/shown/files.rs
+tests/shown/kinds.rs
+tests/shown/searching.rs
+tests/shown.rs
+tests/simplify.rs
+tests/sketches/rules.rs
+tests/sketches/scanned.rs
+tests/sketches/shadows.rs
+tests/sketches/sheets.rs
+tests/sketches/texts.rs
+tests/sketches.rs
+tests/slides.rs
+tests/small.rs
+tests/stretch.rs
+tests/sweeps/bends.rs
+tests/sweeps/guided.rs
+tests/sweeps/laws.rs
+tests/sweeps/lofts.rs
+tests/sweeps/pairs.rs
+tests/sweeps/paths.rs
+tests/sweeps/pipes.rs
+tests/sweeps/prisms.rs
+tests/sweeps/punches.rs
+tests/sweeps/screws.rs
+tests/sweeps/springs.rs
+tests/sweeps/stands.rs
+tests/sweeps/support.rs
+tests/sweeps/until.rs
+tests/sweeps/walls.rs
+tests/sweeps.rs
+tests/text.rs
+tests/tiny.rs
+tests/topology/finders.rs
+tests/topology/grouping.rs
+tests/topology/names.rs
+tests/topology/names_kept.rs
+tests/topology/near.rs
+tests/topology/rings.rs
+tests/topology/support.rs
+tests/topology.rs
+tests/trimmed/bodies.rs
+tests/trimmed/make.rs
+tests/trimmed/simplest.rs
+tests/trimmed/splines.rs
+tests/trimmed/swept.rs
+tests/trimmed.rs
+tests/walls.rs
+tests/wires.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad-files
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+src/colored.rs
+src/dxf/entities.rs
+src/dxf/entity.rs
+src/dxf/join.rs
+src/dxf/spline.rs
+src/dxf.rs
+src/error.rs
+src/glb/chunks/proofs.rs
+src/glb/chunks.rs
+src/glb/json.rs
+src/glb/rows.rs
+src/glb/scene/node.rs
+src/glb/scene/proofs.rs
+src/glb/scene.rs
+src/glb.rs
+src/lib.rs
+src/mesh.rs
+src/obj.rs
+src/outline.rs
+src/part_name.rs
+src/picture.rs
+src/skipped.rs
+src/step/exact/apart.rs
+src/step/exact/crossing.rs
+src/step/exact/curves.rs
+src/step/exact/net.rs
+src/step/exact.rs
+src/step/flat/border.rs
+src/step/flat/face.rs
+src/step/flat/groups.rs
+src/step/flat/mesh.rs
+src/step/flat/sides.rs
+src/step/flat/wall.rs
+src/step/flat.rs
+src/step/lines/exact.rs
+src/step/lines.rs
+src/step/list/bodies.rs
+src/step/list/ends.rs
+src/step/list/faces.rs
+src/step/list/rounds.rs
+src/step/list/sight.rs
+src/step/list/words.rs
+src/step/list.rs
+src/step/read/book.rs
+src/step/read/colors.rs
+src/step/read/curves.rs
+src/step/read/drawing.rs
+src/step/read/fault.rs
+src/step/read/frame.rs
+src/step/read/groups.rs
+src/step/read/links.rs
+src/step/read/model.rs
+src/step/read/scan.rs
+src/step/read/splines.rs
+src/step/read/surfaces.rs
+src/step/read/tree.rs
+src/step/read/units.rs
+src/step/read.rs
+src/step/text.rs
+src/step/write/short_box.txt
+src/step/write.rs
+src/step.rs
+src/stl/proofs.rs
+src/stl.rs
+src/svg/element.rs
+src/svg/length.rs
+src/svg/path.rs
+src/svg/scan.rs
+src/svg/transform.rs
+src/svg.rs
+src/text.rs
+src/threemf/archive.rs
+src/threemf/build.rs
+src/threemf/model.rs
+src/threemf/names.rs
+src/threemf.rs
+src/unit.rs
+src/xml.rs
+tests/files/dxf.rs
+tests/files/glb.rs
+tests/files/obj.rs
+tests/files/picture.rs
+tests/files/step_exact.rs
+tests/files/step_list.rs
+tests/files/step_read.rs
+tests/files/step_sample.rs
+tests/files/step_spline.rs
+tests/files/step_write.rs
+tests/files/stl.rs
+tests/files/support.rs
+tests/files/svg.rs
+tests/files/threemf.rs
+tests/files.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad-check
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+PORTED.md
+README.md
+clippy.toml
+examples/ask.rs
+examples/damage.rs
+examples/dense.rs
+src/contact.rs
+src/deviation.rs
+src/double/proven.rs
+src/double.rs
+src/facts/asked.rs
+src/facts/bore/rim.rs
+src/facts/bore.rs
+src/facts/clauses.rs
+src/facts/cut.rs
+src/facts/edges.rs
+src/facts/found.rs
+src/facts/kinds.rs
+src/facts/measure.rs
+src/facts/meet/proven.rs
+src/facts/meet/tests.rs
+src/facts/meet.rs
+src/facts/model.rs
+src/facts/reader.rs
+src/facts/ride.rs
+src/facts/shape.rs
+src/facts/skins.rs
+src/facts/steps/proven.rs
+src/facts/steps.rs
+src/facts/thin/further.rs
+src/facts/thin/line.rs
+src/facts/thin/look.rs
+src/facts/thin/outline.rs
+src/facts/thin/plate.rs
+src/facts/thin/surface.rs
+src/facts/thin/tests.rs
+src/facts/thin.rs
+src/facts/words.rs
+src/facts.rs
+src/farthest.rs
+src/lib.rs
+src/main.rs
+src/mesh.rs
+src/overlap.rs
+src/overlay.rs
+src/parts.rs
+src/patch.rs
+src/place.rs
+src/pocket/proven.rs
+src/pocket.rs
+src/point.rs
+src/read/folder.rs
+src/read/listed.rs
+src/read/stl/proofs.rs
+src/read/stl.rs
+src/read/threemf/project.rs
+src/read/threemf/settings.rs
+src/read/threemf/xml.rs
+src/read/threemf.rs
+src/read.rs
+src/report/proofs.rs
+src/report.rs
+src/shared.rs
+src/test_support/dents.rs
+src/test_support.rs
+src/text.rs
+src/tree.rs
+src/trig.rs
+tests/judge/asking.rs
+tests/judge/command.rs
+tests/judge/dice.rs
+tests/judge/facts.rs
+tests/judge/files.rs
+tests/judge/folders.rs
+tests/judge/lines.rs
+tests/judge/main.rs
+tests/judge/meshes.rs
+tests/judge/planted.rs
+tests/judge/shapes.rs
+tests/judge/skins.rs
+tests/judge/thin.rs
+tests/judge/thin_dice.rs
+tests/judge/truth.rs
+tests/judge/walls.rs
+tests/judge/ways.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad-view
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+src/args.rs
+src/camera.rs
+src/crowd.rs
+src/error.rs
+src/folder.rs
+src/font.rs
+src/ink.rs
+src/layer.rs
+src/lib.rs
+src/main.rs
+src/mesh/shells.rs
+src/mesh.rs
+src/overlap.rs
+src/paint.rs
+src/pane/annotate.rs
+src/pane/marks.rs
+src/pane/outline.rs
+src/pane.rs
+src/part.rs
+src/picture.rs
+src/program.rs
+src/raster.rs
+src/scene.rs
+src/sheet/heading.rs
+src/sheet/layout.rs
+src/sheet.rs
+src/test_support.rs
+src/tests/crowds.rs
+src/tests/cuts.rs
+src/tests/files.rs
+src/tests/labels.rs
+src/tests/parts.rs
+src/tests/truth.rs
+src/tests/views.rs
+src/tests.rs
+src/viewer/template.html
+src/viewer.rs
+src/words.rs
+tests/program.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+README.md
+src/answers/tests.rs
+src/answers.rs
+src/assembly.rs
+src/bounds.rs
+src/budget.rs
+src/checks/balance.rs
+src/checks/file.rs
+src/checks/fits/bodies.rs
+src/checks/fits/pressed.rs
+src/checks/fits/rest.rs
+src/checks/fits/sides.rs
+src/checks/fits.rs
+src/checks/foot.rs
+src/checks/gaps.rs
+src/checks/layout/proofs.rs
+src/checks/layout.rs
+src/checks/lying.rs
+src/checks/proofs.rs
+src/checks/relation.rs
+src/checks/tests/balance.rs
+src/checks/tests/bodies.rs
+src/checks/tests/file.rs
+src/checks/tests/fits.rs
+src/checks/tests/foot.rs
+src/checks/tests/gaps.rs
+src/checks/tests/layout.rs
+src/checks/tests/part.rs
+src/checks/tests/reach.rs
+src/checks/tests/relief.rs
+src/checks/tests/tip.rs
+src/checks/tests/width.rs
+src/checks/tests.rs
+src/checks/width/beside.rs
+src/checks/width/tip.rs
+src/checks/width.rs
+src/checks.rs
+src/design.rs
+src/detail/fault.rs
+src/detail/free.rs
+src/detail/grip.rs
+src/detail/inlay.rs
+src/detail/nozzle.rs
+src/detail/texture.rs
+src/detail.rs
+src/digest.rs
+src/directions.rs
+src/drawing.rs
+src/edge.rs
+src/export/files_in.rs
+src/export/report.rs
+src/export/step.rs
+src/export/tests.rs
+src/export.rs
+src/extrude.rs
+src/face.rs
+src/fault.rs
+src/feature.rs
+src/field.rs
+src/filament.rs
+src/finder.rs
+src/font.rs
+src/frame.rs
+src/free.rs
+src/gears/drives.rs
+src/gears/fault.rs
+src/gears/planets.rs
+src/gears/step_drive.rs
+src/gears.rs
+src/hull.rs
+src/implicit.rs
+src/import/bought.rs
+src/import/mesh.rs
+src/import/outline.rs
+src/import/picture.rs
+src/import/step.rs
+src/import.rs
+src/inexact.rs
+src/input.rs
+src/item.rs
+src/joint.rs
+src/joints/fault.rs
+src/joints/hinges.rs
+src/joints/latch.rs
+src/joints/pockets.rs
+src/joints/slides.rs
+src/joints/snaps.rs
+src/joints.rs
+src/json.rs
+src/lap.rs
+src/lib.rs
+src/machining.rs
+src/measure.rs
+src/motion/play.rs
+src/motion/rule.rs
+src/motion.rs
+src/name.rs
+src/painted.rs
+src/part/bed/tests.rs
+src/part/bed.rs
+src/part/paint.rs
+src/part.rs
+src/path.rs
+src/pattern.rs
+src/pictures.rs
+src/piece.rs
+src/pieces.rs
+src/pipe.rs
+src/place.rs
+src/plates/deck.rs
+src/plates/order/tests.rs
+src/plates/order.rs
+src/plates/pack.rs
+src/plates/tests.rs
+src/plates.rs
+src/point.rs
+src/print/disk.rs
+src/print/extras.rs
+src/print/file.rs
+src/print/held.rs
+src/print/listed.rs
+src/print/manifest.rs
+src/print/material.rs
+src/print/mesh/proofs.rs
+src/print/mesh.rs
+src/print/overlap.rs
+src/print/paint.rs
+src/print/pose.rs
+src/print/project.rs
+src/print/save.rs
+src/print/stl.rs
+src/print/tests/designs.rs
+src/print/tests/drawn.rs
+src/print/tests/folder.rs
+src/print/tests/listed_steps.rs
+src/print/tests/lists.rs
+src/print/tests/mesh.rs
+src/print/tests/model.rs
+src/print/tests/moves.rs
+src/print/tests/overlap.rs
+src/print/tests/parts.rs
+src/print/tests/reference.rs
+src/print/tests/replays.rs
+src/print/tests/save.rs
+src/print/tests/steps.rs
+src/print/tests/there.rs
+src/print/tests.rs
+src/print/threemf.rs
+src/print.rs
+src/printer/profile.rs
+src/printer.rs
+src/relief.rs
+src/repair.rs
+src/report.rs
+src/require/side.rs
+src/require.rs
+src/shell.rs
+src/sketch.rs
+src/solid.rs
+src/split/finish.rs
+src/split/outline.rs
+src/split/pins.rs
+src/split/prints/tests.rs
+src/split/prints.rs
+src/split/shaft.rs
+src/split/tails.rs
+src/split/tests/whole.rs
+src/split/tests.rs
+src/split/touch.rs
+src/split.rs
+src/spring.rs
+src/stretch.rs
+src/sweep/fault.rs
+src/sweep.rs
+src/text.rs
+src/thread.rs
+src/tips.rs
+src/topology.rs
+src/verify/proofs.rs
+src/verify/tests.rs
+src/verify.rs
+src/walls/tests.rs
+src/walls.rs
+src/wire.rs
+tests/answers.rs
+tests/assemblies.rs
+tests/budget.rs
+tests/choosing.rs
+tests/detail.rs
+tests/digests.rs
+tests/directions.rs
+tests/dying.rs
+tests/edges.rs
+tests/export.rs
+tests/features.rs
+tests/fields.rs
+tests/filaments.rs
+tests/frames.rs
+tests/gears.rs
+tests/grid_checks.rs
+tests/grips.rs
+tests/importing.rs
+tests/inlays.rs
+tests/joints/blocks.rs
+tests/joints/faults.rs
+tests/joints/pairs.rs
+tests/joints.rs
+tests/limits/swept.rs
+tests/limits.rs
+tests/limits_in_time.rs
+tests/machining.rs
+tests/measuring.rs
+tests/models.rs
+tests/motions.rs
+tests/moving_designs.rs
+tests/painted_bodies.rs
+tests/patterns.rs
+tests/pictures.rs
+tests/pieces.rs
+tests/places.rs
+tests/plays.rs
+tests/printers.rs
+tests/repairing.rs
+tests/samples/motor.step
+tests/shells.rs
+tests/sketches.rs
+tests/starting.rs
+tests/surfaces.rs
+tests/sweeps.rs
+tests/tips.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad-lang
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+README.md
+src/asks/tests.rs
+src/asks.rs
+src/calls.rs
+src/check/call.rs
+src/check/choose.rs
+src/check/core.rs
+src/check/expr.rs
+src/check/fit.rs
+src/check/input.rs
+src/check/named.rs
+src/check/operator.rs
+src/check/pattern.rs
+src/check/show.rs
+src/check/tests/names.rs
+src/check/tests.rs
+src/check.rs
+src/diagnostic.rs
+src/explain.rs
+src/format.rs
+src/hint.rs
+src/host.rs
+src/json.rs
+src/kinds.rs
+src/lexer.rs
+src/lib.rs
+src/machine/made.rs
+src/machine/raised/tests.rs
+src/machine/raised.rs
+src/machine/real.rs
+src/machine.rs
+src/nearest.rs
+src/parser.rs
+src/place.rs
+src/run.rs
+src/sdk/assemblies.rs
+src/sdk/details.rs
+src/sdk/directions.rs
+src/sdk/edges.rs
+src/sdk/editing.rs
+src/sdk/features.rs
+src/sdk/fits.rs
+src/sdk/frames.rs
+src/sdk/gears.rs
+src/sdk/grids.rs
+src/sdk/hulls.rs
+src/sdk/imports.rs
+src/sdk/inlays.rs
+src/sdk/paint.rs
+src/sdk/repairs.rs
+src/sdk/springs.rs
+src/sdk/surfaces.rs
+src/sdk/sweeps.rs
+src/sdk/textures.rs
+src/sdk/walls.rs
+src/sdk.rs
+src/source.rs
+src/syntax.rs
+src/types.rs
+src/visible.rs
+tests/copies.rs
+tests/language/agreement.rs
+tests/language/answers.rs
+tests/language/asks.rs
+tests/language/broken.rs
+tests/language/choosing.rs
+tests/language/counted.rs
+tests/language/details.rs
+tests/language/directions.rs
+tests/language/docs.rs
+tests/language/edges.rs
+tests/language/editing.rs
+tests/language/exact.rs
+tests/language/explain.rs
+tests/language/fits.rs
+tests/language/format.rs
+tests/language/free.rs
+tests/language/free_textures.rs
+tests/language/gears.rs
+tests/language/habits.rs
+tests/language/hints.rs
+tests/language/joined.rs
+tests/language/large.rs
+tests/language/leaning.rs
+tests/language/lines_on_faces.rs
+tests/language/main.rs
+tests/language/model.rs
+tests/language/parts.rs
+tests/language/paths.rs
+tests/language/places.rs
+tests/language/plates.rs
+tests/language/printing.rs
+tests/language/refusals.rs
+tests/language/repairs.rs
+tests/language/runs.rs
+tests/language/shapes.rs
+tests/language/springs.rs
+tests/language/sweeps.rs
+tests/language/threads.rs
+tests/language/together.rs
+tests/language/told.rs
+tests/language/walls.rs
+tests/memory.rs
+
+$ cargo package --list --locked --allow-dirty -p feruscad-cli
+.cargo_vcs_info.json
+Cargo.lock
+Cargo.toml
+Cargo.toml.orig
+LICENSE
+README.md
+build.rs
+docs/agents.md
+docs/command.md
+docs/detail.md
+docs/directions.md
+docs/edges.md
+docs/editing.md
+docs/faces.md
+docs/features.md
+docs/fields.md
+docs/files.md
+docs/frames.md
+docs/inlays.md
+docs/install.md
+docs/joints.md
+docs/language.md
+docs/limits.md
+docs/measuring.md
+docs/mechanisms.md
+docs/patterns.md
+docs/pictures.md
+docs/printers.md
+docs/quick.md
+docs/recipes.md
+docs/repair.md
+docs/roadmap.md
+docs/shells.md
+docs/sketches.md
+docs/springs.md
+docs/start.md
+docs/step.md
+docs/stretch.md
+docs/surfaces.md
+docs/sweeps.md
+docs/textures.md
+models/calibration.fcad
+models/starter.fcad
+src/args.rs
+src/blame.rs
+src/calibrate.rs
+src/crash.rs
+src/ends/search.rs
+src/ends/tests.rs
+src/ends/warnings.rs
+src/ends.rs
+src/file.rs
+src/guide/pages.rs
+src/guide/tests.rs
+src/guide/words.rs
+src/guide.rs
+src/list.rs
+src/look.rs
+src/main.rs
+src/measure.rs
+src/model.rs
+src/new.rs
+src/notices.rs
+src/printer.rs
+src/ready/Dockerfile
+src/ready/cover/tests.rs
+src/ready/cover.rs
+src/ready/gcode.rs
+src/ready/orca.rs
+src/ready/same.rs
+src/ready/tests.rs
+src/ready.rs
+src/show.rs
+src/values.rs
