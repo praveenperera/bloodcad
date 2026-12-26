@@ -3,7 +3,7 @@
 mod metric;
 mod space;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use feruscad_kernel::{Budget, Limit};
@@ -201,7 +201,7 @@ pub fn optimize(
             evaluations: Vec::new(),
             best: None,
         },
-        seen: HashMap::new(),
+        seen: BTreeMap::new(),
         start,
     };
     let mut evaluate = |search: &mut Search, candidate: Candidate| {
@@ -247,7 +247,7 @@ pub fn optimize(
 
 struct Search {
     result: SearchResult,
-    seen: HashMap<Candidate, usize>,
+    seen: BTreeMap<Candidate, usize>,
     start: Instant,
 }
 

@@ -1,6 +1,6 @@
 //! The bounded domains and deterministic exploration order.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use serde::Serialize;
 
@@ -47,7 +47,7 @@ pub enum Parameter {
 }
 
 /// Which direction in the modeled part points up from the bed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Orientation {
     /// Leave print options as declared.
@@ -121,7 +121,7 @@ impl Orientation {
 }
 
 /// Exact input overrides and orientation of a build.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Candidate {
     /// Input names with values that can be passed to the model.
     pub overrides: Vec<(String, String)>,
@@ -137,7 +137,7 @@ pub(super) struct Space<'a> {
 
 impl<'a> Space<'a> {
     pub(super) fn new(problem: &'a Problem) -> std::result::Result<Self, ProblemError> {
-        let mut names = HashSet::new();
+        let mut names = BTreeSet::new();
         let mut axes = Vec::new();
         for parameter in &problem.parameters {
             let (name, values) = parameter.grid();
@@ -150,7 +150,7 @@ impl<'a> Space<'a> {
         if orientations.is_empty() {
             orientations.push(Orientation::Modeled);
         }
-        let mut seen = HashSet::new();
+        let mut seen = BTreeSet::new();
         orientations.retain(|x| seen.insert(*x));
         Ok(Self {
             parameters: &problem.parameters,
@@ -266,7 +266,7 @@ impl Parameter {
             Self::Fixed { value, .. } => vec![value.clone()],
             _ => Vec::new(),
         };
-        let mut seen = HashSet::new();
+        let mut seen = BTreeSet::new();
         values.retain(|x| seen.insert(x.clone()));
         (self.name(), values)
     }

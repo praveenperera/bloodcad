@@ -1,3 +1,5 @@
+//! Verification evidence, objective provenance, and limits of design optimization.
+
 use std::time::{Duration, Instant};
 
 use feruscad::optimize::{
