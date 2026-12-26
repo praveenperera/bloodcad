@@ -1287,11 +1287,13 @@ fn a_pre_rename_bloodcad_export_folder_is_recognized_as_current() {
     let report = out.join("report.json");
     let current = fs::read_to_string(&report).unwrap();
     assert!(current.contains("\"format\": \"feruscad-report\""));
-    let legacy = current.replacen(
-        "\"format\": \"feruscad-report\"",
-        "\"format\": \"bloodcad-report\"",
-        1,
-    );
+    let legacy = current
+        .replacen(
+            "\"format\": \"feruscad-report\"",
+            "\"format\": \"bloodcad-report\"",
+            1,
+        )
+        .replacen("\"version\": 2", "\"version\": 1", 1);
     fs::write(&report, &legacy).unwrap();
 
     // update the hidden export record to match the pre-rename report bytes as BloodCAD wrote them

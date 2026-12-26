@@ -191,7 +191,7 @@ fn every_combination_is_only_all_when_all_were_built() {
     let (ends, _) = tried(&two[..1], 40, |_| Outcome::Holds);
     assert_eq!(
         text(&ends),
-        "holds with a=1\nholds with a=3\n2 ends: 2 hold\n"
+        "holds with a=1\nholds with a=3\n2 ends: 2 hold\nrange ends [evidence: sampled]\n"
     );
 }
 
