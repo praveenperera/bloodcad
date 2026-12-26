@@ -6,10 +6,10 @@ use feruscad_units::Length;
 use super::check::{DriveRange, Named, Scene, owners};
 use super::envelope::{PlayEnvelope, PlayParts, PlaySources};
 use super::evidence::PlayEvidence;
-use super::still::{check_gap, detail, may_touch_text, numbered, tell, unless_refused};
+use super::still::{check_gap, detail, numbered, tell, unless_refused};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::motion::{Drive, Motion};
-use crate::report::Answer;
+use crate::report::{Answer, Verdict};
 use crate::require::Requirement;
 
 /// A [`Motion`] whose parts have play, from [`Motion::with_play`]
@@ -64,7 +64,7 @@ impl<D: Drive> Motion<D> {
     /// It is [`Motion::keeps_clear`] with play, and the parts of the design are found the same way. The
     /// answer holds only if it is proven for all places, as [`MotionWithPlay::check`] says
     pub fn keeps_clear_with_play(&self, gap: Length, play: &[PlayEnvelope]) -> Result<Requirement> {
-        check_gap(gap)?;
+        let gap = check_gap(gap)?;
         check_play(self.kernel(), play)?;
         self.asks_with_play(gap, play.to_vec())
     }
@@ -154,7 +154,7 @@ fn look_at<D: Drive>(
     gap: Length,
     play: &[PlayEnvelope],
 ) -> Result<PlayEvidence> {
-    check_gap(gap)?;
+    let gap = check_gap(gap)?;
     let parts: Vec<Named<'_>> = made
         .parts()
         .map(|p| (p.name, p.solid, p.track.clone()))
@@ -168,27 +168,30 @@ fn look_at<D: Drive>(
     Scene::new(parts, Some(drive), bonds, play)?.evidence(gap)
 }
 
-/// The answer about a motion with play, without the parts and the range that it is about
+/// The answer about a motion with play, without the parts, the range and the bonds that it is about
 pub(crate) fn answer_moving<D: Drive>(
-    made: std::result::Result<&kernel::Motion, &MotionError>,
+    made: &kernel::Motion,
     ends: [f64; 2],
     gap: Length,
     play: &[PlayEnvelope],
 ) -> Answer {
-    let found = made
-        .map_err(|e| Fault::of_motion::<D>(e.clone(), gap))
-        .and_then(|made| {
-            check_joined(made, play)?;
-            look_at::<D>(made, ends, gap, play)
-        });
-    let mut answer = unless_refused(found).into_answer(gap);
-    answer.detail = Some(detail(true, play));
-    let touching = made.map_or_else(|_| Vec::new(), |made| made.touching().collect());
-    for ([a, b], may) in touching {
-        if may != MayTouch::Joined {
-            answer.assumptions.push(may_touch_text(a, b));
-        }
-    }
-    tell(play, &mut answer.assumptions);
-    answer
+    let found = check_joined(made, play).and_then(|()| look_at::<D>(made, ends, gap, play));
+    of_play(unless_refused(found).into_answer(gap), play)
+}
+
+/// The same where the press fits of a design do not go with the motion, so that nothing is looked at.
+/// `own` says why
+pub(crate) fn refused_moving(own: Answer, play: &[PlayEnvelope]) -> Answer {
+    // what fails without a look at any place has no evidence, which is about how sure such a look is
+    let evidence = (own.verdict == Verdict::NotClear).then(|| PlayEvidence::NotProven {
+        reason: own.text.clone(),
+    });
+    of_play(Answer { evidence, ..own }, play)
+}
+
+/// An answer about a motion with what its play is
+fn of_play(mut own: Answer, play: &[PlayEnvelope]) -> Answer {
+    own.detail = Some(detail(true, play));
+    tell(play, &mut own.assumptions);
+    own
 }

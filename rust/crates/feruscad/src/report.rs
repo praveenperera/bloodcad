@@ -386,7 +386,8 @@ pub struct Answer {
     pub text: String,
     /// What it takes for granted
     pub assumptions: Vec<String>,
-    /// How sure a clearance with play is and what shows it. None for every other subject
+    /// How sure a clearance with play is and what shows it. None for every other subject, and where a
+    /// press fit holds parts together that the motion moves apart, as nothing is looked at then
     pub evidence: Option<PlayEvidence>,
 }
 

@@ -11,7 +11,7 @@ use feruscad_units::{Angle, Length, Volume};
 
 use super::{Drive, Motion, rough};
 use crate::digest::{Digest, Digested, Digester};
-use crate::displacement::{PlayEnvelope, answer_moving, check_joined};
+use crate::displacement::{PlayEnvelope, answer_moving, check_joined, refused_moving};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::name::Name;
 use crate::part::Part;
@@ -210,10 +210,13 @@ impl<D: Drive> Motion<D> {
                     Self::refused(Subject::Motion, e.clone(), *gap),
                 )]
             }
-            (Asked::KeepsClearWithPlay { gap, play }, pressed) => {
-                let made = pressed.as_ref().map(|m| &m.made);
-                let answer = answer_moving::<D>(made, self.ends(), *gap, play);
+            (Asked::KeepsClearWithPlay { gap, play }, Ok(m)) => {
+                let answer = answer_moving::<D>(&m.made, self.ends(), *gap, play);
                 vec![(String::new(), answer)]
+            }
+            (Asked::KeepsClearWithPlay { gap, play }, Err(e)) => {
+                let refused = Self::refused(Subject::PlayClearance, e.clone(), *gap);
+                vec![(String::new(), refused_moving(refused, play))]
             }
             (Asked::StaysDown { held, ways, climb }, Ok(m)) => {
                 let answer = |way: &WayUp| {
@@ -380,10 +383,17 @@ impl<D: Drive> Motion<D> {
 
     /// What the proof takes for granted
     fn tell(&self, asked: &Asked, assumptions: &mut Vec<String>) {
+        // play is what brings a shaft and its bearing together, so it has no part in how deep they may be
+        let as_modeled = match asked {
+            Asked::KeepsClearWithPlay { .. } => {
+                ", and are only compared with that where they are modeled"
+            }
+            _ => "",
+        };
         for ([first, second], may) in self.made.touching() {
             assumptions.push(match may {
                 MayTouch::UpTo(deep) => format!(
-                    "{first} and {second} may touch, and be up to {} deep in each other",
+                    "{first} and {second} may touch, and be up to {} deep in each other{as_modeled}",
                     Length::mm(deep)
                 ),
                 MayTouch::Joined => {

@@ -20,7 +20,7 @@ pub use evidence::{OffCenterPose, PartOffset, PlayEvidence};
 pub use moving::MotionWithPlay;
 pub use source::{BearingPlay, LoadDisplacement, PlayFrame, PlaySource, ShaftClearance};
 
-pub(crate) use moving::{answer_moving, check_joined};
+pub(crate) use moving::{answer_moving, check_joined, refused_moving};
 pub(crate) use still::StillRule;
 
 #[cfg(test)]

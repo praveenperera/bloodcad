@@ -6,8 +6,9 @@ use std::sync::Arc;
 use feruscad_kernel::{Affine, Axis as Line, PartMove, PartPath, PartTrack, V3, v3};
 use feruscad_units::{Angle, Length};
 
-use super::check::{DriveRange, Scene};
+use super::check::{DriveRange, Open, Scene};
 use super::envelope::PlayEnvelope;
+use super::evidence::{OffCenterPose, PlayEvidence};
 use super::offset::{Offset, lean, swing, turn_of, unit};
 use super::reach::{farthest, place_at, swept_lever};
 use super::source::{BearingPlay, LoadDisplacement, PlaySource, ShaftClearance};
@@ -246,4 +247,144 @@ fn a_motion_with_play_has_each_part_where_its_pose_says() {
             }
         }
     }
+}
+
+#[test]
+fn half_a_turn_has_an_axis_too() {
+    let ways = [v3(0.0, 0.0, 1.0), v3(-1.0, 0.0, 0.0), v3(1.0, 2.0, -0.5)];
+    for along in ways {
+        let around = Line {
+            through: v3(1.0, 2.0, 3.0),
+            direction: feruscad_kernel::Direction::new(along).unwrap(),
+        };
+        let third = Affine::turn(60.0, around);
+        for map in [Affine::turn(180.0, around), third.then(third).then(third)] {
+            let (way, degrees) = turn_of(map).unwrap();
+            assert!((degrees - 180.0).abs() < 1e-9, "{degrees}");
+            // it is the same turn around either end of the axis
+            let share = way.vector().dot(around.direction.vector());
+            assert!((share.abs() - 1.0).abs() < 1e-12, "{way:?}");
+
+            // the middle of the part stays where it is, and the part does not
+            let mut pose = OffCenterPose::default();
+            pose.add("part", map, around.through);
+            let [off] = &pose.parts[..] else {
+                panic!("{pose}");
+            };
+            assert!((off.turn.in_degrees() - 180.0).abs() < 1e-9);
+            assert!(off.turn_axis.is_some() && pose.to_string().contains("180deg"));
+        }
+    }
+    assert!(turn_of(Affine::IDENTITY).is_none());
+}
+
+/// Two blocks of 4 mm that pass each other with 0.4 mm between them. A bar of 100 mm that tilts is too
+/// long for the bound
+fn passes_a_long_bar(gap: Option<f64>) -> PlayEvidence {
+    let block = |size: V3, middle: V3| {
+        let at = feruscad_kernel::BoxPosition::Center(middle);
+        Arc::new(feruscad_kernel::block(size, at).unwrap())
+    };
+    let bar = block(v3(4.0, 4.0, 100.0), v3(0.0, 0.0, 0.0));
+    let post = block(v3(4.0, 4.0, 4.0), v3(4.4, 0.0, 0.0));
+    let along = feruscad_kernel::Direction::Y;
+    let slides = PartTrack::Moves(vec![PartMove::Slide { along, ratio: 1.0 }]);
+    let parts = vec![
+        ("bar", &bar, slides),
+        ("post", &post, PartTrack::Moves(Vec::new())),
+    ];
+    let tilts = BearingPlay::new(Direction::Z, mm(0.1)).and_then(|b| b.with_tilt(degrees(0.5)));
+    let play = [PlayEnvelope::new("bar", tilts.unwrap()).unwrap()];
+    let drive = DriveRange {
+        ends: [0.0, 1.0],
+        counted: |x| Length::mm(x).into(),
+    };
+    let scene = Scene::new(parts, Some(drive), Vec::new(), &play).unwrap();
+    match gap {
+        Some(gap) => scene.evidence(mm(gap)).unwrap(),
+        // a search that proves the gap as modeled and gives up on how much larger it is
+        None => {
+            let open = Open {
+                pair: [0, 1],
+                near: None,
+            };
+            scene.looked_at(&[open], None, 0.15).unwrap()
+        }
+    }
+}
+
+#[test]
+fn a_gap_that_nobody_could_tell_is_never_taken_from_what_was_asked_for() {
+    let known = passes_a_long_bar(Some(0.15));
+    let PlayEvidence::Sampled {
+        nominal_min_gap, ..
+    } = &known
+    else {
+        panic!("{known}");
+    };
+    assert!((nominal_min_gap.unwrap().in_mm() - 0.4).abs() < 0.001);
+    assert!(known.to_string().contains(" from 0.4"), "{known}");
+
+    let unknown = passes_a_long_bar(None);
+    let PlayEvidence::Sampled {
+        nominal_min_gap,
+        worst_sampled_gap,
+        ..
+    } = &unknown
+    else {
+        panic!("{unknown}");
+    };
+    assert_eq!(*nominal_min_gap, None);
+    // more than the 0.15 mm that were asked for, so they cannot be where it came from
+    assert!(worst_sampled_gap.in_mm() > 0.2, "{unknown}");
+    let text = unknown.to_string();
+    assert!(
+        !text.contains("as modeled") && !text.contains("0.15"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_flat_part_on_a_path_has_no_facets_to_count() {
+    let block = |y: f64| {
+        let at = feruscad_kernel::BoxPosition::Center(v3(0.0, y, 0.0));
+        Arc::new(feruscad_kernel::block(v3(4.0, 4.0, 4.0), at).unwrap())
+    };
+    let (slider, post) = (block(0.0), block(4.5));
+    let path = PartPath::new(0.0, 5.0, slider.bounds(), |x| {
+        Affine::shift(v3(x, 0.0, 0.0))
+    })
+    .unwrap();
+    let still = PartTrack::Moves(Vec::new());
+    let parts = vec![
+        ("slider", &slider, PartTrack::Path(path)),
+        ("post", &post, still),
+    ];
+    let play =
+        [PlayEnvelope::new("slider", BearingPlay::new(Direction::Z, mm(0.1)).unwrap()).unwrap()];
+    let drive = DriveRange {
+        ends: [0.0, 5.0],
+        counted: |x| Length::mm(x).into(),
+    };
+    let scene = Scene::new(parts, Some(drive), Vec::new(), &play).unwrap();
+    let found = scene.evidence(mm(0.2)).unwrap();
+    let PlayEvidence::Proven {
+        nominal_min_gap,
+        max_displacement_margin,
+        shape_error,
+        path_error,
+        proven_min_gap,
+        ..
+    } = &found
+    else {
+        panic!("{found}");
+    };
+    assert_eq!((*shape_error, *path_error), (mm(0.0), mm(0.004)));
+    let left = *nominal_min_gap - *max_displacement_margin - *path_error;
+    assert!((left.in_mm() - proven_min_gap.in_mm()).abs() < 1e-9);
+    let text = found.to_string();
+    assert!(
+        text.contains("round shapes 0mm, and the paths 0.004mm"),
+        "{text}"
+    );
 }

@@ -88,11 +88,14 @@ fn main() -> feruscad::Result<()> {
 | `Sampled` | not clear | All of the extreme poses that were looked at have room. Nobody looked between them |
 | `NotProven` | not clear | Nobody can tell, for the reason that it gives |
 
-The proof takes the smallest gap as modeled, less the most that the play moves any point of the two parts, less what facets leave out of round
-shapes. A turn moves a point by twice its distance from the pivot times the sine of half of the angle, so a long part with a little tilt needs much
-room. That is more than any one place takes. So where the proof fails, extreme poses are looked at: the parts straight toward each other, each play
-alone to all sides, and all of them together toward the faces, edges and corners of a cube. In a motion each pose is followed over the whole range,
-without steps.
+The proof takes the smallest gap as modeled, less the most that the play moves any point of the two parts, less what facets leave out of round shapes,
+and 0.004 mm for a part that follows a path. A turn moves a point by twice its distance from the pivot times the sine of half of the angle, so a long
+part with a little tilt needs much room. That is more than any one place takes. So where the proof fails, extreme poses are looked at: the parts
+straight toward each other, each play alone to all sides, and all of them together toward the faces, edges and corners of a cube. In a motion each
+pose is followed over the whole range, without steps.
+
+The `nominal_min_gap` of `Sampled` is `None` where the gap as modeled is only known to be no less than what was asked for. For programs, `evidence`
+has the same fields and values in `feruscad check --json` as in `report.json`.
 
 A list of poses never counts as a proof, however many there are. To get one, leave more room, take play away, or put the pivot nearer to where the
 parts meet.

@@ -1,7 +1,7 @@
 //! The report of a design as a file, for programs that look at a folder later
 
 use feruscad_kernel as kernel;
-use feruscad_units::{Length, Quantity, Unit};
+use feruscad_units::{Length, Quantity};
 use serde::Serialize;
 
 use crate::displacement::{OffCenterPose, PartOffset, PlayEvidence};
@@ -183,6 +183,8 @@ struct RawEvidence<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     shape_error_mm: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    path_error_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     proven_min_gap_mm: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     worst_gap_mm: Option<f64>,
@@ -231,16 +233,8 @@ impl From<Quantity> for RawQuantity {
     fn from(q: Quantity) -> Self {
         // always the same unit for a kind, as a program reads this. The value of a unit without a
         // name may be far below six decimals, so none is rounded
-        match Unit::of(q.dimension).next() {
-            Some(unit) => Self {
-                value: unit.count(q.value),
-                unit: unit.symbol.into(),
-            },
-            None => Self {
-                value: q.value,
-                unit: q.dimension.stored_unit(),
-            },
-        }
+        let (value, unit) = q.in_usual_unit();
+        Self { value, unit }
     }
 }
 
@@ -434,12 +428,14 @@ fn evidence(e: &PlayEvidence) -> RawEvidence<'_> {
             nominal_min_gap,
             max_displacement_margin,
             shape_error,
+            path_error,
             proven_min_gap,
         } => RawEvidence {
             between: Some([first, second]),
             nominal_min_gap_mm: mm(*nominal_min_gap),
             max_displacement_margin_mm: mm(*max_displacement_margin),
             shape_error_mm: mm(*shape_error),
+            path_error_mm: mm(*path_error),
             proven_min_gap_mm: mm(*proven_min_gap),
             ..raw
         },
@@ -454,7 +450,7 @@ fn evidence(e: &PlayEvidence) -> RawEvidence<'_> {
             place: _,
         } => RawEvidence {
             between: Some([first, second]),
-            nominal_min_gap_mm: mm(*nominal_min_gap),
+            nominal_min_gap_mm: nominal_min_gap.and_then(mm),
             worst_gap_mm: mm(*worst_sampled_gap),
             poses_checked: Some(*poses_checked),
             drive: at_drive.map(Into::into),

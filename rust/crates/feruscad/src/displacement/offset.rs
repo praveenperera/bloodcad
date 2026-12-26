@@ -9,7 +9,7 @@ use crate::place::Axis;
 const NOTHING: f64 = 1e-12;
 
 /// Two moves that differ by less than this in each number are one
-const ALIKE: f64 = 1e-9;
+pub(super) const ALIKE: f64 = 1e-9;
 
 /// Where a part is in a pose, apart from what the drive does
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,7 +92,30 @@ pub(super) fn lean(axis: Axis, toward: V3, degrees: f64) -> Affine {
 pub(super) fn turn_of(map: Affine) -> Option<(Way, f64)> {
     // how much each axis leaves the other two gives the axis of the turn
     let spin = v3(map.y.z - map.z.y, map.z.x - map.x.z, map.x.y - map.y.x);
-    let angle = trig::atan2(spin.len(), map.x.x + map.y.y + map.z.z - 1.0);
-    let way = Way::new(spin).ok()?;
-    (spin.len() > ALIKE).then_some((way, angle.to_degrees()))
+    let trace = map.x.x + map.y.y + map.z.z;
+    if spin.len() > ALIKE {
+        let angle = trig::atan2(spin.len(), trace - 1.0);
+        return Some((Way::new(spin).ok()?, angle.to_degrees()));
+    }
+    // nothing leaves for one side at no turn, where the trace is 3, and at half a turn, where it is -1
+    if trace > 1.0 {
+        return None;
+    }
+    Some((half_turn_axis(map)?, 180.0))
+}
+
+/// The axis of half a turn, which is the same turn either way around
+///
+/// Such a turn and no turn add up to twice what of a vector is along the axis. So each column of the sum
+/// is along it, and the longest one says best where that is
+fn half_turn_axis(map: Affine) -> Option<Way> {
+    let along = [
+        map.x + v3(1.0, 0.0, 0.0),
+        map.y + v3(0.0, 1.0, 0.0),
+        map.z + v3(0.0, 0.0, 1.0),
+    ];
+    let longest = along
+        .into_iter()
+        .reduce(|a, b| if b.len() > a.len() { b } else { a });
+    Way::new(longest?).ok()
 }

@@ -112,7 +112,10 @@ pub enum PlayEvidence {
         /// How far the facets of the two can lie inside of their round shapes. It is zero where
         /// neither of them moves against the other by play
         shape_error: Length,
-        /// What is left, which is what the first one is without the other two
+        /// How far the two can be off the paths that they follow. It is zero for parts that follow none,
+        /// and where the one above is
+        path_error: Length,
+        /// What is left, which is what the first one is without the other three
         proven_min_gap: Length,
     },
     /// Every place that was looked at has room, and the bound on all others is too wide to tell. This
@@ -123,9 +126,11 @@ pub enum PlayEvidence {
         first: String,
         /// The other one
         second: String,
-        /// The gap between the two where they are modeled
-        nominal_min_gap: Length,
-        /// The smallest gap at any of the places
+        /// The smallest gap between the two where they are modeled, over the whole range. None where it
+        /// is only known to be no less than what was asked for
+        nominal_min_gap: Option<Length>,
+        /// The smallest gap at any of the places, as far as it could be told. Where it could not, it is
+        /// no less than what was asked for
         worst_sampled_gap: Length,
         /// How many places were looked at, for all pairs that have no proof
         poses_checked: usize,
@@ -282,15 +287,22 @@ impl fmt::Display for PlayEvidence {
                 nominal_min_gap,
                 max_displacement_margin,
                 shape_error,
+                path_error,
                 proven_min_gap,
-            } => write!(
-                f,
-                "proven: {first} and {second} keep {} wherever the play lets them go. They are at least {} apart as modeled, play takes at most {} of it, and the facets of round shapes {}",
-                told(*proven_min_gap),
-                told(*nominal_min_gap),
-                told(*max_displacement_margin),
-                told(*shape_error)
-            ),
+            } => {
+                write!(
+                    f,
+                    "proven: {first} and {second} keep {} wherever the play lets them go. They are at least {} apart as modeled, play takes at most {} of it, and the facets of round shapes {}",
+                    told(*proven_min_gap),
+                    told(*nominal_min_gap),
+                    told(*max_displacement_margin),
+                    told(*shape_error)
+                )?;
+                if *path_error > Length::ZERO {
+                    write!(f, ", and the paths {}", told(*path_error))?;
+                }
+                Ok(())
+            }
             Self::Sampled {
                 first,
                 second,
@@ -300,13 +312,16 @@ impl fmt::Display for PlayEvidence {
                 worst_pose,
                 at_drive,
                 ..
-            } => write!(
-                f,
-                "not proven: {poses_checked} extreme poses have room, and there are others between them. {first} and {second} come closest, to {} from {} as modeled, with {worst_pose}{}",
-                told(*worst_sampled_gap),
-                told(*nominal_min_gap),
-                drive_text(*at_drive)
-            ),
+            } => {
+                let from = nominal_min_gap
+                    .map_or_else(String::new, |gap| format!(" from {} as modeled", told(gap)));
+                write!(
+                    f,
+                    "not proven: {poses_checked} extreme poses have room, and there are others between them. {first} and {second} come closest, to {}{from}, with {worst_pose}{}",
+                    told(*worst_sampled_gap),
+                    drive_text(*at_drive)
+                )
+            }
             Self::Collides {
                 first,
                 second,

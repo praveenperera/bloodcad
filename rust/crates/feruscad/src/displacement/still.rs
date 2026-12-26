@@ -92,17 +92,17 @@ fn look_at(
     bonds: &Bonds<'_>,
     play: &[PlayEnvelope],
 ) -> Result<PlayEvidence> {
-    check_gap(gap)?;
+    let gap = check_gap(gap)?;
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
     let bonds = numbered(&names, bonds)?;
     let still = |&(name, solid)| -> Named<'_> { (name, solid, PartTrack::Moves(Vec::new())) };
     Scene::new(parts.iter().map(still).collect(), None, bonds, play)?.evidence(gap)
 }
 
-/// Refuses a gap that is none
-pub(super) fn check_gap(gap: Length) -> Result<()> {
+/// Refuses a gap that is none, and gives a zero below zero as zero, since both are the same wish
+pub(super) fn check_gap(gap: Length) -> Result<Length> {
     if (0.0..=REACH).contains(&gap.in_mm()) {
-        return Ok(());
+        return Ok(gap + Length::ZERO);
     }
     let reason = "a clearance is 0 mm or more, and in reach";
     Err(Fault::new(FaultCode::OutOfRange, "clearance", reason).measured(gap, Length::ZERO))
@@ -163,7 +163,7 @@ impl Requirement {
         touching: &[[&str; 2]],
         play: &[PlayEnvelope],
     ) -> Result<Self> {
-        check_gap(gap)?;
+        let gap = check_gap(gap)?;
         if parts.len() < 2 {
             let reason = "a clearance is between two parts at least";
             return Err(Fault::new(FaultCode::BadCount, "clearance", reason));
@@ -257,7 +257,7 @@ pub(super) fn unless_refused(found: Result<PlayEvidence>) -> PlayEvidence {
     })
 }
 
-pub(super) fn may_touch_text(a: &str, b: &str) -> String {
+fn may_touch_text(a: &str, b: &str) -> String {
     format!("{a} and {b} may touch, so they are only compared where they are modeled")
 }
 

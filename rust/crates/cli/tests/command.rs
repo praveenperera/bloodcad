@@ -1082,6 +1082,9 @@ fn a_clearance_with_play_tells_a_program_what_it_rests_on() {
     let pose = &clash["pose"][0];
     assert_eq!(pose["part"], "slide");
     assert_eq!(pose["shift_mm"][0], -0.5);
+    // they go 0.1 mm into each other, over a side of 10 mm by 10 mm
+    assert_eq!(clash["shared_mm3"], 10);
+    assert!(clash.get("drive").is_none() && pose["turn_axis"].is_null());
 }
 
 #[test]

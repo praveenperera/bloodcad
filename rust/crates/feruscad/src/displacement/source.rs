@@ -166,7 +166,7 @@ impl From<LoadDisplacement> for PlaySource {
 /// A play of zero or more, in reach. A number that is none is refused too
 fn play(subject: &str, value: Length) -> Result<Length> {
     if (0.0..=REACH).contains(&value.in_mm()) {
-        // a zero below zero would be another digest for the same wish
+        // not below zero either, as for `unsigned`
         return Ok(value + Length::ZERO);
     }
     let limit = if value.in_mm() > REACH { REACH } else { 0.0 };
@@ -182,9 +182,15 @@ fn tilt(subject: &str, value: Angle) -> Result<Angle> {
     Err(Fault::new(FaultCode::BadAngle, subject, reason))
 }
 
+/// The same point without a zero below zero, which would be another digest for the same wish
+fn unsigned(p: Point3) -> Point3 {
+    p + Point3::ORIGIN
+}
+
 fn near(subject: &str, axis: Axis) -> Result<Axis> {
     if V3::from(axis.through).is_in_reach() {
-        return Ok(axis);
+        let through = unsigned(axis.through);
+        return Ok(Axis { through, ..axis });
     }
     let reason = "its axis goes through a point that is no place within 1 km";
     Err(Fault::new(FaultCode::OutOfReach, subject, reason))
@@ -318,7 +324,7 @@ impl ShaftClearance {
 impl LoadDisplacement {
     /// A load that shifts the part straight toward one side, by all of this at the most
     pub fn toward(shift: impl Into<Point3>) -> Result<Self> {
-        let shift = shift.into();
+        let shift = unsigned(shift.into());
         Self::of(LoadShift::Toward(shift), &[shift])
     }
 
@@ -326,7 +332,7 @@ impl LoadDisplacement {
     ///
     /// Without the load the part is where it is modeled, so zero lies between them
     pub fn between(least: impl Into<Point3>, most: impl Into<Point3>) -> Result<Self> {
-        let (least, most) = (least.into(), most.into());
+        let (least, most) = (unsigned(least.into()), unsigned(most.into()));
         let is_around_zero = [(least.x, most.x), (least.y, most.y), (least.z, most.z)]
             .into_iter()
             .all(|(low, high)| low <= Length::ZERO && high >= Length::ZERO);

@@ -288,7 +288,7 @@ fn poses_that_all_have_room_are_no_proof() {
     else {
         panic!("{found}");
     };
-    assert!(near(*nominal_min_gap, 0.4, 1e-9));
+    assert!(near(nominal_min_gap.unwrap(), 0.4, 1e-9));
     // the gap is that at the end of the post, 2 mm from the pivot
     let left = 0.3 - 2.0 * feruscad_trig::sin(0.5f64.to_radians());
     assert!(near(*worst_sampled_gap, left, 1e-3), "{found}");
@@ -784,4 +784,204 @@ fn a_report_has_the_evidence_for_programs() {
     assert_eq!(evidence["max_displacement_margin_mm"], 0.1);
     assert_eq!(evidence["proven_min_gap_mm"], 0.3);
     assert!(evidence.get("pose").is_none());
+}
+
+#[test]
+fn a_press_fit_that_the_drive_tears_apart_fails_with_play_as_without() {
+    let slider = part("slider", &block([4.0; 3], [0.0; 3]));
+    let post = part("post", &block([4.0; 3], [10.0, 4.5, 0.0]));
+    let motion = Motion::new(mm(0.0), mm(20.0))
+        .and_then(|m| m.with_part(&slider, &[Pushed::along(Direction::X)]))
+        .and_then(|m| m.with_part(&post, &[]))
+        .unwrap();
+    let loose = [PlayEnvelope::new(&slider, radial(0.1)).unwrap()];
+    let made = Design::new(
+        &Printer::unmeasured(),
+        vec![slider.clone(), post.clone()],
+        vec![PartFit::press(&slider, &post).unwrap()],
+        vec![
+            motion.keeps_clear(mm(0.1)).unwrap(),
+            motion.keeps_clear_with_play(mm(0.1), &loose).unwrap(),
+        ],
+    )
+    .unwrap();
+    let report = made.verify(&Exceptions::none()).unwrap_err().report;
+    let of = |subject| {
+        let found = report.answers.iter().find(|a| a.subject == subject);
+        found.unwrap()
+    };
+    let (plain, played) = (of(Subject::Motion), of(Subject::PlayClearance));
+    assert_eq!(plain.verdict, Verdict::Fails, "{plain}");
+    assert_eq!(played.verdict, Verdict::Fails, "{played}");
+    assert_eq!(played.text, plain.text);
+    assert_eq!(
+        played.id(),
+        "play-clearance:slider+post/moving/loose:slider"
+    );
+    assert_eq!(played.limits, Some(Limits::AtLeast(mm(0.1).into())));
+    // nothing looked at the play, so nothing says how sure that is
+    assert_eq!(played.evidence, None);
+    let told = &played.assumptions;
+    assert!(
+        told.iter().any(|t| t.contains("0.1mm of radial")),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_pair_that_may_touch_is_told_once() {
+    let slider = part("slider", &block([4.0; 3], [0.0; 3]));
+    let rail = part("rail", &block([40.0, 4.0, 4.0], [10.0, -4.0, 0.0]));
+    let post = part("post", &block([4.0; 3], [10.0, 4.5, 0.0]));
+    let motion = Motion::new(mm(0.0), mm(20.0))
+        .and_then(|m| m.with_part(&slider, &[Pushed::along(Direction::X)]))
+        .and_then(|m| m.with_part(&rail, &[]))
+        .and_then(|m| m.with_part(&post, &[]))
+        .and_then(|m| m.with_touching("slider", "rail", mm(0.05)))
+        .unwrap();
+    let play = ShaftClearance::radial_gap(Direction::X, mm(0.1)).unwrap();
+    let loose = [PlayEnvelope::new(&slider, play).unwrap()];
+    let rule = motion.keeps_clear_with_play(mm(0.2), &loose).unwrap();
+    let parts = vec![slider, rail, post];
+    let found = answers(Design::new(&Printer::unmeasured(), parts, vec![], vec![rule]).unwrap());
+    assert_eq!(found[0].verdict, Verdict::Holds, "{}", found[0]);
+    let touch: Vec<&String> = found[0]
+        .assumptions
+        .iter()
+        .filter(|t| t.contains("slider and rail"))
+        .collect();
+    let [only] = touch[..] else {
+        panic!("{touch:?}");
+    };
+    // both how deep they may be and that play has no part in it
+    assert!(
+        only.contains("0.05mm deep") && only.contains("where they are modeled"),
+        "{only}"
+    );
+}
+
+#[test]
+fn what_is_left_of_a_gap_is_never_less_than_nothing() {
+    let loose = [PlayEnvelope::new("slide", radial(0.1)).unwrap()];
+    let found = two_blocks(0.099_999_5)
+        .play_evidence(mm(0.0), &[], &loose)
+        .unwrap();
+    assert!(matches!(found, PlayEvidence::Proven { .. }), "{found}");
+    assert_eq!(found.gap(), Some(mm(0.0)));
+    assert!(!found.to_string().contains('-'), "{found}");
+}
+
+#[test]
+fn a_play_of_next_to_nothing_is_like_none() {
+    let both = shaft_in_plate();
+    let speck = [PlayEnvelope::new("shaft", radial(5e-10)).unwrap()];
+    for gap in [0.33, 0.34, 0.35, 0.36] {
+        let plain = both.check_clearance(mm(gap), &[]).is_ok();
+        let found = both.play_evidence(mm(gap), &[], &speck).unwrap();
+        assert_eq!(found.verdict() == Verdict::Holds, plain, "{found}");
+    }
+
+    // parts that move alike do not touch at a distance at which others would
+    let (one, other) = blocks(5e-5);
+    let goes = [Pushed::along(Direction::Y)];
+    let alike = Motion::new(mm(0.0), mm(5.0))
+        .and_then(|m| m.with_moving("one", &one, &goes))
+        .and_then(|m| m.with_moving("other", &other, &goes))
+        .unwrap();
+    for play in [0.0, 5e-10] {
+        let found = alike.clone().with_play("one", radial(play)).unwrap();
+        let found = found.evidence(mm(0.0)).unwrap();
+        assert_eq!(found.verdict(), Verdict::Holds, "{found}");
+    }
+}
+
+#[test]
+fn half_a_turn_of_several_loads_is_told_as_one() {
+    let arm = block([10.0, 2.0, 2.0], [6.0, 0.0, 0.0]);
+    let wall = block([2.0; 3], [-10.0, 0.0, 0.0]);
+    let both = together(&[("arm", &arm), ("wall", &wall)]);
+    let turns = sags(0.0, 0.0, 0.0)
+        .with_turn(Direction::Z, degrees(0.0), degrees(60.0))
+        .unwrap();
+    let loose = [PlayEnvelope::new("arm", vec![turns.into(); 3]).unwrap()];
+    let found = both.play_evidence(mm(0.1), &[], &loose).unwrap();
+    let PlayEvidence::Collides {
+        off_center_pose, ..
+    } = &found
+    else {
+        panic!("{found}");
+    };
+    let off = &off_center_pose.parts[0];
+    assert!((off.turn.in_degrees() - 180.0).abs() < 1e-6, "{found}");
+    let axis = off.turn_axis.unwrap();
+    assert!((axis.z().abs() - 1.0).abs() < 1e-9, "{axis}");
+    assert!(near(off.shift.x, -12.0, 1e-6), "{off}");
+}
+
+#[test]
+fn the_sign_of_a_zero_is_no_other_wish() {
+    let (frame, slide) = blocks(0.4);
+    let (frame, slide) = (part("frame", &frame), part("slide", &slide));
+    let motion = Motion::new(mm(0.0), mm(5.0))
+        .and_then(|m| m.with_part(&frame, &[]))
+        .and_then(|m| m.with_part(&slide, &[Pushed::along(Direction::X)]))
+        .unwrap();
+    let digests = |zero: f64| {
+        let axis = Axis {
+            through: at(zero, zero, zero),
+            direction: Direction::Z,
+        };
+        let sources: [PlaySource; 4] = [
+            BearingPlay::new(axis, mm(0.1)).unwrap().into(),
+            ShaftClearance::radial_gap(axis, mm(0.1)).unwrap().into(),
+            sags(0.1, zero, zero).into(),
+            LoadDisplacement::between(at(-0.1, zero, zero), at(zero, 0.1, zero))
+                .and_then(|l| l.with_turn(axis, degrees(zero), degrees(1.0)))
+                .unwrap()
+                .into(),
+        ];
+        let mut rules: Vec<Requirement> = Vec::new();
+        for source in sources {
+            let loose = [PlayEnvelope::new(&slide, source).unwrap()];
+            let parts = [&frame, &slide];
+            rules.push(Requirement::clearance_with_play(&parts, mm(0.1), &[], &loose).unwrap());
+        }
+        let loose = [PlayEnvelope::new(&slide, radial(0.1)).unwrap()];
+        let parts = [&frame, &slide];
+        rules.push(Requirement::clearance_with_play(&parts, mm(zero), &[], &loose).unwrap());
+        rules.push(motion.keeps_clear_with_play(mm(zero), &loose).unwrap());
+        rules.into_iter().map(|rule| {
+            let parts = vec![frame.clone(), slide.clone()];
+            let made = Design::new(&Printer::unmeasured(), parts, vec![], vec![rule]);
+            made.unwrap().digest()
+        })
+    };
+    for (k, (minus, plus)) in digests(-0.0).zip(digests(0.0)).enumerate() {
+        assert_eq!(minus, plus, "rule {k}");
+    }
+}
+
+#[test]
+fn a_bound_that_is_out_of_reach_leaves_the_poses() {
+    // each is 650 m from the middle, and a load can bring both there
+    let gap = 1.3e6 + 0.0005;
+    let far = gap / 2.0 + 5.0;
+    let (left, right) = (
+        block([10.0; 3], [-far, 0.0, 0.0]),
+        block([10.0; 3], [far, 0.0, 0.0]),
+    );
+    let motion = Motion::new(mm(0.0), mm(1.0))
+        .and_then(|m| m.with_moving("left", &left, &[Pushed::along(Direction::Y)]))
+        .and_then(|m| m.with_still("right", &right))
+        .and_then(|m| m.with_play("left", sags(6.5e5, 0.0, 0.0)))
+        .and_then(|m| m.with_play("right", sags(-6.5e5, 0.0, 0.0)))
+        .unwrap();
+    let found = motion.evidence(mm(0.0)).unwrap();
+    let PlayEvidence::Sampled {
+        worst_sampled_gap, ..
+    } = found
+    else {
+        panic!("{found}");
+    };
+    assert!(near(worst_sampled_gap, 0.0005, 1e-6), "{found}");
 }

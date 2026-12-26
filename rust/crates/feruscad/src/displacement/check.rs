@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use feruscad_kernel::{
     self as kernel, Affine, Interference, MayTouch, MotionError, MotionReport, PartMove, PartTrack,
-    Solid, Surface, V3, check_budget,
+    REACH, Solid, Surface, V3, check_budget,
 };
 use feruscad_units::{Length, Quantity, Volume};
 
 use super::envelope::PlayEnvelope;
 use super::evidence::{OffCenterPose, PlayEvidence};
 use super::look::Look;
-use super::offset::{Offset, placement};
+use super::offset::{ALIKE, Offset, placement};
 use super::reach::place_at;
 use crate::fault::{Fault, FaultCode, Result};
 
@@ -45,6 +45,8 @@ pub(super) struct Body<'a> {
     shift: f64,
     /// How far its facets are off from its shape, in mm
     shape: f64,
+    /// How far the path that it follows is off between its places, in mm
+    path: f64,
 }
 
 /// A drive with its two ends, and what it counts in
@@ -74,11 +76,16 @@ pub(super) struct Near {
     /// Where the drive is then
     pub(super) at: Option<f64>,
     place: V3,
-    /// The most that the smallest gap can be less than this one, in mm
-    within: f64,
+    /// Whether the two move against each other, so that a search over the range found it
+    is_moving: bool,
 }
 
 impl Near {
+    /// The least that the smallest gap can be, in mm. One of parts that stand still is exact
+    fn least(self) -> f64 {
+        self.gap - if self.is_moving { TOLD } else { 0.0 }
+    }
+
     /// Whether this one is closer, or shares more where both meet
     pub(super) fn is_worse(self, than: Self) -> bool {
         let deep = |near: Self| near.shared.unwrap_or(0.0);
@@ -102,7 +109,7 @@ pub(super) enum Judged {
 /// A pair without a proof
 pub(super) struct Open {
     pub(super) pair: [usize; 2],
-    /// As modeled
+    /// As modeled, and none where nobody can tell how large the gap is, even if it is known to be enough
     pub(super) near: Option<Near>,
 }
 
@@ -194,7 +201,8 @@ impl<'a> Scene<'a> {
                 solid,
                 play,
                 shift,
-                shape: shape_error(solid) + path,
+                shape: shape_error(solid),
+                path,
                 track,
             })
         };
@@ -239,9 +247,27 @@ impl<'a> Scene<'a> {
                 }
             }
         }
+        if open.is_empty() && unknown.is_none() {
+            let nothing =
+                "all of the parts may touch or go together, so there is no gap to compare";
+            return Ok(least.unwrap_or_else(|| PlayEvidence::NotProven {
+                reason: nothing.into(),
+            }));
+        }
+        self.looked_at(&open, unknown, gap)
+    }
+
+    /// Looks at the extreme poses of all pairs without a proof. `unknown` is why nobody can tell about
+    /// a pair, whatever its poses are
+    pub(super) fn looked_at(
+        &self,
+        open: &[Open],
+        unknown: Option<String>,
+        gap: f64,
+    ) -> Result<PlayEvidence> {
         // a clash of a pair without a proof says more than anything else
         let mut looks: Vec<Look<'_, '_>> = Vec::new();
-        for pair in &open {
+        for pair in open {
             let look = Look::over(self, pair, gap)?;
             if let Some((pose, near)) = look.failed {
                 return self.clash(pair.pair, pose, near);
@@ -252,6 +278,7 @@ impl<'a> Scene<'a> {
         if let Some(reason) = unknown {
             return Ok(PlayEvidence::NotProven { reason });
         }
+        let poses_checked: usize = looks.iter().map(|look| look.poses).sum();
         let nearest = looks
             .iter()
             .filter_map(|look| look.worst.map(|(pose, near)| (look.open, pose, near)))
@@ -265,23 +292,22 @@ impl<'a> Scene<'a> {
             near,
         )) = nearest
         else {
-            let nothing = if open.is_empty() {
-                "all of the parts may touch or go together, so there is no gap to compare"
+            let reason = if poses_checked == 0 {
+                "the play is so small that no pose differs from the model, and its bound takes more than the gap has left"
             } else {
                 "the extreme poses have room, and nobody can tell how much"
             };
-            let proven = least.filter(|_| open.is_empty());
-            return Ok(proven.unwrap_or_else(|| PlayEvidence::NotProven {
-                reason: nothing.into(),
-            }));
+            return Ok(PlayEvidence::NotProven {
+                reason: reason.into(),
+            });
         };
         let [first, second] = self.names(*pair);
         Ok(PlayEvidence::Sampled {
             first,
             second,
-            nominal_min_gap: Length::mm(modeled.map_or(gap, |near| near.gap)),
+            nominal_min_gap: modeled.map(|near| Length::mm(near.gap)),
             worst_sampled_gap: Length::mm(near.gap),
-            poses_checked: looks.iter().map(|look| look.poses).sum(),
+            poses_checked,
             worst_pose: self.pose_of(*pair, pose, near.at)?,
             at_drive: self.at_drive(near),
             place: near.place.into(),
@@ -296,21 +322,19 @@ impl<'a> Scene<'a> {
         gap: f64,
     ) -> Result<Option<PlayEvidence>> {
         let [a, b] = pair.map(|i| &self.bodies[i]);
-        // without play this is the same question as in every other check, so facets take nothing
+        // without play this is the same question as in every other check, so facets take nothing. Poses
+        // that differ by no more than this are one, so a play that small is none either
         let margin = a.shift + b.shift;
-        let (margin, shape) = if self.has_play(pair) && margin > 0.0 {
-            (margin, a.shape + b.shape)
+        let (margin, shape, path) = if self.has_play(pair) && margin > ALIKE {
+            (margin, a.shape + b.shape, a.path + b.path)
         } else {
-            (0.0, 0.0)
+            (0.0, 0.0, 0.0)
         };
-        // parts that move may not even touch, and touch when they are as near as that
-        let needed = if self.drive.is_some() {
-            gap.max(TOUCH)
-        } else {
-            gap
-        } + margin
-            + shape;
-        let sure = near.map_or(0.0, |near| near.gap - near.within);
+        // parts that move against each other may not even touch, and touch when they are as near as that
+        let is_moving = near.map_or(self.drive.is_some(), |near| near.is_moving);
+        let least = if is_moving { gap.max(TOUCH) } else { gap };
+        let needed = least + margin + shape + path;
+        let sure = near.map_or(0.0, Near::least);
         let is_far = near.is_none_or(|near| near.gap >= needed - ROUNDING);
         let nominal = if sure >= needed - ROUNDING {
             sure
@@ -326,15 +350,22 @@ impl<'a> Scene<'a> {
             nominal_min_gap: Length::mm(nominal),
             max_displacement_margin: Length::mm(margin),
             shape_error: Length::mm(shape),
-            proven_min_gap: Length::mm(nominal - margin - shape),
+            path_error: Length::mm(path),
+            // the rounding that a gap is compared with can take it below nothing
+            proven_min_gap: Length::mm((nominal - margin - shape - path).max(0.0)),
         }))
     }
 
-    /// Whether two parts that move against each other are proven to keep a gap as modeled
+    /// Whether two parts that move against each other are proven to keep a gap as modeled. One that is out
+    /// of reach is not
     fn keeps(&self, pair: [usize; 2], gap: f64) -> Result<bool> {
         let Some(drive) = self.drive else {
             return Ok(false);
         };
+        // the play of both can take more than any two places are apart
+        if gap > REACH {
+            return Ok(false);
+        }
         let made = self.motion(drive, pair, [Offset::NONE; 2])?;
         let [a, b] = pair.map(|i| self.bodies[i].name);
         let is_moving = made
@@ -391,7 +422,7 @@ impl<'a> Scene<'a> {
             shared: None,
             at,
             place: (closest.first + closest.second) * 0.5,
-            within: 0.0,
+            is_moving: false,
         };
         Ok(match found {
             Interference::Overlapping(volume) => {
@@ -417,7 +448,7 @@ impl<'a> Scene<'a> {
                 shared: None,
                 at,
                 place,
-                within: 0.0,
+                is_moving: false,
             }),
             Interference::Unknown(_) => {
                 let [first, second] = self.names(pair);
@@ -579,7 +610,7 @@ fn judge_moving(made: &kernel::Motion, gap: f64) -> Result<Judged> {
         shared: None,
         at: Some(a.value),
         place: a.place,
-        within: TOLD,
+        is_moving: true,
     };
     let closest = match made.check(TOLD) {
         Ok(MotionReport::Collides(a)) => return Ok(Judged::Fails(near(a))),
