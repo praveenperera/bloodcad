@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use feruscad::{Design, FitSide, Name, Part, PartFit, Point3, Requirement};
+use feruscad::{Design, Direction, FitSide, Length, Name, Part, PartFit, Point3, Requirement};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};
@@ -38,8 +38,33 @@ pub enum Sort {
     VolumeAtLeast,
     MassAtMost,
     FitsIn,
-    /// A screw or a spring. Two of them in the same parts differ by where they are, as three numbers
-    Placed([u64; 3]),
+    /// A screw or a spring. Two of them in the same parts differ by what they are, where, and which way
+    /// they point, as three numbers each
+    Placed {
+        hardware: Hardware,
+        at: [u64; 3],
+        way: [u64; 3],
+    },
+}
+
+/// What sits at a place of some parts
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Hardware {
+    Fastener,
+    Spring,
+}
+
+impl Sort {
+    /// Hardware at a point, with the way that a screw goes in or a spring stands up
+    pub fn placed(hardware: Hardware, at: Point3, way: Direction) -> Self {
+        // a zero below zero is the same place
+        let bits = |own: [f64; 3]| own.map(|x| (x + 0.0).to_bits());
+        Self::Placed {
+            hardware,
+            at: bits([at.x, at.y, at.z].map(Length::in_mm)),
+            way: bits([way.x(), way.y(), way.z()]),
+        }
+    }
 }
 
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
@@ -67,13 +92,11 @@ impl<T> About<T> {
         }
     }
 
-    /// Hardware that sits at a point of these parts
-    pub fn placed(ask: T, at: Point3, parts: &[&Part]) -> Self {
-        // a zero below zero is the same place
-        let place = [at.x, at.y, at.z].map(|own| (own.in_mm() + 0.0).to_bits());
+    /// Hardware that sits in these parts
+    pub fn placed(ask: T, sort: Sort, parts: &[&Part]) -> Self {
         Self {
             ask,
-            sort: Sort::Placed(place),
+            sort,
             parts: parts.iter().map(|part| Shape::of(part)).collect(),
         }
     }

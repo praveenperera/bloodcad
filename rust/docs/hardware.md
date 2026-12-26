@@ -38,10 +38,10 @@ countersunk one, whose `length` has the head in it. `place` moves them there, an
 | --- | --- |
 | `fastener:../head` | The head rests on its face and has room, and it does not stand out of its counterbore or countersink. `may_stand_out: true` allows it. A countersink has 90 degrees |
 | `fastener:../hole` | The screw goes freely through all parts that it clamps, which are all but the one with the thread |
-| `fastener:../thread` | Enough of the thread holds: 1.5 diameters in plastic, 1 in metal, and all of an insert or a nut. `thread: 5mm` asks for another length |
-| `fastener:../tip` | The hole ends a pitch or more below the tip, or `tip_room`. Else the screw stops before it clamps |
-| `fastener:../wall` | 1.6 mm of material around the head, the hole and the thread, or `wall`. An insert wants more from M4 on |
-| `fastener:../floor` | As much under the head, and below a hole that ends in the last part |
+| `fastener:../thread` | Enough of the thread holds: 1.5 diameters in plastic, 1 in metal, and all of an insert or a nut. `thread: 5mm` asks for another length. The core of the screw has to get into its hole, and the corners of a nut into its pocket |
+| `fastener:../tip` | The hole ends a pitch or more below the tip, or `tip_room`, and gets nowhere too narrow for the screw. Else it stops before it clamps |
+| `fastener:../wall` | 1.6 mm of material around the head, the hole and the thread, or `wall`. Around an insert it is as much as its maker asks for, from 1.3 mm at M2 to 4.5 mm at M8 |
+| `fastener:../floor` | 1.6 mm under the head, or `wall`, and as much below a hole that ends in the last part. Under a countersunk head it counts at the edge of the hole, where the least is left |
 | `tool-access:..` | A hex key or a socket comes straight to the head from 40 mm above it, or from `access`. The answer names each part in its way and where it starts |
 
 - `under` is the part below the head and `last` the one with the thread. Both may be the same. Parts between them go into `through: [..]`
@@ -82,7 +82,8 @@ fn build() -> Result<Design> {
 }
 ```
 
-- `grip` is the way from where the screw is measured to the top of the insert, or to the face of the nut that the screw reaches first
+- `grip` is the way from where the screw is measured to the top of the insert, or to the face of the nut that the screw reaches first. It
+  begins below a countersunk head
 - No standard has heat-set inserts. The table has the common lengths of one maker (ruthex) from M2 to M8, with their hole, their knurls and
   the wall that they need. Compare them with yours
 - `nut(.M4).pocket(gap: 0.15mm, height: 4mm)?` is the room for a nut. In `check_fastener` it needs its room, and a face to pull on. A nut is lower
@@ -124,6 +125,10 @@ fn build() -> Result<Design> {
 A compression spring that is more than 4 times as long as the middle of its coil is wide bends out to the side. `check_spring` looks for a
 post inside of it or a channel around it, and counts only the longest piece without either. A guide may be off the coil by a tenth of its
 diameter, or by `play`.
+
+Nothing may be in the room of the coil itself, so a post that is too wide and a channel that is too narrow do not hold. Only a flat face may
+end that room, such as a cover that holds the spring under load. The spring counts with its free length then, and its coils may not touch.
+`without: [part]` leaves out the spring itself if the design has it as a part.
 
 ## In a Rust program
 

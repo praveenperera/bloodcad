@@ -226,12 +226,74 @@ fn a_screw_is_checked_where_it_sits() {
 fn a_check_of_a_screw_that_gets_lost_is_told() {
     // two checks of one screw in the same parts, and only one goes into the design
     let other = "let other = check_fastener(s, at: (1mm, 0mm, 23mm), into: -Z, under: lid, last: base, medium: .Plastic)?
-    dbg([other].len())
+    dbg(other)
     let held =";
     let source = Source::new("lid.fcad", LID.replace("let held =", other));
     let outcome = run_with(&source, &[]);
-    assert!(!errors(&outcome).is_empty());
+    let codes: Vec<_> = errors(&outcome).iter().map(|own| own.code_text()).collect();
+    assert_eq!(codes, ["lost_requirement"]);
     assert!(outcome.design.is_none());
+}
+
+/// Two checks at one place of one part. The first is about an earlier shape, and only the second goes into the design
+fn asked_at_one_place(first: &str, second: &str) -> Vec<String> {
+    let model = format!(
+        "//! A base
+
+fn build() -> Result<Design> {{
+    let s = screw(.SocketHeadCap, .M3, 12mm)?
+    let spring = standard_spring(outer: 8mm, wire: 0.8mm, length: 20mm, turns: 6)?
+    let at = (0mm, 0mm, 20mm)
+    let slab = rectangle(width: 30mm, height: 30mm)?
+    let early = part(\"base\", slab.extrude(19mm)?)?
+    let base = part(\"base\", slab.extrude(20mm)?)?
+    let first = check_{first}?
+    dbg(first)
+    design(parts: [base], requirements: [check_{second}?])
+}}
+"
+    );
+    let outcome = run_with(&Source::new("base.fcad", model), &[]);
+    errors(&outcome)
+        .iter()
+        .map(|own| own.code_text().to_string())
+        .collect()
+}
+
+#[test]
+fn a_check_of_other_hardware_at_the_same_place_does_not_stand_for_a_lost_one() {
+    let screw = |on: &str, into: &str| {
+        format!("fastener(s, at: at, into: {into}, under: {on}, last: {on}, medium: .Plastic)")
+    };
+    let spring = |on: &str, up: &str| format!("spring(spring, at: at, on: {on}, up: {up})");
+    let none: [&str; 0] = [];
+    let lost = ["lost_requirement"];
+    // a search asks the same of each shape that it tries
+    assert_eq!(
+        asked_at_one_place(&screw("early", "-Z"), &screw("base", "-Z")),
+        none
+    );
+    assert_eq!(
+        asked_at_one_place(&spring("early", "Z"), &spring("base", "Z")),
+        none
+    );
+    // another kind of hardware, and another way that it points
+    assert_eq!(
+        asked_at_one_place(&screw("early", "-Z"), &spring("base", "Z")),
+        lost
+    );
+    assert_eq!(
+        asked_at_one_place(&screw("early", "Z"), &spring("base", "Z")),
+        lost
+    );
+    assert_eq!(
+        asked_at_one_place(&screw("early", "X"), &screw("base", "-Z")),
+        lost
+    );
+    assert_eq!(
+        asked_at_one_place(&spring("early", "-Z"), &spring("base", "Z")),
+        lost
+    );
 }
 
 #[test]
@@ -253,5 +315,30 @@ fn build() -> Result<Design> {
         let design = run_with(&source, &[size]).design.expect("a design");
         let is_held = design.verify(&feruscad::Exceptions::none()).is_ok();
         assert_eq!(is_held, holds, "{size}");
+    }
+    // the spring as a part would be in its own way
+    let made = "let base = part(\"base\", foot.join(";
+    let model = model.replace(
+        made,
+        &format!("let own = part(\"own\", spring.solid()?.moved(Z * 4mm)?)?\n    {made}"),
+    );
+    let model = model.replace("parts: [base]", "parts: [base, own]");
+    let with = model.replace("on: base)", "on: base, without: [own])");
+    for (model, holds) in [(model, false), (with, true)] {
+        let design = run_with(&Source::new("spring.fcad", model), &[]).design;
+        let design = design.expect("a design");
+        let report = match design.verify(&feruscad::Exceptions::none()) {
+            Ok(verified) => verified.report().clone(),
+            Err(refused) => refused.report.clone(),
+        };
+        let own = report
+            .answers
+            .iter()
+            .find(|own| own.subject == Subject::Spring);
+        assert_eq!(
+            own.expect("an answer").verdict == Verdict::Holds,
+            holds,
+            "{report}"
+        );
     }
 }

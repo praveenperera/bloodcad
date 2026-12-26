@@ -8,7 +8,7 @@ use feruscad::{
 };
 
 use super::Describe;
-use crate::asks::About;
+use crate::asks::{About, Hardware, Sort};
 use crate::host::{List, Registry};
 
 impl Describe for Fastener {
@@ -533,7 +533,7 @@ fn checks(all: &mut Registry) {
     );
     all.function(
         "check_fastener",
-        "a requirement that a screw sits right: its head rests and lies flush, it clamps, enough of its thread holds, its tip has room, the material around and below it is thick enough, and no part blocks its tool. `at` is where the screw is measured from, see `seat_below`, and `into` the way that it goes. `under` is the part below the head, `last` the one with the thread, which may be the same, and `through` those between. `without` names parts that are not there yet, or the screw itself if the design has it. `thread` is the least length that holds, 1.5 diameters in plastic, 1 in metal and all of an insert or a nut. `wall` is 1.6mm, `tip_room` a pitch, and `access` 40mm if they are not named",
+        "a requirement that a screw sits right: its head rests and lies flush, it clamps, enough of its thread holds, its tip has room, the material around and below it is thick enough, and no part blocks its tool. `at` is where the screw is measured from, see `seat_below`, and `into` the way that it goes. `under` is the part below the head, `last` the one with the thread, which may be the same, and `through` those between. `without` names parts that are not there yet, or the screw itself if the design has it. `thread` is the least length that holds, 1.5 diameters in plastic, 1 in metal and all of an insert or a nut. `wall` is 1.6mm, or what the maker of an insert asks for around it, `tip_room` a pitch, and `access` 40mm if they are not named",
         [
             "screw",
             "!at",
@@ -554,19 +554,24 @@ fn checks(all: &mut Registry) {
     );
     all.function(
         "check_spring",
-        "a requirement that a compression spring does not buckle: it is at most 4 times as long as its coil is wide, or a post inside or a channel around it guides the rest. `at` is the middle of its foot on the part, and `up` the way to its other end, Z if it is not named. A guide may be off the coil by `play`, a tenth of its diameter if that is not named",
-        ["spring", "!at", "!on", "!up", "!play"],
+        "a requirement that a compression spring does not buckle: it is at most 4 times as long as its coil is wide, or a post inside or a channel around it guides the rest. `at` is the middle of its foot on the part, and `up` the way to its other end, Z if it is not named. A guide may be off the coil by `play`, a tenth of its diameter if that is not named. No part may be in the room of the coil, but a flat face may hold the spring shorter. `without` names parts that do not count, such as the spring itself if the design has it",
+        ["spring", "!at", "!on", "!up", "!play", "!without"],
         |own: StandardSpring,
          at: Point3,
          on: Part,
          up: Option<Direction>,
-         play: Option<Length>| {
-            let install = SpringInstall::new(own, at, up.unwrap_or(Direction::Z), &on);
+         play: Option<Length>,
+         without: Option<List<Part>>| {
+            let up = up.unwrap_or(Direction::Z);
+            let without = without.map_or(Vec::new(), |own| own.0);
+            let away: Vec<&Part> = without.iter().collect();
+            let install = SpringInstall::new(own, at, up, &on).without(&away)?;
             let install = match play {
                 Some(play) => install.with_play(play)?,
                 None => install,
             };
-            Ok(About::placed(Requirement::from(install), at, &[&on]))
+            let sort = Sort::placed(Hardware::Spring, at, up);
+            Ok(About::placed(Requirement::from(install), sort, &[&on]))
         },
     );
     all.function(
@@ -622,5 +627,6 @@ fn check_fastener(
     if last.name() != under.name() {
         about.push(&last);
     }
-    Ok(About::placed(install.into(), at, &about))
+    let sort = Sort::placed(Hardware::Fastener, at, into);
+    Ok(About::placed(install.into(), sort, &about))
 }

@@ -2,15 +2,18 @@
 //!
 //! That one lies in `proofs/language/reference`, with the long runs. Here is a small part of its programs, with fixed seeds
 
+use std::collections::BTreeSet;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use std::path::Path;
 
+use feruscad_lang::{CallInfo, calls as product_calls};
 use feruscad_language_reference::answer::{Case, Limits};
+use feruscad_language_reference::check::{IN_ORDER, LANGUAGE};
 use feruscad_language_reference::compare::compare;
 use feruscad_language_reference::generate::{Chance, Maker};
-use feruscad_language_reference::host::Host;
+use feruscad_language_reference::host::{Host, LIST, NAMES};
 use feruscad_language_reference::mistakes::{KINDS_OF, plant, shuffled};
 use feruscad_language_reference::run::{self, on_large_stack};
 use feruscad_language_reference::sources::{all_in, around};
@@ -189,6 +192,80 @@ fn on_where_a_limit_ends_a_run() {
         cases
     });
     assert!(cases.len() > 100);
+    agree(&cases);
+}
+
+/// The lists of the second evaluator are read from the product, and a new call goes into all of them
+#[test]
+fn the_lists_of_the_second_evaluator_have_every_call() {
+    let is_fault = |own: &&CallInfo| own.signature.starts_with("FaultCode.");
+    let faults = product_calls(Some("FaultCode"));
+    let product: Vec<CallInfo> = faults
+        .iter()
+        .filter(is_fault)
+        .cloned()
+        .chain(product_calls(None))
+        .collect();
+    let signatures: Vec<&str> = product.iter().map(|own| own.signature.as_str()).collect();
+    let listed: Vec<&str> = LIST.lines().collect();
+    let lacking = signatures.iter().find(|own| !listed.contains(own));
+    assert_eq!(lacking, None, "calls.txt lacks it");
+    assert_eq!(
+        listed, signatures,
+        "calls.txt has other calls or another order"
+    );
+
+    // the first value before a dot has no name, but every value of these can have one
+    let named: BTreeSet<(&str, &str)> = product
+        .iter()
+        .flat_map(|own| {
+            own.always_named
+                .iter()
+                .map(|name| (own.signature.as_str(), name.as_str()))
+        })
+        .collect();
+    let written: BTreeSet<(&str, &str)> = NAMES
+        .lines()
+        .filter_map(|line| {
+            let (call, parameter) = line.split_once(" :: ")?;
+            Some((call, parameter.split_once(' ')?.1))
+        })
+        .collect();
+    assert_eq!(written, named, "names.txt has other parameters");
+
+    let name = |own: &CallInfo| own.signature.split('(').next().map(str::to_string);
+    let core: BTreeSet<&str> = LANGUAGE.iter().map(|own| own.0).collect();
+    let in_order: BTreeSet<String> = product
+        .iter()
+        .filter(|own| own.in_order)
+        .filter_map(name)
+        .filter(|own| !core.contains(own.as_str()))
+        .collect();
+    let known: BTreeSet<String> = IN_ORDER.iter().map(ToString::to_string).collect();
+    let known: BTreeSet<String> = known
+        .into_iter()
+        .filter(|own| !core.contains(own.as_str()))
+        .collect();
+    assert_eq!(known, in_order, "IN_ORDER has other calls");
+}
+
+/// Every way to write a call about hardware, and not only some of them
+#[test]
+fn on_calls_about_hardware() {
+    let hardware = [
+        "screw ",
+        "bolt ",
+        "check_",
+        "thread_flank_clearance ",
+        "nema_motor ",
+        "standard_spring ",
+    ];
+    let cases: Vec<Case> = calls::all()
+        .into_iter()
+        .filter(|own| hardware.iter().any(|name| own.name.starts_with(name)))
+        .map(|own| own.case)
+        .collect();
+    assert!(cases.len() > 60);
     agree(&cases);
 }
 

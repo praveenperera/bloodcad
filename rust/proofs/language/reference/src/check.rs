@@ -7,6 +7,8 @@ mod calls;
 mod patterns;
 mod returns;
 
+pub use calls::{IN_ORDER, KNOWN as LANGUAGE};
+
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash as _, Hasher as _};
