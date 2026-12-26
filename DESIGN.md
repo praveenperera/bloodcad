@@ -260,6 +260,10 @@ Files end in `.fcad` (existing `.bcad` files remain supported). A model declares
 - Limits on steps, depth, memory, list lengths, triangles and time, each with a clear error
 - An error has a code, a span, what was found, what was expected, and a hint. `--json` prints the same
 
+The language classifies each build as a design, broken input rules, a definite refusal or an incomplete run.
+The CLI and model tests use this result before verification. A model test that expects `holds` needs a holding
+verdict for every answer. A check that the design waived still permits export.
+
 ### Checking input ranges
 
 The language checker supplies evaluated input domains and the resolved scalar guards to the range search. It compiles the concrete

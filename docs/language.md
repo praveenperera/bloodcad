@@ -176,10 +176,13 @@ test "no room for screws" {
 - `given name = value` overrides an input for this case. Use a literal such as `20mm`, `false`, `.Wide` or `"some text"`.
   Override values follow the input type and range. Each input can be given once. File paths are relative to the model.
 - Every case says `holds` or `refuses` once. `holds` requires a successful build and all design checks to hold.
+  A skipped check, for example a width check waived with `least_width: 0mm`, fails the test even when export is allowed.
   Warnings whose verdict holds are allowed. Geometry assertions can follow `holds`.
-- `refuses` expects a definite model refusal, geometry fault or failed design check. An optional quoted code or check ID selects it,
+- `refuses` expects a broken input rule, definite model refusal, geometry fault or failed design check. An optional quoted code or check ID selects it,
   as in `refuses "bed:lid"`. An optional `because "text"` matches part of its message, with the same case. Both restrictions apply
-  when both are given. If any verification check is unclear or unsupported, the test is unclear even when another check fails.
+  when both are given. For a broken input rule, use `refuses "broken_rule" because "no room"`. Here the text must
+  match the whole reason declared on the rule. Invalid overrides, missing files and exhausted limits cannot satisfy a refusal.
+  If any verification check is unclear or unsupported, the test is unclear even when another check fails.
 - `volume`, `size x`, `low x` and `high x` accept the target `of "part-name"` or `of design`. Use `x`, `y` or `z` for
   an axis. Volume uses cubic units such as `mm3`, and coordinates, sizes and gaps use lengths such as `mm`.
   `between A and B`, `at least A` and `at most B` include the limits.

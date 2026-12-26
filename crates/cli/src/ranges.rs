@@ -6,12 +6,10 @@ use feruscad::ranges::{
     Coverage, GuardVerdict, InputDomain, PointCheck, PointProblem, RangeReport, Region, Witness,
 };
 use feruscad::{FaultCode, Verdict};
-use feruscad_lang::diagnostic::Code;
 use feruscad_lang::json::Json;
 use feruscad_lang::ranges::RangeCheck;
 use feruscad_lang::source::Source;
 
-use crate::blame::is_of_a_limit;
 use crate::model::{Build, Judged};
 use crate::printer::Chosen;
 use crate::show::{input_json, line};
@@ -26,9 +24,7 @@ pub fn point(build: Build) -> PointCheck {
         .filter(|problem| problem.is_error())
         .peekable();
     if errors.peek().is_some() {
-        let open = errors.clone().all(|problem| {
-            is_of_a_limit(problem) || matches!(problem.code, Code::TooDeep | Code::MissingFile)
-        });
+        let open = errors.clone().all(|problem| problem.is_incomplete());
         let problems = errors
             .map(|problem| PointProblem {
                 code: problem.code_text().into(),

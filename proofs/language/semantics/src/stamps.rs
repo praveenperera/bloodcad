@@ -12,6 +12,7 @@ use crate::core::home;
 /// Functions with a model: the file of the model, the file of the function, and how it starts
 const MODELED: &[(&str, &str, &str)] = &[
     ("Asked", "feruscad/src/design.rs", "pub fn new("),
+    ("Asked", "feruscad/src/require.rs", "pub(crate) fn bind("),
     ("Asked", "feruscad/src/verify.rs", "pub fn verify("),
     (
         "Asked",
@@ -30,6 +31,8 @@ const MODELED: &[(&str, &str, &str)] = &[
     ("Asked", "cli/src/model.rs", "fn main_build("),
     ("Asked", "cli/src/model.rs", "fn build("),
     ("Asked", "cli/src/model.rs", "fn judge("),
+    ("Asked", "cli/src/model.rs", "fn take_design("),
+    ("Asked", "lang/src/run.rs", "fn classify("),
     ("Asked", "cli/src/model.rs", "pub fn export(args:"),
     ("Asked", "lang/src/run.rs", "pub fn run("),
     ("Asked", "lang/src/run.rs", "fn empty(checked"),

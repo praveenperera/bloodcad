@@ -192,6 +192,19 @@ impl AssemblyOrder {
                     return Err(bad(FaultCode::Torn, name, &reason));
                 }
             }
+            let in_base = |name: &str| self.base().iter().any(|part| part.as_str() == name);
+            if let Some(own) = self
+                .base()
+                .iter()
+                .find(|part| members.contains(&part.as_str()))
+                && let Some(other) = members.iter().find(|name| !in_base(name))
+            {
+                let reason = format!(
+                    "the base includes {own} without {other}, but rigid group {} must stay together",
+                    group.name()
+                );
+                return Err(bad(FaultCode::Torn, own, &reason));
+            }
         }
         Ok(())
     }

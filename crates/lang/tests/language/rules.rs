@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use feruscad::Printer;
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::source::Source;
-use feruscad_lang::{Checked, Job, Limits, Outcome, check_only, check_sizes, format, run};
+use feruscad_lang::{
+    BuildOutcome, Checked, Job, Limits, Outcome, check_only, check_sizes, format, run,
+};
 
 use crate::model::{errors, run_with};
 
@@ -79,6 +81,7 @@ fn sizes_that_keep_to_a_rule_are_built() {
         let told: Vec<_> = told.map(|own| own.render(&source)).collect();
         assert!(told.is_empty(), "{told:#?}");
         assert!(outcome.design.is_some() && outcome.violations.is_empty());
+        assert!(matches!(outcome.result(), BuildOutcome::Design(d) if d.parts().len() == 1));
         assert!(outcome.log[0].1.contains("the model runs"));
     }
 }
@@ -104,6 +107,7 @@ fn a_broken_rule_tells_the_condition_the_sizes_and_the_place() {
         panic!("{:#?}", outcome.violations);
     };
     assert_eq!(violation.rule, outcome.checked.rules[0]);
+    assert!(matches!(outcome.result(), BuildOutcome::BrokenRules([broken]) if broken == violation));
     let value = |name: &str, value: &str| (name.to_string(), value.to_string());
     assert_eq!(
         violation.values,
@@ -161,7 +165,12 @@ fn build() -> Result<Design> {
     assert!(outcome.design.is_none() && outcome.log.is_empty());
     assert_eq!(files.load(Ordering::Relaxed), 0, "a file was read");
     // sizes that go together get further, so this looked at something
-    let codes: Vec<_> = errors(&run_at("1")).iter().map(|own| own.code).collect();
+    let missing = run_at("1");
+    assert!(
+        matches!(missing.result(), BuildOutcome::Incomplete(problems)
+            if problems.iter().any(|problem| problem.code == Code::MissingFile))
+    );
+    let codes: Vec<_> = errors(&missing).iter().map(|own| own.code).collect();
     assert_eq!(codes, [Code::MissingFile]);
     assert_eq!(files.load(Ordering::Relaxed), 1);
 }
@@ -517,4 +526,34 @@ require lid
     let all = rules(&lines);
     assert_eq!(all.len(), 7);
     assert_eq!(rules(&before.replace("\n\n", "\n")), all);
+}
+
+#[test]
+fn a_model_refusal_and_a_stopped_run_have_different_outcomes() {
+    let source = Source::new(
+        "stop.fcad",
+        "fn build() -> Result<Design> { Err(fault(\"no room\")) }",
+    );
+    let attempt = |steps| {
+        run(&Job {
+            source: &source,
+            sizes: &[],
+            printer: Printer::unmeasured(),
+            limits: Limits {
+                steps,
+                ..Limits::default()
+            },
+            read: &|_| unreachable!(),
+        })
+    };
+    let refused = attempt(100);
+    assert!(
+        matches!(refused.result(), BuildOutcome::Refused(problem) if problem.message == "no room"),
+        "{refused:?}"
+    );
+    let stopped = attempt(0);
+    assert!(
+        matches!(stopped.result(), BuildOutcome::Incomplete([problem]) if problem.code == Code::TooManySteps),
+        "{stopped:?}"
+    );
 }

@@ -273,7 +273,7 @@ impl Shown<'_> {
         let build = &done.build;
         let problems = &build.outcome.checked.problems;
         let mut times = format!("checked in {}", ms(build.outcome.check_time));
-        let is_ruled_out = matches!(build.judged, Judged::RuledOut(_));
+        let is_ruled_out = matches!(build.judged, Judged::RuledOut);
         if !build.outcome.run_time.is_zero() && !is_ruled_out {
             let _ = write!(times, ", built in {}", ms(build.outcome.run_time));
         }
@@ -292,8 +292,8 @@ impl Shown<'_> {
                 format!("{start}{}", with_warnings(warnings_of(done)))
             }
             Judged::ModelRefuses(_) => "refused by the model itself".to_string(),
-            Judged::RuledOut(broken) => {
-                let count = broken.len();
+            Judged::RuledOut => {
+                let count = build.outcome.violations.len();
                 let words = counted(count, "input rule is", "input rules are");
                 format!("refused: {count} {words} broken")
             }
@@ -337,7 +337,7 @@ impl Shown<'_> {
             let _ = writeln!(out, "  {}", blame.text());
         }
         match &build.judged {
-            Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) => {}
+            Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut => {}
             Judged::Stopped(fault) => fault_text(out, fault),
             Judged::Misnamed(own) => {
                 parts_text(out, &own.design);
@@ -540,7 +540,7 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
     let broken = outcome.violations.iter().map(|own| own.to_json(source));
     let none = || Json::List(Vec::new());
     let (parts, pieces, report) = match &build.judged {
-        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) => {
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut => {
             (none(), none(), Json::Null)
         }
         Judged::Stopped(fault) => {
@@ -779,9 +779,7 @@ fn warnings_of(done: &Done<'_>) -> usize {
     let problems = build.outcome.checked.problems.iter();
     let of_model = problems.filter(|own| !own.is_error()).count();
     let report = match &build.judged {
-        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) | Judged::Stopped(_) => {
-            None
-        }
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut | Judged::Stopped(_) => None,
         Judged::Misnamed(own) => Some(&own.report),
         Judged::Refused(own) => Some(&own.report),
         Judged::Verified(own) => Some(own.report()),
@@ -822,7 +820,7 @@ pub fn trouble_text(source: &Source, build: &Build) -> String {
         let _ = writeln!(out, "{}", problem.render(source));
     }
     match &build.judged {
-        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) | Judged::Verified(_) => {}
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut | Judged::Verified(_) => {}
         Judged::Stopped(fault) => fault_text(&mut out, fault),
         Judged::Misnamed(own) => open_answers(&mut out, &own.report),
         Judged::Refused(refused) => open_answers(&mut out, &refused.report),

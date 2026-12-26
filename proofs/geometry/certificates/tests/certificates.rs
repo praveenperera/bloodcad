@@ -8,7 +8,7 @@ use feruscad_certificates::dice::Dice;
 use feruscad_certificates::engine::{Said, relation};
 use feruscad_certificates::maker::{NotMade, apart, touch};
 use feruscad_certificates::pairs::{FAMILIES, Family, pair};
-use feruscad_check::{Model, Point};
+use feruscad_check::{Judged, Model, Point};
 use feruscad_kernel::{BoxPosition, ORIGIN, Solid, V3, block, v3};
 
 fn cube(low: [f64; 3], high: [f64; 3]) -> Solid {
@@ -287,13 +287,13 @@ fn wrong_gaps_of_a_broken_engine_are_never_shown() {
 }
 
 /// What the crate that checks files says about a fact
-fn judge_holds(parts: [(&str, &Solid); 2], fact: &str) -> bool {
+fn judge(parts: [(&str, &Solid); 2], fact: &str) -> Judged {
     let parts = parts.map(|(name, s)| {
         let corners = |t: [V3; 3]| t.map(|p| Point::new(p.x, p.y, p.z));
         (name.to_owned(), s.places().map(corners).collect())
     });
     let model = Model::from_corners(parts.into()).unwrap();
-    model.measure(fact).unwrap().holds()
+    model.measure(fact).unwrap()
 }
 
 /// A gem that is 2 mm deep in a plate, whose top is just above its rim
@@ -310,17 +310,24 @@ fn gem_in_plate() -> [Solid; 2] {
     [gem, cube([-20.0, -25.0, -30.0], [70.0, 55.0, 0.0001])]
 }
 
-/// Goes when the judge is cured
 #[test]
-#[should_panic(expected = "a gem 2 mm deep in a plate only touches it")]
 fn judge_tells_a_gem_in_a_plate_from_one_that_touches() {
     let [gem, plate] = gem_in_plate();
-    let holds = judge_holds([("gem", &gem), ("plate", &plate)], "gap gem plate min 0");
-    assert!(!holds, "a gem 2 mm deep in a plate only touches it");
+    let check = |plate: &Solid| judge([("gem", &gem), ("plate", plate)], "gap gem plate min 0");
+    let overlap = check(&plate);
+    assert_eq!(
+        overlap.missed,
+        ["1 gap gem plate min 0"],
+        "{}",
+        overlap.told
+    );
+    let below = cube([-20.0, -25.0, -30.0], [70.0, 55.0, -2.0]);
+    let contact = check(&below);
+    assert!(contact.holds(), "{}", contact.told);
 }
 
 #[test]
-fn a_gem_that_the_judge_takes_for_touching_is_not_shown() {
+fn a_certificate_cannot_show_that_a_gem_deep_in_a_plate_only_touches_it() {
     let [gem, plate] = gem_in_plate();
     for width in [0.001, 0.1, 1.0] {
         assert!(!is_shown(&gem, &plate, touches(width)), "{width}");

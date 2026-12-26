@@ -19,7 +19,7 @@ use crate::json::pretty;
 use crate::text::cut;
 
 /// Lists the files that an export wrote into a folder, with the SHA-256 hashes of their contents
-pub(super) const RECORD: &str = ".print-files.json";
+pub(crate) const RECORD: &str = ".print-files.json";
 
 /// The most bytes in the list
 const MOST_RECORD: usize = 4_000_000;

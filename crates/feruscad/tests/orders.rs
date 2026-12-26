@@ -274,6 +274,23 @@ fn an_order_is_asked_once_and_counts_for_the_digest() {
 }
 
 #[test]
+fn the_base_cannot_leave_out_a_rigidly_attached_part() {
+    let [base, inner, lid] = enclosure();
+    let group = RigidGroup::of("fixed", [&base, &inner], []).unwrap();
+    let order = AssemblyOrder::new(&[&base], vec![step(&lid, DOWN, 40.0)]).unwrap();
+    let design = Design::new(
+        &Printer::unmeasured(),
+        vec![base, inner, lid],
+        vec![],
+        vec![order.into()],
+    )
+    .unwrap();
+    let error = design.with_rigid_group(&group).unwrap_err();
+    assert_eq!(error.code, FaultCode::Torn);
+    assert!(error.reason.contains("base without inner"), "{error}");
+}
+
+#[test]
 fn a_group_can_stay_in_the_base_or_outside_the_order() {
     let [base, inner, lid] = enclosure();
     let post = part("post", &span((50.0, 55.0), (0.0, 5.0), (0.0, 5.0)));

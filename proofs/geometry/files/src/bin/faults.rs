@@ -94,8 +94,8 @@ const FAULTS: &[Fault] = &[
     Fault {
         name: "nobody hears that shared material was not looked for",
         file: JUDGE,
-        right: "Some(unclear(Subject::Overlap, &parts, text))",
-        wrong: "(pieces > 1).then(|| unclear(Subject::Overlap, &parts, text))",
+        right: "Some(of.unclear(Subject::Overlap, text))",
+        wrong: "(pieces > 1).then(|| of.unclear(Subject::Overlap, text))",
         finder: ANSWERS,
         says: "left: true\n right: false",
     },

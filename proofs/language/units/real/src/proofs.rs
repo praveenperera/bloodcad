@@ -22,7 +22,9 @@ fn a_step_gives_a_finite_number_or_ends_the_run() {
     let x: f64 = kani::any();
     let span = Span { start: 0, end: 0 };
     match Real::new(x, span) {
-        Ok(own) => assert!(x.is_finite() && is_same(own, x)),
+        Ok(own) => {
+            assert!(x.is_finite() && is_same(own, x));
+        }
         Err(stop) => {
             assert!(!x.is_finite());
             // dropping the texts of the error is no part of the claim

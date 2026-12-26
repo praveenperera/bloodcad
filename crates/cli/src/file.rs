@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process;
 
 use crate::crash::will_write;
@@ -34,6 +34,31 @@ pub fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
     beside.fill(contents, &target)?;
     will_write(path, contents);
     beside.take_place_of(&target)
+}
+
+/// Resolves the existing part of a path before an export creates its files
+pub fn destination(path: &Path) -> io::Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    let mut resolved = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                resolved.pop();
+                continue;
+            }
+            Component::Normal(_) => resolved.push(component),
+            _ => {
+                resolved.push(component);
+                continue;
+            }
+        }
+        match resolved.canonicalize() {
+            Ok(target) => resolved = target,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !resolved.is_symlink() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(resolved)
 }
 
 /// Writes a file, in the place of one that is there or as a new one

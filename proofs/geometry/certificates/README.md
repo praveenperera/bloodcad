@@ -110,8 +110,8 @@ places where nothing right is to be had, and there it lies. That certificate is 
 
 Every reason that the checker has for a no came up but for a walk that looks too often, which takes thousands of triangles and has a test of its own. The tests add claims that are wrong although the certificate is honest: gaps of three broken searches,
 which leave out pairs, look at the corners of one part only, or forget edges that cross, and four that the engine or its judge really got wrong
-before. One of these stands today: `feruscad-check` says that a gem 2 mm deep in a plate only touches it, when the plate ends just above the
-rim of the gem. No certificate shows that.
+before. For example, a gem extends 2 mm into a plate that ends just above its rim. Both `feruscad-check` and the certificate
+checker reject the claim that the gem only touches the plate. Both accept contact when the plate ends at the tip of the gem.
 
 ## The engine against the certificates
 

@@ -8,7 +8,7 @@ use feruscad::{Budget, CertificateOutcome, Certificates, Fault, FaultCode};
 use feruscad_lang::Limits;
 use feruscad_lang::json::Json;
 
-use crate::file::put;
+use crate::file::{destination, put};
 use crate::model::Judged;
 use crate::show::{fault_json, in_ms};
 
@@ -41,7 +41,7 @@ impl Certified {
             Judged::Verified(own) => budget.run(|| own.certificates()),
             Judged::Refused(own) => budget.run(|| own.certificates()),
             Judged::Misnamed(_) => return Self::None("an exception names no requirement"),
-            Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) => {
+            Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut => {
                 return Self::None("the model gives no design");
             }
             Judged::Stopped(_) => return Self::None("the checks came to no end"),
@@ -53,6 +53,39 @@ impl Certified {
                 time: start.elapsed(),
             }),
             Err(fault) => Self::Failed(fault),
+        }
+    }
+
+    /// Starts the search only if the certificate has a path of its own
+    pub fn beside(
+        path: &Path,
+        paths: impl Iterator<Item = PathBuf>,
+        search: impl FnOnce() -> Self,
+    ) -> Self {
+        let check = || -> std::io::Result<()> {
+            let target = destination(path)?;
+            for path in paths {
+                if target
+                    .as_os_str()
+                    .eq_ignore_ascii_case(destination(&path)?.as_os_str())
+                {
+                    return Err(std::io::Error::other(format!(
+                        "the export already writes {}",
+                        path.display()
+                    )));
+                }
+            }
+            Ok(())
+        };
+        match check() {
+            Ok(()) => search(),
+            Err(error) => {
+                let what = format!("certificate {}", path.display());
+                Self::Failed(
+                    Fault::new(FaultCode::File, what, error.to_string())
+                        .hint("choose a separate JSON file for the certificate"),
+                )
+            }
         }
     }
 
@@ -133,4 +166,20 @@ fn claim_json(outcome: &CertificateOutcome) -> Json {
         ("reason", Json::text_or_null(reason)),
         ("text", outcome.to_string().into()),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::Certified;
+
+    #[test]
+    fn a_collision_stops_the_search_before_it_starts() {
+        let path = Path::new("out/parts.json");
+        let result = Certified::beside(path, [path.to_owned()].into_iter(), || {
+            panic!("started a certificate search for the manifest path")
+        });
+        assert!(matches!(result, Certified::Failed(fault) if fault.reason.contains("parts.json")));
+    }
 }

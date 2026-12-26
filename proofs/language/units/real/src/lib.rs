@@ -9,6 +9,8 @@ pub mod diagnostic;
 pub mod json;
 #[path = "../../../../../crates/lang/src/source.rs"]
 pub mod source;
+#[path = "../../../../../crates/lang/src/visible.rs"]
+pub mod visible;
 
 use crate::diagnostic::Diagnostic;
 

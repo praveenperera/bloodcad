@@ -1765,6 +1765,8 @@ is true then, and `check` calls older files in the folder stale until the next e
 `check` and `export` take `--certificate FILE.json`, and write [proofs for the gaps and contacts](https://github.com/praveenperera/feruscad/blob/master/docs/certificates.md) that `feruscad-check
 certificate` proves again. The answer names each claim that is refuted or unsupported, with the reason, and how many there are of each. That
 changes nothing about whether the design holds or about the exit code, which is 2 only when no certificate could be made or written. The
+certificate must have its own path. For example, `export --out out --certificate out/cert.json` can replace an earlier
+certificate there. Choosing an export file such as `out/parts.json` stops the export before it writes any files. The
 search has as much time as the checks. It is for one build, so a file with variants needs one `--variant`.
 
 In the JSON `certificate` is `null` when nobody asked or there is no design, and else has `file`, `certified`, `refuted`, `unsupported`,
@@ -1786,6 +1788,7 @@ changes since the last export:
 It is there to be seen and holds nothing back. There is no limit for the number of parts, the mass or the growth, so whether a change is
 worth it stays with you.
 
+- A change to a reference part changes the design digest. It adds no volume or mass to the print and does not appear in the list of resized pieces
 - Parts are those that print, by their names in the files. A split part counts with each piece and each loose pin, so its volume differs a little
   from that of `all parts`. A part with a new name is one that was added and one that was removed
 - A part is named when a side of its box changed by 0.1 mm or its volume by 1%. The box is that of the part the way it prints, and the footprint is

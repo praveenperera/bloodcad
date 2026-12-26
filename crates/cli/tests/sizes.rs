@@ -1126,3 +1126,26 @@ fn the_margin_of_the_bed_comes_from_the_caller_or_the_profile() {
     let (_, text) = check(&["--bed-margin", "128"]);
     assert_has(&text, &["256 mm", "hint: give a smaller --bed-margin"]);
 }
+
+#[test]
+fn arithmetic_and_index_failures_are_definite_when_trying_defaults() {
+    for (code, expression) in [
+        ("bad_index", "[10][index]"),
+        ("not_finite", "1mm / ((1 - index) * 1mm)"),
+        ("whole_too_large", "9007199254740992 + index"),
+    ] {
+        for (default, cause) in [(1, "the_model"), (0, "together")] {
+            let line = format!(
+                "let index = if width == 40mm && wall == 2mm {{ {default} }} else {{ 1 }}\n    dbg({expression})\n    let room ="
+            );
+            let model = HOLLOW.replace("let room =", &line);
+            let folder = Folder::new("blame-arithmetic", &[("tray.fcad", &model)]);
+            let (exit, text) =
+                folder.told(&["check", "tray.fcad", "width=30mm", "wall=3mm", "--json"]);
+            let answer: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(exit, 1, "{answer}");
+            assert_eq!(answer["problems"][0]["code"], code, "{answer}");
+            assert_eq!(answer["blame"]["cause"], cause, "{answer}");
+        }
+    }
+}

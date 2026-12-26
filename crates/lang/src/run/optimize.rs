@@ -6,11 +6,11 @@ use feruscad::optimize::{
     self as search, Check, Estimator, Options, Parameter, Problem, ProblemError, SearchResult,
     SlicerCheck, StopReason,
 };
-use feruscad::{Basis, Budget, FaultCode, Quantity, Verdict};
+use feruscad::{Basis, Budget, Quantity, Verdict};
 
 use super::{Job, Limits, OverrideFiles, checked, on_big_stack, sizes};
 use crate::check::{InputKind, Program, ProgramInput, check};
-use crate::diagnostic::{Code, Diagnostic};
+use crate::diagnostic::Diagnostic;
 use crate::sdk;
 
 /// A problem with the model or search settings before candidate evaluation.
@@ -171,11 +171,7 @@ fn domain(input: &ProgramInput, name: String) -> Option<Parameter> {
 }
 
 fn rejected(job: &Job<'_>, problems: &[Diagnostic]) -> Check {
-    let limited = problems.iter().any(|problem| match problem.code {
-        Code::Geometry => problem.code_text() == FaultCode::OverBudget.as_str(),
-        Code::TooManySteps | Code::TooMuchMemory | Code::ListTooLong | Code::TextTooLong => true,
-        _ => false,
-    });
+    let limited = problems.iter().any(Diagnostic::is_incomplete);
     Check {
         name: "model_build".into(),
         verdict: if limited {

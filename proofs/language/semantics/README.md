@@ -107,7 +107,7 @@ These are evidence and no proofs. `cargo test` runs all of them but the last two
 | `values_at_the_ends_of_a_range_are_in_it` | 60 random inputs across all types at, inside and outside of both ends, in several units |
 | `the_usual_look_keeps_meaning_and_comments` | the models of this repository, laid out at random: the same words, comments and result, and a second time changes nothing |
 | `each_run_says_the_same_with_any_number_of_threads` | the models of this repository five times, with 1 to 8 threads |
-| `stamps.txt` | the text of the 58 functions that have a model, with that from the last look at it |
+| `stamps.txt` | the text of the 61 functions that have a model, with that from the last look at it |
 | `crates/lang/tests/language/broken.rs` | broken and random texts, which must never make the checker panic |
 | `stops FILES --count N` | the same model with its time ending at N places, in the build and in the checks |
 | `faults` | 19 mistakes put into a copy of the proofs and 18 into a copy of the code. Each has to be found for the reason beside it in [the list](src/faults/list.rs) |

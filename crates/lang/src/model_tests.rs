@@ -1,16 +1,16 @@
 //! Run declared examples with the language and design verifier
 
 use std::fmt;
-use std::time::Instant;
 
 use feruscad::{
-    Budget, Design, Exceptions, FaultCode, Geometry, PartGap, Point3, Printer, Verdict,
+    Answer, Budget, Design, Exceptions, FaultCode, Geometry, PartGap, Point3, Printer, Report,
+    Verdict,
 };
 use feruscad_units::{Dimension, Quantity};
 
 use crate::check::{Program, check};
 use crate::diagnostic::{Code, Diagnostic};
-use crate::run::{Job, OverrideFiles, ReadFile, build, on_big_stack, sizes};
+use crate::run::{self, BuildOutcome, Checked, Job, OverrideFiles, ReadFile, on_big_stack};
 use crate::source::{Source, Span};
 use crate::syntax::Name;
 use crate::{Limits, sdk};
@@ -406,38 +406,73 @@ fn run_case(job: &TestJob<'_>, program: &Program, case: &Case) -> TestResult {
     }
 }
 
-fn evaluate(mut job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding> {
-    let start = Instant::now();
-    let (values, inputs, machine) = match sizes(program, &program.rules, &job, OverrideFiles::Model)
-    {
-        Ok(values) => values,
-        Err(refusal) => {
-            let expected = if refusal.broken.is_empty() {
-                &Expect::Holds
+fn evaluate(job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding> {
+    let mut outcome = run::evaluate(program, &job, Checked::default(), OverrideFiles::Model);
+    let design = match outcome.take_result() {
+        BuildOutcome::Design(design) => design,
+        BuildOutcome::BrokenRules(broken) => {
+            let code = Code::BrokenRule.text();
+            let mut findings = Vec::new();
+            for violation in broken {
+                let rule = &violation.rule;
+                let matches = matches!(&case.expected, Expect::Refuses { selector, reason }
+                    if selector.as_deref().is_none_or(|wanted| wanted == code)
+                        && reason.as_ref().is_none_or(|wanted| Some(wanted) == rule.reason.as_ref()));
+                let status = if matches {
+                    TestStatus::Pass
+                } else {
+                    TestStatus::Fail
+                };
+                let finding = TestFinding::new(status, code, rule.to_string(), rule.span);
+                if matches {
+                    return vec![finding];
+                }
+                findings.push(finding);
+            }
+            return findings;
+        }
+        BuildOutcome::Refused(problem) => {
+            let status = if case.expected.matches(problem.code_text(), &problem.message) {
+                TestStatus::Pass
             } else {
-                &case.expected
+                TestStatus::Fail
             };
-            return refusal
-                .told
+            return vec![diagnostic(problem, status)];
+        }
+        BuildOutcome::Incomplete(problems) => {
+            let mut findings: Vec<_> = problems
                 .iter()
-                .map(|problem| diagnostic(problem, expected))
+                .filter(|problem| problem.is_error())
+                .map(|problem| {
+                    diagnostic(
+                        problem,
+                        if problem.is_incomplete() {
+                            TestStatus::NotClear
+                        } else {
+                            TestStatus::Fail
+                        },
+                    )
+                })
                 .collect();
+            if findings.is_empty() {
+                findings.push(TestFinding::new(
+                    TestStatus::NotClear,
+                    "no_design",
+                    "the run gave no design",
+                    case.span,
+                ));
+            }
+            return findings;
         }
     };
-    job.limits.time = job.limits.time.saturating_sub(start.elapsed());
-    let (design, problems, _) = build(program, &job, values, machine);
-    let Some(design) = design else {
-        return problems
-            .iter()
-            .filter(|problem| problem.is_error())
-            .map(|problem| diagnostic(problem, &case.expected))
-            .collect();
-    };
-    let checked = design.with_inputs(inputs).verify(&Exceptions::none());
+    let checked = design.verify(&Exceptions::none());
     let design = match checked {
         Ok(verified) => verified,
         Err(refused) => {
             let report = &refused.report;
+            if matches!(case.expected, Expect::Holds) {
+                return unmet(report, case.span).collect();
+            }
             let has_unknown = report
                 .open()
                 .any(|answer| !matches!(answer.verdict, Verdict::Fails(_)));
@@ -445,7 +480,7 @@ fn evaluate(mut job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding
                 && report
                     .open()
                     .any(|answer| case.expected.matches(&answer.id(), &answer.text));
-            let finding = |answer: &feruscad::Answer, status| {
+            let finding = |answer: &Answer, status| {
                 TestFinding::new(status, answer.id(), answer.to_string(), case.span)
             };
             if matched {
@@ -476,9 +511,8 @@ fn evaluate(mut job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding
             case.span,
         )];
     }
-    case.assertions
-        .iter()
-        .filter_map(|(assertion, span)| {
+    unmet(design.report(), case.span)
+        .chain(case.assertions.iter().filter_map(|(assertion, span)| {
             assertion
                 .judge(design.design(), *span)
                 .unwrap_or_else(|fault| {
@@ -494,32 +528,25 @@ fn evaluate(mut job: Job<'_>, program: &Program, case: &Case) -> Vec<TestFinding
                         *span,
                     ))
                 })
-        })
+        }))
         .collect()
 }
 
-fn diagnostic(problem: &Diagnostic, expected: &Expect) -> TestFinding {
-    let code = problem.code_text();
-    let status = if matches!(
-        problem.code,
-        Code::TooManySteps | Code::TooMuchMemory | Code::ListTooLong | Code::TextTooLong
-    ) || [
-        FaultCode::OverBudget,
-        FaultCode::Unclear,
-        FaultCode::Undecided,
-        FaultCode::Tangled,
-        FaultCode::NotExact,
-    ]
-    .iter()
-    .any(|own| own.as_str() == code)
-    {
-        TestStatus::NotClear
-    } else if matches!(problem.code, Code::Refused | Code::Geometry)
-        && expected.matches(code, &problem.message)
-    {
-        TestStatus::Pass
-    } else {
-        TestStatus::Fail
-    };
-    TestFinding::new(status, code, &problem.message, problem.span)
+fn unmet(report: &Report, span: Span) -> impl Iterator<Item = TestFinding> {
+    report.answers.iter().filter_map(move |answer| {
+        let (status, message) = match answer.verdict {
+            Verdict::Holds(_) => return None,
+            Verdict::Fails(_) => (TestStatus::Fail, answer.to_string()),
+            Verdict::Skipped => (
+                TestStatus::Fail,
+                format!("the check was skipped: {}", answer.text),
+            ),
+            Verdict::NotSupported | Verdict::NotClear => (TestStatus::NotClear, answer.to_string()),
+        };
+        Some(TestFinding::new(status, answer.id(), message, span))
+    })
+}
+
+fn diagnostic(problem: &Diagnostic, status: TestStatus) -> TestFinding {
+    TestFinding::new(status, problem.code_text(), &problem.message, problem.span)
 }

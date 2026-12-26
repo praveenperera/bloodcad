@@ -114,6 +114,15 @@ impl ReadyExport {
         &self.files
     }
 
+    /// All output paths including the folder's private record of file hashes
+    pub fn planned_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.files()
+            .iter()
+            .map(File::path)
+            .chain([print::RECORD])
+            .map(|name| self.folder.join(name))
+    }
+
     /// What this changes in the size of the design, as in [`Export::delta`]
     pub fn delta(&self) -> Option<&DesignDelta> {
         self.delta.as_ref()

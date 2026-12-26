@@ -17,11 +17,11 @@ use feruscad_lang::nearest::nearest;
 use feruscad_lang::ranges::{RangeLimits, check_ranges};
 use feruscad_lang::source::Source;
 use feruscad_lang::{
-    Checked, FileName, InputRuleViolation, Job, Limits, Outcome, check_sizes, hint_of, run,
+    BuildOutcome, Checked, FileName, Job, Limits, Outcome, check_sizes, hint_of, run,
 };
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
-use crate::blame::{AtDefault, Blame, Tried, blame, is_blamable, is_of_a_limit};
+use crate::blame::{AtDefault, Blame, Tried, blame, is_blamable};
 use crate::calibrate::PLATE;
 use crate::certificate::Certified;
 use crate::crash::will_write;
@@ -41,7 +41,7 @@ pub enum Judged {
     /// There is none, as the model says itself that these sizes do not go together
     ModelRefuses(Box<Diagnostic>),
     /// There is none, as the sizes break rules between the inputs. Nothing of the model ran
-    RuledOut(Vec<InputRuleViolation>),
+    RuledOut,
     /// Something in it does not hold, or nobody can tell
     Refused(Box<Refused>),
     /// An exception names no answer, so the caller thinks of something that is not looked at
@@ -64,7 +64,7 @@ impl Judged {
     /// The design, if the model gave one that was judged
     pub fn design(&self) -> Option<&Design> {
         match self {
-            Self::NoDesign | Self::ModelRefuses(_) | Self::RuledOut(_) | Self::Stopped(_) => None,
+            Self::NoDesign | Self::ModelRefuses(_) | Self::RuledOut | Self::Stopped(_) => None,
             Self::Refused(own) => Some(&own.design),
             Self::Misnamed(own) => Some(&own.design),
             Self::Verified(own) => Some(own.design()),
@@ -123,7 +123,9 @@ impl Build {
     }
 
     /// The same without its solids, as there can be many of these builds
-    fn at_ends(&self, source: &Source, moved: Moved) -> EndBuild {
+    fn into_end(self, source: &Source, moved: Moved) -> EndBuild {
+        let trouble = trouble_text(source, &self);
+        let json = build_json(source, &self);
         let (outcome, warnings) = match &self.judged {
             Judged::Verified(own) => {
                 let outcome = if self.motion_holds() {
@@ -134,7 +136,7 @@ impl Build {
                 (outcome, Some(warnings(own.report())))
             }
             Judged::ModelRefuses(why) => (ends::Outcome::ModelRefuses(why.clone()), None),
-            Judged::RuledOut(broken) => (ends::Outcome::RuledOut(broken.clone()), None),
+            Judged::RuledOut => (ends::Outcome::RuledOut(self.outcome.violations), None),
             Judged::Refused(own) => failed_at_end(&own.report),
             Judged::Misnamed(own) => failed_at_end(&own.report),
             Judged::NoDesign | Judged::Stopped(_) => {
@@ -145,8 +147,8 @@ impl Build {
             moved,
             outcome,
             warnings,
-            trouble: trouble_text(source, self),
-            json: build_json(source, self),
+            trouble,
+            json,
         }
     }
 
@@ -338,6 +340,12 @@ impl ReadyFiles {
             step,
             time: Duration::ZERO,
         })
+    }
+
+    fn planned_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.export
+            .planned_paths()
+            .chain(self.step.iter().map(|step| step.path.clone()))
     }
 
     fn write(self) -> Result<Files, Fault> {
@@ -628,9 +636,9 @@ impl Session {
     fn judge(&self, mut outcome: Outcome, time: Duration, exceptions: &Exceptions) -> Build {
         let start = Instant::now();
         // the design moves on, so nothing can look at it beside its report
-        let judged = match outcome.design.take() {
-            None => undesigned(&outcome),
-            Some(design) => {
+        let judged = match take_design(&mut outcome) {
+            Err(reason) => reason,
+            Ok(design) => {
                 match self
                     .budget()
                     .time(time)
@@ -672,10 +680,17 @@ impl Session {
             ..self.limits
         };
         let outcome = self.outcome(sizes, limits);
-        match outcome.design {
-            Some(_) => Tried::Built,
-            None if outcome.checked.problems.iter().any(is_of_a_limit) => Tried::Unknown,
-            None => Tried::Refused,
+        match outcome.result() {
+            BuildOutcome::Design(_) => Tried::Built,
+            BuildOutcome::Incomplete(problems)
+                if problems.iter().any(Diagnostic::is_incomplete) =>
+            {
+                Tried::Unknown
+            }
+            // a bad index or arithmetic error still tells us that these sizes fail
+            BuildOutcome::Incomplete(_)
+            | BuildOutcome::BrokenRules(_)
+            | BuildOutcome::Refused(_) => Tried::Refused,
         }
     }
 
@@ -730,27 +745,30 @@ impl Session {
         }
         let run = &self.runs()[0];
         let mut outcome = self.outcome(&run.sizes, self.limits);
-        let Some(design) = outcome.design.take() else {
-            let mut build = Build {
-                judged: undesigned(&outcome),
-                motion_certificates: None,
-                outcome,
-                verify_time: Duration::ZERO,
-                blame: None,
-            };
-            build.blame = self.blame(run, &build);
-            let done = Done {
-                run,
-                build,
-                ends: EndsTried::NotAsked,
-                written: None,
-                certificate: Certified::NotAsked,
-                there: None,
-                ready: None,
-                is_good: false,
-            };
-            let results = Results::One(done.into());
-            return Err(self.answer(results, Command::Check, json, End::Refused));
+        let design = match take_design(&mut outcome) {
+            Ok(design) => design,
+            Err(judged) => {
+                let mut build = Build {
+                    judged,
+                    motion_certificates: None,
+                    outcome,
+                    verify_time: Duration::ZERO,
+                    blame: None,
+                };
+                build.blame = self.blame(run, &build);
+                let done = Done {
+                    run,
+                    build,
+                    ends: EndsTried::NotAsked,
+                    written: None,
+                    certificate: Certified::NotAsked,
+                    there: None,
+                    ready: None,
+                    is_good: false,
+                };
+                let results = Results::One(done.into());
+                return Err(self.answer(results, Command::Check, json, End::Refused));
+            }
         };
         let looked = self
             .budget()
@@ -778,7 +796,8 @@ impl Session {
             let mut sizes = run.sizes.clone();
             sizes.retain(|(name, _)| !is_moved(name));
             sizes.extend(moved.iter().cloned());
-            self.build(&sizes, &exceptions).at_ends(&self.source, moved)
+            self.build(&sizes, &exceptions)
+                .into_end(&self.source, moved)
         };
         let stands: Vec<(String, String)> = verified
             .design()
@@ -796,14 +815,15 @@ impl Session {
     }
 }
 
-/// Why there is no design to judge
-fn undesigned(outcome: &Outcome) -> Judged {
-    if !outcome.violations.is_empty() {
-        return Judged::RuledOut(outcome.violations.clone());
-    }
-    match refusal(&outcome.checked.problems) {
-        Some(why) => Judged::ModelRefuses(Box::new(why.clone())),
-        None => Judged::NoDesign,
+/// Only a refusal written by the model gets the CLI's special explanation
+fn take_design(outcome: &mut Outcome) -> Result<Design, Judged> {
+    match outcome.take_result() {
+        BuildOutcome::Design(design) => Ok(design),
+        BuildOutcome::BrokenRules(_) => Err(Judged::RuledOut),
+        BuildOutcome::Refused(why) if why.code == Code::Refused => {
+            Err(Judged::ModelRefuses(Box::new(why.clone())))
+        }
+        BuildOutcome::Refused(_) | BuildOutcome::Incomplete(_) => Err(Judged::NoDesign),
     }
 }
 
@@ -815,17 +835,6 @@ pub struct Drawn<'a> {
     pub outcome: Outcome,
     /// The picture, or why there is none
     pub looked: Result<Looked, LookError>,
-}
-
-/// What the model says by an `ensure` or a fault of its own, if that is all that is wrong
-///
-/// Only words of the model have this code. A fault of the geometry that it hands on keeps its own
-fn refusal(problems: &[Diagnostic]) -> Option<&Diagnostic> {
-    let mut errors = problems.iter().filter(|own| own.is_error());
-    match (errors.next(), errors.next()) {
-        (Some(own), None) if own.code == Code::Refused => Some(own),
-        _ => None,
-    }
 }
 
 /// The most letters of a design's name that come from its file, which leaves room for a word before them
@@ -1086,14 +1095,23 @@ impl Session {
             .iter()
             .map(|run| (run, self.main_build(run)))
             .collect();
+        let plan = make_all(&runs, wanted);
         let certificates: Vec<Certified> = runs
             .iter()
             .map(|(_, build)| match wanted_proofs {
                 Some(_) if !build.is_good() => Certified::None("the design does not hold"),
-                path => self.certificate(build, path),
+                None => Certified::NotAsked,
+                Some(path) => match &plan {
+                    Ok(files) => Certified::beside(
+                        path,
+                        files.iter().flat_map(ReadyFiles::planned_paths),
+                        || self.certificate(build, Some(path)),
+                    ),
+                    Err(_) => Certified::None("its files are not written"),
+                },
             })
             .collect();
-        let written = match make_all(&runs, wanted) {
+        let written = match plan {
             // whoever wants a certificate gets no files without it
             Ok(_) if !certificates.iter().all(Certified::is_good) => {
                 runs.iter().map(|_| None).collect()

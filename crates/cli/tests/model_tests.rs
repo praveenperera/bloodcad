@@ -157,7 +157,8 @@ fn reports_invalid_declarations_and_usage_with_exit_two() {
     let no_tests = MODEL.split("/// Dimensions").next().unwrap();
     let bad_name = format!("{MODEL}\ntest \"bad input\" {{ given unknown = 5mm; holds }}");
     let bad_unit = format!("{MODEL}\ntest \"bad size\" {{ given width = 5mm3; holds }}");
-    let bad_range = format!("{MODEL}\ntest \"bad range\" {{ given width = 50mm; holds }}");
+    let bad_range =
+        format!("{MODEL}\ntest \"bad range\" {{ given width = 50mm; refuses \"broken_rule\" }}");
     let bad_assert =
         format!("{MODEL}\ntest \"bad assertion\" {{ holds; volume of design at least 5mm }}");
     let folder = Folder::new(
@@ -272,4 +273,95 @@ test "large count" { given rounds = 300_000; holds }
     let (exit, result) = parsed(&folder, &["test", "count.fcad", "--json"]);
     assert_eq!(exit, 0, "{result}");
     assert_eq!(result["tests"][0]["status"], "pass");
+}
+
+#[test]
+fn a_rule_refusal_matches_its_code_and_declared_reason() {
+    let model = r#"/// Width
+input width: Length = 10mm in 5mm..=20mm
+require width >= 8mm, "no room"
+fn build() -> Result<Design> {
+    let base = part("base", box(width, depth: 10mm, height: 4mm, center: (0mm, 0mm, 0mm))?)?
+    design(parts: [base])
+}
+test "rule" {
+    given width = 5mm
+    refuses "broken_rule" because "no room"
+}
+
+test "wrong reason" { given width = 5mm; refuses "broken_rule" because "room" }
+test "wrong code" { given width = 5mm; refuses "refused" because "no room" }
+test "condition" { given width = 5mm; refuses "broken_rule" because "width" }
+"#;
+    let folder = Folder::new("test-broken-rule", &[("rules.fcad", model)]);
+    let (exit, result) = parsed(&folder, &["check", "rules.fcad", "width=5mm", "--json"]);
+    assert_eq!(exit, 1, "{result}");
+    assert_eq!(result["broken_rules"][0]["reason"], "no room");
+    let (exit, result) = parsed(&folder, &["test", "rules.fcad", "--json"]);
+    assert_eq!(exit, 1, "{result}");
+    assert_eq!(result["counts"], json!({"pass":1, "fail":3, "not_clear":0}));
+    assert_eq!(result["tests"][0]["status"], "pass");
+    assert_eq!(result["tests"][0]["findings"][0]["code"], "broken_rule");
+}
+
+#[test]
+fn a_missing_input_cannot_pass_a_refusal() {
+    let model = r#"/// Letters
+input font: Font = "missing.ttf"
+fn build() -> Result<Design> {
+    let letters = font.draw("a", size: 10mm)?.extrude(2mm)?
+    design(parts: [part("letters", letters)?])
+}
+test "missing" { refuses "missing_file" }
+test "any refusal" { refuses }
+"#;
+    let folder = Folder::new("test-missing-file", &[("letters.fcad", model)]);
+    let (exit, result) = parsed(&folder, &["test", "letters.fcad", "--json"]);
+    assert_eq!(exit, 1, "{result}");
+    assert_eq!(result["counts"]["not_clear"], 2);
+    assert_eq!(result["tests"][0]["findings"][0]["code"], "missing_file");
+}
+
+#[test]
+fn holds_rejects_a_waiver_but_accepts_a_warning_that_holds() {
+    let waiver = r#"fn build() -> Result<Design> {
+    let base = part("base", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 2mm))?, least_width: 0mm)?
+    let lid = part("lid", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 8mm))?)?
+    design(parts: [base, lid])
+}
+test "holds" { holds }
+"#;
+    let warning = r#"fn build() -> Result<Design> {
+    design(parts: [part("wall", box(width: 80mm, depth: 0.3mm, height: 1mm, center: (0mm, 0mm, 0.5mm))?)?])
+}
+test "warning" { holds }
+"#;
+    let folder = Folder::new(
+        "test-waiver",
+        &[("waiver.fcad", waiver), ("warning.fcad", warning)],
+    );
+    let (exit, result) = parsed(&folder, &["test", "waiver.fcad", "--json"]);
+    assert_eq!(exit, 1, "{result}");
+    assert_eq!(result["counts"]["fail"], 1);
+    assert_eq!(result["tests"][0]["findings"][0]["code"], "body-width:base");
+    let (exit, result) = parsed(&folder, &["export", "waiver.fcad", "--json"]);
+    assert_eq!(exit, 0, "{result}");
+    assert!(
+        result["report"]["answers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "body-width:base" && a["verdict"] == "skipped")
+    );
+    let (_, result) = parsed(&folder, &["check", "warning.fcad", "--json"]);
+    assert!(
+        result["report"]["answers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["is_warning"] == true && a["verdict"] == "holds")
+    );
+    let (exit, result) = parsed(&folder, &["test", "warning.fcad", "--json"]);
+    assert_eq!(exit, 0, "{result}");
+    assert_eq!(result["counts"]["pass"], 1);
 }

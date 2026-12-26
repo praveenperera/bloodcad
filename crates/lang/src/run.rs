@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use feruscad::{Budget, Design, Input, InputFile, InputValue, Printer};
+use feruscad::{Budget, Design, FaultCode, Input, InputFile, InputValue, Printer};
 
 use crate::check::{InputKind, Program, ProgramInput, ProgramRule, Unfit, Violation, check, judge};
 use crate::diagnostic::{Code as ErrorCode, Diagnostic, span_json};
@@ -173,6 +173,88 @@ pub struct Outcome {
     pub run_time: Duration,
 }
 
+/// The result of a build before design verification
+#[derive(Debug)]
+pub enum BuildOutcome<'a, D = &'a Design> {
+    /// The design to verify
+    Design(D),
+    /// The inputs broke these rules before the model ran
+    BrokenRules(&'a [InputRuleViolation]),
+    /// A definite model or geometry refusal
+    Refused(&'a Diagnostic),
+    /// The run gave no definite answer, for example because an input was missing
+    Incomplete(&'a [Diagnostic]),
+}
+
+impl Diagnostic {
+    /// Whether a limit, missing file or undecided geometry prevented a definite answer
+    pub fn is_incomplete(&self) -> bool {
+        match self.code {
+            ErrorCode::TooManySteps
+            | ErrorCode::TooMuchMemory
+            | ErrorCode::ListTooLong
+            | ErrorCode::TextTooLong
+            | ErrorCode::TooDeep
+            | ErrorCode::MissingFile => true,
+            ErrorCode::Geometry => {
+                let code = self.code_text();
+                let fault = FaultCode::ALL.iter().find(|fault| fault.as_str() == code);
+                matches!(
+                    fault,
+                    None | Some(
+                        FaultCode::OverBudget
+                            | FaultCode::Unclear
+                            | FaultCode::Undecided
+                            | FaultCode::Tangled
+                            | FaultCode::NotExact
+                    )
+                )
+            }
+            _ => false,
+        }
+    }
+}
+
+impl<'a, D> BuildOutcome<'a, D> {
+    fn classify(
+        design: Option<D>,
+        rules: &'a [InputRuleViolation],
+        problems: &'a [Diagnostic],
+    ) -> Self {
+        if !rules.is_empty() {
+            return Self::BrokenRules(rules);
+        }
+        let mut errors = problems.iter().filter(|problem| problem.is_error());
+        match (errors.next(), errors.next()) {
+            (None, _) => design.map_or(Self::Incomplete(problems), Self::Design),
+            (Some(problem), None)
+                if matches!(problem.code, ErrorCode::Refused | ErrorCode::Geometry)
+                    && problem.argument.is_none()
+                    && !problem.is_incomplete() =>
+            {
+                Self::Refused(problem)
+            }
+            _ => Self::Incomplete(problems),
+        }
+    }
+}
+
+impl Outcome {
+    /// Borrows the design or the reason there is no design to verify
+    pub fn result(&self) -> BuildOutcome<'_> {
+        BuildOutcome::classify(
+            self.design.as_ref(),
+            &self.violations,
+            &self.checked.problems,
+        )
+    }
+
+    /// Moves a successful design to the verifier and leaves diagnostics and input rules in place
+    pub fn take_result(&mut self) -> BuildOutcome<'_, Design> {
+        BuildOutcome::classify(self.design.take(), &self.violations, &self.checked.problems)
+    }
+}
+
 /// Checks a model without running it
 pub fn check_only(source: &Source) -> Checked {
     on_big_stack(|| {
@@ -216,7 +298,7 @@ pub fn run(job: &Job<'_>) -> Outcome {
         let duration = start.elapsed();
         let checked = checked(report.program.as_ref(), report.problems);
         let mut outcome = match report.program {
-            Some(program) => evaluate(&program, job, checked),
+            Some(program) => evaluate(&program, job, checked, OverrideFiles::Caller),
             None => empty(checked),
         };
         outcome.check_time = duration;
@@ -235,12 +317,25 @@ fn empty(checked: Checked) -> Outcome {
     }
 }
 
-pub(crate) fn evaluate(program: &Program, job: &Job<'_>, checked: Checked) -> Outcome {
+pub(crate) fn evaluate(
+    program: &Program,
+    job: &Job<'_>,
+    checked: Checked,
+    files: OverrideFiles,
+) -> Outcome {
     let start = Instant::now();
     let mut outcome = empty(checked);
-    match sizes(program, &program.rules, job, OverrideFiles::Caller) {
+    match sizes(program, &program.rules, job, files) {
         Ok((values, inputs, machine)) => {
-            let (design, problems, log) = build(program, job, values, machine);
+            let remaining = Job {
+                limits: Limits {
+                    time: job.limits.time.saturating_sub(start.elapsed()),
+                    ..job.limits
+                },
+                printer: job.printer.clone(),
+                ..*job
+            };
+            let (design, problems, log) = build(program, &remaining, values, machine);
             outcome.log = log;
             outcome.design = design.map(|own| own.with_inputs(inputs));
             outcome.checked.problems.extend(problems);

@@ -2,7 +2,6 @@
 
 use std::time::{Duration, Instant};
 
-use feruscad::FaultCode;
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
 
@@ -40,22 +39,13 @@ pub struct AtDefault {
     pub default: String,
 }
 
-/// Whether a limit ended a run
-pub fn is_of_a_limit(problem: &Diagnostic) -> bool {
-    match problem.code {
-        Code::Geometry => problem.code_text() == FaultCode::OverBudget.as_str(),
-        Code::TooManySteps | Code::TooMuchMemory | Code::ListTooLong | Code::TextTooLong => true,
-        _ => false,
-    }
-}
-
 /// Whether a size can be the cause, as the geometry or a number went wrong while the model ran
 ///
 /// Words of the model itself tell their own reason, and a limit that is used up says nothing about a size
 pub fn is_blamable(problems: &[Diagnostic]) -> bool {
     let mut errors = problems.iter().filter(|own| own.is_error());
     let is_of_a_number = |own: &Diagnostic| match own.code {
-        Code::Geometry => !is_of_a_limit(own),
+        Code::Geometry => !own.is_incomplete(),
         Code::BadIndex | Code::NotFinite | Code::WholeTooLarge => true,
         _ => false,
     };

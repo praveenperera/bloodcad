@@ -375,3 +375,91 @@ fn a_larger_motor_changes_the_design_but_not_the_print() {
         assert_eq!(delta["rough_solid_mass_g"][side], 0.992);
     }
 }
+
+fn contents(root: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    let mut folders = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                files.insert(path.clone(), fs::read(path).unwrap());
+            }
+        }
+    }
+    files
+}
+
+#[test]
+fn a_certificate_cannot_replace_any_file_of_an_export() {
+    let model = r#"fn build() -> Result<Design> {
+    let base = part("base", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 2mm))?)?
+    let lid = part("lid", box(width: 10mm, depth: 10mm, height: 4mm, center: (0mm, 0mm, 8mm))?)?
+    design(parts: [base, lid])
+}
+"#;
+    let folder = Folder::new("certificate-target", &[("plain.fcad", model)]);
+    let out = folder.0.join("out");
+    fs::create_dir(&out).unwrap();
+    let export = |certificate: &str| {
+        let (exit, text) = folder.told(&[
+            "export",
+            "plain.fcad",
+            "--out",
+            "out",
+            "--certificate",
+            certificate,
+            "--json",
+        ]);
+        (exit, serde_json::from_str::<Value>(&text).unwrap())
+    };
+    for existing in [false, true] {
+        if existing {
+            let (exit, text) = export("out/cert.json");
+            assert_eq!(exit, 0, "{text}");
+            assert_eq!(
+                judged(&folder, "out", "out/cert.json").counts(),
+                [1, 0, 0, 0]
+            );
+            fs::write(folder.0.join("plain.fcad"), model.replace("8mm", "12mm")).unwrap();
+        }
+        let before = contents(&out);
+        for name in [
+            "parts.json",
+            "report.json",
+            "part-order.json",
+            ".print-files.json",
+        ] {
+            let (exit, result) = export(&format!("out/../out/./{name}"));
+            assert_eq!(exit, 2, "{result}");
+            assert_eq!(result["ok"], false);
+            assert_has(&result.to_string(), &["the export already writes", name]);
+            assert_eq!(contents(&out), before);
+        }
+    }
+    fs::write(out.join("cert.json"), "old").unwrap();
+    let (exit, text) = export("out/cert.json");
+    assert_eq!(exit, 0, "{text}");
+    assert_eq!(
+        judged(&folder, "out", "out/cert.json").counts(),
+        [1, 0, 0, 0]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_certificate_link_cannot_replace_a_mesh() {
+    let folder = Folder::new("certificate-link", &[("mixed.fcad", MIXED)]);
+    let args = ["export", "mixed.fcad", "--out", "out"];
+    assert_eq!(folder.told(&args).0, 0);
+    let out = folder.0.join("out");
+    std::os::unix::fs::symlink(out.join("parts/base.stl"), folder.0.join("alias.json")).unwrap();
+    let before = contents(&out);
+    let (exit, text) =
+        folder.told(&[&args[..], &["depth=20mm", "--certificate", "alias.json"]].concat());
+    assert_eq!(exit, 2, "{text}");
+    assert_has(&text, &["the export already writes", "base.stl"]);
+    assert_eq!(contents(&out), before);
+}

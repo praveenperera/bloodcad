@@ -343,6 +343,8 @@ is true then, and `check` calls older files in the folder stale until the next e
 `check` and `export` take `--certificate FILE.json`, and write [proofs for the gaps and contacts](certificates.md) that `feruscad-check
 certificate` proves again. The answer names each claim that is refuted or unsupported, with the reason, and how many there are of each. That
 changes nothing about whether the design holds or about the exit code, which is 2 only when no certificate could be made or written. The
+certificate must have its own path. For example, `export --out out --certificate out/cert.json` can replace an earlier
+certificate there. Choosing an export file such as `out/parts.json` stops the export before it writes any files. The
 search has as much time as the checks. It is for one build, so a file with variants needs one `--variant`.
 
 In the JSON `certificate` is `null` when nobody asked or there is no design, and else has `file`, `certified`, `refuted`, `unsupported`,

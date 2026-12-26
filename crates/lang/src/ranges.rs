@@ -14,7 +14,7 @@ use feruscad::ranges::{
 use feruscad_units::Quantity;
 
 use crate::check::{InputKind, Program, ProgramInput, check_with_ranges};
-use crate::run::{Checked, FileName, Job, Outcome, checked, evaluate, on_big_stack};
+use crate::run::{Checked, FileName, Job, Outcome, OverrideFiles, checked, evaluate, on_big_stack};
 use crate::sdk;
 
 use scalar::ScalarSyntax;
@@ -278,7 +278,12 @@ impl Search<'_, '_> {
                 ..*self.job
             };
             job.limits.time = self.time_left();
-            let outcome = evaluate(self.program, &job, Checked::default());
+            let outcome = evaluate(
+                self.program,
+                &job,
+                Checked::default(),
+                OverrideFiles::Caller,
+            );
             let time = self.time_left();
             match (self.judge)(outcome, time) {
                 PointCheck::Passed => coverage.samples += 1,

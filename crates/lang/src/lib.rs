@@ -31,6 +31,6 @@ pub use hint::{hint_of, place_text, said_here, without_noise};
 pub use machine::Limits;
 pub use model_tests::{TestFinding, TestJob, TestResult, TestStatus, run_tests};
 pub use run::{
-    Checked, FileName, InputInfo, InputRule, InputRuleViolation, Job, OptimizeError, Outcome,
-    ReadFile, check_only, check_sizes, optimize, run,
+    BuildOutcome, Checked, FileName, InputInfo, InputRule, InputRuleViolation, Job, OptimizeError,
+    Outcome, ReadFile, check_only, check_sizes, optimize, run,
 };
