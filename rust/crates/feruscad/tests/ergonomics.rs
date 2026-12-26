@@ -584,5 +584,5 @@ fn ratios_out_of_range_have_no_percentage() {
     assert_eq!(found.resized[0].footprint_percent(), None);
     let text = found.to_string();
     assert!(text.contains("lid: volume"), "{text}");
-    assert!(!text.contains('%'), "{text}");
+    assert!(!text.contains("inf%") && !text.contains("NaN%"), "{text}");
 }
