@@ -62,8 +62,11 @@ beside `ok`, `file`, `values_file` and `problems`.
 
 `check --features` adds a list for each part: its holes with their diameter and depth, whether they go through, and a counterbore or a
 countersink, then slots, pockets, bosses and posts, and the thinnest wall between two faces with its place. A dimension of a drawing is
-compared with it at a glance. In the JSON `features` has the same as numbers, and it is `null` when nobody asked. The list says what is
-there and judges nothing. `measure --features` does it for a file, with rounds and chamfers too.
+compared with it at a glance. In the JSON `features` has the same as numbers, and it is `null` when nobody asked. The `shape` of a pocket
+or a post has `kind`, which is `regular` with `sides` and `across_mm`, `rectangle` with `width_mm` and `length_mm`, or `other` with `sides`
+and the size of the rectangle around it. `thinnest_wall` is `null` when no two faces lie across from each other. It is so too when the search
+took more than 15 seconds, and then `wall_problem` says so, as `problem` does for the features. The list says what is there and judges
+nothing. `measure --features` does it for a file, with rounds and chamfers too.
 
 ## Which size breaks a model
 

@@ -8,31 +8,45 @@ use feruscad_kernel::{Taper, Thinnest};
 use feruscad_lang::json::Json;
 use feruscad_lang::without_noise;
 
-use crate::measure::{length, rounded, span, span_json};
+use crate::measure::{rounded, span, span_json, walls_stopped};
 use crate::show::point;
 
-/// How long the search for the thinnest wall of one body may take
-const WALL_TIME: Duration = Duration::from_secs(15);
+/// How long the search for the features of one body may take, and then the one for its thinnest wall
+const MOST_TIME: Duration = Duration::from_secs(15);
 
-/// A body with what was found on it
+/// A body with what was found on it. A search that took too long has its fault, which is not the same
+/// as one that found nothing
 struct Found {
     features: Result<Vec<Feature>, Fault>,
-    /// None when the search took too long
-    thinnest: Option<Thinnest>,
+    thinnest: Result<Thinnest, Fault>,
 }
 
 impl Found {
-    fn of(solid: &Solid) -> Self {
-        let features = solid.features().map(|mut all| {
+    fn of(solid: &Solid, time: Duration) -> Self {
+        // each has its own time, so a long search for one does not take the other away
+        let budget = || Budget::new().time(time);
+        let features = budget().run(|| {
+            let mut all = solid.features()?;
             all.retain(|own| is_told(&own.kind()));
-            all
+            Ok(all)
         });
-        let budget = Budget::new().time(WALL_TIME);
-        let thinnest = budget.run(|| Ok(solid.kernel().thinnest(Taper::STANDARD)));
-        Self {
-            features,
-            thinnest: thinnest.ok().and_then(Result::ok),
-        }
+        let thinnest = budget().run(|| {
+            let found = solid.kernel().thinnest(Taper::STANDARD);
+            found.map_err(|_| walls_stopped())
+        });
+        Self { features, thinnest }
+    }
+
+    fn json(&self) -> Vec<(&'static str, Json)> {
+        let problem = |own: Option<&Fault>| Json::text_or_null(own.map(ToString::to_string));
+        let all = self.features.as_deref().unwrap_or_default();
+        let wall = self.thinnest.as_ref().ok().and_then(|own| own.wall);
+        vec![
+            ("features", Json::List(all.iter().map(feature).collect())),
+            ("problem", problem(self.features.as_ref().err())),
+            ("thinnest_wall", span_json(wall)),
+            ("wall_problem", problem(self.thinnest.as_ref().err())),
+        ]
     }
 }
 
@@ -62,7 +76,7 @@ pub fn text(out: &mut String, design: &Design) {
                 format!(" {}", body.name())
             };
             let _ = writeln!(out, "features of {}{own}:", part.name());
-            let found = Found::of(body.solid());
+            let found = Found::of(body.solid(), MOST_TIME);
             match &found.features {
                 Ok(all) if all.is_empty() => {
                     out.push_str("  no holes, slots, pockets or bosses\n");
@@ -77,8 +91,8 @@ pub fn text(out: &mut String, design: &Design) {
                 }
             }
             let wall = match found.thinnest {
-                Some(own) => span(own.wall),
-                None => "not known, as the search took too long".into(),
+                Ok(own) => span(own.wall),
+                Err(fault) => format!("not known: {fault}"),
             };
             let _ = writeln!(out, "  thinnest wall: {wall}");
         }
@@ -89,18 +103,9 @@ pub fn json(design: &Design) -> Json {
     let parts = design.parts().iter().map(|part| {
         let bodies = part.bodies();
         let bodies = bodies.iter().map(|body| {
-            let found = Found::of(body.solid());
-            let problem = found.features.as_ref().err().map(ToString::to_string);
-            let all = found.features.unwrap_or_default();
-            Json::Object(vec![
-                ("name", body.name().as_str().into()),
-                ("features", Json::List(all.iter().map(feature).collect())),
-                (
-                    "thinnest_wall",
-                    span_json(found.thinnest.and_then(|own| own.wall)),
-                ),
-                ("problem", Json::text_or_null(problem)),
-            ])
+            let mut fields = vec![("name", body.name().as_str().into())];
+            fields.extend(Found::of(body.solid(), MOST_TIME).json());
+            Json::Object(fields)
         });
         Json::Object(vec![
             ("name", part.name().as_str().into()),
@@ -108,6 +113,12 @@ pub fn json(design: &Design) -> Json {
         ])
     });
     Json::List(parts.collect())
+}
+
+/// A part of a direction without what a computation leaves in its last digits, and never the negative
+/// zero
+fn without_dust(own: f64) -> f64 {
+    (own * 1e12).round() / 1e12 + 0.0
 }
 
 /// Without the noise of a computation
@@ -145,7 +156,7 @@ fn feature(own: &Feature) -> Json {
         ],
         FeatureKind::Pocket { shape, depth, .. } => vec![
             ("kind", "pocket".into()),
-            ("shape", outline(shape).into()),
+            ("shape", outline(shape)),
             ("depth_mm", size(depth)),
         ],
         FeatureKind::Boss { radius, height } => vec![
@@ -155,7 +166,7 @@ fn feature(own: &Feature) -> Json {
         ],
         FeatureKind::Post { shape, height } => vec![
             ("kind", "post".into()),
-            ("shape", outline(shape).into()),
+            ("shape", outline(shape)),
             ("height_mm", size(height)),
         ],
         _ => Vec::new(),
@@ -168,7 +179,7 @@ fn feature(own: &Feature) -> Json {
     fields.push(("at_mm", point(own.at())));
     let along = own.axis().map(|own| {
         let parts = [own.x(), own.y(), own.z()];
-        Json::List(parts.map(Json::Number).into())
+        Json::List(parts.map(|x| Json::Number(without_dust(x))).into())
     });
     fields.push(("along", along.unwrap_or(Json::Null)));
     Json::Object(fields)
@@ -203,25 +214,51 @@ fn end(own: HoleEnd) -> Json {
     })
 }
 
-fn outline(own: OutlineShape) -> String {
-    match own {
-        OutlineShape::Regular { sides, across } => {
-            format!("{sides} sides, {} across", length(across.in_mm()))
-        }
-        OutlineShape::Rectangle {
-            width,
-            length: long,
-        } => {
-            format!("{} x {}", length(width.in_mm()), length(long.in_mm()))
-        }
+/// The outline of a pocket or a post with its sizes
+fn outline(own: OutlineShape) -> Json {
+    let count = |sides: usize| Json::Number(sides as f64);
+    Json::Object(match own {
+        OutlineShape::Regular { sides, across } => vec![
+            ("kind", "regular".into()),
+            ("sides", count(sides)),
+            ("across_mm", size(across)),
+        ],
+        OutlineShape::Rectangle { width, length } => vec![
+            ("kind", "rectangle".into()),
+            ("width_mm", size(width)),
+            ("length_mm", size(length)),
+        ],
         OutlineShape::Other {
             sides,
             width,
-            length: long,
-        } => format!(
-            "{sides} sides in {} x {}",
-            length(width.in_mm()),
-            length(long.in_mm())
-        ),
+            length,
+        } => vec![
+            ("kind", "other".into()),
+            ("sides", count(sides)),
+            ("width_mm", size(width)),
+            ("length_mm", size(length)),
+        ],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use feruscad::{Point3, mm};
+
+    #[test]
+    fn a_search_without_time_is_told_apart_from_one_that_finds_nothing() {
+        // the sides of a cone lie across from nothing
+        let cone = Solid::cone(mm(10.0), mm(0.0), mm(10.0), Point3::ORIGIN).unwrap();
+        let written = |time: Duration| Json::Object(Found::of(&cone, time).json()).to_string();
+        let whole = written(MOST_TIME);
+        for own in ["thinnest_wall", "problem", "wall_problem"] {
+            assert!(whole.contains(&format!("\"{own}\":null")), "{whole}");
+        }
+        let stopped = written(Duration::ZERO);
+        assert!(stopped.contains("\"thinnest_wall\":null"), "{stopped}");
+        for own in ["problem", "wall_problem"] {
+            assert!(stopped.contains(&format!("\"{own}\":\"")), "{stopped}");
+        }
     }
 }

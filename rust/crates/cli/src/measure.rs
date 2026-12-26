@@ -140,18 +140,24 @@ fn unmeasured(fault: &Fault, path: &Path, json: bool) -> Answer {
     failure_of(fault.code.as_str(), &message, &hint, json)
 }
 
+/// Why nothing is known about the walls of a solid
+pub fn walls_stopped() -> Fault {
+    let reason = "it has so many triangles that measuring its walls took too long";
+    Fault::new(FaultCode::OverBudget, "thinnest wall", reason)
+}
+
 fn measured(path: &Path, bytes: &[u8], args: &MeasureArgs) -> Result<Vec<Measured>, Fault> {
     let measure = |(name, solid): (String, Solid)| {
         let kernel = solid.kernel();
-        let stopped = |_| {
-            let reason = "it has so many triangles that measuring its walls took too long";
-            Fault::new(FaultCode::OverBudget, "thinnest wall", reason)
-        };
         Ok(Measured {
             file: path.into(),
             name,
-            thinnest: kernel.thinnest(Taper::STANDARD).map_err(stopped)?,
-            gap: kernel.narrowest_gap(Taper::STANDARD).map_err(stopped)?,
+            thinnest: kernel
+                .thinnest(Taper::STANDARD)
+                .map_err(|_| walls_stopped())?,
+            gap: kernel
+                .narrowest_gap(Taper::STANDARD)
+                .map_err(|_| walls_stopped())?,
             features: match args.features {
                 true => Some(solid.features()?.iter().map(ToString::to_string).collect()),
                 false => None,
@@ -370,7 +376,7 @@ fn between_json(found: Interference) -> Json {
 }
 
 /// A length with up to four digits behind the point, as a file rounds its points to about 0.00001 mm
-pub fn length(mm: f64) -> String {
+fn length(mm: f64) -> String {
     without_noise(&Length::mm(rounded(mm)).to_string())
 }
 
@@ -387,7 +393,7 @@ pub fn rounded(own: f64) -> f64 {
     (own * 1e4).round() / 1e4 + 0.0
 }
 
-pub fn place(at: Point3) -> String {
+fn place(at: Point3) -> String {
     let [x, y, z] = [at.x, at.y, at.z].map(|own| rounded(own.in_mm()));
     format!("({x}, {y}, {z}) mm")
 }

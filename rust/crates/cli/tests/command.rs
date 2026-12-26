@@ -1401,7 +1401,7 @@ fn pre_rename_bloodcad_export_folder_is_recognized_as_current() {
     assert_eq!(field(&json, "state"), "\"of_this_design\"", "{json}");
 }
 
-/// A plate with a counterbored hole through it, a blind one, a slot and a pin
+/// A plate with a counterbored hole through it, a blind one, two pockets, a round boss and two posts
 const FEATURES: &str = r#"//! A plate with holes
 
 fn build() -> Result<Design> {
@@ -1409,6 +1409,11 @@ fn build() -> Result<Design> {
     let plate = plate.drill(at: (-20mm, 0mm, 10mm), way: -Z, radius: 2.25mm, head: .Counterbore(radius: 4mm, depth: 4.4mm))?
     let plate = plate.drill(at: (0mm, 0mm, 10mm), way: -Z, radius: 1.5mm, depth: 7mm)?
     let plate = plate.join(cylinder(radius: 4mm, height: 9mm, at: (20mm, 0mm, 5mm))?)?
+    let six = regular(sides: 6, across: 7mm, at: (-10mm, 8mm))?
+    let long = rectangle(width: 12mm, height: 5mm, at: (12mm, -8mm))?
+    let plate = plate.cut_all([six.extrude(4mm)?.moved(Z * 7mm)?, long.extrude(4mm)?.moved(Z * 7mm)?])?
+    let plate = plate.join(regular(sides: 6, across: 6mm, at: (5mm, 9mm))?.extrude(9mm)?.moved(Z * 5mm)?)?
+    let plate = plate.join(rectangle(width: 8mm, height: 4mm, at: (-20mm, -10mm))?.extrude(9mm)?.moved(Z * 5mm)?)?
     design(parts: [part("plate", plate)?])
 }
 "#;
@@ -1463,6 +1468,34 @@ fn a_check_lists_the_holes_of_each_part_when_asked() {
     assert_eq!(blind["diameter_mm"], 3);
     assert_eq!(blind["depth_mm"], 7);
     assert_eq!(of("boss")[0]["diameter_mm"], 8);
+    // the outline of a pocket and a post comes as numbers too
+    let shapes = |kind: &str| -> Vec<String> {
+        let mut own: Vec<String> = of(kind)
+            .iter()
+            .map(|own| own["shape"].to_string())
+            .collect();
+        own.sort();
+        own
+    };
+    assert_eq!(
+        shapes("pocket"),
+        [
+            r#"{"across_mm":7,"kind":"regular","sides":6}"#,
+            r#"{"kind":"rectangle","length_mm":12,"width_mm":5}"#,
+        ]
+    );
+    assert_eq!(
+        shapes("post"),
+        [
+            r#"{"across_mm":6,"kind":"regular","sides":6}"#,
+            r#"{"kind":"rectangle","length_mm":8,"width_mm":4}"#,
+        ]
+    );
+    // no direction has a zero below zero
+    for own in body["features"].as_array().expect("a list") {
+        assert!(!own["along"].to_string().contains("-0"), "{own}");
+    }
+    assert!(body["problem"].is_null() && body["wall_problem"].is_null());
     let wall = body["thinnest_wall"]["size_mm"].as_f64().expect("a size");
     assert!((wall - 3.0).abs() < 1e-6, "{wall}");
 }
