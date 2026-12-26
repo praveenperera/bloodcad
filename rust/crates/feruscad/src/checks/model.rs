@@ -42,7 +42,7 @@ impl Design {
     /// For the whole design, volume is the sum of the part volumes.
     pub fn geometry(&self, part: Option<&str>) -> Result<Geometry> {
         let parts = match part {
-            Some(name) => std::slice::from_ref(self.named_part(name)?),
+            Some(name) => std::slice::from_ref(self.named_part(name, "measure geometry")?),
             None => self.parts(),
         };
         let mut reach = Reach::NONE;
@@ -76,10 +76,12 @@ impl Design {
 
     /// Compares two named parts before print preparation, using their assembly placements.
     ///
-    /// An undecided comparison or a surface with recorded grid error gives a fault.
+    /// A surface with recorded grid error gives a fault. A proven overlap takes
+    /// precedence over undecided comparisons between other bodies.
     pub fn part_gap(&self, first: &str, second: &str) -> Result<PartGap> {
-        let placed = |name: &str| {
-            let part = self.named_part(name)?;
+        let first = self.named_part(first, "part gap")?;
+        let second = self.named_part(second, "part gap")?;
+        let placed = |part: &Part| {
             part.bodies()
                 .iter()
                 .map(|body| {
@@ -97,27 +99,31 @@ impl Design {
         };
         let (first, second) = (placed(first)?, placed(second)?);
         let mut gap = f64::INFINITY;
+        let mut undecided = None;
         for a in &first {
             for b in &second {
                 match Relation::of(a, b).step("part gap")? {
                     Relation::Apart { gap: found } => gap = gap.min(found),
                     Relation::Share(_) => return Ok(PartGap::Overlap),
                     Relation::Touch => {
-                        return Err(Fault::new(
-                            FaultCode::Undecided,
-                            "part gap",
-                            "contact on several sides leaves the gap unclear",
-                        ));
+                        undecided.get_or_insert_with(|| {
+                            Fault::new(
+                                FaultCode::Undecided,
+                                "part gap",
+                                "contact on several sides leaves the gap unclear",
+                            )
+                        });
                     }
                     Relation::Unknown(error) => {
-                        return Err(Fault::new(
-                            FaultCode::Undecided,
-                            "part gap",
-                            error.to_string(),
-                        ));
+                        undecided.get_or_insert_with(|| {
+                            Fault::new(FaultCode::Undecided, "part gap", error.to_string())
+                        });
                     }
                 }
             }
+        }
+        if let Some(fault) = undecided {
+            return Err(fault);
         }
         if gap == 0.0 {
             Ok(PartGap::Touching)
@@ -126,14 +132,14 @@ impl Design {
         }
     }
 
-    fn named_part(&self, name: &str) -> Result<&Part> {
+    fn named_part(&self, name: &str, step: &str) -> Result<&Part> {
         self.parts()
             .iter()
             .find(|part| part.name().as_str() == name)
             .ok_or_else(|| {
                 Fault::new(
                     FaultCode::UnknownPart,
-                    "measure geometry",
+                    step,
                     format!("the design has no part {name:?}"),
                 )
             })
