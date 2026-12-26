@@ -4,8 +4,6 @@ What the [language](language.md) may get after the first release. Nothing here w
 
 ## Next
 
-- **Manufacturing tolerance stack analysis.** Check clearance, alignment and fit across combinations of part and manufacturing tolerances,
-  clearly distinguishing sampled combinations from proven bounds
 - **Mechanical play and displacement verification.** Check motion and clearance with bearing play, shaft clearance and load-induced
   displacement, including off-center positions
 - **Standard hardware and fastener checks.** Verified standard hardware variants (fasteners, motors, bearings, springs) with head geometry,

@@ -139,6 +139,10 @@ Inputs (declared sizes with ranges) + Printer
   `NotSupported` (the model of the world does not cover it). Export needs `Holds` for all, unless the caller names an exception,
   which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
   at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
+- What a tolerance stack knows has a type: `StackEvidence` is `Proven`, `Sampled` or `NotProven`, only the crate makes one, and
+  `Holds` comes from a proven range alone. A distance between two solids changes by no more than their points move, so the
+  proof takes the largest moves from the gap as modeled, with the error of the facets. Combinations that are tried can only
+  break a limit, never keep one, and a fixed seed picks them. A value of the printer says whether somebody measured it
 - No two answers of a report have the same ID, so an exception is for one answer. The ID tells the whole question: the subject, the
   parts, and behind a `/` which named body, body point or way of pulling it is about, as in `closed:sign/letters`,
   `clearance:base+lid/0,0,2` or `clearance:hinge+hinge/-5,0,2+5,0,2`. It never depends on what else the design asks, and has no numbers from a list. What a check finds in

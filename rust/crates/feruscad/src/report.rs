@@ -10,6 +10,7 @@ use crate::name::Name;
 use crate::place::{Axis, Direction};
 use crate::point::Point3;
 use crate::text::{plain, way_id};
+use crate::tolerance::StackReport;
 
 /// What a check looks at
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -78,6 +79,8 @@ pub enum Subject {
     Play,
     /// What it takes to open a latch
     Latch,
+    /// What a length comes to over all tolerances
+    ToleranceStack,
 }
 
 impl Subject {
@@ -114,6 +117,7 @@ impl Subject {
             Self::Rest => "rest",
             Self::Play => "play",
             Self::Latch => "latch",
+            Self::ToleranceStack => "tolerance-stack",
         }
     }
 }
@@ -159,7 +163,8 @@ impl Group {
             | Subject::Motion
             | Subject::Rest
             | Subject::Play
-            | Subject::Latch => Self::Requirements,
+            | Subject::Latch
+            | Subject::ToleranceStack => Self::Requirements,
         }
     }
 }
@@ -260,6 +265,8 @@ pub enum Detail {
     },
     /// Which way up the object is used in a rest check, as in `rest:frame+slider/standing`
     Way(String),
+    /// The name of a tolerance stack, as in `tolerance-stack:box+lid/lid-gap`
+    Stack(Name),
     /// Which move, removed parts and limit a play check asks about, as in
     /// `play:drawer/-x/at-most`, `play:drawer/-x/without:pin/free` or
     /// `play:right/ccw/-y/0,0,0/at-least`
@@ -309,6 +316,7 @@ impl fmt::Display for Detail {
                 write!(f, "{}", parts.join("/"))
             }
             Self::Way(name) => write!(f, "{name}"),
+            Self::Stack(name) => write!(f, "{name}"),
             Self::Play {
                 way,
                 without,
@@ -369,6 +377,8 @@ pub struct Answer {
     pub text: String,
     /// What it takes for granted
     pub assumptions: Vec<String>,
+    /// The bound, the samples and the contributors of a tolerance stack
+    pub stack: Option<Box<StackReport>>,
 }
 
 impl Answer {
@@ -385,6 +395,15 @@ impl Answer {
             place: None,
             text,
             assumptions: Vec::new(),
+            stack: None,
+        }
+    }
+
+    /// The same with everything that is known about the tolerance stack that it is about
+    pub(crate) fn with_stack(self, stack: StackReport) -> Self {
+        Self {
+            stack: Some(Box::new(stack)),
+            ..self
         }
     }
 
