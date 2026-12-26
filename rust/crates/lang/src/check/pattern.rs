@@ -282,6 +282,7 @@ impl Checker<'_> {
         look: &mut Look,
         names: bool,
     ) -> Option<Pat> {
+        let base = ty.base();
         let mismatch = |own: &mut Self, found: &str| {
             let hint = match cases(ty) {
                 Some(cases) => format!(
@@ -292,7 +293,7 @@ impl Checker<'_> {
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-                None if ty.dimension().is_some() && *ty != Type::Whole => {
+                None if base.dimension().is_some() && *base != Type::Whole => {
                     "compare sizes with `if`".to_string()
                 }
                 None => format!("write a pattern for {}, or `_`", article(ty)),
@@ -346,7 +347,7 @@ impl Checker<'_> {
                 Some(Pat::Truth(value))
             }
             PatternKind::Whole(value) => {
-                if *ty != Type::Whole {
+                if *base != Type::Whole {
                     mismatch(self, "a whole number");
                     return None;
                 }

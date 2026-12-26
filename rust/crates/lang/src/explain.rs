@@ -94,6 +94,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "",
             "",
         ),
+        Code::BadRefinement => (
+            "A type with a condition takes a quantity, Number or Int. Its condition is a Bool made from value, scalar literals and operators.",
+            "type Wall = Text where value > 0",
+            "type Wall = Length where value > 0mm",
+        ),
         Code::BadInput => (
             "An input is a size that the caller may change. It has a text for the reader, a default, and a range with both ends that all work. For a Text the range counts characters. Bool, Font, File and enums have none.",
             "input depth: Length = 5mm",
@@ -298,6 +303,11 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "A size of the command is not written as its type needs it. Sizes look as in the model: width=80mm, count=3, lid=true, fit=Snug.",
             "",
             "",
+        ),
+        Code::RefinementFailed => (
+            "The value refused by a constructor or an input does not keep to the condition of its type.",
+            "type Wall = Length where value >= 0.8mm\nlet wall = Wall(0.79mm)",
+            "type Wall = Length where value >= 0.8mm\nlet wall = Wall(0.8mm)",
         ),
         Code::SizeOutOfRange => (
             "The model says which sizes work, and this one lies outside.",

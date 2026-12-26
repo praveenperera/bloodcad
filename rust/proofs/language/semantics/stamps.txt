@@ -9,7 +9,7 @@ Asked feruscad/src/checks/fits.rs check 27ecdaa4f44b2228
 Asked cli/src/model.rs main_build 76cb3d61c116abee
 Asked cli/src/model.rs build d8978e40fa2423a6
 Asked cli/src/model.rs export e17d63e6c590b94f
-Asked lang/src/run.rs run d93d06ed8aff9527
+Asked lang/src/run.rs run b5dee7e21dc817fb
 Settled lang/src/asks.rs lost 54137741960d263d
 Settled lang/src/asks.rs new 1bac27a6ac63e111
 Settled lang/src/asks.rs has 3fd744a1d798ab02
@@ -35,7 +35,7 @@ Marked lang/src/machine/raised.rs told a739e2001b5b4381
 Marked lang/src/run.rs told e891d419c2b91549
 Core lang/src/check/expr.rs question_mark 9a57b6ccc95dc554
 Core lang/src/check/expr.rs handed_on d399ffa48e9819a3
-Core lang/src/run.rs build 26ccc8422cb63a25
+Core lang/src/run.rs build af44d0730412e234
 Core lang/src/run.rs steps 40f6f5be0721d15e
 Core lang/src/machine.rs step c7091cc7dce7c4fe
 Core lang/src/machine.rs steps 20a879a16e9e0d86

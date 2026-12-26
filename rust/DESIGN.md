@@ -185,6 +185,9 @@ Files end in `.fcad` (existing `.bcad` files remain supported). A model declares
 - Unit literals (`2.5mm`, `30deg`, `2kg`), arithmetic with dimensions, named arguments, immutable bindings, local
   inference with types at function borders, records, closed variants with payloads, `match` that has to be complete,
   `Result` with `?`, bounded `for`, no recursion without a bound
+- A type with a condition gives a scalar a nominal type. Checked code keeps the scalar in its existing kind. Construction and input
+  conversion set the scalar as `value` in a frame of its own and evaluate the typed condition within the budget. Using it as a base
+  value needs no conversion at runtime. Operations that compute a new scalar give a base type
 - Solids, drawings and designs are opaque values. The states above are types of the language too
 - Fonts and other files are declared inputs. Nothing else reaches outside
 - Limits on steps, depth, memory, list lengths, triangles and time, each with a clear error

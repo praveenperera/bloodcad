@@ -900,10 +900,11 @@ impl Checker<'_> {
         if values.is_empty() {
             return Ok(Typed::new(Type::Nothing, Code::constant(())));
         }
-        // zeros beside a length are lengths too
-        let is_point = matches!(parts.len(), 2 | 3)
+        let could_be_point = matches!(parts.len(), 2 | 3)
             && wanted.is_empty()
-            && values.iter().any(|value| value.ty == Type::LENGTH)
+            && values.iter().any(|value| value.ty.base() == &Type::LENGTH);
+        // zeros beside a length are lengths too
+        let is_point = could_be_point
             && values
                 .iter()
                 .all(|value| self.stands_for(&value.ty, &Type::LENGTH));
@@ -916,11 +917,10 @@ impl Checker<'_> {
             return Ok(point(lengths));
         }
         // a point that lacks a unit is likelier than a tuple of a length and a number
-        if matches!(parts.len(), 2 | 3)
-            && wanted.is_empty()
-            && values.iter().any(|value| value.ty == Type::LENGTH)
+        if could_be_point
             && values.iter().all(|value| {
-                value.ty.dimension().is_some_and(|own| own.is_none()) || value.ty == Type::LENGTH
+                let base = value.ty.base();
+                base == &Type::LENGTH || base.dimension().is_some_and(|own| own.is_none())
             })
         {
             let types: Vec<String> = values.iter().map(|value| value.ty.to_string()).collect();

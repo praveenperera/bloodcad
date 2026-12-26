@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use feruscad_units::Dimension;
 
-use crate::kinds::KindId;
+use crate::kinds::{Code, KindId};
+use crate::place::{Place, Places};
+use crate::source::Span;
 
 /// A type
 #[derive(Clone, Debug)]
@@ -38,8 +40,31 @@ pub enum Type {
     Struct(Rc<Record>),
     /// A choice of the model
     Enum(Rc<Choice>),
+    /// A scalar checked where it was made
+    Refined(Rc<Refinement>),
     /// A value of the SDK, which the model cannot look into
     Geometry(KindId),
+}
+
+/// One declaration of a scalar type with a condition
+pub struct Refinement {
+    pub(crate) name: Rc<str>,
+    pub(crate) base: Type,
+    pub(crate) condition: Code<bool>,
+    pub(crate) written: String,
+    pub(crate) span: Span,
+    pub(crate) frame: Places,
+    pub(crate) value: Place,
+}
+
+impl fmt::Debug for Refinement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Refinement")
+            .field("name", &self.name)
+            .field("base", &self.base)
+            .field("condition", &self.written)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The fields of a record or of a case
@@ -113,6 +138,7 @@ impl PartialEq for Type {
             // names are unique, so the same declaration is the same type
             (Self::Struct(a), Self::Struct(b)) => Rc::ptr_eq(a, b),
             (Self::Enum(a), Self::Enum(b)) => Rc::ptr_eq(a, b),
+            (Self::Refined(a), Self::Refined(b)) => Rc::ptr_eq(a, b),
             (Self::Geometry(a), Self::Geometry(b)) => a == b,
             (Self::Whole, Self::Whole)
             | (Self::Zero, Self::Zero)
@@ -159,6 +185,14 @@ impl Type {
         Self::Result(Rc::new(self))
     }
 
+    /// The scalar behind a refinement, or this type itself
+    pub(crate) fn base(&self) -> &Self {
+        match self {
+            Self::Refined(own) => &own.base,
+            other => other,
+        }
+    }
+
     /// What holds its values
     pub fn kind(&self) -> KindId {
         match self {
@@ -173,6 +207,7 @@ impl Type {
             Self::List(element) => element.kind().list(),
             Self::Tuple(_) | Self::Struct(_) => KindId::Record,
             Self::Option(_) | Self::Result(_) | Self::Enum(_) => KindId::Variant,
+            Self::Refined(own) => own.base.kind(),
             Self::Geometry(kind) => *kind,
         }
     }
@@ -322,6 +357,7 @@ impl fmt::Display for Type {
             }
             Self::Struct(record) => f.write_str(&record.name),
             Self::Enum(choice) => f.write_str(&choice.name),
+            Self::Refined(own) => f.write_str(&own.name),
             Self::Geometry(kind) => f.write_str(&Self::geometry_name(*kind)),
         }
     }

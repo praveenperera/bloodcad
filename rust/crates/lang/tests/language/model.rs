@@ -9,7 +9,7 @@ use feruscad_lang::{FileName, Job, Limits, Outcome, run};
 pub fn around(lines: &str) -> String {
     let item = |line: &str| {
         [
-            "fn ", "input ", "require ", "struct ", "enum ", "///", "//!",
+            "fn ", "input ", "require ", "struct ", "enum ", "type ", "///", "//!",
         ]
         .iter()
         .any(|start| line.starts_with(start))

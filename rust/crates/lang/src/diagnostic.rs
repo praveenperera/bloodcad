@@ -49,6 +49,8 @@ codes! {
     BadInput "bad_input"
     /// A rule between inputs that needs more than them, or that their defaults break
     BadRule "bad_rule"
+    /// A type with a condition that cannot be declared
+    BadRefinement "bad_refinement"
     /// Two things with one name
     DuplicateName "duplicate_name"
     /// A file without `fn build() -> Result<Design>`
@@ -123,6 +125,8 @@ codes! {
     SizeOutOfRange "size_out_of_range"
     /// Sizes that do not go together, by a rule of the model
     BrokenRule "broken_rule"
+    /// A value that breaks the condition of its type
+    RefinementFailed "refinement_failed"
     /// A file that an input names and that cannot be read
     MissingFile "missing_file"
     /// A computed value without a finite number, as after a division by zero

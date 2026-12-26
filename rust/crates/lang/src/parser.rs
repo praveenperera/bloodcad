@@ -11,8 +11,8 @@ use crate::lexer::{Comment, CommentKind, Kind, Lexed, Sign, Token, Word, lex};
 use crate::source::{Source, Span};
 use crate::syntax::{
     Argument, Arm, Binary, Binding, Block, Enum, Expr, ExprKind, Field, File, For, Function, Input,
-    Item, Name, Pattern, PatternKind, PatternPart, Piece, Rule, Series, Statement, Struct, Target,
-    TypeKind, TypeName, Unary,
+    Item, Name, Pattern, PatternKind, PatternPart, Piece, Refined, Rule, Series, Statement, Struct,
+    Target, TypeKind, TypeName, Unary,
 };
 
 /// More problems than this help nobody
@@ -137,10 +137,6 @@ const FOREIGN: &[(&str, &str)] = &[
     ("import", "leave it out. All calls are there without it"),
     ("from", "leave it out. All calls are there without it"),
     ("static", "write `let`"),
-    (
-        "type",
-        "write a `struct` with fields, or an `enum` with cases",
-    ),
     ("interface", "write `struct Name { field: Type }`"),
     (
         "class",
@@ -426,9 +422,9 @@ impl<'a> Parser<'a> {
             let starts = matches!(
                 token.kind,
                 Kind::Word(
-                    Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Require
+                    Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Require,
                 )
-            );
+            ) || self.starts_type();
             if token.kind == Kind::End || token.starts_line && starts && self.indent(token) == 0 {
                 return;
             }
@@ -508,14 +504,17 @@ impl<'a> Parser<'a> {
                     .map(|own| Item::Struct(Rc::new(own)))
             }
             Kind::Word(Word::Enum) => self.choice().map(|own| Item::Enum(Rc::new(own))),
+            Kind::Name if self.starts_type() => {
+                self.refined().map(|own| Item::Refined(Rc::new(own)))
+            }
             Kind::Name => Err(match self.foreign_word() {
                 Some(told) => told,
                 None => self.expected_hint(
-                    "`input`, `require`, `let`, `fn`, `struct` or `enum`",
+                    "`input`, `require`, `let`, `fn`, `struct`, `enum` or `type`",
                     Some("steps stand inside of `fn build() -> Result<Design> { .. }`"),
                 ),
             }),
-            _ => Err(self.expected("`input`, `require`, `let`, `fn`, `struct` or `enum`")),
+            _ => Err(self.expected("`input`, `require`, `let`, `fn`, `struct`, `enum` or `type`")),
         }
     }
 
@@ -555,6 +554,33 @@ impl<'a> Parser<'a> {
         };
         let is_named = name.kind == Kind::Name && sign.kind == Kind::Sign(Sign::Equals);
         is_named.then(|| self.slice(name.span))
+    }
+
+    fn starts_type(&self) -> bool {
+        self.token().kind == Kind::Name && self.slice(self.token().span) == "type"
+    }
+
+    fn refined(&mut self) -> Read<Refined> {
+        self.bump();
+        let name = self.big_name("a name for the type")?;
+        self.need(Sign::Equals, "and the base type")?;
+        let base = self.type_name()?;
+        let clause = self.token();
+        if clause.kind != Kind::Name || self.slice(clause.span) != "where" {
+            return Err(self.expected_hint(
+                "`where` and a condition",
+                Some("write `type Wall = Length where value >= 0.8mm`"),
+            ));
+        }
+        self.bump();
+        let condition = self.expr()?;
+        self.line_ends()?;
+        Ok(Refined {
+            name,
+            base,
+            where_span: clause.span,
+            condition,
+        })
     }
 
     fn input(&mut self, doc: String) -> Read<Input> {
@@ -1005,7 +1031,9 @@ impl<'a> Parser<'a> {
             let is_item = matches!(
                 token.kind,
                 Kind::Word(Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Require)
-            );
+            ) || self.starts_type()
+                && self.peek(1).kind == Kind::BigName
+                && !self.peek(1).starts_line;
             if token.starts_line && is_item && self.indent(token) == 0 {
                 break;
             }

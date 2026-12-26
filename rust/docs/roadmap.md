@@ -22,8 +22,6 @@ What the [language](language.md) may get after the first release. Nothing here w
   `assembly_order` insertion checks, and emit declarative play/scrub and step-explode tracks in `viewer.html`
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
-- **Types with a condition.** A `Length` that is always above zero, or a wall that is never thinner than 0.8 mm, checked once where the value
-  is made. Functions could then ask for it by its type
 - **Tests inside of a model.** Sizes to try and what has to come out, beside the model and run by one command. A test asks for volumes, places,
   gaps and refusals, never for numbers of faces
 - **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a

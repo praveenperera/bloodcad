@@ -102,6 +102,10 @@ fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
 - `fit_of` checks the room between the box and the lid. `pulled` lifts the lid by 1 mm first, since the lid lies on the box and there is no
   room between them at all
 
+Use a [type with a condition](language.md#types-with-a-condition) for a bound that several functions share.
+`type Wall = Length where value >= 0.8mm` lets a function take `wall: Wall`. Make one with `Wall(size)`, or declare
+`input wall: Wall = 1mm in 0.8mm..=4mm` to check the thickness when the caller gives it.
+
 ## Read the answer
 
 ```sh

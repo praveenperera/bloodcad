@@ -221,8 +221,8 @@ pub fn run(job: &Job<'_>) -> Outcome {
         };
         let start = Instant::now();
         match sizes(&program, &program.rules, job) {
-            Ok((values, inputs)) => {
-                let (design, problems, log) = build(&program, job, values);
+            Ok((values, inputs, machine)) => {
+                let (design, problems, log) = build(&program, job, values, machine);
                 outcome.log = log;
                 outcome.design = design.map(|own| own.with_inputs(inputs));
                 outcome.checked.problems.extend(problems);
@@ -308,10 +308,12 @@ impl From<Vec<Diagnostic>> for Refusal {
 }
 
 /// Values for all inputs with the places where they go, and the same for the digest and the report
-type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>);
+type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>, Option<Machine>);
 
 /// The values of all inputs, from the caller or from the model, if they keep to these rules
 fn sizes(program: &Program, rules: &[ProgramRule], job: &Job<'_>) -> Result<Sizes, Refusal> {
+    // Use the run's machine for supplied refinements, creating it only when there is work for it.
+    let mut machine = None;
     let mut problems = Vec::new();
     for (at, (name, value)) in job.sizes.iter().enumerate() {
         let argument = format!("{name}={value}");
@@ -372,6 +374,25 @@ fn sizes(program: &Program, rules: &[ProgramRule], job: &Job<'_>) -> Result<Size
             (_, Some(written)) => written,
             (_, None) => unreachable!("only the value of a file is not known yet"),
         };
+        let value = value.and_then(|(value, same)| {
+            // The checker already validated the default. An override is a new boundary.
+            if given.is_some()
+                && let Some(refinement) = &input.refinement
+            {
+                let machine = machine.get_or_insert_with(|| {
+                    Machine::new(job.limits, &program.outermost, Some(job.printer.clone()))
+                });
+                refinement
+                    .check_input(&same, machine, input.span)
+                    .map_err(|stop| {
+                        Box::new(match *stop {
+                            Stop::Halt(problem) => problem,
+                            Stop::Fail(raised) => told(raised),
+                        })
+                    })?;
+            }
+            Ok((value, same))
+        });
         match value {
             Ok((value, same)) => {
                 values.push((input.variable, value));
@@ -389,7 +410,7 @@ fn sizes(program: &Program, rules: &[ProgramRule], job: &Job<'_>) -> Result<Size
         }
     }
     if problems.is_empty() {
-        Ok((values, inputs))
+        Ok((values, inputs, machine))
     } else {
         Err(problems.into())
     }
@@ -439,9 +460,10 @@ fn build(
     program: &Program,
     job: &Job<'_>,
     values: Vec<(Variable, AnyCode)>,
+    machine: Option<Machine>,
 ) -> (Option<Design>, Vec<Diagnostic>, Log) {
-    let printer = Some(job.printer.clone());
-    let mut machine = Machine::new(job.limits, &program.outermost, printer);
+    let mut machine = machine
+        .unwrap_or_else(|| Machine::new(job.limits, &program.outermost, Some(job.printer.clone())));
     let budget = Budget::new()
         .time(job.limits.time)
         .triangles(job.limits.triangles);

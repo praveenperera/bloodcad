@@ -968,3 +968,37 @@ fn the_size_that_breaks_a_model_is_named() {
     assert_eq!(answer["ok"], false);
     assert_eq!(answer["blame"], Value::Null);
 }
+
+#[test]
+fn refined_inputs_keep_units_and_round_trip_through_fmt() {
+    let model = r#"
+type Wall=Length where(value>=0.8mm)
+/// The thickness
+input wall:Wall=0.8mm in 0mm..=4mm
+fn keep(type:Wall)->Wall { let where=type; where }
+fn build()->Result<Design> {
+    design(parts:[part("wall",box(width:16mm,depth:keep(wall),height:4mm,center:(0mm,0mm,2mm))?)?])
+}
+"#;
+    let folder = Folder::new("refined-size", &[("wall.fcad", model)]);
+    assert_eq!(folder.told(&["fmt", "--check", "wall.fcad"]).0, 1);
+    assert_eq!(folder.told(&["fmt", "wall.fcad"]).0, 0);
+    assert_eq!(folder.told(&["fmt", "--check", "wall.fcad"]).0, 0);
+    let formatted = fs::read_to_string(folder.0.join("wall.fcad")).expect("formatted model");
+    assert!(formatted.contains("type Wall = Length where (value >= 0.8mm)"));
+
+    let (exit, text) = folder.told(&["list", "wall.fcad", "--json"]);
+    let listed = parsed(&text);
+    assert_eq!(exit, 0, "{text}");
+    assert_eq!(listed["inputs"][0]["type"], "Wall");
+    assert_eq!(listed["inputs"][0]["default"], "0.8mm");
+
+    let (exit, text) = folder.told(&["check", "wall.fcad", "wall=0.08cm"]);
+    assert_eq!(exit, 0, "{text}");
+    let (exit, text) = folder.told(&["check", "wall.fcad", "wall=0.79mm"]);
+    assert_eq!(exit, 1, "{text}");
+    assert_has(
+        &text,
+        &["refinement_failed", "Wall", "0.79mm", "value >= 0.8mm"],
+    );
+}

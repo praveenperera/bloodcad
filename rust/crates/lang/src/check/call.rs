@@ -58,6 +58,24 @@ impl Checker<'_> {
             let ty = self.model_type(&name.text, name.span)?;
             return match &ty {
                 Type::Struct(record) => self.make_record(record, ty.clone(), arguments, span),
+                Type::Refined(own) => {
+                    let parameter = Parameter {
+                        name: "value".into(),
+                        ty: own.base.clone(),
+                        name_needed: false,
+                    };
+                    let code = self
+                        .arguments(
+                            &own.name,
+                            &[parameter],
+                            None,
+                            Values::new(arguments),
+                            span,
+                            None,
+                        )
+                        .and_then(|mut codes| own.checked(codes.pop()?, span));
+                    Ok(Typed { ty, code })
+                }
                 _ => {
                     self.check_loose(arguments);
                     let problem = Diagnostic::new(
@@ -124,6 +142,11 @@ impl Checker<'_> {
     /// What gives a value of a type, for those who look for its constructor
     fn how_to_make(&self, name: &str) -> String {
         const MOST_NAMES: usize = 4;
+        if let Some(item) = self.types.get(name)
+            && matches!(item.syntax, Some(crate::syntax::Item::Refined(_)))
+        {
+            return format!("write `{name}(value)` to check its condition");
+        }
         let Some(ty) = self.registry.type_named(name) else {
             return format!(
                 "write its value: `{name} {{ field: value }}` for a struct, `{name}.Case` for an enum"
@@ -233,7 +256,7 @@ impl Checker<'_> {
             Some(first) => own.stands_for(&receiver.value.ty, &first.ty),
             None => false,
         };
-        let ty = receiver.value.ty.closed();
+        let ty = receiver.value.ty.base().closed();
         let exact = candidates
             .iter()
             .find(|function| matches!(function.parameters.first(), Some(first) if first.ty == ty));

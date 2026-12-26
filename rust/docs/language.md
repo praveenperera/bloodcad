@@ -81,6 +81,7 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 | Sizes that go together | `require diameter > 2 * wall, "the walls leave no hole"` |
 | A value | `let lip = 4mm` |
 | A function | `fn post(radius: Length) -> Result<Solid> { cylinder(radius, height: 8mm) }` |
+| A type with a condition | `type Wall = Length where value >= 0.8mm` |
 | A record | `struct Hole { at: Point2, radius: Length }` |
 | A choice of cases | `enum Mouth { Plain, Countersink(radius: Length, angle: Angle) }` |
 
@@ -138,6 +139,40 @@ with `broken_rule` before a file is read or a line of the model runs. All broken
   `Drawing` can be extruded
 
 Types are written at the borders of functions and on inputs. Inside, they follow from the values.
+
+## Types with a condition
+
+Give a scalar type a name and a condition when several places need the same guarantee:
+
+```text
+type Wall = Length where value >= 0.8mm
+type PositiveLength = Length where value > 0mm
+
+/// Thickness of the shell
+input shell: Wall = 1mm in 0.8mm..=4mm
+
+struct Shell { wall: Wall }
+
+fn thicker(wall: Wall, by: Length) -> Wall {
+    Wall(wall + by)
+}
+```
+
+The base can be a quantity, `Number` or `Int`. The condition must give a `Bool`. It reads the proposed scalar as `value` and can use
+scalar literals, arithmetic, comparisons, `!`, `&&` and `||`. Each declaration creates a distinct type. The powers and products in
+a type expression take base quantities.
+
+- `Wall(size)` makes a `Wall` by checking the condition once. If the condition is false, the run ends with `refinement_failed`.
+  The diagnostic names the type, value and condition, and points to the call and the declaration of the condition
+- Functions can take and return `Wall`. It can also be a record field, a case payload or the element type of a list. A plain `Length`
+  in any of those places needs `Wall(size)` first. Moving a checked value through those places takes no extra check
+- A `Wall` fits where a `Length` does. Scalar arithmetic and numeric functions give base values, so check the result with `Wall(...)`
+  if it needs to be a wall again
+- An input with a type such as `Wall` still declares its range in the base units. The default and each supplied value must also keep
+  to the condition. Give the command a scalar as usual, such as `shell=1.5mm`. Keep the declared range ends within the condition
+  if you want `check --ends` to build those sizes
+- The constructor and each supplied input check take a step from the run's budget. The usual errors for non-finite numbers and
+  arithmetic limits apply inside a condition too
 
 ## Calls
 
