@@ -87,7 +87,9 @@ impl Design {
     /// printer or a requirement is different is another design. The list that each export keeps
     /// there tells files of an export from those that somebody changed. In a copy of a folder that
     /// lacks this list, every file that differs from the report counts as changed. Files that the
-    /// report does not name do not count, such as pictures and those of an earlier export
+    /// report does not name do not count, such as pictures and those of an earlier export.
+    /// After a preview, the list tells which earlier files are stale and whether somebody
+    /// changed the viewer or report. Spare pictures still do not count
     ///
     /// Refused when nobody can tell: files without a report with [`FaultCode::File`], a broken
     /// report with [`FaultCode::BadFile`], a broken list with [`FaultCode::NotOurs`], an
@@ -144,7 +146,7 @@ impl Design {
 fn beside_preview(folder: &Path, reading: &Reading<'_>, report: State) -> Result<FilesIn> {
     let (mut stale, mut changed) = (Vec::new(), Vec::new());
     for path in reading
-        .paths()
+        .required_paths()
         .filter(|path| ![PATH, VIEWER].contains(path))
     {
         match reading.state_of(path)? {
@@ -152,6 +154,9 @@ fn beside_preview(folder: &Path, reading: &Reading<'_>, report: State) -> Result
             Some(State::Changed) => changed.push(folder.join(path)),
             None => {}
         }
+    }
+    if reading.state_of(VIEWER)? == Some(State::Changed) {
+        changed.push(folder.join(VIEWER));
     }
     if report == State::Changed {
         changed.push(folder.join(PATH));

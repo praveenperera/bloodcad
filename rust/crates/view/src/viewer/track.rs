@@ -143,8 +143,15 @@ impl Track {
                     return Err(TrackError::BadRange);
                 }
                 for mover in movers {
-                    let PartTrack::Moves(moves) = &mover.track else {
-                        continue;
+                    let moves = match &mover.track {
+                        PartTrack::Moves(moves) => moves,
+                        PartTrack::Path(path) => {
+                            // The middle is the average of the two corners of the bounds.
+                            if !path.middle().is_finite() {
+                                return Err(TrackError::BadPath);
+                            }
+                            continue;
+                        }
                     };
                     for m in moves {
                         if !(-REACH..=REACH).contains(&m.ratio()) {
@@ -168,7 +175,7 @@ impl Track {
                 steps.iter().map(|own| own.parts.as_slice()).collect()
             }
         };
-        if parts.is_empty() {
+        if parts.iter().all(|group| group.is_empty()) {
             return Err(TrackError::Empty);
         }
         match parts.into_iter().flatten().find(|&&part| part >= count) {

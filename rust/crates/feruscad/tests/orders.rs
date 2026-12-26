@@ -104,6 +104,27 @@ fn a_cover_thinner_than_any_look_still_stops_a_part() {
 }
 
 #[test]
+fn a_lid_blocks_the_pin_before_its_way_past_the_guide_becomes_uncertain() {
+    // The guide is too thin for the sweep to settle how deep the pin goes into it.
+    let parts = [
+        part("guide", &span((2.0, 2.1), (2.0, 2.1), (10.0, 10.0003))),
+        part("lid", &span((0.0, 4.0), (0.0, 4.0), (30.0, 32.0))),
+        part("pin", &span((0.0, 4.0), (0.0, 4.0), (0.0, 4.0))),
+    ];
+    let [guide, lid, pin] = &parts;
+    let insert = |base: &[&Part]| answer(&parts, base, vec![step(pin, DOWN, 50.0)]);
+    let alone = insert(&[guide]);
+    assert_eq!(alone.verdict, Verdict::NotClear, "{alone}");
+    assert!(alone.text.contains("too close to guide"), "{alone}");
+    for base in [[guide, lid], [lid, guide]] {
+        let found = insert(&base);
+        assert_eq!(found.verdict, Verdict::Fails, "{found}");
+        assert_eq!(found.measured, Some(mm(32.0).into()));
+        assert!(found.text.contains("meets lid"), "{found}");
+    }
+}
+
+#[test]
 fn the_part_that_is_met_first_is_the_one_named() {
     let slab = |low: f64| span((0.0, 20.0), (0.0, 20.0), (low, low + 2.0));
     let parts = [

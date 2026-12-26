@@ -103,9 +103,9 @@ impl<'a> Reading<'a> {
         })
     }
 
-    /// The files that exports wrote and that nobody took away since, as the list of the folder has them
-    pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
-        self.record.paths()
+    /// The files on the list of the folder, apart from spare files such as pictures
+    pub(crate) fn required_paths(&self) -> impl Iterator<Item = &str> {
+        self.record.required_paths()
     }
 
     /// Whether the folder has that list. A copy of a folder can lack it

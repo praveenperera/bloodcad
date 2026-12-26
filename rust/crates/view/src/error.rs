@@ -56,6 +56,9 @@ pub enum TrackError {
     /// A turn whose axis has a point beyond reach or a non-finite direction
     #[error("a turn needs an axis through a point within reach and a finite direction")]
     BadAxis,
+    /// The bounds of a part on a path have no finite middle
+    #[error("a path needs a finite middle for the part that follows it")]
+    BadPath,
     /// A part that does not come from anywhere, or from too far away
     #[error("a part goes in from more than 0 mm and at most 1 km away")]
     BadDistance,

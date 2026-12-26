@@ -1054,6 +1054,33 @@ mod tests {
     }
 
     #[test]
+    fn a_path_without_a_finite_middle_is_refused() {
+        for bounds in [
+            Bounds::NONE,
+            Bounds {
+                low: v3(0.0, 0.0, 0.0),
+                high: v3(1.0, f64::INFINITY, 1.0),
+            },
+            Bounds {
+                low: v3(f64::NAN, 0.0, 0.0),
+                high: v3(1.0, 1.0, 1.0),
+            },
+        ] {
+            let path = PartPath::new(0.0, 1.0, bounds, |_| Affine::IDENTITY).unwrap();
+            let track = Track::Motion {
+                name: "arm".into(),
+                unit: DriveUnit::Millimeters,
+                range: [0.0, 1.0],
+                movers: vec![Mover {
+                    parts: vec![0],
+                    track: PartTrack::Path(path),
+                }],
+            };
+            assert_eq!(track.check(1), Err(TrackError::BadPath));
+        }
+    }
+
+    #[test]
     fn a_track_that_leaves_a_part_without_a_place_is_refused() {
         let motion = |range, parts: Vec<usize>, ratio| Track::Motion {
             name: "arm".into(),
@@ -1097,6 +1124,14 @@ mod tests {
         for (track, why) in [
             (still, TrackError::Empty),
             (order(vec![]), TrackError::Empty),
+            (motion([0.0, 1.0], vec![], 1.0), TrackError::Empty),
+            (
+                order(vec![Insertion {
+                    parts: vec![],
+                    ..step(0, 1.0)
+                }]),
+                TrackError::Empty,
+            ),
             (motion([3.0, 3.0], vec![0], 1.0), TrackError::BadRange),
             (motion([0.0, f64::NAN], vec![0], 1.0), TrackError::BadRange),
             (

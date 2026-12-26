@@ -319,6 +319,7 @@ impl InsertStep {
         };
         let name = coming.name.as_str();
         let mut first: Option<Blocked<'_>> = None;
+        let mut unproven: Option<(f64, MotionError)> = None;
         for other in there {
             // a later pair only matters where it is in the way sooner. That can show up to `HEAD_ON` after the first
             // contact of the pair before it, as a sink counts from the contact that began it
@@ -337,8 +338,11 @@ impl InsertStep {
                 DEEP
             };
             let sink = match sweep.sinks(name, by, deep) {
-                // up to there it is clear, and the step ends before that
-                Err(MotionError::Unproven { value, .. }) if known.is_some_and(|at| at <= value) => {
+                // Another part may still block the way before the proof runs out.
+                Err(error @ MotionError::Unproven { value, .. }) => {
+                    if unproven.as_ref().is_none_or(|(at, _)| value < *at) {
+                        unproven = Some((value, error));
+                    }
                     continue;
                 }
                 sink => sink?,
@@ -359,6 +363,11 @@ impl InsertStep {
                     place: hit.place,
                 });
             }
+        }
+        if let Some((value, error)) = unproven
+            && first.as_ref().is_none_or(|hit| value < hit.at)
+        {
+            return Err(error.into());
         }
         Ok(first)
     }

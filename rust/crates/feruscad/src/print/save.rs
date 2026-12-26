@@ -794,8 +794,11 @@ impl Record {
         self.files.is_empty()
     }
 
-    pub(super) fn paths(&self) -> impl Iterator<Item = &str> {
-        self.files.iter().map(|e| e.path.as_str())
+    pub(super) fn required_paths(&self) -> impl Iterator<Item = &str> {
+        self.files
+            .iter()
+            .filter(|e| !e.is_spare)
+            .map(|e| e.path.as_str())
     }
 
     /// Whether an export was cut off that leaves files of two designs

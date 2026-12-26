@@ -358,6 +358,38 @@ fn a_file_changed_beside_a_preview_is_told_as_changed() {
 }
 
 #[test]
+fn a_changed_preview_viewer_is_reported_and_kept() {
+    let folder = Folder::new("viewer", &[("stack.fcad", STACK)]);
+    let preview = ["export", "stack.fcad", "--out", "o", "--viewer-only"];
+    assert_eq!(folder.told(&preview).0, 0);
+    change(&folder.0.join("o/viewer.html"));
+    let (state, lists) = files_there(&folder);
+    assert_eq!(state, "changed");
+    assert_eq!(lists, [vec![], vec![], vec!["o/viewer.html".to_owned()]]);
+    let (exit, told) = folder.told(&preview);
+    assert_ne!(exit, 0);
+    assert_has(&told, &["not_ours", "viewer.html"]);
+}
+
+#[test]
+fn pictures_beside_a_preview_do_not_count_even_when_changed() {
+    let folder = Folder::new("pictures", &[("stack.fcad", STACK)]);
+    let export = ["export", "stack.fcad", "--out", "o"];
+    assert_eq!(folder.told(&export).0, 0);
+    change(&folder.0.join("o/pictures/overview.png"));
+    let preview = [&export[..], &["--viewer-only"]].concat();
+    assert_eq!(folder.told(&preview).0, 0);
+    let (state, [stale, missing, changed]) = files_there(&folder);
+    assert_eq!(state, "stale");
+    assert!(stale.iter().any(|file| file == "o/stack.3mf"));
+    assert!(
+        !stale.iter().any(|file| file.ends_with(".png")),
+        "{stale:?}"
+    );
+    assert_eq!([missing, changed], [vec![], Vec::<String>::new()]);
+}
+
+#[test]
 fn a_changed_report_of_a_preview_is_told_as_changed() {
     let folder = Folder::new("report", &[("stack.fcad", STACK)]);
     let preview = ["export", "stack.fcad", "--out", "o", "--viewer-only"];
