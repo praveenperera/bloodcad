@@ -335,12 +335,39 @@ fn a_pressed_pin_holds_its_block_and_moves_with_it() {
                 .any(|a| a == "block and pin hold together, and are not compared")
         );
         let torn = moves(&[]);
-        assert_eq!(torn.verdict, Verdict::Fails(Basis::Exhaustive));
+        assert_eq!(torn.verdict, Verdict::Fails(Basis::Bounded));
         assert!(
             torn.text
                 .contains("the parts are joined, and yet they move against each other")
         );
     }
+}
+
+#[test]
+fn a_pressed_pin_torn_by_a_custom_path_gives_a_sampled_failure() {
+    let parts = pressed(0.05);
+    let [block, pin] = &parts;
+    let motion = Motion::new(mm(0.0), mm(30.0))
+        .and_then(|m| m.with_part(block, &[]))
+        .and_then(|m| {
+            m.with_path("pin", pin.bodies()[0].solid(), |x| {
+                Move::shift(at(x.in_mm(), 0.0, 0.0))
+            })
+        })
+        .unwrap();
+    let found = answers(
+        &parts,
+        vec![PartFit::press(block, pin).unwrap()],
+        vec![motion.keeps_clear(mm(1.0)).unwrap()],
+        Subject::Motion,
+    );
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].verdict, Verdict::Fails(Basis::Sampled));
+    assert!(
+        found[0]
+            .text
+            .contains("the parts are joined, and yet they move against each other")
+    );
 }
 
 #[test]

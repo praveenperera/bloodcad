@@ -473,9 +473,20 @@ fn a_cut_without_room_for_its_joints_is_refused_with_the_place() {
     let there = v3(50.0, 0.0, 0.0);
     let tails = Joint::Dovetails(Dovetails::along(toward(0.0, 0.0, 1.0)));
     let assert_there = |solid: &kernel::Solid, joint: Joint, wanted: &str| {
-        let fault = refusal(solid, vec![seam(there, X, joint)]).expect("it is refused");
+        let seams = vec![seam(there, X, joint)];
+        let fault = refusal(solid, seams.clone()).expect("it is refused");
         assert_eq!(fault.code, FaultCode::NoRoom);
         assert!(fault.reason.contains(wanted), "{fault}");
+        let part = Part::split("thing", &Solid::from(solid.clone()), seams).unwrap();
+        let made = split_part(&part);
+        let [answer] = &made.answers[..] else {
+            panic!("{:?}", made.answers);
+        };
+        assert_eq!(
+            (answer.subject, answer.verdict),
+            (Subject::Pieces, Verdict::Fails(Basis::Sampled))
+        );
+        assert!(answer.text.contains(wanted), "{answer}");
         let Some(FaultPlace::Space(at)) = fault.place else {
             panic!("{fault} has no place");
         };

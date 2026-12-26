@@ -509,6 +509,7 @@ impl Design {
                         Subject::Pieces,
                         match fault.code {
                             FaultCode::OverBudget | FaultCode::Unclear => Verdict::NotClear,
+                            FaultCode::NoRoom => Verdict::Fails(Basis::Sampled),
                             _ => Verdict::Fails(Basis::Exhaustive),
                         },
                         fault.to_string(),

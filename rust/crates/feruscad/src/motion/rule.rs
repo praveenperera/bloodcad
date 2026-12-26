@@ -352,12 +352,13 @@ impl<D: Drive> Motion<D> {
             MotionError::Falls { .. } | MotionError::BadPath { .. } => {
                 Verdict::Fails(Basis::Sampled)
             }
-            MotionError::Collision(_) | MotionError::TooClose(_) => Verdict::Fails(Basis::Bounded),
+            MotionError::Collision(_) | MotionError::TooClose(_) | MotionError::Torn { .. } => {
+                Verdict::Fails(Basis::Bounded)
+            }
             MotionError::BadRange
             | MotionError::BadRatio
             | MotionError::SameName { .. }
-            | MotionError::BadSize
-            | MotionError::Torn { .. } => Verdict::Fails(Basis::Exhaustive),
+            | MotionError::BadSize => Verdict::Fails(Basis::Exhaustive),
         };
         let meets = matches!(e, MotionError::Collision(_)) && subject == Subject::Motion;
         let fault = Fault::of_motion::<D>(e, limit);

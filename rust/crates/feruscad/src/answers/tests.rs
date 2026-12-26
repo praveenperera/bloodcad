@@ -83,6 +83,35 @@ fn a_warning_beside_what_holds_is_the_answer() {
 }
 
 #[test]
+fn a_skipped_check_keeps_a_combined_answer_from_holding() {
+    let proof = gap(Verdict::Holds(Basis::Proof), 0.3, "the first gap holds");
+    let skipped = Answer {
+        parts: proof.parts.clone(),
+        ..Answer::new(
+            Subject::BodyGap,
+            Verdict::Skipped,
+            "the second gap was skipped".into(),
+        )
+    };
+    assert!(proof.is_proven());
+    for checks in [
+        [proof.clone(), skipped.clone()],
+        [skipped.clone(), proof.clone()],
+    ] {
+        let all = Answers::gather(checks);
+        assert_eq!(&all[..], std::slice::from_ref(&skipped));
+        assert!(!all[0].is_proven());
+        assert!(!all[0].holds_with(Evidence::Proof));
+    }
+
+    let failure = gap(Verdict::Fails(Basis::Bounded), 0.1, "the first gap fails");
+    let all = Answers::gather([proof, skipped, failure]);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].verdict, Verdict::Fails(Basis::Bounded));
+    assert!(all[0].text.contains("the second gap was skipped"));
+}
+
+#[test]
 fn a_combined_hold_uses_the_weakest_basis() {
     let proof = gap(
         Verdict::Holds(Basis::Proof),
