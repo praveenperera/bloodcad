@@ -64,7 +64,7 @@ outside, and the evaluator does the same. So where the product is wrong in one o
 | From where on is a number printed with an exponent? | From 1e15 |
 | How does `dbg` show a long list? | Its first 12 values, and how many there are in all |
 | Which calls take their values without names? | Parameters that `names.txt` does not list; for the 28 calls in `IN_ORDER`, those remaining unnamed parameters bind left to right. `names.txt` holds the 452 signature-qualified parameters (`<call line> :: <index> <param>`) that always need their name, and both lists are read from the product |
-| What ID do `volume_at_most` and `volume_at_least` get in the report? | Both get `volume:<part>`. When one part has both volume limits, the two identical IDs are counted as `known: two answers with one ID`; any other duplicate ID fails |
+| What IDs do `volume_at_most` and `volume_at_least` get in the report? | `volume-at-most:<part>` and `volume-at-least:<part>`. Each answer has a distinct ID |
 | Where does `lost_requirement` stand? | At the call that made the requirement |
 | Is `unanswered_check` told where the run ended by another error? | No. That error comes first, and the check stays the warning `unanswered_failure` |
 
