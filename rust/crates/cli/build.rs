@@ -5,7 +5,17 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it")).join("../..");
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it"));
+    // Cargo gives the script's path relative to the workspace, which can be above the manifest.
+    let script = manifest
+        .ancestors()
+        .map(|dir| dir.join(file!()))
+        .find(|path| path.is_file())
+        .expect("the build script lies in the workspace");
+    let root = script
+        .parent()
+        .expect("the script lies in the CLI crate")
+        .join("../..");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo names it"));
 
     let docs = root.join("docs");
