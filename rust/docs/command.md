@@ -133,10 +133,16 @@ as the model before its last change, and names those that somebody changed by ha
 lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as projects of OrcaSlicer
 know them by it. `--layout repack` [packs all parts again](printers.md#lay-the-plates-out-again) and still keeps
 each one's place in the list, with `layout` and `moved` in `export` of the JSON. `--layout regenerate`, or `--anew` for short, lays them out as for the
-first time and removes the files of parts that are gone. A file that somebody changed is
-never replaced, except that `repack` takes over a project with a copy beside it: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
-has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
-`--anew` such a file no longer fits the new ones, so do not open it together with them.
+first time and removes the files of parts that are gone.
+
+An export never replaces a file that somebody changed. It is refused, also where `check` had only called the files stale, as that does not
+know of files that no export has named. There are two exceptions: a changed picture just stays, and `--layout repack` takes over the settings
+of a changed project and keeps yours as a copy beside the new one.
+
+Lines that begin with `left` name files of an earlier export that are still there, and `left` in `export` of the JSON has them too. `repack`
+removes the files of plates that are no longer needed, and `regenerate` all files that are no longer made, but neither removes one that
+somebody changed. Such a file has the parts as they lay before, so do not use it together with the new ones. After `--layout regenerate` or
+`--anew` its part numbers do not fit either.
 
 ## Before a print
 

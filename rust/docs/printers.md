@@ -55,7 +55,7 @@ These fields may be left out, too. Then a model gets the same checks and the sam
 | `bed_margin_mm` | How much stays free along the edges of the bed: a number for all four, or `left`, `right`, `front` and `back` | from 0, with room left between them | 0 mm |
 | `nozzle_mm` | The width of the nozzle. The narrowest wall that a check takes grows and shrinks with it, unless a part has its own | 0.1 to 2 mm | 0.4 mm |
 | `max_overhang_deg` | How far a face may lean out before it needs a support, measured from upright | 15 to 80 degrees | 50 degrees |
-| `max_bridge_mm` | How far plastic may span between two places that hold it | 0 to 200 mm | up to 20 mm |
+| `max_bridge_mm` | How far plastic may span between two places that hold it | 0 to 200 mm | 20 mm |
 | `material_clearance_bias_mm` | How much is added to the gap of a fit for `pla`, `petg`, `abs` or `asa` | -0.5 to 0.5 mm | 0 mm |
 
 ```json
@@ -75,9 +75,11 @@ These fields may be left out, too. Then a model gets the same checks and the sam
   An edge that is not named has no margin. `--bed-margin 15` takes the place of all four for one command
 - **Nozzle.** With 0.4 mm a wall needs 0.5 mm, and with 0.8 mm it needs 1 mm
 - **Materials.** The bias goes by the filament of a part: "Grey PETG" is PETG, and a name without a material that is listed here has no
-  bias. Between two parts of different materials the larger one counts. It changes the four classes of a fit, in the checks and in the pins
-  and dovetails of a split part, and never a gap that a model gives in millimeters. In Rust a model draws its own gaps with
-  `printer.gap_in(Fit::Sliding, &filament)`, as `printer.gap(..)` knows of no filament
+  bias, which is the same as 0. Between two parts of different materials the larger one counts, so a bias below 0 only makes a fit tighter
+  when both parts have one. One that leaves nothing of a gap is refused, also of the gap between pieces that print in place. It changes
+  the four classes of a fit, in the checks and in the pins and dovetails of a split part, and never a gap that a model gives in
+  millimeters. In Rust a model draws its own gaps with `printer.gap_in(Fit::Sliding, &filament)`, as `printer.gap(..)` knows of no
+  filament, and takes the larger gap between two filaments
 - The digest of a design has each of these values that a profile gives, and `report.json` has all of them, with `default` for the others
 
 ## Lay the plates out again
@@ -97,8 +99,9 @@ Take `repack` after a new margin, or after a part grew out of its place:
 feruscad export part.fcad --bed-margin 15 --layout repack
 ```
 
-It names each part that moved with its old and its new place, also in `moved` of `report.json`, and of `export` in the JSON. A part that is gone keeps its
-place in the list, and where that would put another part into it, `repack` is refused as well.
+It names each part that moved with its old and its new place, also in `moved` of `report.json`, and of `export` in the JSON. The places are
+the same in both. The name of the part is `id` in the report, as for all parts there, and `part` in the JSON of the command. A part that is
+gone keeps its place in the list, and where that would put another part into it, `repack` is refused as well.
 
 When you saved the project of a design in OrcaSlicer, such as `out/part/part.3mf`, `repack` reads what you set for single parts there, such
 as walls or infill, and writes it into the new project. Your file stays beside it as `part-tuned-` and a few letters. What the model asks for

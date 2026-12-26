@@ -13,9 +13,6 @@ What the [language](language.md) may get after the first release. Nothing here w
   flank-clearance helpers, bore and feature size summaries (`check --features`) and optional throated worm wheels
 - **Rigid assembly groups.** Subassemblies that bind attached pins, screws, brackets and moving components together so transforms, motion
   checks, insertion checks and tests move the whole group as one unit
-- **Print plate layout and margins.** Configurable minimum bed-edge margins and explicit options to preserve or regenerate plate layout while
-  retaining part identity and slicer settings, alongside extended `printer.json` profiles for nozzle diameter (minimum wall), max overhang
-  angle, max bridge length and material clearance bias (PLA, PETG, ABS, ASA)
 - **Non-printed reference parts.** First-class purchased or existing hardware (motors, bearings, springs, fasteners, rails) declared separately
   from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
   staying excluded from printability checks, plate layout, printable files and the printed overview limit
