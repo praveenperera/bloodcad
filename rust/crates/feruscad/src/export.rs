@@ -2,6 +2,7 @@
 
 mod files_in;
 mod report;
+mod stack;
 mod step;
 
 pub use files_in::FilesIn;

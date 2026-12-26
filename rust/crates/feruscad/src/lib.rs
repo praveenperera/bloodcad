@@ -84,6 +84,7 @@ mod sweep;
 mod text;
 mod thread;
 mod tips;
+mod tolerance;
 mod topology;
 mod verify;
 mod walls;
@@ -190,6 +191,12 @@ pub use sweep::{
     SweepWall, TwistAt,
 };
 pub use thread::{RidgeOptions, ThreadOptions, ThreadSize};
+pub use tolerance::{
+    BoundMethod, Contributor, GeometricStack, ManufacturingTolerance, NotProvenReason,
+    PartTolerance, PrintEffect, StackBound, StackEvidence, StackLimits, StackReport, StackSamples,
+    StackShare, StackStatistics, StackTolerance, StackWitness, ToleranceChain, ToleranceOrigin,
+    ToleranceStack, ToleranceValue,
+};
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
 pub use walls::{Thinnest, Wall, Walls};

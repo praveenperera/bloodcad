@@ -21,6 +21,7 @@ use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Detail, Subject};
 use crate::text::{point_text, tidy, way_id};
+use crate::tolerance::ToleranceStack;
 
 pub use side::FitSide;
 
@@ -709,6 +710,7 @@ enum Asked {
     Motion(Box<MotionRule>),
     Play(PartPlay),
     Latch(LatchRule),
+    Stack(Box<ToleranceStack>),
 }
 
 /// What has to hold for one part
@@ -748,6 +750,10 @@ impl Digested for Requirement {
             Asked::Latch(rule) => {
                 d.text("latch");
                 rule.digest_into(d);
+            }
+            Asked::Stack(stack) => {
+                d.text("tolerance stack");
+                stack.digest_into(d);
             }
         }
     }
@@ -816,14 +822,29 @@ impl Requirement {
     }
 
     pub(crate) fn question(&self) -> Option<Question> {
-        let Asked::Part(rule) = &self.0 else {
-            return None;
-        };
-        Some(Question {
-            subject: rule.subject(),
-            parts: vec![(rule.part.clone(), None)],
-            detail: String::new(),
-        })
+        match &self.0 {
+            Asked::Part(rule) => Some(Question {
+                subject: rule.subject(),
+                parts: vec![(rule.part.clone(), None)],
+                detail: String::new(),
+            }),
+            Asked::Stack(stack) => Some(Question {
+                subject: Subject::ToleranceStack,
+                parts: stack
+                    .parts()
+                    .into_iter()
+                    .map(|n| (n.clone(), None))
+                    .collect(),
+                detail: stack.name().to_string(),
+            }),
+            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+        }
+    }
+
+    /// A length stays within its limits over all of its tolerances. A design has one stack of a name
+    /// about the same parts
+    pub fn tolerance_stack(stack: impl Into<ToleranceStack>) -> Self {
+        Self(Asked::Stack(Box::new(stack.into())))
     }
 
     /// The part has at most this much material
@@ -863,13 +884,13 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part, or none for a motion, which is about several
+    /// The name of the part, or none for a motion or a tolerance stack, which are about several
     pub fn part(&self) -> Option<&Name> {
         match &self.0 {
             Asked::Part(rule) => Some(&rule.part),
             Asked::Play(play) => Some(play.part()),
             Asked::Latch(rule) => Some(&rule.part),
-            Asked::Motion(_) => None,
+            Asked::Motion(_) | Asked::Stack(_) => None,
         }
     }
 
@@ -877,31 +898,46 @@ impl Requirement {
     pub(crate) fn names(&self) -> Vec<&Name> {
         match &self.0 {
             Asked::Play(play) => play.names().collect(),
+            Asked::Stack(stack) => stack.parts(),
             _ => self.part().into_iter().collect(),
         }
     }
 
-    /// The answers about parts that move, which are none for what is about one part at rest
-    pub(crate) fn moving_answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
+    /// The answers about parts that move or may be off, which are none for what is about one part at
+    /// rest
+    pub(crate) fn moving_answers(
+        &self,
+        parts: &[Part],
+        fits: &[PartFit],
+        printer: &Printer,
+    ) -> Vec<Answer> {
         match &self.0 {
             Asked::Part(_) => Vec::new(),
             Asked::Motion(motion) => motion.answers(parts, fits),
             Asked::Play(play) => play.answers(parts, fits),
             Asked::Latch(rule) => vec![rule.answer()],
+            Asked::Stack(stack) => vec![stack.report(parts, printer).into_answer()],
+        }
+    }
+
+    pub(crate) fn stack(&self) -> Option<&ToleranceStack> {
+        match &self.0 {
+            Asked::Stack(stack) => Some(stack),
+            Asked::Part(_) | Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
         }
     }
 
     pub(crate) fn rule(&self) -> Option<&PartRule> {
         match &self.0 {
             Asked::Part(rule) => Some(rule),
-            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) | Asked::Stack(_) => None,
         }
     }
 
     pub(crate) fn motion(&self) -> Option<&MotionRule> {
         match &self.0 {
             Asked::Motion(motion) => Some(motion),
-            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) | Asked::Stack(_) => None,
         }
     }
 }
