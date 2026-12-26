@@ -1070,7 +1070,9 @@ __FCAD_STATE__
     if (ev.key === "r" || ev.key === "R") {
       resetCamera();
       changed();
-    } else if (ev.key === " " && tracks.length > 0 && state.mode === "assembled" && ev.target.tagName !== "SELECT") {
+    } else if (ev.key === " " && tracks.length > 0 && state.mode === "assembled") {
+      // what has the focus takes the key first, such as a button
+      if (ev.target.closest && ev.target.closest("button, select, .part-row")) return;
       ev.preventDefault();
       togglePlay();
     }
