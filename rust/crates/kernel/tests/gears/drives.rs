@@ -259,12 +259,13 @@ fn a_worm_drive_takes_the_sizes_of_a_table() {
 
 #[test]
 fn a_throated_wheel_wraps_around_the_worm() {
-    for (starts, hand) in [(1, GearHand::Right), (2, GearHand::Left)] {
+    // the thicker wheel reaches beyond the middle of the worm on both sides
+    for (starts, hand, thick) in [(1, GearHand::Right, 8.0), (2, GearHand::Left, 12.0)] {
         let plain = WormSpec {
             starts,
             hand,
             flank_thinning: 0.1,
-            wheel_thickness: 8.0,
+            wheel_thickness: thick,
             wheel_bore: Some(6.0),
             ..worm()
         };
@@ -282,14 +283,18 @@ fn a_throated_wheel_wraps_around_the_worm() {
             let places = solid.places().flatten();
             places
                 .filter(|p| p.z >= low && p.z <= high)
-                .map(|p| p.x.hypot(p.y))
+                .map(|p| hypot(p.x, p.y))
                 .fold(0.0, f64::max)
         };
         let tip = plain.wheel.tip_radius();
-        assert_near(reach(&plain.drive.first, 0.0, 8.0), tip, 1e-6);
+        assert_near(reach(&plain.drive.first, 0.0, thick), tip, 1e-6);
         let more = reach(wheel, 0.0, 0.1) - tip;
         assert!(more > 0.3 && more < 1.7, "{more}");
-        assert_near(reach(wheel, 3.9, 4.1), tip, 0.06);
+        assert_near(
+            reach(wheel, thick / 2.0 - 0.1, thick / 2.0 + 0.1),
+            tip,
+            0.06,
+        );
         assert!(wheel.volume() > plain.drive.first.volume());
         // it runs with its room at each angle
         throated.drive.check(0.15).unwrap();

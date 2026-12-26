@@ -37,7 +37,7 @@ countersunk one, whose `length` has the head in it. `place` moves them there, an
 | ID | What has to hold |
 | --- | --- |
 | `fastener:../head` | The head rests on its face and has room, and it does not stand out of its counterbore or countersink. `may_stand_out: true` allows it. A countersink has 90 degrees |
-| `fastener:../hole` | The screw goes freely through all parts but the last one, or it would not clamp |
+| `fastener:../hole` | The screw goes freely through all parts that it clamps, which are all but the one with the thread |
 | `fastener:../thread` | Enough of the thread holds: 1.5 diameters in plastic, 1 in metal, and all of an insert or a nut. `thread: 5mm` asks for another length |
 | `fastener:../tip` | The hole ends a pitch or more below the tip, or `tip_room`. Else the screw stops before it clamps |
 | `fastener:../wall` | 1.6 mm of material around the head, the hole and the thread, or `wall`. An insert wants more from M4 on |
@@ -47,6 +47,7 @@ countersunk one, whose `length` has the head in it. `place` moves them there, an
 - `under` is the part below the head and `last` the one with the thread. Both may be the same. Parts between them go into `through: [..]`
 - All parts of the design count as obstacles for the tool. `without: [cover]` leaves out one that goes on later, and the screw itself if
   the design has it as a part
+- The check knows no washer. Measure from the face below it, and take a screw whose thread is long enough with the washer
 - `tool: .Round(25mm)` is for the handle of a driver
 - The check measures the parts along straight lines from the axis of the screw, 48 ways around it and at 12 heights of each zone. It can
   miss a slit that lies between them. It says nothing about the force that a screw holds, or about how the screw gets to its hole
@@ -154,5 +155,5 @@ fn main() -> feruscad::Result<()> {
 | Motors | NEMA ICS 16 |
 | Ball bearings | ISO 15 |
 
-Sizes go from M2 to M10. Heads and nuts have the largest size that their standard allows, so a real one has a little more room. A real
+Sizes go from `.M2` to `.M10`, with `.M2_5` for M2.5. Heads and nuts have the largest size that their standard allows, so a real one has a little more room. A real
 countersunk head has no sharp edge and ends a little below the face.

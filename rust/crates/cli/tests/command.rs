@@ -1406,7 +1406,7 @@ const FEATURES: &str = r#"//! A plate with holes
 
 fn build() -> Result<Design> {
     let plate = box(width: 60mm, depth: 30mm, height: 10mm, center: (0mm, 0mm, 5mm))?
-    let plate = plate.drill(at: (-20mm, 0mm, 10mm), way: -Z, radius: 2.25mm, head: .Counterbore(4mm, 4.4mm))?
+    let plate = plate.drill(at: (-20mm, 0mm, 10mm), way: -Z, radius: 2.25mm, head: .Counterbore(radius: 4mm, depth: 4.4mm))?
     let plate = plate.drill(at: (0mm, 0mm, 10mm), way: -Z, radius: 1.5mm, depth: 7mm)?
     let plate = plate.join(cylinder(radius: 4mm, height: 9mm, at: (20mm, 0mm, 5mm))?)?
     design(parts: [part("plate", plate)?])

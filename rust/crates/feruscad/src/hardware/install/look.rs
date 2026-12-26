@@ -6,7 +6,7 @@ use feruscad_kernel::{self as kernel, Interference, V2, V3, v3};
 use feruscad_units::Length;
 
 use super::{FastenerInstall, Medium};
-use crate::fault::{Fault, Result};
+use crate::fault::{Fault, FaultCode, Result};
 use crate::hardware::fastener::FastenerKind;
 use crate::hardware::lines::{Lines, Stretch, way, ways};
 use crate::name::Name;
@@ -122,7 +122,8 @@ struct Look<'a> {
 
 /// The answers of a screw to all questions about it
 pub(super) fn answers(install: &FastenerInstall, parts: &[Part]) -> Vec<Answer> {
-    let look = match Look::new(install, parts) {
+    let in_time = || kernel::check_budget().map_err(|e| Fault::of_shape("check of a screw", e));
+    let look = match in_time().and_then(|()| Look::new(install, parts)) {
         Ok(look) => look,
         Err(fault) => return unknown(install, &fault),
     };
@@ -523,12 +524,18 @@ impl<'a> Look<'a> {
         lowest
     }
 
-    /// Whether the screw goes freely through all parts but the last one
+    /// Whether the screw goes freely through all parts that it clamps
     fn hole(&self) -> Option<Found> {
         let mut worst: Option<(f64, V3, &Name)> = None;
-        for part in self.clamped() {
+        let through = self.clamped().map(|part| (part, self.tip));
+        // a nut holds behind the last part, which is clamped too
+        let behind = match self.install.medium {
+            Medium::Nut { grip, .. } => Some((self.last(), -grip.in_mm())),
+            _ => None,
+        };
+        for (part, low) in through.chain(behind.filter(|(_, low)| *low < self.neck)) {
             let mut narrow: Option<(f64, V3)> = None;
-            for height in heights(self.tip, self.neck) {
+            for height in heights(low, self.neck) {
                 for way in ways(AROUND) {
                     if let Some(wall) = wall_of(&part.lines, way, height)
                         && narrow.is_none_or(|(least, _)| wall.from < least)
@@ -794,6 +801,35 @@ impl<'a> Look<'a> {
         })
     }
 
+    /// A side where the hole of a thread is open along more than half of its depth, as a place without
+    /// material. `most` is how far off the axis its wall may start
+    fn opening(&self, lines: &Lines, zone: [f64; 2], most: f64, least: f64) -> Option<Thin> {
+        let mut open = [0; AROUND];
+        let mut last = None;
+        let mut count = 0;
+        for height in heights(zone[0], zone[1]) {
+            let has_wall = |way| wall_of(lines, way, height).is_some_and(|own| own.from <= most);
+            let missing: Vec<usize> = (0..AROUND)
+                .zip(ways(AROUND))
+                .filter_map(|(k, way)| (!has_wall(way)).then_some(k))
+                .collect();
+            // above the part there is no wall on any side
+            if missing.len() > 3 * AROUND / 4 {
+                continue;
+            }
+            count += 1;
+            last = Some(height);
+            missing.into_iter().for_each(|k| open[k] += 1);
+        }
+        let widest = (0..AROUND).max_by_key(|k| open[*k])?;
+        let way = ways(AROUND).nth(widest)?;
+        (2 * open[widest] > count).then_some(Thin {
+            size: 0.0,
+            least,
+            at: beside(way, self.screw, last?),
+        })
+    }
+
     /// The material around the recess, the shank and the thread
     fn wall(&self) -> Found {
         let least = self.least_wall();
@@ -826,8 +862,14 @@ impl<'a> Look<'a> {
         let last = self.last();
         match self.install.medium {
             Medium::Plastic | Medium::Metal => {
-                let found = self.thinnest(&last.lines, [end, self.neck], [0.0, near], least);
+                let zone = [end, self.neck];
+                let found = self.thinnest(&last.lines, zone, [0.0, near], least);
                 add(found, last.name, "thread");
+                add(
+                    self.opening(&last.lines, zone, near, least),
+                    last.name,
+                    "thread",
+                );
             }
             Medium::HeatSetInsert { insert, grip } => {
                 let own = self.install.rules.wall.unwrap_or_else(|| insert.wall());
@@ -916,7 +958,11 @@ impl<'a> Look<'a> {
             let shared = match room.0.interference(&part.solid, 0.0) {
                 Ok(Interference::Clear(_) | Interference::Tight(_)) => continue,
                 Ok(Interference::Touching(at)) => vec![at],
-                Ok(Interference::Unknown(closest)) => vec![closest.second],
+                Ok(Interference::Unknown(_)) => {
+                    let reason = "nobody can tell whether it is in the way of the tool";
+                    let name = part.name.as_str();
+                    return Err(Fault::new(FaultCode::Unclear, name, reason));
+                }
                 Ok(Interference::Overlapping(_)) => match room.0.intersect(&part.solid) {
                     Ok(shared) => shared.places().flatten().collect(),
                     Err(_) => vec![
@@ -927,11 +973,7 @@ impl<'a> Look<'a> {
                 },
                 Err(e) => {
                     let name = part.name.as_str();
-                    return Err(Fault::new(
-                        crate::fault::FaultCode::Unclear,
-                        name,
-                        e.to_string(),
-                    ));
+                    return Err(Fault::new(FaultCode::Unclear, name, e.to_string()));
                 }
             };
             let up = |p: V3| (p - self.frame.origin()).dot(self.frame.normal().vector());

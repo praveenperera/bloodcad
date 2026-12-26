@@ -606,6 +606,21 @@ fn a_counterbore_close_to_a_side_leaves_a_paper_wall() {
 }
 
 #[test]
+fn a_thread_that_is_open_to_a_side_has_no_wall() {
+    let joint = Joint::new(FastenerKind::Countersunk, MetricSize::M4, 16.0);
+    let (parts, _) = joint.made();
+    // a slit along the whole hole, 1 mm wide
+    let slit = Solid::block(mm(1.0), mm(20.0), mm(30.0), at(0.0, 10.0, -8.0)).unwrap();
+    let base = parts[1].bodies()[0].solid().cut(&slit).unwrap();
+    let (parts, install) = joint.with_holes(parts[0].bodies()[0].solid(), &base);
+    let found = report(&parts, vec![install.into()]);
+    let (verdict, text) = told(&found, Subject::Fastener, "/wall");
+    assert_eq!(verdict, Verdict::Fails, "{text}");
+    assert!(text.contains("/wall: 0mm"), "{text}");
+    assert!(text.contains("around the thread in base"), "{text}");
+}
+
+#[test]
 fn a_thin_floor_does_not_carry_a_head_or_close_a_hole() {
     let mut joint = Joint::new(FastenerKind::SocketHeadCap, MetricSize::M4, 16.0);
     joint.lid = slab(20.0, 1.0, 6.0);
@@ -686,7 +701,11 @@ fn a_nut_needs_room_and_a_face_to_pull_on() {
             FastenerInstall::new(screw, seat, -Direction::Z, &parts[0], &parts[1], medium);
         report(&parts, vec![install.unwrap().into()])
     };
-    assert_holds(&made(0.15, 8.0));
+    let whole = made(0.15, 8.0);
+    assert_holds(&whole);
+    // the part between the head and the nut is clamped too
+    let (_, text) = told(&whole, Subject::Fastener, "/hole");
+    assert!(text.contains("/hole: 4.4"), "{text}");
     let narrow = made(-0.2, 8.0);
     let (verdict, text) = told(&narrow, Subject::Fastener, "/thread");
     assert_eq!(verdict, Verdict::Fails, "{text}");

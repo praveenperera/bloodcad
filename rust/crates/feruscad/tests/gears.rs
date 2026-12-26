@@ -199,6 +199,28 @@ fn racks_bevels_and_worms_come_as_two_parts_in_place() {
 }
 
 #[test]
+fn a_throated_wheel_is_asked_for_and_turns_with_its_worm() {
+    let usual = WormOptions::new(24, mm(2.0), mm(0.2), [mm(16.0), mm(30.0)], mm(10.0));
+    assert!(!usual.throated);
+    let throated = WormOptions {
+        throated: true,
+        ..usual
+    };
+    let [usual, made] = [usual, throated].map(|own| own.make().unwrap());
+    let volume = |own: &feruscad::Solid| own.volume().in_mm3();
+    // the worm is the same, and the wheel has more to wrap around it
+    assert_near(
+        volume(&usual.drive.second),
+        volume(&made.drive.second),
+        1e-9,
+    );
+    assert!(volume(&made.drive.first) > volume(&usual.drive.first) + 10.0);
+    assert_eq!(made.reduction, usual.reduction);
+    let tree = made.drive.assembly("crane").unwrap();
+    tree.check_clearance(mm(0.1), &[]).unwrap();
+}
+
+#[test]
 fn a_planetary_gear_comes_in_place_with_its_numbers() {
     let options = PlanetaryOptions::new([18, 18], 3, mm(1.5), mm(6.0), mm(3.0));
     let gears = options.make(mm(0.2), None).unwrap();
