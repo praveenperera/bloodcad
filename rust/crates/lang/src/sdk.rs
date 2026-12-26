@@ -41,7 +41,7 @@ use crate::machine::{Cause, Flow, Machine, Raised, Shared, halt};
 use crate::source::Span;
 use crate::types::Type;
 
-pub use assemblies::{Member, MemberPair};
+pub use assemblies::{Member, MemberPair, Subassembly};
 pub use edges::{EdgeChoice, EdgeRound, FaceChoice};
 pub use editing::DrillHead;
 pub use features::FeatureFinder;

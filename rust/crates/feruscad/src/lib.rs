@@ -43,6 +43,7 @@ mod font;
 mod frame;
 mod free;
 mod gears;
+mod group;
 mod hull;
 mod implicit;
 mod import;
@@ -134,6 +135,7 @@ pub use gears::{
     PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
     ToothStress, TrainStress, Undercut, WormGears, WormOptions,
 };
+pub use group::RigidGroup;
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
@@ -155,7 +157,7 @@ pub use joints::{
 pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};
 pub use measure::{Balance, MainBox, Unrolled};
-pub use motion::play::{PartPlay, Reach};
+pub use motion::play::{GroupPlay, GroupStop, PartPlay, Reach};
 pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;
 pub use painted::Painted;
@@ -217,6 +219,10 @@ struct FeaturesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/mechanisms.md")]
 struct MechanismsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/assemblies.md")]
+struct AssembliesGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/joints.md")]

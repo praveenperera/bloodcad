@@ -1,5 +1,7 @@
 //! How far a part should be able to go, as something that a design has to hold
 
+mod group;
+
 use feruscad_kernel::{self as kernel, MotionError, PartMove};
 use feruscad_units::{Angle, Length, Quantity};
 
@@ -12,6 +14,8 @@ use crate::place::{Axis, Direction};
 use crate::report::{Answer, Detail, Limits, PlayLimit, PlayWay, Subject, Verdict};
 use crate::require::{PartFit, Requirement};
 use crate::text::tidy;
+
+pub use group::{GroupPlay, GroupStop};
 
 /// How far a part should be able to go, in a [`Length`] for a slide and an [`Angle`] for a turn
 #[derive(Clone, Copy, Debug, PartialEq)]

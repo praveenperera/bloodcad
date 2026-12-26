@@ -420,6 +420,8 @@ kinds! { $
         Nozzle Nozzles nozzle all_nozzle: copied feruscad::Nozzle,
         Assembly Assemblies assembly all_assembly: shared feruscad::Assembly,
         Mated AllMated mated all_mated: shared feruscad::Mated,
+        RigidGroup RigidGroups rigid_group all_rigid_group: shared feruscad::RigidGroup,
+        Subassembly Subassemblies subassembly all_subassembly: shared crate::sdk::Subassembly,
         Seat Seats seat all_seat: shared feruscad::Seat,
         Mate Mates mate all_mate: shared feruscad::Mate,
         Member Members member all_member: shared crate::sdk::Member,

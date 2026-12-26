@@ -166,6 +166,8 @@ struct Mate {
 struct MateNode {
     name: String,
     parent: Option<NodeId>,
+    /// The topmost rigid node among it and those above it, which carries it along
+    rigid: Option<NodeId>,
     local: Placement,
     world: Placement,
     is_fixed: bool,
@@ -204,6 +206,15 @@ pub enum MateFailure {
         /// In mm and radians
         miss: f64,
     },
+    /// The mates want these nodes in other places against each other than their rigid node gives them
+    Torn {
+        /// The rigid node above all of them
+        group: String,
+        /// The nodes that mates pull at
+        nodes: Vec<String>,
+        /// In mm and radians, by the mate that misses the most
+        miss: f64,
+    },
     /// The mates put this node farther than [`REACH`](crate::REACH) from the origin, as two planes that
     /// are nearly parallel do
     TooFar {
@@ -236,6 +247,11 @@ impl fmt::Display for MateFailure {
             Self::Conflict { stays, moves, miss } => write!(
                 f,
                 "found no place that satisfies every mate. The one between {stays} and {moves} misses by {miss} mm or radians"
+            ),
+            Self::Torn { group, nodes, miss } => write!(
+                f,
+                "the mates pull {} apart by {miss} mm or radians, and the rigid group {group} holds them together",
+                nodes.join(" and ")
             ),
             Self::TooFar { node } => write!(
                 f,
@@ -271,13 +287,18 @@ impl Assembly {
         let mut above: Vec<NodeId> = Vec::new();
         for v in self.walk() {
             above.truncate(v.depth);
+            let parent = above.last().copied();
             let id = nodes.push(MateNode {
                 name: v.node.name().to_owned(),
-                parent: above.last().copied(),
+                parent,
+                rigid: parent.and_then(|p| nodes[p].rigid),
                 local: v.node.placement(),
                 world: v.world,
                 is_fixed: false,
             });
+            if v.node.is_rigid() && nodes[id].rigid.is_none() {
+                nodes[id].rigid = Some(id);
+            }
             above.push(id);
         }
         Mates {
@@ -322,14 +343,14 @@ impl Mates {
             })
     }
 
-    /// Holds a node where the tree puts it
+    /// Holds a node where the tree puts it. One in a rigid node holds all of that
     pub fn fix(mut self, node: &str) -> Result<Self, MateError> {
         let i = self.node(node)?;
         self.nodes[i].is_fixed = true;
         Ok(self)
     }
 
-    /// Asks `moves` to take a place against `stays`
+    /// Asks `moves` to take a place against `stays`. A node in a rigid one takes all of that along
     pub fn mate(mut self, stays: &str, moves: &str, rule: MateRule) -> Result<Self, MateError> {
         let mate = Mate {
             stays: self.node(stays)?,
@@ -367,17 +388,28 @@ impl Mates {
     /// placed one after another from where the tree has them, and move again together when a later
     /// mate or a loop needs it. When the first mate of a node joins two axes, the points of the
     /// axes also meet
+    ///
+    /// A rigid node moves with everything under it as one body, whichever of its nodes a mate names.
+    /// Where the mates only hold with that body taken apart, they fail with [`MateFailure::Torn`]
     pub fn solve(&self) -> Result<MateSolution, MateFailure> {
+        self.solve_bound().or_else(|e| Err(self.told_apart(e)?))
+    }
+
+    fn solve_bound(&self) -> Result<MateSolution, MateFailure> {
         if self.mates.is_empty() && !self.nodes.iter().any(|n| n.is_fixed) {
             return Err(MateFailure::NoMates);
         }
-        let bodies = self.bodies();
+        let (inside, between): (Vec<&Mate>, Vec<&Mate>) =
+            self.mates.iter().partition(|m| self.is_inside(m));
+        self.check_inside(&inside)?;
+        let (held, moved) = (self.held(), self.moved(&between));
+        let bodies = self.bodies(&held, &moved);
         let is_still = self
             .nodes
-            .numbered()
-            .map(|(i, n)| bodies[i].node != i || n.is_fixed || !self.is_moved(i))
+            .ids()
+            .map(|i| bodies[i].node != i || held[i] || !moved[i])
             .collect::<Table<NodeId, bool>>();
-        let links = self.links(&bodies)?;
+        let links = self.links(&bodies, &between)?;
         let groups = groups_of(&links, &is_still);
         self.check_anchors(&links, &groups)?;
 
@@ -397,7 +429,7 @@ impl Mates {
                 each[part] = freedom;
             }
         }
-        self.check_misses(&links, &places)?;
+        self.check_misses(&links, &between, &places)?;
         let solved = self.nodes.numbered().map(|(i, n)| {
             let above = Placement::of_rigid(places[bodies[i].node]);
             let world = bodies[i].offset.then(above);
@@ -418,12 +450,40 @@ impl Mates {
         })
     }
 
-    fn is_moved(&self, node: NodeId) -> bool {
-        self.mates.iter().any(|m| m.moves == node)
+    /// The node that carries a node along: the topmost rigid one, or itself
+    fn carrier(&self, node: NodeId) -> NodeId {
+        self.nodes[node].rigid.unwrap_or(node)
+    }
+
+    /// Whether one rigid node carries both sides of a mate, so that nothing can move for it
+    fn is_inside(&self, mate: &Mate) -> bool {
+        self.carrier(mate.stays) == self.carrier(mate.moves)
+    }
+
+    /// The carriers of the fixed nodes
+    fn held(&self) -> Table<NodeId, bool> {
+        let mut held = Table::filled(self.nodes.len(), false);
+        for (i, _) in self.nodes.numbered().filter(|(_, n)| n.is_fixed) {
+            held[self.carrier(i)] = true;
+        }
+        held
+    }
+
+    /// The carriers of the nodes that mates move
+    fn moved(&self, mates: &[&Mate]) -> Table<NodeId, bool> {
+        let mut moved = Table::filled(self.nodes.len(), false);
+        for mate in mates {
+            moved[self.carrier(mate.moves)] = true;
+        }
+        moved
     }
 
     /// The nearest node above each one that has a place of its own, or itself
-    fn bodies(&self) -> Table<NodeId, Body> {
+    fn bodies(
+        &self,
+        held: &Table<NodeId, bool>,
+        moved: &Table<NodeId, bool>,
+    ) -> Table<NodeId, Body> {
         let mut bodies: Table<NodeId, Body> = Table::with_capacity(self.nodes.len());
         for (i, n) in self.nodes.numbered() {
             let own = Body {
@@ -431,7 +491,7 @@ impl Mates {
                 offset: Placement::STILL,
             };
             let body = match n.parent {
-                Some(parent) if !n.is_fixed && !self.is_moved(i) => Body {
+                Some(parent) if !held[i] && !moved[i] => Body {
                     node: bodies[parent].node,
                     offset: n.local.then(bodies[parent].offset),
                 },
@@ -442,22 +502,90 @@ impl Mates {
         bodies
     }
 
-    fn links(&self, bodies: &Table<NodeId, Body>) -> Result<Vec<Link>, MateFailure> {
-        let link = |mate: &Mate| {
-            let stays = bodies[mate.stays];
-            if stays.node == mate.moves {
+    fn links(
+        &self,
+        bodies: &Table<NodeId, Body>,
+        mates: &[&Mate],
+    ) -> Result<Vec<Link>, MateFailure> {
+        let link = |mate: &&Mate| {
+            let [stays, moves] = [mate.stays, mate.moves].map(|i| bodies[i]);
+            if stays.node == moves.node {
                 return Err(MateFailure::OwnChild {
                     stays: self.nodes[mate.stays].name.clone(),
                     moves: self.nodes[mate.moves].name.clone(),
                 });
             }
+            let rule = mate.rule.carried(stays.offset.map());
             Ok(Link {
                 stays: stays.node,
-                moves: mate.moves,
-                rule: mate.rule.carried(stays.offset.map()),
+                moves: moves.node,
+                // a node that moves by itself keeps every digit of its geometry
+                rule: if moves.node == mate.moves {
+                    rule
+                } else {
+                    rule.with_moves_carried(moves.offset.map())
+                },
             })
         };
-        self.mates.iter().map(link).collect()
+        mates.iter().map(link).collect()
+    }
+
+    /// Refuses mates between two nodes of one rigid node that do not hold where that has them
+    fn check_inside(&self, mates: &[&Mate]) -> Result<(), MateFailure> {
+        let places: Places = self.nodes.map(|n| n.world.map());
+        for mate in mates {
+            let link = Link {
+                stays: mate.stays,
+                moves: mate.moves,
+                rule: mate.rule,
+            };
+            let miss = link.miss(&places);
+            if miss > MATE_TOLERANCE {
+                let name = |i: NodeId| self.nodes[i].name.clone();
+                return Err(MateFailure::Torn {
+                    group: name(self.carrier(mate.moves)),
+                    nodes: vec![name(mate.stays), name(mate.moves)],
+                    miss,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The failure as [`MateFailure::Torn`] if the mates of a conflict would hold with one of the two
+    /// rigid nodes in it taken apart. Fails when the budget ends the search for that
+    fn told_apart(&self, failure: MateFailure) -> Result<MateFailure, MateFailure> {
+        let MateFailure::Conflict { stays, moves, miss } = &failure else {
+            return Ok(failure);
+        };
+        let of = |name: &String| self.node(name).ok().and_then(|i| self.nodes[i].rigid);
+        for group in [of(moves), of(stays)].into_iter().flatten() {
+            let mut loose = self.clone();
+            for node in loose.nodes.iter_mut() {
+                node.rigid = node.rigid.filter(|&own| own != group);
+            }
+            match loose.solve_bound() {
+                Ok(_) => {
+                    let is_pulled = |i: NodeId| {
+                        let is_fixed = self.nodes[i].is_fixed;
+                        let is_mated = self
+                            .mates
+                            .iter()
+                            .any(|m| !self.is_inside(m) && (m.stays == i || m.moves == i));
+                        self.nodes[i].rigid == Some(group) && (is_fixed || is_mated)
+                    };
+                    let nodes = self.nodes.ids().filter(|&i| is_pulled(i));
+                    return Ok(MateFailure::Torn {
+                        group: self.nodes[group].name.clone(),
+                        nodes: nodes.map(|i| self.nodes[i].name.clone()).collect(),
+                        miss: *miss,
+                    });
+                }
+                Err(MateFailure::Shape(e)) => return Err(e.into()),
+                Err(_) => {}
+            }
+        }
+        Ok(failure)
     }
 
     /// Refuses groups that no mate joins to a node outside of them
@@ -477,8 +605,13 @@ impl Mates {
     }
 
     /// Refuses places that miss a mate, also one that tries to move a fixed node
-    fn check_misses(&self, links: &[Link], places: &Places) -> Result<(), MateFailure> {
-        let misses = links.iter().map(|l| l.miss(places)).zip(&self.mates);
+    fn check_misses(
+        &self,
+        links: &[Link],
+        mates: &[&Mate],
+        places: &Places,
+    ) -> Result<(), MateFailure> {
+        let misses = links.iter().map(|l| l.miss(places)).zip(mates);
         let worst = misses.reduce(|worst, next| if next.0 > worst.0 { next } else { worst });
         match worst {
             Some((miss, mate)) if miss > MATE_TOLERANCE => Err(MateFailure::Conflict {

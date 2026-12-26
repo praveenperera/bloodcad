@@ -59,6 +59,7 @@ pub struct Assembly {
     placement: Placement,
     on_plate: Placement,
     notes: Vec<(String, String)>,
+    is_rigid: bool,
     children: Vec<Self>,
 }
 
@@ -72,6 +73,9 @@ pub struct Visited<'a> {
     /// Its place in the frame around the tree, which applies its own placement and then those of
     /// all nodes above it
     pub world: Placement,
+    /// The name of the topmost rigid node among it and all nodes above it. Everything with the same one
+    /// moves as one body
+    pub rigid: Option<&'a str>,
 }
 
 /// A named solid in its place
@@ -110,6 +114,7 @@ impl Assembly {
             placement: Placement::STILL,
             on_plate: Placement::STILL,
             notes: Vec::new(),
+            is_rigid: false,
             children: Vec::new(),
         })
     }
@@ -146,6 +151,15 @@ impl Assembly {
             None => self.notes.push((key.to_owned(), value.to_owned())),
         }
         self
+    }
+
+    /// Binds the node and everything under it together, so that mates move all of it as one body
+    #[must_use]
+    pub fn with_rigid(self) -> Self {
+        Self {
+            is_rigid: true,
+            ..self
+        }
     }
 
     /// Adds a child and everything under it
@@ -196,6 +210,11 @@ impl Assembly {
         self.placement
     }
 
+    /// Whether everything under it keeps its place in it
+    pub fn is_rigid(&self) -> bool {
+        self.is_rigid
+    }
+
     /// Where the part lies while it prints
     pub fn print_placement(&self) -> Placement {
         self.on_plate
@@ -222,6 +241,7 @@ impl Assembly {
             node: self,
             depth: 0,
             world: self.placement,
+            rigid: self.rigid_name(),
         }];
         std::iter::from_fn(move || {
             let here = ahead.pop()?;
@@ -229,6 +249,7 @@ impl Assembly {
                 node,
                 depth: here.depth + 1,
                 world: node.placement.then(here.world),
+                rigid: here.rigid.or(node.rigid_name()),
             }));
             Some(here)
         })
@@ -245,6 +266,10 @@ impl Assembly {
                 })
             })
             .collect()
+    }
+
+    fn rigid_name(&self) -> Option<&str> {
+        self.is_rigid.then_some(&*self.name)
     }
 
     pub(crate) fn children_mut(&mut self) -> &mut [Self] {

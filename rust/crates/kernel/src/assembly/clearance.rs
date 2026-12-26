@@ -1,5 +1,6 @@
 //! Whether the parts of an assembly keep their distance
 
+use std::collections::HashMap;
 use std::fmt;
 
 use super::Assembly;
@@ -93,9 +94,27 @@ impl fmt::Display for ClearanceError {
 
 impl std::error::Error for ClearanceError {}
 
+/// What a check does with two parts that one rigid node binds together
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bound {
+    /// They may touch, and not overlap
+    MayTouch,
+    /// Nobody looks at them
+    Skipped,
+}
+
 impl Assembly {
     /// Compares every two solids whose boxes are within `reach` mm of each other, each in its place
     pub fn part_fits(&self, reach: f64) -> Result<Vec<PartFit>, ClearanceError> {
+        self.fits_where(reach, |_| true)
+    }
+
+    /// The same for the pairs of names that are wanted
+    fn fits_where(
+        &self,
+        reach: f64,
+        is_wanted: impl Fn([&str; 2]) -> bool,
+    ) -> Result<Vec<PartFit>, ClearanceError> {
         if reach.is_nan() || reach < 0.0 {
             return Err(ClearanceError::BadClearance { clearance: reach });
         }
@@ -106,6 +125,7 @@ impl Assembly {
             .flat_map(|(i, a)| parts[i + 1..].iter().map(move |b| (a, b)));
         pairs
             .filter(|(a, b)| a.solid.bounds().gap2(b.solid.bounds()) <= reach * reach)
+            .filter(|(a, b)| is_wanted([&a.name, &b.name]))
             .map(|(a, b)| {
                 Ok(PartFit {
                     first: a.name.clone(),
@@ -119,11 +139,31 @@ impl Assembly {
     /// Proves that no two parts collide and that all keep `clearance` mm from each other
     ///
     /// Pairs named in `touching`, in any order, may meet or come closer, such as a lid on its rim,
-    /// but not overlap. Printed parts that have to slide need about 0.2 to 0.4 mm
+    /// but not overlap. Printed parts that have to slide need about 0.2 to 0.4 mm. Two parts that one
+    /// rigid node binds together may meet too, and not overlap either
     pub fn check_clearance(
         &self,
         clearance: f64,
         touching: &[[&str; 2]],
+    ) -> Result<(), ClearanceError> {
+        self.check_fits(clearance, touching, Bound::MayTouch)
+    }
+
+    /// The same without a look at two parts that one rigid node binds together, such as a pin that is
+    /// pressed into its plate and overlaps it on purpose
+    pub fn check_clearance_between_groups(
+        &self,
+        clearance: f64,
+        touching: &[[&str; 2]],
+    ) -> Result<(), ClearanceError> {
+        self.check_fits(clearance, touching, Bound::Skipped)
+    }
+
+    fn check_fits(
+        &self,
+        clearance: f64,
+        touching: &[[&str; 2]],
+        bound: Bound,
     ) -> Result<(), ClearanceError> {
         for &name in touching.iter().flatten() {
             if self.find(name).and_then(Self::shape).is_none() {
@@ -132,15 +172,25 @@ impl Assembly {
                 });
             }
         }
+        let rigid: HashMap<&str, &str> = self
+            .walk()
+            .filter_map(|v| Some((v.node.name(), v.rigid?)))
+            .collect();
+        let are_bound = |[a, b]: [&str; 2]| {
+            let own = rigid.get(a);
+            own.is_some() && own == rigid.get(b)
+        };
+        let is_wanted = |pair: [&str; 2]| bound == Bound::MayTouch || !are_bound(pair);
         for PartFit {
             first,
             second,
             meeting,
-        } in self.part_fits(clearance)?
+        } in self.fits_where(clearance, is_wanted)?
         {
-            let may_touch = touching
-                .iter()
-                .any(|&[a, b]| (a == first && b == second) || (a == second && b == first));
+            let may_touch = are_bound([&first, &second])
+                || touching
+                    .iter()
+                    .any(|&[a, b]| (a == first && b == second) || (a == second && b == first));
             match meeting {
                 Meeting::Overlaps { volume } => {
                     return Err(ClearanceError::Collision {

@@ -279,16 +279,30 @@ impl<D: Drive> Motion<D> {
 
     /// Adds all parts of an assembly where they are, with the names that they have there. Those in
     /// `moving` follow the drive, and the others stay
+    ///
+    /// The name of a group moves all parts in it, unless one has moves of its own. A
+    /// [`RigidGroup`](crate::RigidGroup) moves as a whole, whichever part of it is named, and its parts
+    /// are joined as in [`Motion::with_group`]
     pub fn with_assembly(self, all: &Assembly, moving: &[(&str, &[D::Follow])]) -> Result<Self> {
-        for (name, _) in moving {
-            all.place_of(name)?;
-        }
-        all.placed()?
+        let along = moving
+            .iter()
+            .map(|(name, moves)| Ok((all.moving_with(name)?, *moves)))
+            .collect::<Result<Vec<_>>>()?;
+        let added = all
+            .placed()?
             .into_iter()
             .try_fold(self, |m, (name, solid)| {
                 let own = moving.iter().find(|(n, _)| *n == name);
-                m.with_moving(&name, &solid, own.map_or(&[], |(_, moves)| moves))
-            })
+                let own = own.map(|(_, moves)| *moves).or_else(|| {
+                    // the smallest group that has the part says the most about it
+                    let above = along.iter().filter(|(names, _)| names.contains(&&*name));
+                    let nearest = above.min_by_key(|(names, _)| names.len());
+                    nearest.map(|(_, moves)| *moves)
+                });
+                m.with_moving(&name, &solid, own.unwrap_or(&[]))
+            })?;
+        all.bound()
+            .try_fold(added, |m, names| m.with_all_joined(&names))
     }
 
     /// Lets two parts touch as they move, and go up to `deep` into each other
