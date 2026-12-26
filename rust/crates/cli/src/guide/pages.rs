@@ -288,7 +288,7 @@ They have ranges.
 
     #[test]
     fn every_page_is_in_the_guide_and_every_link_between_them_leads_somewhere() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let folder = Path::new(env!("FERUSCAD_RUST_DIR")).join("docs");
         let beside = |name: &str| {
             [&folder.join(".."), &folder.join("../..")]
                 .iter()
