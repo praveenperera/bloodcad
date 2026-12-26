@@ -27,4 +27,7 @@ pub use explain::{Explanation, codes, explain};
 pub use format::format;
 pub use hint::{hint_of, place_text, said_here, without_noise};
 pub use machine::Limits;
-pub use run::{Checked, FileName, InputInfo, Job, Outcome, ReadFile, check_only, check_sizes, run};
+pub use run::{
+    Checked, FileName, InputInfo, InputRule, InputRuleViolation, Job, Outcome, ReadFile,
+    check_only, check_sizes, run,
+};

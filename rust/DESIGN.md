@@ -171,7 +171,7 @@ Inputs (declared sizes with ranges) + Printer
 
 ## The language
 
-Files end in `.fcad` (existing `.bcad` files remain supported). A model declares inputs with ranges, builds with functions, and returns a `Design`.
+Files end in `.fcad` (existing `.bcad` files remain supported). A model declares inputs with ranges and rules between them, builds with functions, and returns a `Design`.
 
 - **Language design principle:** prefer syntax and behavior that agents already know from mainstream languages. Every
   departure from familiar syntax should eliminate a class of errors, improve verification, or make CAD operations

@@ -21,8 +21,8 @@ use crate::visible::{Unseen, unseen, with_codes};
 /// More characters than any text on a part has
 const MOST_LETTERS: usize = 10_000;
 
-/// What the default or an end of a range may use, which is known while the file is checked
-const DECLARATION: Limits = Limits {
+/// What the default, an end of a range or a rule may use, which are known without a run of the model
+pub(super) const DECLARATION: Limits = Limits {
     steps: 100_000,
     elements: 100_000,
     letters: 1_000_000,

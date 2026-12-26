@@ -36,6 +36,8 @@ pub struct File {
 pub enum Item {
     /// A size that the caller may change
     Input(Rc<Input>),
+    /// What the sizes of a caller have to keep to together
+    Require(Rc<Rule>),
     /// A value
     Let(Rc<Binding>),
     /// A function
@@ -59,6 +61,15 @@ pub struct Input {
     pub default: Expr,
     /// Both ends, which belong to it
     pub range: Option<(Expr, Expr)>,
+}
+
+/// `require condition, "reason"`
+#[derive(Debug)]
+pub struct Rule {
+    /// What has to hold
+    pub condition: Expr,
+    /// Why, for the caller
+    pub reason: Option<String>,
 }
 
 /// `let target: Type = value`

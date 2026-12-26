@@ -3,14 +3,14 @@
 use std::fmt::Write as _;
 
 use feruscad_lang::json::Json;
-use feruscad_lang::{InputInfo, check_only};
+use feruscad_lang::{Checked, InputInfo, check_only};
 
 use crate::args::ListArgs;
 use crate::model::read_model;
-use crate::show::{counted, input_json, line};
+use crate::show::{counted, input_json, line, rules_json};
 use crate::{Answer, End};
 
-/// Every size of a model with its default, what it takes, and what it is for
+/// Every size of a model with its default, what it takes, and what it is for, and the rules between them
 pub fn list(args: &ListArgs) -> Answer {
     let source = match read_model(&args.file, args.json) {
         Ok(source) => source,
@@ -28,6 +28,7 @@ pub fn list(args: &ListArgs) -> Answer {
                 "inputs",
                 Json::List(checked.inputs.iter().map(input_json).collect()),
             ),
+            ("rules", rules_json(&source, &checked.rules)),
             ("problems", Json::List(problems.collect())),
         ])
     } else {
@@ -43,7 +44,7 @@ pub fn list(args: &ListArgs) -> Answer {
                 counted(errors, "error", "errors")
             );
         } else {
-            out.push_str(&inputs_text(&checked.about, &checked.inputs));
+            out.push_str(&inputs_text(&checked));
         }
         out
     };
@@ -51,7 +52,13 @@ pub fn list(args: &ListArgs) -> Answer {
     Answer { text, end }
 }
 
-fn inputs_text(about: &str, inputs: &[InputInfo]) -> String {
+fn inputs_text(checked: &Checked) -> String {
+    let Checked {
+        about,
+        inputs,
+        rules,
+        ..
+    } = checked;
     let mut out = String::new();
     if !about.is_empty() {
         let _ = writeln!(out, "{about}");
@@ -71,6 +78,9 @@ fn inputs_text(about: &str, inputs: &[InputInfo]) -> String {
             // one line for each input, however its text is broken
             input.doc.split_whitespace().collect::<Vec<_>>().join(" ")
         );
+    }
+    for rule in rules {
+        let _ = writeln!(out, "  {rule}");
     }
     out
 }

@@ -15,7 +15,9 @@ use feruscad::{
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::nearest::nearest;
 use feruscad_lang::source::Source;
-use feruscad_lang::{Checked, FileName, Job, Limits, Outcome, check_sizes, hint_of, run};
+use feruscad_lang::{
+    Checked, FileName, InputRuleViolation, Job, Limits, Outcome, check_sizes, hint_of, run,
+};
 
 use crate::args::{CheckArgs, ExportArgs, ModelArgs};
 use crate::blame::{AtDefault, Blame, Tried, blame, is_blamable, is_of_a_limit};
@@ -35,6 +37,8 @@ pub enum Judged {
     NoDesign,
     /// There is none, as the model says itself that these sizes do not go together
     ModelRefuses(Box<Diagnostic>),
+    /// There is none, as the sizes break rules between the inputs. Nothing of the model ran
+    RuledOut(Vec<InputRuleViolation>),
     /// Something in it does not hold, or nobody can tell
     Refused(Box<Refused>),
     /// An exception names no answer, so the caller thinks of something that is not looked at
@@ -92,9 +96,12 @@ impl Build {
     }
 
     /// The design that was judged
-    fn design(&self) -> Option<&Design> {
+    pub fn design(&self) -> Option<&Design> {
         match &self.judged {
-            Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Stopped(_) => None,
+            Judged::NoDesign
+            | Judged::ModelRefuses(_)
+            | Judged::RuledOut(_)
+            | Judged::Stopped(_) => None,
             Judged::Refused(own) => Some(&own.design),
             Judged::Misnamed(own) => Some(&own.design),
             Judged::Verified(own) => Some(own.design()),
@@ -106,6 +113,7 @@ impl Build {
         let (outcome, warnings) = match &self.judged {
             Judged::Verified(own) => (ends::Outcome::Holds, Some(warnings(own.report()))),
             Judged::ModelRefuses(why) => (ends::Outcome::ModelRefuses(why.clone()), None),
+            Judged::RuledOut(broken) => (ends::Outcome::RuledOut(broken.clone()), None),
             Judged::Refused(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
             Judged::Misnamed(own) => (ends::Outcome::Fails, Some(warnings(&own.report))),
             Judged::NoDesign | Judged::Stopped(_) => (ends::Outcome::Fails, None),
@@ -560,6 +568,7 @@ impl Session {
         let start = Instant::now();
         // the design moves on, so nothing can look at it beside its report
         let judged = match outcome.design.take() {
+            None if !outcome.violations.is_empty() => Judged::RuledOut(outcome.violations.clone()),
             None => match refusal(&outcome.checked.problems) {
                 Some(why) => Judged::ModelRefuses(Box::new(why.clone())),
                 None => Judged::NoDesign,
@@ -754,6 +763,7 @@ impl Session {
                     outcome: Outcome {
                         checked,
                         design: None,
+                        violations: Vec::new(),
                         log: Vec::new(),
                         check_time: Duration::ZERO,
                         run_time: Duration::ZERO,

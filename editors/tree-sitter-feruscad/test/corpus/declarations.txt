@@ -219,3 +219,30 @@ input bare: Length = 3.5in
     default: (quantity_literal
       value: (float_literal)
       unit: (unit_suffix))))
+
+================================================================================
+Rules between inputs
+================================================================================
+
+require diameter > 2 * wall, "the walls leave no hole"
+require !lid ||
+    count > 0
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (require_declaration
+    condition: (binary_expression
+      left: (identifier)
+      right: (binary_expression
+        left: (integer_literal)
+        right: (identifier)))
+    reason: (string_literal
+      (string_content)))
+  (require_declaration
+    condition: (binary_expression
+      left: (unary_expression
+        operand: (identifier))
+      right: (binary_expression
+        left: (identifier)
+        right: (integer_literal)))))

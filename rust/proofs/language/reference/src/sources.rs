@@ -80,7 +80,7 @@ pub fn all_in(path: &Path) -> std::io::Result<Vec<Found>> {
                     );
                 } else if own.contains(['(', '=', '.']) && own.len() < 5000 {
                     add(format!("{name} steps {at}"), around("", &own));
-                    let has_items = ["fn ", "struct ", "enum ", "let ", "input "];
+                    let has_items = ["fn ", "struct ", "enum ", "let ", "input ", "require "];
                     if has_items.iter().any(|word| own.contains(word)) {
                         add(format!("{name} items {at}"), around(&own, "dbg(1)"));
                     }
