@@ -1,0 +1,93 @@
+Fixes for the review of motion and assembly playback
+====================================================
+
+Code commit:  ae3fcfc6bb9331bc0258b95b3ca58cf0fa2a50cf (cloud/motion-playback-r2)
+Based on:     0996eb6ab0d97828254dba7c01236713921e5da7 (cloud/motion-playback)
+
+What the review found, and what was done
+----------------------------------------
+
+High: none.
+
+M1. Files changed by hand beside a preview (crates/feruscad/src/export/files_in.rs)
+   - beside_preview gets the state of the report, and looks at each file in the hidden list. A file that somebody changed is in
+     `changed`, one as it was written is in `stale`, and one that is gone does not count
+   - A preview whose report.json was changed is `changed` and no longer `nothing`
+   - Without the hidden list the folder is stale, as before
+   - The headline of `check` for changed files says "of this design or of a preview", since a preview proves less
+   - Tests (cli/tests/playback.rs): a_file_changed_beside_a_preview_is_told_as_changed,
+     a_changed_report_of_a_preview_is_told_as_changed, files_that_are_gone_beside_a_preview_do_not_count
+
+M2. Places that are no numbers in the viewer (crates/view/src/viewer/track.rs, state.js, error.rs)
+   - A path in the page has one place for each value of the drive that the page tells apart, and always both of its ends
+   - Viewer::render refuses a track that the page cannot play, with the new SheetError::BadTrack(TrackError): no movers or steps,
+     a range without two different ends within reach, a ratio or a distance out of range, or a part that the viewer lacks
+   - state.js: moverAt takes two places at one value and a path of one place, and homeOf a drive that goes nowhere
+   - Tests (view/src/viewer.rs): a_path_in_the_page_has_one_place_for_each_value_of_the_drive,
+     a_path_over_the_shortest_range_keeps_both_of_its_ends, a_track_that_leaves_a_part_without_a_place_is_refused.
+     Two more in view/tests/state.test.mjs, which Node runs
+
+M3. The part that a step meets first (crates/feruscad/src/motion/order.rs)
+   - Blocked keeps the place of the drive without rounding. Only the answer rounds it
+   - A later part replaces the first one only if it is met sooner
+   - The sweep for a later part goes on for 0.1 mm after the first contact known so far. Two parts count as in each other only
+     from 0.02 mm on, so a sweep that ends right at the first contact misses a part that is met up to 0.02 mm sooner. Unrounded
+     numbers alone do not solve that
+   - Where nothing can be proven for a later part only after the first contact, the step still fails with that contact
+   - The depth of pressed parts is at most kernel::REACH
+   - Tests (feruscad/tests/orders.rs): a_blocker_that_is_sooner_by_less_than_the_answer_shows_is_the_one_named,
+     a_blocker_right_at_the_start_is_the_one_named. In order.rs:
+     parts_pressed_at_the_size_of_the_world_go_no_deeper_than_the_engine_takes
+
+L1. The far plane of the camera (crates/view/src/viewer/template.html)
+   - fitCamera, clampZoom and render share framedBounds and radiusOf, so all three count the whole way of what plays
+
+L2. Keys (template.html)
+   - A key goes first to an input, a button or a list that has the focus, so R in the list of tracks no longer resets the camera
+   - A target that is no element, such as the window, no longer breaks the handler
+
+L3. Documentation
+   - docs/motion.md names the three calls that give a requirement, apart from with_touching and with_joined
+   - The table in README.md links to docs/motion.md
+   - docs/command.md, docs/motion.md and DESIGN.md say what the fixes for M1 and M2 changed
+
+Before the fixes
+----------------
+
+The tests for M1 and M3 and the two tests for paths of M2 were run against the old code, and each of them failed there, as did both
+new Node tests. Two could not be: the test of refused tracks needs the new error type, and the test of the pressed depth was written
+together with its fix.
+
+Verification (from rust/)
+-------------------------
+
+1. cargo fmt --check                                                    passed
+2. cargo clippy --locked --workspace --all-targets -- -D warnings       passed, with the crate stress
+3. cargo test, workspace without stress, lang and cli                   3382 passed, 1 failed, 0 ignored
+4. cargo test, feruscad-lang and feruscad-cli                           515 passed, 1 failed, 2 ignored
+5. Node tests of the page                                               11 passed (one Rust test in 3 runs them)
+
+The two failures, which are the same as before these fixes:
+   - print::tests::save::a_failed_or_interrupted_save_loses_nothing (feruscad)
+   - the_formatter_replaces_a_file_whole_or_not_at_all (feruscad-cli)
+Both take away the right to write into a folder and expect a refusal. The checks ran as root, which may always write. Each of the
+two passes when the same test program runs as a user without such rights.
+
+In a first run of 4, beside 3 and a browser on four cores, agreement::on_models_and_docs failed too, as a model took more than its
+20 s. The numbers above are of a second run of all of 4 by itself, in which it passes.
+
+In Chromium
+   - A slide of 900 mm, zoomed in on its middle: the parts at its start are gone with the old far plane and show with the new one
+   - R in the list of tracks leaves the camera, and R on the page resets it. The space bar plays and pauses
+   - Both tracks scrub from start to end, without an error of the page
+
+Not run: proofs/language/reference by itself, as no call of the language changed, and feruscad-stress, which was left out.
+
+Remaining limits
+----------------
+
+- L1 and L2 have no automated test, as nothing in the test suite opens the page in a browser
+- Nothing tests the case of M3 in which a later part cannot be proven clear after the first contact
+- If a part that is looked at earlier cannot be proven clear, the step is NotClear, even if a later one would be met for certain
+- Parts whose contacts lie closer together than the search tells apart may be named in either order
+- In a folder with a preview that was copied without its hidden list, only the report is told as stale, and nothing as changed
