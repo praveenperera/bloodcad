@@ -1,0 +1,87 @@
+COORDINATE FRAMES IN TYPES
+
+SHA to merge: 256638462702a9b2bdf8dcc465b108e0d8d7de2f (branch cloud/frames, the commit below this one)
+Base: origin/master 76c4bb30, which was still the newest when this was written, so nothing had to be merged
+
+IN SHORT
+
+A point, a vector and a move carry their coordinate frame as a type. A distance or a difference between two frames, and two moves that do not
+meet, are errors of the compiler. All of it is new API of the SDK, and nothing that was there changes.
+Verification is NOT all green on the machine that ran it: 3 tests failed there. None of them comes from this work, see VERIFICATION
+
+
+THE FILE NAMES ARE NOT THOSE THAT WERE ASKED FOR
+
+feruscad/src/frame.rs, feruscad/tests/frames.rs, docs/frames.md and lang/src/sdk/frames.rs exist on master. They are about frames of round
+bars, and the guide among them runs as a test. They are untouched, and coordinate frames are in coordinates.rs, tests/coordinates.rs and
+docs/coordinates.md
+
+
+API IN RUST
+
+Frame             the trait of a marker type. `struct MotorFrame; impl Frame for MotorFrame {}` is all that a user writes
+PartFrame, AssemblyFrame, BedFrame
+PointIn<F>        new, ORIGIN, point, into_raw, distance_to, point - point, point + vector, point - vector
+VectorIn<F>       new, into_raw, components, len, dot, cross, + - and * by a number
+FrameMove<A, B>   new, into_raw, then, inverse, apply_point, apply_vector, and for_part, which puts a frame of the user in place of PartFrame
+Part              to_assembly_frame, to_bed_frame, assembly_to_bed_frame
+Assembly          to_assembly_frame(name), for a part or a group
+
+
+DESIGN DECISIONS
+
+- The types are in the SDK. `units` has no points, and `kernel` takes plain f64 by its rule in DESIGN.md
+- `cross` gives VectorIn<F, Area>, as two lengths make an area. So it cannot be added to a point, and it turns with a move like any vector
+- FrameMove::new refuses what mirrors, stretches or goes beyond 1 km, by the same test as Part::with_place. So `inverse` cannot fail
+- There is no From or Into out of a frame. Otherwise PointIn::<B>::new(point_in_a) would change the frame without a word. A test holds that
+- to_bed_frame returns a Result, as it turns the part to find its lowest point. It shares the step that lays a part on the bed with the
+  export (drop_of in piece.rs), and a test compares it with the map of the export for six ways to print
+- The markers need no derives. Values are as large as a plain Point3 or Move, which a test holds
+
+
+FILES, all below rust/
+
+New       crates/feruscad/src/coordinates.rs
+          crates/feruscad/src/coordinates/tests.rs
+          crates/feruscad/tests/coordinates.rs
+          docs/coordinates.md
+Changed   crates/feruscad/src/lib.rs (module, exports, the guide as a test)
+          crates/feruscad/src/piece.rs (drop_of taken out of Piece::laid, and Part::way_to_bed)
+
+New tests: 1 unit test, 10 in tests/coordinates.rs, 5 examples that run, 8 examples that must not compile. No test from before was changed
+
+
+VERIFICATION, on 25663846, with 4 cores and as root
+
+1. cargo fmt --check                                                    passes
+2. cargo clippy --locked --workspace --all-targets -- -D warnings       passes
+3. cargo test, workspace without stress, lang and cli, with doctests    3386 passed, 1 failed, 0 ignored
+4. cargo test, stress                                                   232 passed, 0 failed, 2 ignored
+5. cargo test, lang and cli                                             492 passed, 2 failed, 2 ignored
+   All together                                                         4110 passed, 3 failed, 4 ignored
+
+Groups 3 and 4 ran at the same time, and 5 after them. The three that failed:
+- print::tests::save::a_failed_or_interrupted_save_loses_nothing (SDK) and the_formatter_replaces_a_file_whole_or_not_at_all (cli) take the right
+  to write away from a folder, which does not stop root. The same two binaries pass both tests as a user without privileges
+- broken::every_text_gets_an_answer (lang) gives each text 5 s, and runs a text and its formatted form. One of the two got an error that the
+  other did not, at text 567. origin/master without this work failed with the same assertion in 4 of 4 runs of the whole `language` test on the
+  same machine, at text 425. Here the test passes alone, and so did a second run of the whole `language` test, with 304 passed, 0 failed, 1
+  ignored. That fits a time limit that depends on the load, which is a guess, as the test does not print the reason. This work changes nothing
+  in lang
+
+The four ignored ones are marked so on master: two open cases of face names in stress, orca_slicer_judges_the_files_that_are_written, which needs
+Docker, and agreement::dbg_zero_infers_unit_from_neighbor
+
+Stable Rust does not compare the error codes of compile_fail examples. They were compared once by hand with that check turned on, and all 8 fail
+with the code that they name: E0308 for distances, moves in a row and points of the wrong frame, E0277 for differences and wrapping again
+
+
+KNOWN LIMITS
+
+- PartFrame is one type for all parts, so it does not keep the points of two parts apart. A frame of the user for each part does, with for_part
+- BedFrame is before the layout of the plate. Each part has its own, and the type does not tell those of two parts apart
+- to_bed_frame refuses a split part, as each piece lies on the bed in its own way
+- PointIn::new and VectorIn::new believe the caller about the frame
+- Models in .fcad have none of this. `frame` is already the call for bars there, and new types would go into lang/src/kinds.rs, which other
+  branches change too. The roadmap is untouched, so its entry about frames still stands
+- cloud/geometry-certificates adds an export at the same line of lib.rs. Keep both lines
