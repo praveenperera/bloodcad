@@ -81,6 +81,11 @@ of its own (`one_fan_each`). After every edit of the tie each point has one fan 
 
 ## What is tested
 
+The kernel tests check that a flat patch keeps a crossing shared by two sides and that a border move adds no crossing.
+When a patch is filled again with borders, folds higher than the current speck need repair. If a thinner fold remains,
+the total triangle area must decrease. The closed island test in `tests/flush_names.rs` checks the name and area on each
+side of the border after the step disappears.
+
 `stress hostile FAMILY|all FIRST COUNT` in `crates/stress` makes solids that are hard to combine, and judges the result with whole numbers of
 any length instead of the kernel. The families have faces that are flush to within a few billionths of a millimeter, slivers, many planes through
 one line or point, tangent cylinders, thin walls, large solids beside tiny ones, and chains of 100 steps. `tests/hostile.rs` does some of each

@@ -66,18 +66,62 @@ struct Filling {
     weave: Weave,
     /// Those of each part, in order
     triangles: Vec<Range<usize>>,
-    /// The corners of those that look the wrong way
-    turned: HashSet<PointId>,
-    /// Whether one of those is higher than a speck
-    is_folded: bool,
+    overlap: Overlap,
+}
+
+#[derive(Default)]
+struct Overlap {
+    turns: Turns,
     /// Twice the area
     area: f64,
 }
 
-impl Filling {
+#[derive(Default)]
+enum Turns {
+    #[default]
+    None,
+    Thin,
+    /// Only corners on folds higher than a speck need their borders repaired
+    Folded(HashSet<PointId>),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BorderFit<'a> {
+    Ready,
+    Repair(&'a HashSet<PointId>),
+    Stalled,
+}
+
+impl Overlap {
+    fn border_fit(&self, area: f64) -> BorderFit<'_> {
+        match &self.turns {
+            Turns::Folded(points) => BorderFit::Repair(points),
+            _ if self.overlaps_like(area) => BorderFit::Stalled,
+            _ => BorderFit::Ready,
+        }
+    }
+
+    fn record(&mut self, t: [PointId; 3], [a, b, c]: [V3; 3], normal: V3, is_up: bool, speck: f64) {
+        let n = (b - a).cross(c - a);
+        let area = n.len();
+        self.area += area;
+        if (n.dot(normal) > 0.0) == is_up || area <= speck * speck {
+            return;
+        }
+        let long = (b - a).len().max((c - b).len()).max((a - c).len());
+        if area > speck * long {
+            match &mut self.turns {
+                Turns::Folded(points) => points.extend(t),
+                _ => self.turns = Turns::Folded(t.into()),
+            }
+        } else if matches!(self.turns, Turns::None) {
+            self.turns = Turns::Thin;
+        }
+    }
+
     /// Whether the triangles overlap as much as others with this area did
     fn overlaps_like(&self, area: f64) -> bool {
-        !self.turned.is_empty() && self.area >= area * (1.0 - 1e-9)
+        !matches!(self.turns, Turns::None) && self.area >= area * (1.0 - 1e-9)
     }
 }
 
@@ -262,15 +306,13 @@ impl Workshop<'_> {
                     (self.face[t], at)
                 })
                 .collect(),
+            self.speck,
         );
-        let mut made = None;
-        if old.only().is_none() {
-            made = self.filled_between(patch, &rim, &old)?;
-        }
-        if made.is_none() {
-            self.points.truncate(point_count);
-            made = self.filled_whole(patch, &rim, &old)?;
-        }
+        let made = if old.only().is_some() {
+            self.filled_whole(patch, &rim, &old)?
+        } else {
+            self.filled_between(patch, &rim, &old)?
+        };
         let Some(Refill {
             pieces,
             rows,
@@ -389,7 +431,7 @@ impl Workshop<'_> {
         reconnect(outline.spots, &mut pieces);
         let parts = Rings::new(&pieces)?.by_way();
         let filling = self.filling(&pieces, &parts, normal)?;
-        if filling.overlaps_like(self.area_of(patch)) {
+        if filling.overlap.overlaps_like(self.area_of(patch)) {
             return Ok(None);
         }
         let named = if let Some(face) = old.only() {
@@ -409,8 +451,8 @@ impl Workshop<'_> {
         }))
     }
 
-    /// Fills an outline between the borders of the faces inside of it. None when there is nothing to
-    /// draw there, or when a triangle would turn over
+    /// Fills an outline with several face names. If a folded border must move or go away,
+    /// only keep a replacement that still respects the old faces
     fn filled_between(
         &mut self,
         patch: &Patch<'_>,
@@ -419,6 +461,7 @@ impl Workshop<'_> {
     ) -> Result<Option<Refill>, Limit> {
         let normal = patch.normal;
         let Rim { sides, follower } = rim;
+        let point_count = self.points.len();
         let mut corners: Vec<PointId> = sides.iter().map(|&h| self.corners[h]).collect();
         let mut number_of: HashMap<PointId, usize> = HashMap::new();
         for (i, &p) in corners.iter().enumerate() {
@@ -441,12 +484,14 @@ impl Workshop<'_> {
         let (along_rim, along_borders) = along.split_at(sides.len());
         let (pieces, _) = rim_pieces(along_rim, follower);
         let mut borders = Borders::inside(&pieces, along_borders, &outline, self.speck)?;
+        let old_area = self.area_of(patch);
+        let mut had_fold = false;
         // each time takes at least one border away, or moves one that did not move before
         while !borders.is_empty() {
             let (mut pieces, rows) = rim_pieces(&borders.without_loose_ends(along_rim), follower);
             borders.add_to(&mut pieces);
             reconnect(outline.spots, &mut pieces);
-            let parts = Rings::new(&pieces)?.by_part(self.speck)?;
+            let parts = Rings::new(&pieces)?.by_part()?;
             let filling = self.filling(&pieces, &parts, normal)?;
             let new: Vec<[V2; 3]> = (filling.weave.corners.iter())
                 .map(|t| t.map(|p| self.points[p].without_axis_of(normal)))
@@ -455,20 +500,33 @@ impl Workshop<'_> {
             for range in &filling.triangles {
                 faces.push(old.of_largest(&new[range.clone()])?);
             }
-            let overlaps = filling.overlaps_like(self.area_of(patch)) && filling.is_folded;
-            if overlaps && borders.move_from(&filling.turned)
-                || borders.move_open(&pieces, &parts)
-                || overlaps && borders.drop_at(&filling.turned)
-                || borders.drop_needless(&pieces, &parts, &faces, self.speck)
+            let fit = filling.overlap.border_fit(old_area);
+            had_fold |= fit != BorderFit::Ready;
+            if let BorderFit::Repair(points) = fit
+                && borders.move_from(points, &pieces)?
             {
                 continue;
             }
-            if overlaps {
-                return Ok(None);
+            if borders.move_open(&pieces, &parts)? {
+                continue;
+            }
+            if let BorderFit::Repair(points) = fit
+                && borders.drop_at(points)
+            {
+                continue;
+            }
+            if borders.drop_needless(&pieces, &parts, &faces, self.speck) {
+                continue;
+            }
+            if fit != BorderFit::Ready {
+                break;
             }
             let wanted = (filling.triangles.iter().zip(faces))
                 .flat_map(|(range, face)| repeat_n(face, range.len()));
             let named = old.named(new.iter().copied().zip(wanted))?;
+            if had_fold && named.is_smudged {
+                return Ok(None);
+            }
             return Ok(Some(Refill {
                 pieces,
                 rows,
@@ -476,7 +534,11 @@ impl Workshop<'_> {
                 named,
             }));
         }
-        Ok(None)
+        // dropping the last border can hide a fold by putting two faces into one triangle.
+        // In that case keep the old patch and let the other seed try
+        self.points.truncate(point_count);
+        let whole = self.filled_whole(patch, rim, old)?;
+        Ok(whole.filter(|r| !had_fold || !r.named.is_smudged))
     }
 
     /// Points in the plane of a patch
@@ -531,9 +593,7 @@ impl Workshop<'_> {
                 ..Weave::default()
             },
             triangles: Vec::with_capacity(parts.len()),
-            turned: HashSet::new(),
-            is_folded: false,
-            area: 0.0,
+            overlap: Overlap::default(),
         };
         let mut clipper = Clipper::new();
         clipper.next_edge = pieces.len();
@@ -557,14 +617,13 @@ impl Workshop<'_> {
             let from = made.weave.corners.len();
             clipper.clip(&mut made.weave, SCANNED)?;
             for t in &made.weave.corners[from..] {
-                let [a, b, c] = t.map(|p| self.points[p]);
-                let n = (b - a).cross(c - a);
-                made.area += n.len();
-                if (n.dot(normal) > 0.0) != part.is_up && n.len() > self.speck * self.speck {
-                    made.turned.extend(t);
-                    let long = (b - a).len().max((c - b).len()).max((a - c).len());
-                    made.is_folded |= n.len() > self.speck * long;
-                }
+                made.overlap.record(
+                    *t,
+                    t.map(|p| self.points[p]),
+                    normal,
+                    part.is_up,
+                    self.speck,
+                );
             }
             made.triangles.push(from..made.weave.corners.len());
         }
@@ -735,4 +794,36 @@ fn off_segment(p: V3, a: V3, b: V3) -> f64 {
         a
     };
     (p - on_edge).len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BorderFit, Overlap};
+    use crate::ids::{Id, PointId};
+    use crate::vector::{ORIGIN, v3};
+
+    fn turned(height: f64) -> Overlap {
+        let mut filling = Overlap::default();
+        filling.record(
+            [0, 1, 2].map(PointId::new),
+            [ORIGIN, v3(10.0, 0.0, 0.0), v3(0.0, -height, 0.0)],
+            v3(0.0, 0.0, 1.0),
+            true,
+            0.1,
+        );
+        filling
+    }
+
+    #[test]
+    fn a_large_fold_needs_repair_even_when_the_total_area_decreases() {
+        let points = [0, 1, 2].map(PointId::new).into();
+        assert_eq!(turned(1.0).border_fit(20.0), BorderFit::Repair(&points));
+    }
+
+    #[test]
+    fn a_thin_fold_must_reduce_the_overlap() {
+        let thin = turned(0.05);
+        assert_eq!(thin.border_fit(0.5), BorderFit::Stalled);
+        assert_eq!(thin.border_fit(1.0), BorderFit::Ready);
+    }
 }

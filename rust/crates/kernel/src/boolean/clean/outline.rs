@@ -156,9 +156,9 @@ impl Outline {
         for &spot in &self.spot[..sides] {
             times[spot] = 2;
         }
-        // where a side crosses a border, only one side goes through
-        let is_crossing = |n: &&Notch| n.side < sides && n.spot.row() >= self.spot.len();
-        for n in self.notches.iter().filter(is_crossing) {
+        // a rim crossing can use a border corner instead of a new spot. Each side has at most
+        // one notch per spot, so two visits always come from distinct sides
+        for n in self.notches.iter().filter(|n| n.side < sides) {
             times[n.spot] += 1;
         }
         times.map(|&n| n >= 2)
@@ -216,6 +216,8 @@ pub(super) enum Strand {
     Border {
         /// Whether the part around it looks up
         is_up: bool,
+        /// The piece on the other side, even after reconnection
+        opposite: usize,
     },
 }
 
@@ -286,7 +288,7 @@ fn uncross(before: &[Piece], leader: &[usize], visits: &[usize], pieces: &mut [P
             let d = far.at - hub.at;
             let (first, closes) = match before[piece].strand {
                 Strand::Rim => (piece, false),
-                Strand::Border { is_up } => (piece.min(next), arrives != is_up),
+                Strand::Border { is_up, opposite } => (piece.min(opposite), arrives != is_up),
             };
             // sides between the same two points lie side by side, so their order turns around at
             // the other end

@@ -350,3 +350,35 @@ fn looking_at_all_triangles_gives_the_same_names() {
         assert!(made(Look::Changed).is_same_as(&made(Look::All)), "{seed}");
     }
 }
+
+#[test]
+fn a_closed_border_keeps_the_island_and_surrounding_face_separate() {
+    let names = ["box 0", "box 1"].map(|name| FaceName::feature(name).end());
+    for turn in turns() {
+        let parts = boxes(
+            &[
+                [v3(2.0, 3.0, 1.0), v3(8.0, 7.0, 5.0 + 1e-5)],
+                [ORIGIN, v3(10.0, 10.0, 5.0)],
+            ],
+            turn,
+        );
+        let made = joined(&parts);
+        assert_sound(&made);
+        for (x, y, face) in [
+            (5.0, 5.0, 0),
+            (1.9, 5.0, 1),
+            (8.1, 5.0, 1),
+            (5.0, 2.9, 1),
+            (5.0, 7.1, 1),
+        ] {
+            let point = turn.point(v3(x, y, 5.0));
+            assert_eq!(names_at(&made, point, &names), [&names[face]]);
+        }
+        for (name, expected) in names.iter().zip([24.0, 76.0]) {
+            let chosen = made.choose_named(name).unwrap();
+            let triangles = chosen.triangles_on(&made).unwrap();
+            let area = triangles.iter().map(|&t| made.normal(t).len() / 2.0).sum();
+            assert_near(area, expected, 0.001);
+        }
+    }
+}

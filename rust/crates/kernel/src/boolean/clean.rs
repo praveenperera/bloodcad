@@ -7,6 +7,8 @@ mod merge;
 mod old_faces;
 mod outline;
 mod rings;
+#[cfg(test)]
+mod tests;
 mod untangle;
 
 use crate::budget::{Limit, step};

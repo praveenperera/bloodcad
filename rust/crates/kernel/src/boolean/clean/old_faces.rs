@@ -5,7 +5,6 @@ use crate::budget::{Limit, step};
 use crate::faces::FaceNumber;
 use crate::facet::part_above;
 use crate::region::{line_box, segment_gap};
-use crate::tolerance::SPECK;
 use crate::tree::BoxTree;
 use crate::vector::{V2, v2};
 
@@ -16,6 +15,7 @@ const SHARED: usize = 16;
 pub(super) struct OldFaces {
     faces: Vec<(FaceNumber, [V2; 3])>,
     boxes: BoxTree,
+    speck: f64,
 }
 
 /// Face numbers for new triangles
@@ -34,14 +34,18 @@ struct Layer {
 }
 
 impl OldFaces {
-    pub(super) fn new(faces: Vec<(FaceNumber, [V2; 3])>) -> Self {
+    pub(super) fn new(faces: Vec<(FaceNumber, [V2; 3])>, speck: f64) -> Self {
         let boxes = BoxTree::new(
             faces
                 .iter()
-                .map(|(_, at)| around(*at).grown(SPECK))
+                .map(|(_, at)| around(*at).grown(speck))
                 .collect(),
         );
-        Self { faces, boxes }
+        Self {
+            faces,
+            boxes,
+            speck,
+        }
     }
 
     /// The one face of all triangles, if they have no others
@@ -90,7 +94,12 @@ impl OldFaces {
         let mut found = Vec::new();
         self.boxes.neighbors(room, &mut Vec::new(), &mut found);
         step(1 + SHARED * found.len())?;
-        Ok(found.into_iter().map(|i| self.faces[i as usize]))
+        // a triangle seen edge-on has no winding or area, but can still be the nearest
+        // face when nothing covers the point
+        Ok(found
+            .into_iter()
+            .map(|i| self.faces[i as usize])
+            .filter(|&(_, flat)| triangle_turn(flat) != 0.0))
     }
 
     /// The face that covered the middle of a triangle
@@ -141,7 +150,7 @@ impl OldFaces {
     fn reaches(&self, face: FaceNumber, at: [V2; 3]) -> Result<bool, Limit> {
         let middle = middle_of(at);
         let mut near = self.near(line_box(middle, middle))?;
-        Ok(near.any(|(f, flat)| f == face && triangle_gap(middle, flat) <= SPECK))
+        Ok(near.any(|(f, flat)| f == face && triangle_gap(middle, flat) <= self.speck))
     }
 
     /// The first of the faces closest to a point
@@ -177,7 +186,7 @@ impl OldFaces {
             .len()
             .max((at[2] - at[1]).len())
             .max((at[0] - at[2]).len());
-        Ok(triangle_turn(at).abs() / 2.0 - covered > 8.0 * SPECK * long)
+        Ok(triangle_turn(at).abs() / 2.0 - covered > 8.0 * self.speck * long)
     }
 }
 
@@ -211,10 +220,43 @@ fn triangle_turn(at: [V2; 3]) -> f64 {
 /// Distance from a point of the plane to a triangle that turns either way. Zero inside
 fn triangle_gap(p: V2, at: [V2; 3]) -> f64 {
     let turns = [0, 1, 2].map(|k| triangle_turn([at[k], at[(k + 1) % 3], p]));
-    if turns.iter().all(|&t| t >= 0.0) || turns.iter().all(|&t| t <= 0.0) {
+    if triangle_turn(at) != 0.0
+        && (turns.iter().all(|&t| t >= 0.0) || turns.iter().all(|&t| t <= 0.0))
+    {
         return 0.0;
     }
     segment_gap(p, at[0], at[1])
         .min(segment_gap(p, at[1], at[2]))
         .min(segment_gap(p, at[2], at[0]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OldFaces;
+    use crate::faces::{END_FACE, START_FACE};
+    use crate::tolerance::FINEST;
+    use crate::vector::v2;
+
+    #[test]
+    fn a_flattened_triangle_cannot_cancel_the_face_under_it() {
+        let large = [v2(-2.0, -2.0), v2(2.0, -2.0), v2(0.0, 4.0)];
+        let small = large.map(|p| p * 0.5);
+        let flat = [v2(-1.0, 0.0), v2(0.0, 0.0), v2(1.0, 0.0)];
+        let old = OldFaces::new(
+            vec![(START_FACE, small), (END_FACE, large), (END_FACE, flat)],
+            FINEST,
+        );
+        assert_eq!(old.face_at(small).unwrap(), END_FACE);
+    }
+
+    #[test]
+    fn a_fine_repair_uses_its_own_distance_and_area_limits() {
+        let old = OldFaces::new(
+            vec![(START_FACE, [v2(0.0, 0.0), v2(1.0, 0.0), v2(0.0, 1.0)])],
+            FINEST,
+        );
+        let across = [v2(0.0, -1e-5), v2(1.0, -1e-5), v2(0.0, -2e-5)];
+        assert!(!old.reaches(START_FACE, across).unwrap());
+        assert!(old.leaves_bare(across, START_FACE).unwrap());
+    }
 }

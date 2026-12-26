@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::outline::Piece;
+use super::outline::{Piece, Strand};
 use crate::budget::{Limit, step};
 use crate::order::by_key;
 use crate::region::{line_box, passes_right};
@@ -59,8 +59,8 @@ struct Ring {
     area: f64,
     /// A point in the middle of the longest side
     middle: V2,
-    /// From the start of that side to its end
-    way: V2,
+    /// The piece across the longest side, if it is a border
+    opposite: Option<usize>,
     /// Whether it bounds a part that looks up
     ///
     /// A clockwise ring is either a hole in such a part, or the outside of a part that looks down
@@ -117,18 +117,25 @@ impl<'a> Rings<'a> {
             let mut ring = Ring {
                 area: 0.0,
                 middle: first,
-                way: v2(0.0, 0.0),
+                opposite: None,
                 is_up: true,
             };
+            let mut longest = 0.0;
             let mut j = i;
             loop {
                 of[j] = Some(all.len());
-                let a = pieces[j].at;
-                j = pieces[j].next;
+                let piece = pieces[j];
+                let a = piece.at;
+                j = piece.next;
                 let b = pieces[j].at;
                 ring.area += (a - first).cross(b - first);
-                if (b - a).len() > ring.way.len() {
-                    ring.way = b - a;
+                let length = (b - a).len();
+                if length > longest {
+                    longest = length;
+                    ring.opposite = match piece.strand {
+                        Strand::Border { opposite, .. } => Some(opposite),
+                        Strand::Rim => None,
+                    };
                     ring.middle = (a + b) * 0.5;
                 }
                 if j == i {
@@ -178,20 +185,20 @@ impl<'a> Rings<'a> {
 
     /// Each outline with its holes as a part of its own
     ///
-    /// A border around a place is the outline of one part and a hole in another one. Both have the same
-    /// corners, so only the side on which the hole has its part tells where that hole belongs
-    pub(super) fn by_part(&mut self, speck: f64) -> Result<Vec<Part>, Limit> {
+    /// At the middle of a hole's side, only the ring across that border can also touch the
+    /// point. Leave it out so even a narrow margin still contains the point
+    pub(super) fn by_part(&mut self) -> Result<Vec<Part>, Limit> {
         let mut part_of: Vec<usize> = (0..self.all.len()).collect();
         for l in 0..self.all.len() {
             let hole = self.all[l];
-            if !hole.is_hole() {
+            if hole.area == 0.0 || !hole.is_hole() {
                 continue;
             }
-            let left = v2(-hole.way.y, hole.way.x) * (1.0 / hole.way.len());
-            let beside = if hole.is_up { left } else { left * -1.0 };
-            let around = self.around(hole.middle + beside * (0.25 * speck), l)?;
+            let opposite = hole.opposite.map(|i| self.of[i]);
+            let around = self.around(hole.middle, l)?;
             let home = around
                 .into_iter()
+                .filter(|&k| Some(k) != opposite)
                 .filter(|&k| self.all[k].is_up == hole.is_up && !self.all[k].is_hole())
                 .min_by(|&j, &k| {
                     let size = |k: usize| (self.all[k].area.abs(), k);

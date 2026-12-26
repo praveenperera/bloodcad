@@ -6,10 +6,11 @@ use super::Workshop;
 use super::flatten::Patch;
 use super::outline::{Corner, Outline, Piece, Spot, Strand};
 use super::rings::{Part, Passing};
-use crate::budget::Limit;
+use crate::budget::{Limit, step};
 use crate::clip::Seam;
 use crate::faces::FaceNumber;
 use crate::ids::{PointId, Side, Table};
+use crate::region::segments_meet;
 
 /// A straight piece of a border
 struct Span {
@@ -24,6 +25,23 @@ impl Span {
     fn len(&self) -> f64 {
         (self.ends[1].at - self.ends[0].at).len()
     }
+}
+
+/// Only a common endpoint is allowed. At that point the two edges may continue in opposite
+/// directions, but cannot run back over each other
+fn conflicts([a, b]: [Corner; 2], [c, d]: [Corner; 2]) -> bool {
+    for (end, far) in [(a, b), (b, a)] {
+        let other = if end.spot == c.spot {
+            d
+        } else if end.spot == d.spot {
+            c
+        } else {
+            continue;
+        };
+        let (u, v) = (far.at - end.at, other.at - end.at);
+        return u.cross(v) == 0.0 && u.dot(v) > 0.0;
+    }
+    segments_meet(a.at, b.at, c.at, d.at)
 }
 
 /// The mean width in specks up to which a part has no face of its own, as a wall that thin is gone
@@ -142,7 +160,10 @@ impl Borders {
                     spot: c.spot,
                     next,
                     across: Seam::edge(front, is_back),
-                    strand: Strand::Border { is_up: span.is_up },
+                    strand: Strand::Border {
+                        is_up: span.is_up,
+                        opposite: next,
+                    },
                 });
             }
         }
@@ -169,12 +190,15 @@ impl Borders {
         // how much border each part has with each neighbor
         let mut shared: Vec<BTreeMap<usize, f64>> = vec![BTreeMap::new(); parts.len()];
         for (span, &[one, other]) in self.spans.iter().zip(&sides) {
+            if one == other {
+                continue;
+            }
             for (part, neighbor) in [(one, other), (other, one)] {
                 *shared[part].entry(neighbor).or_default() += span.len();
             }
         }
         for (i, part) in parts.iter().enumerate() {
-            let has_twin = shared[i].keys().any(|&k| k != i && faces[k] == faces[i]);
+            let has_twin = shared[i].keys().any(|&k| faces[k] == faces[i]);
             if has_twin || !part.is_narrow(pieces, NARROW * speck) {
                 continue;
             }
@@ -206,35 +230,64 @@ impl Borders {
     }
 
     /// Lets a border that ends at one of these points end beside it. Returns whether there was any
-    pub(super) fn move_from(&mut self, points: &HashSet<PointId>) -> bool {
-        (0..self.spans.len()).any(|i| {
-            let [a, b] = self.spans[i].ends.map(|c| points.contains(&c.vertex));
-            a && self.move_end(i, 0) || b && self.move_end(i, 1)
-        })
+    pub(super) fn move_from(
+        &mut self,
+        points: &HashSet<PointId>,
+        pieces: &[Piece],
+    ) -> Result<bool, Limit> {
+        self.move_end(pieces, |_, c| points.contains(&c.vertex))
     }
 
     /// Lets a border with the same part on both sides end beside its end, as another border can go on
     /// from there. Returns whether there was any
-    pub(super) fn move_open(&mut self, pieces: &[Piece], parts: &[Part]) -> bool {
+    pub(super) fn move_open(&mut self, pieces: &[Piece], parts: &[Part]) -> Result<bool, Limit> {
         let sides = self.parts_beside(pieces, parts);
-        (0..sides.len()).any(|i| {
-            let [one, other] = sides[i];
-            one == other && (self.move_end(i, 0) || self.move_end(i, 1))
-        })
+        self.move_end(pieces, |i, _| sides[i][0] == sides[i][1])
     }
 
-    /// Moves one end of a border along a side of the outline that is shorter than a speck, once
-    fn move_end(&mut self, span: usize, end: usize) -> bool {
-        let span = &mut self.spans[span];
-        let Some(&to) = self.beside.get(&span.ends[end].spot) else {
-            return false;
-        };
-        if span.has_moved || span.ends[1 - end].spot == to.spot {
-            return false;
+    /// Moves one end of a border along a short side of the outline, once. Reconnection can
+    /// only join pieces at known corners, so the new span must have no other meetings
+    fn move_end(
+        &mut self,
+        pieces: &[Piece],
+        wants: impl Fn(usize, Corner) -> bool,
+    ) -> Result<bool, Limit> {
+        for (i, span) in self.spans.iter().enumerate() {
+            if span.has_moved {
+                continue;
+            }
+            for end in 0..2 {
+                let from = span.ends[end];
+                if !wants(i, from) {
+                    continue;
+                }
+                let Some(&to) = self.beside.get(&from.spot) else {
+                    continue;
+                };
+                let far = span.ends[1 - end];
+                if far.spot == to.spot || to.spot == from.spot {
+                    continue;
+                }
+                step(pieces.len())?;
+                let others = self
+                    .spans
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, _)| j != i)
+                    .map(|(_, s)| s.ends);
+                let rim = pieces
+                    .iter()
+                    .take_while(|p| p.strand == Strand::Rim)
+                    .map(|p| [p.corner(), pieces[p.next].corner()]);
+                if others.chain(rim).any(|edge| conflicts([to, far], edge)) {
+                    continue;
+                }
+                self.spans[i].ends[end] = to;
+                self.spans[i].has_moved = true;
+                return Ok(true);
+            }
         }
-        span.ends[end] = to;
-        span.has_moved = true;
-        true
+        Ok(false)
     }
 
     /// Drops the borders that end at one of these points. Returns whether there was any
