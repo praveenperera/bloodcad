@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use feruscad_kernel::{MotionError, PartMove};
 use feruscad_units::{Angle, Length};
 
-use super::{Missed, PartPlay, Reach};
+use super::{Missed, PartPlay, Reach, Way};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::gears::Follow;
 use crate::group::RigidGroup;
@@ -127,43 +127,61 @@ impl PartPlay {
     }
 
     fn of_group(group: &RigidGroup, of: impl FnOnce(&Part) -> Result<Self>) -> Result<Self> {
-        let placed = group.placed()?;
-        let parts: Vec<&Part> = placed.iter().filter_map(|own| own.part).collect();
+        let parts = parts_of(group)?;
         let (first, rest) = parts.split_first().expect("a placed group has a part");
         of(first)?.with(rest)
     }
 
     /// The same with a rigid group that goes along as a whole
     pub fn with_group(self, group: &RigidGroup) -> Result<Self> {
-        let parts = group.parts()?;
-        self.with(&parts.iter().collect::<Vec<_>>())
+        self.with(&parts_of(group)?)
     }
 
     /// The same without a rigid group that was taken out before
     pub fn without_group(self, group: &RigidGroup) -> Result<Self> {
-        let parts = group.parts()?;
-        self.without(&parts.iter().collect::<Vec<_>>())
+        self.without(&parts_of(group)?)
     }
 
     /// Fails unless a rigid group goes as a whole, is taken out as a whole or stays as a whole
     pub(crate) fn check_bound(&self, group: &RigidGroup) -> Result<()> {
-        let mut names = group.part_names();
+        let names: Vec<&Name> = group.part_names().collect();
         let state = |name: &Name| (self.going.contains(name), self.taken.contains(name));
-        let Some(first) = names.next() else {
+        let Some((first, rest)) = names.split_first() else {
             return Ok(());
         };
-        let Some(other) = names.find(|name| state(name) != state(first)) else {
+        let Some(other) = rest.iter().find(|name| state(name) != state(first)) else {
             return Ok(());
+        };
+        let goes = names.iter().any(|name| self.going.contains(name));
+        let (torn, hint) = match self.way {
+            _ if !goes => (
+                "with only some parts taken out",
+                "take out the whole group, with `without_group`",
+            ),
+            Way::Along(..) => (
+                "without all",
+                "ask it of the whole group, with `PartPlay::group_along` or `with_group`",
+            ),
+            Way::Around(..) => (
+                "without all",
+                "ask it of the whole group, with `PartPlay::group_around` or `with_group`",
+            ),
         };
         Err(Fault::new(
             FaultCode::Torn,
             format!("{first}, {other}"),
             format!(
-                "how far {} goes is asked without all of the rigid group {}, which binds these two together",
+                "how far {} goes is asked {torn} of the rigid group {}, which binds these two together",
                 self.part(),
                 group.name()
             ),
         )
-        .hint("ask it of the whole group, with `PartPlay::group_along` or `with_group`"))
+        .hint(hint))
     }
+}
+
+/// The parts of a group as they went in, for whoever only wants to know which they are
+fn parts_of(group: &RigidGroup) -> Result<Vec<&Part>> {
+    let placed = group.placed()?;
+    Ok(placed.into_iter().filter_map(|own| own.part).collect())
 }

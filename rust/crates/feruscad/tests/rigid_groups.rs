@@ -602,3 +602,299 @@ fn a_design_refuses_a_requirement_that_tears_a_group() {
     let torn = design(parts, vec![rule]).with_rigid_group(&slider);
     fault(torn, FaultCode::Torn, "carriage, pin");
 }
+
+/// An assembly in a motion over 5 mm
+fn moved(all: &Assembly, moving: &[(&str, &[Pushed])]) -> Result<Motion<Length>> {
+    Motion::new(mm(0.0), mm(5.0))?.with_assembly(all, moving)
+}
+
+#[test]
+fn a_group_in_an_assembly_goes_one_way_whoever_names_it() {
+    let push: &[Pushed] = &[Pushed::along(Direction::X)];
+    let back: &[Pushed] = &[Pushed::along(-Direction::X)];
+    let slider = turned_tree(&carriage());
+    let nested = turned_tree(&bracket());
+    let only = RigidGroup::new("only")
+        .and_then(|g| g.with_part(&part("block", &span([0.0; 3], [5.0; 3]))))
+        .unwrap();
+    let only = turned_tree(&only);
+    // two groups, a group and a part, two parts, and a group of one part, each in every order
+    for (tree, [first, second]) in [
+        (&nested, ["carrier", "clamped"]),
+        (&slider, ["slider", "pin"]),
+        (&slider, ["slider", "carriage"]),
+        (&slider, ["carriage", "pin"]),
+        (&nested, ["carrier", "screw"]),
+        (&nested, ["pin", "clamped"]),
+        (&only, ["only", "block"]),
+    ] {
+        for other in [back, &[]] {
+            for moving in [
+                [(first, push), (second, other)],
+                [(second, other), (first, push)],
+                [(first, other), (second, push)],
+                [(second, push), (first, other)],
+            ] {
+                let subject = format!("{first}, {second}");
+                let torn = fault(moved(tree, &moving), FaultCode::Torn, &subject);
+                assert!(torn.reason.contains("two ways"), "{torn}");
+            }
+        }
+        // both may say the same, also in other words
+        let half = Pushed::Slide {
+            along: Direction::X,
+            ratio: 0.5,
+        };
+        moved(tree, &[(first, push), (second, push)]).unwrap();
+        moved(tree, &[(second, &[half, half]), (first, push)]).unwrap();
+    }
+    // one name with two ways is no better, and a loose part is as much one body as a group
+    let rail = on_rail();
+    for name in ["rail", "carrier"] {
+        let twice = moved(&rail, &[(name, push), (name, back)]);
+        fault(twice, FaultCode::Torn, name);
+    }
+    fault(
+        moved(&rail, &[("carrier", push), ("nut", push)]),
+        FaultCode::UnknownPart,
+        "part nut",
+    );
+}
+
+#[test]
+fn the_nearest_way_counts_for_a_group_among_others() {
+    // all of the machine goes along x, and the group in it stays or goes back
+    let machine = |moving: &[(&str, &[Pushed])]| {
+        let lid = part("lid", &span([20.0, 0.0, 0.0], [30.0, 10.0, 10.0]));
+        let machine = Assembly::group("machine")
+            .and_then(|m| m.with(Assembly::of(&lid)?))
+            .and_then(|m| m.with_rigid_group(&carriage()))
+            .unwrap();
+        let wall = part("wall", &span([32.0, 0.0, 0.0], [34.0, 10.0, 10.0]));
+        let all = Assembly::group("all")
+            .and_then(|a| a.with(machine))
+            .and_then(|a| a.with(Assembly::of(&wall)?))
+            .unwrap();
+        let met = moved(&all, moving).unwrap().collisions().unwrap();
+        met.iter()
+            .map(|a| (a.first.clone(), a.second.clone()))
+            .collect::<Vec<_>>()
+    };
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    let push: &[Pushed] = &[Pushed::along(Direction::X)];
+    let fast: &[Pushed] = &[Pushed::Slide {
+        along: Direction::X,
+        ratio: 3.0,
+    }];
+    assert_eq!(machine(&[("machine", push)]), [pair("lid", "wall")]);
+    // by its name or that of a part in it, before or after the group around it
+    for name in ["slider", "carriage", "pin"] {
+        for moving in [
+            [("machine", push), (name, fast)],
+            [(name, fast), ("machine", push)],
+        ] {
+            let met = [pair("lid", "carriage"), pair("lid", "wall")];
+            assert_eq!(machine(&moving), met, "{name}");
+        }
+    }
+    assert_eq!(machine(&[("machine", push), ("lid", &[])]), []);
+}
+
+#[test]
+fn a_design_refuses_a_motion_that_leaves_out_a_part_of_a_group() {
+    let slider = carriage();
+    let mut parts = slider.parts().unwrap();
+    parts.push(housing(20.0, 12.0));
+    let push = [Pushed::along(Direction::X)];
+    let rules = |motion: &Motion<Length>| {
+        [
+            motion.keeps_clear(mm(0.1)).unwrap(),
+            motion
+                .stays_down(&["housing"], &[("standing", Direction::Z)], mm(0.5))
+                .unwrap(),
+            motion.skips_rest("a rail guides it").unwrap(),
+        ]
+    };
+    // the carriage passes below the lip, and the pin that nobody added does not
+    for (there, missing) in [(0, 1), (1, 0)] {
+        let motion = Motion::new(mm(0.0), mm(50.0))
+            .and_then(|m| m.with_part(&parts[there], &push))
+            .and_then(|m| m.with_part(&parts[2], &[]))
+            .unwrap();
+        let names = [there, missing].map(|i| parts[i].name().as_str());
+        for rule in rules(&motion) {
+            let torn = design(parts.clone(), vec![rule]).with_rigid_group(&slider);
+            let torn = fault(torn, FaultCode::Torn, &names.join(", "));
+            assert!(torn.reason.contains("rigid group slider"), "{torn}");
+        }
+    }
+    // a motion with none of them is about something else
+    let lid = part("lid", &span([0.0, 0.0, 30.0], [10.0, 10.0, 32.0]));
+    parts.push(lid);
+    let motion = Motion::new(mm(0.0), mm(5.0))
+        .and_then(|m| m.with_part(&parts[3], &push))
+        .and_then(|m| m.with_part(&parts[2], &[]))
+        .unwrap();
+    for rule in rules(&motion) {
+        let whole = design(parts.clone(), vec![rule]);
+        assert!(whole.with_rigid_group(&slider).is_ok());
+    }
+}
+
+fn answers(design: &Design, subject: Subject) -> Vec<feruscad::Answer> {
+    let report = match design.clone().verify(&Exceptions::none()) {
+        Ok(v) => v.report().clone(),
+        Err(r) => r.report,
+    };
+    let own = report.answers.into_iter().filter(|a| a.subject == subject);
+    own.collect()
+}
+
+#[test]
+fn a_design_has_the_parts_of_a_group_as_one_in_its_motions() {
+    // a bolt hangs in its plate with nothing under it, 0.1 mm deep in it, and a table is below
+    let plate = part("plate", &span([0.0, 0.0, 10.0], [20.0, 20.0, 13.0]));
+    let bolt = part("bolt", &span([25.0, 5.0, 11.0], [30.0, 10.0, 20.0]));
+    let arm = part("arm", &span([19.9, 5.0, 11.0], [25.1, 10.0, 13.0]));
+    let table = part("table", &span([-5.0, -5.0, 0.0], [24.0, 25.0, 9.5]));
+    let bound = RigidGroup::new("bound")
+        .and_then(|g| g.with_parts([&plate, &bolt, &arm]))
+        .unwrap();
+    let parts = vec![plate, bolt, arm, table];
+    // nobody joins them in the motion itself
+    let push = [Pushed::along(Direction::Y)];
+    let motion = parts[..3]
+        .iter()
+        .try_fold(Motion::new(mm(0.0), mm(2.0)).unwrap(), |m, own| {
+            m.with_part(own, &push)
+        })
+        .and_then(|m| m.with_part(&parts[3], &[]))
+        .unwrap();
+    let up = [("standing", Direction::Z)];
+    let rules = vec![
+        motion.keeps_clear(mm(0.2)).unwrap(),
+        motion.stays_down(&["table"], &up, mm(0.1)).unwrap(),
+    ];
+    let loose = design(parts.clone(), rules);
+    let whole = loose.clone().with_rigid_group(&bound).unwrap();
+    for subject in [Subject::Motion, Subject::Rest] {
+        // the arm is in both others, and the bolt falls
+        let [before] = &answers(&loose, subject)[..] else {
+            panic!("one answer")
+        };
+        assert_eq!(before.verdict, Verdict::Fails, "{}", before.text);
+        let [after] = &answers(&whole, subject)[..] else {
+            panic!("one answer")
+        };
+        assert_eq!(after.verdict, Verdict::Holds, "{}", after.text);
+        let told = "plate and bolt hold together, and are not compared";
+        let said = &after.assumptions;
+        assert!(said.iter().any(|a| a == told), "{said:?}");
+    }
+
+    // how deep two of them may be in each other is still looked at when the motion says it
+    let shallow = motion.clone().with_touching("plate", "arm", mm(0.05));
+    let rule = shallow.unwrap().keeps_clear(mm(0.2)).unwrap();
+    let deep = design(parts.clone(), vec![rule]).with_rigid_group(&bound);
+    let deep = answers(&deep.unwrap(), Subject::Motion);
+    assert_eq!(deep[0].verdict, Verdict::Fails, "{}", deep[0].text);
+
+    // to hold one of them holds all, and then nothing is left that could sink
+    let held = motion.stays_down(&["table", "arm"], &up, mm(0.1)).unwrap();
+    let held = design(parts, vec![held]).with_rigid_group(&bound);
+    fault(held, FaultCode::BadCount, "motion");
+}
+
+#[test]
+fn a_zero_has_no_sign_in_the_place_of_a_group() {
+    // somebody who writes `-x` for an x of zero has a -0. This half of a handle is mirrored there, and its
+    // corners at the mirror keep the sign only if every sum on their way does
+    let none = at(-0.0, -0.0, -0.0);
+    let mirror = Move::mirror(Plane::facing(none, Direction::X).unwrap());
+    let half = span([-10.0; 3], [0.0; 3]).moved(mirror).unwrap();
+    let half = part("half", &half).with_place(none).unwrap();
+    let group = RigidGroup::new("handle")
+        .and_then(|g| g.with_part(&half))
+        .and_then(|g| g.with_place(none))
+        .unwrap();
+    // the parts of an assembly and those of a group take different sums to the same place
+    for tree in [group.to_assembly().unwrap(), turned_tree(&group)] {
+        let found = tree.rigid_group("handle").unwrap();
+        for parts in [tree.parts().unwrap(), group.parts().unwrap()] {
+            for own in [&group, &found] {
+                let whole = design(parts.clone(), vec![]).with_rigid_group(own);
+                let told = whole.err().map(|fault| fault.to_string());
+                assert_eq!(told, None);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fault_says_whether_a_part_or_a_group_has_the_name() {
+    let block = |name: &str| part(name, &span([0.0; 3], [1.0; 3]));
+    let of = |name: &str, own: &str| RigidGroup::of(name, [&block(own)], []).unwrap();
+    // the group that goes in has the name of a part, of a group and of the group itself
+    let start = of("start", "first").with_group(&of("inner", "second"));
+    let start = start.unwrap();
+    for name in ["first", "inner", "start"] {
+        let taken = start.clone().with_group(&of(name, "third"));
+        fault(taken, FaultCode::NameTaken, &format!("rigid group {name}"));
+    }
+    let taken = start.with_group(&of("other", "second"));
+    fault(taken, FaultCode::NameTaken, "part second");
+    // two groups of a design with one name, and with one name inside of them
+    let parts = || vec![block("first"), block("second")];
+    let one = |name: &str| design(parts(), vec![]).with_rigid_group(&of(name, "first"));
+    let same = one("pair").unwrap().with_rigid_group(&of("pair", "second"));
+    fault(same, FaultCode::NameTaken, "rigid group pair");
+    let around = RigidGroup::of("around", [], [&of("pair", "second")]).unwrap();
+    let same = one("pair").unwrap().with_rigid_group(&around);
+    fault(same, FaultCode::NameTaken, "rigid group pair");
+    let same = one("one").unwrap().with_rigid_group(&of("other", "first"));
+    fault(same, FaultCode::NameTaken, "part first");
+}
+
+#[test]
+fn a_group_without_a_part_is_refused_whatever_it_is_asked() {
+    let nothing = "rigid group empty";
+    let made = RigidGroup::of("empty", [], []);
+    fault(made, FaultCode::BadCount, nothing);
+    let empty = RigidGroup::new("empty").unwrap();
+    let away = at(1.0, 0.0, 0.0);
+    fault(empty.moved(away), FaultCode::BadCount, nothing);
+    fault(empty.place_of("empty"), FaultCode::BadCount, nothing);
+    assert!(empty.member_names().is_empty());
+    // it takes its place before its parts or after them, and that is the same
+    let block = part("block", &span([0.0; 3], [1.0; 3]));
+    let before = empty.with_place(away).and_then(|g| g.with_part(&block));
+    let after = RigidGroup::of("empty", [&block], []).and_then(|g| g.with_place(away));
+    let place = |made: Result<RigidGroup>| made.unwrap().place_of("block").unwrap();
+    assert_eq!(place(before), place(after));
+}
+
+#[test]
+fn a_torn_play_says_how_to_ask_for_the_whole_group() {
+    let slider = carriage();
+    let mut parts = slider.parts().unwrap();
+    parts.push(housing(20.0, 12.0));
+    let hint = |play: PartPlay| {
+        let torn = design(parts.clone(), vec![play.into()]).with_rigid_group(&slider);
+        let torn = fault(torn, FaultCode::Torn, "carriage, pin");
+        torn.hints.join(" ")
+    };
+    let slide = |own: &Part| PartPlay::along(own, Direction::X, Reach::Free).unwrap();
+    assert!(hint(slide(&parts[1])).contains("`PartPlay::group_along`"));
+    let turn = PartPlay::around(&parts[0], Direction::Z, Reach::Free).unwrap();
+    assert!(hint(turn).contains("`PartPlay::group_around`"));
+    // the housing goes, and only the pin was taken out
+    let out = slide(&parts[2]).without(&[&parts[1]]).unwrap();
+    let said = hint(out);
+    assert!(
+        said.contains("`without_group`") && !said.contains("group_along"),
+        "{said}"
+    );
+    // the pin goes, and the carriage was taken out
+    let split = slide(&parts[1]).without(&[&parts[0]]).unwrap();
+    assert!(hint(split).contains("`with_group`"));
+}

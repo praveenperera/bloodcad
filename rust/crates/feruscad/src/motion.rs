@@ -1,12 +1,13 @@
 //! Parts that move, with proof that nothing is in their way
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
 use feruscad_kernel::{self as kernel, MotionError, MotionReport, PartMove, PartPath};
 use feruscad_units::{Angle, Length, Quantity};
 
-use crate::assembly::Assembly;
+use crate::assembly::{Assembly, Carried};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::gears::Follow;
 use crate::place::{Axis, Direction, Move};
@@ -217,6 +218,12 @@ pub struct Stop {
     pub place: Point3,
 }
 
+/// The moves that somebody gave to a part or a group
+struct NamedWay<'a, D: Drive> {
+    name: &'a str,
+    moves: &'a [D::Follow],
+}
+
 impl<D: Drive> Motion<D> {
     /// Moves the drive from one place to another, such as from `degrees(0.0)` to `degrees(90.0)`,
     /// or from `mm(0.0)` to `mm(25.0)`
@@ -283,26 +290,101 @@ impl<D: Drive> Motion<D> {
     /// The name of a group moves all parts in it, unless one has moves of its own. A
     /// [`RigidGroup`](crate::RigidGroup) moves as a whole, whichever part of it is named, and its parts
     /// are joined as in [`Motion::with_group`]
+    ///
+    /// What moves as one goes one way. Where `moving` names it twice, such as by two parts of one rigid
+    /// group, both have to say the same, or the fault is [`FaultCode::Torn`]
     pub fn with_assembly(self, all: &Assembly, moving: &[(&str, &[D::Follow])]) -> Result<Self> {
-        let along = moving
-            .iter()
-            .map(|(name, moves)| Ok((all.moving_with(name)?, *moves)))
-            .collect::<Result<Vec<_>>>()?;
-        let added = all
-            .placed()?
-            .into_iter()
-            .try_fold(self, |m, (name, solid)| {
-                let own = moving.iter().find(|(n, _)| *n == name);
-                let own = own.map(|(_, moves)| *moves).or_else(|| {
-                    // the smallest group that has the part says the most about it
-                    let above = along.iter().filter(|(names, _)| names.contains(&&*name));
-                    let nearest = above.min_by_key(|(names, _)| names.len());
-                    nearest.map(|(_, moves)| *moves)
-                });
-                m.with_moving(&name, &solid, own.unwrap_or(&[]))
-            })?;
+        let (nodes, placed) = (all.carried(), all.placed()?);
+        let ways = self.ways_of(all, &nodes, &placed, moving)?;
+        let added = nodes.iter().try_fold(self, |m, node| {
+            let Some((name, solid)) = placed.iter().find(|(name, _)| name == node.name) else {
+                return Ok(m);
+            };
+            // the nearest one that has a way says the most about the part
+            let own = node.by.iter().find_map(|body| ways.get(body));
+            m.with_moving(name, solid, own.map_or(&[], |way| way.moves))
+        })?;
         all.bound()
             .try_fold(added, |m, names| m.with_all_joined(&names))
+    }
+
+    /// The one way of each body that `moving` names, by the name of the body
+    ///
+    /// It goes through the tree and not through `moving`, whose order tells nothing
+    fn ways_of<'a>(
+        &self,
+        all: &Assembly,
+        nodes: &[Carried<'a>],
+        placed: &[(String, Solid)],
+        moving: &[(&str, &'a [D::Follow])],
+    ) -> Result<HashMap<&'a str, NamedWay<'a, D>>> {
+        let is_known = |name: &str| nodes.iter().any(|node| node.name == name);
+        if let Some((name, _)) = moving.iter().find(|(name, _)| !is_known(name)) {
+            return Err(all.unknown(name));
+        }
+        let mut ways: HashMap<&str, NamedWay<'a, D>> = HashMap::new();
+        for node in nodes {
+            let body = node.body();
+            for &(_, moves) in moving.iter().filter(|(name, _)| *name == node.name) {
+                let way = NamedWay {
+                    name: node.name,
+                    moves,
+                };
+                let Some(known) = ways.get(body) else {
+                    ways.insert(body, way);
+                    continue;
+                };
+                let is_on =
+                    |name: &str| nodes.iter().any(|n| n.name == name && n.by.contains(&body));
+                let solids = placed.iter().filter(|(name, _)| is_on(name));
+                let is_same = self.is_same_way(solids.map(|(_, solid)| solid), known.moves, moves);
+                let (code, reason) = match is_same {
+                    Ok(true) => continue,
+                    Ok(false) => (FaultCode::Torn, "moves as one, and gets two ways to go"),
+                    Err(MotionError::Unproven { .. }) => (
+                        FaultCode::Undecided,
+                        "moves as one and gets two ways to go, and nobody can tell whether they are the same",
+                    ),
+                    Err(e) => return Err(Fault::of_motion::<D>(e, Length::ZERO)),
+                };
+                let subject = if known.name == way.name {
+                    way.name.to_owned()
+                } else {
+                    format!("{}, {}", known.name, way.name)
+                };
+                return Err(Fault::new(code, subject, format!("{body} {reason}"))
+                    .hint("name it once, or give all that is bound together the same moves"));
+            }
+        }
+        Ok(ways)
+    }
+
+    /// Whether solids go the same way by both over the whole range, also if that is written in two ways
+    fn is_same_way<'a>(
+        &self,
+        solids: impl IntoIterator<Item = &'a Solid>,
+        first: &[D::Follow],
+        second: &[D::Follow],
+    ) -> std::result::Result<bool, MotionError> {
+        let [first, second] = [first, second].map(|moves| -> Vec<PartMove> {
+            let each = moves.iter().map(|&m| sealed::PerCount::per_count(m));
+            each.collect()
+        });
+        if first == second {
+            return Ok(true);
+        }
+        let [from, to] = self.range.map(sealed::Counted::count);
+        for solid in solids {
+            let both = kernel::Motion::new(from, to)?
+                .with_part("first", Arc::clone(&solid.0), &first)?
+                .with_part("second", Arc::clone(&solid.0), &second)?;
+            match both.with_joined("first", "second") {
+                Ok(_) => {}
+                Err(MotionError::Torn { .. }) => return Ok(false),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(true)
     }
 
     /// Lets two parts touch as they move, and go up to `deep` into each other

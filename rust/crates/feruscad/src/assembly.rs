@@ -30,6 +30,21 @@ pub struct Assembly {
     rigid: Vec<RigidGroup>,
 }
 
+/// A part or a group of an [`Assembly`], with what takes it along
+pub(crate) struct Carried<'a> {
+    pub(crate) name: &'a str,
+    /// From the nearest one up: the topmost rigid group that it is in, or else itself, and then every
+    /// group around that
+    pub(crate) by: Vec<&'a str>,
+}
+
+impl<'a> Carried<'a> {
+    /// What moves as one with it
+    pub(crate) fn body(&self) -> &'a str {
+        self.by[0]
+    }
+}
+
 impl Assembly {
     /// A group without parts
     pub fn group(name: &str) -> Result<Self> {
@@ -250,14 +265,21 @@ impl Assembly {
             .collect())
     }
 
-    /// The names of the parts that move when this part or group does: itself, all in it, and all in the
-    /// rigid group that it is in
-    pub(crate) fn moving_with(&self, name: &str) -> Result<Vec<&str>> {
-        let found = self.tree.walk().find(|v| v.node.name() == name);
-        let found = found.ok_or_else(|| self.unknown(name))?;
-        let whole = found.rigid.and_then(|rigid| self.tree.find(rigid));
-        let below = whole.unwrap_or(found.node).walk();
-        Ok(below.map(|v| v.node.name()).collect())
+    /// All parts and groups with what takes them along, parents first
+    pub(crate) fn carried(&self) -> Vec<Carried<'_>> {
+        let mut above: Vec<&str> = Vec::new();
+        let carried = self.tree.walk().map(|v| {
+            let name = v.node.name();
+            above.truncate(v.depth);
+            above.push(name);
+            let body = v.rigid.unwrap_or(name);
+            let by = above.iter().rev().copied().skip_while(|own| *own != body);
+            Carried {
+                name,
+                by: by.collect(),
+            }
+        });
+        carried.collect()
     }
 
     /// The names of the parts of each rigid group
@@ -276,7 +298,7 @@ impl Assembly {
         Some(closest.first.into())
     }
 
-    fn unknown(&self, name: &str) -> Fault {
+    pub(crate) fn unknown(&self, name: &str) -> Fault {
         let reason = "the assembly has no part or group with this name";
         let names: Vec<&str> = self.tree.walk().map(|v| v.node.name()).collect();
         Fault::new(FaultCode::UnknownPart, format!("part {name}"), reason)

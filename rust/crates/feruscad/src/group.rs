@@ -57,8 +57,33 @@ pub(crate) struct Placed<'a> {
     pub(crate) part: Option<&'a Part>,
 }
 
+impl Placed<'_> {
+    /// What a fault about it says that it is
+    pub(crate) fn subject(&self) -> String {
+        let kind = if self.part.is_some() {
+            "part"
+        } else {
+            "rigid group"
+        };
+        format!("{kind} {}", self.name)
+    }
+}
+
 impl RigidGroup {
-    /// A group that waits for its parts. Without any, nothing can be done with it
+    /// A group of these parts and groups, each bound where it is now. It is refused without any part
+    pub fn of<'a>(
+        name: &str,
+        parts: impl IntoIterator<Item = &'a Part>,
+        groups: impl IntoIterator<Item = &'a Self>,
+    ) -> Result<Self> {
+        let whole = Self::new(name)?.with_parts(parts)?;
+        let whole = groups.into_iter().try_fold(whole, Self::with_group)?;
+        whole.placed()?;
+        Ok(whole)
+    }
+
+    /// A group that waits for its parts. Until it has one it only takes parts and a place, and whatever
+    /// else is asked of it is refused. [`RigidGroup::of`] takes all parts at once
     pub fn new(name: &str) -> Result<Self> {
         Ok(Self {
             name: Name::new(name)?,
@@ -69,8 +94,12 @@ impl RigidGroup {
 
     /// The same with a part, bound where [`Part::with_place`] has it
     pub fn with_part(mut self, part: &Part) -> Result<Self> {
-        self.check_free([part.name()])?;
         let place = placement_of(part.options().place, part.name().as_str())?;
+        self.check_free(&[Placed {
+            name: part.name(),
+            place,
+            part: Some(part),
+        }])?;
         self.members.push(Member::Part(part.clone(), place));
         Ok(self)
     }
@@ -82,8 +111,7 @@ impl RigidGroup {
 
     /// The same with another group in it, bound where that is now
     pub fn with_group(mut self, group: &Self) -> Result<Self> {
-        let inside = group.placed()?;
-        self.check_free(inside.iter().map(|own| own.name))?;
+        self.check_free(&group.placed()?)?;
         self.members.push(Member::Group(group.clone()));
         Ok(self)
     }
@@ -96,6 +124,7 @@ impl RigidGroup {
 
     /// The same turned and moved from where it is, with every part in it
     pub fn moved(&self, by: impl Into<Move>) -> Result<Self> {
+        self.placed()?;
         let by = placement_of(by.into(), self.name.as_str())?;
         self.clone().with_place(Move(self.place.then(by).map()))
     }
@@ -110,7 +139,7 @@ impl RigidGroup {
         Move(self.place.map())
     }
 
-    /// The names of all parts in it, also of those in groups inside of it
+    /// The names of all parts in it, also of those in groups inside of it. None before it has a part
     pub fn member_names(&self) -> Vec<&str> {
         self.part_names().map(Name::as_str).collect()
     }
@@ -131,7 +160,7 @@ impl RigidGroup {
 
     /// Where a part of it, a group inside of it or the group itself is in the finished object
     pub fn place_of(&self, name: &str) -> Result<Move> {
-        let inside = self.walk();
+        let inside = self.placed()?;
         if let Some(own) = inside.iter().find(|own| own.name.as_str() == name) {
             return Ok(Move(own.place.map()));
         }
@@ -199,12 +228,14 @@ impl RigidGroup {
 
     pub(crate) fn walk(&self) -> Vec<Placed<'_>> {
         let mut out = Vec::new();
-        self.walk_below(Placement::STILL, &mut out);
+        self.walk_below(None, &mut out);
         out
     }
 
-    fn walk_below<'a>(&'a self, above: Placement, out: &mut Vec<Placed<'a>>) {
-        let here = self.place.then(above);
+    /// With nothing above, its own place counts as it is, as in an assembly. Even to add a move by nothing
+    /// would take the sign off a zero
+    fn walk_below<'a>(&'a self, above: Option<Placement>, out: &mut Vec<Placed<'a>>) {
+        let here = above.map_or(self.place, |above| self.place.then(above));
         out.push(Placed {
             name: &self.name,
             place: here,
@@ -217,19 +248,20 @@ impl RigidGroup {
                     place: place.then(here),
                     part: Some(part),
                 }),
-                Member::Group(group) => group.walk_below(here, out),
+                Member::Group(group) => group.walk_below(Some(here), out),
             }
         }
     }
 
-    fn check_free<'a>(&self, names: impl IntoIterator<Item = &'a Name>) -> Result<()> {
+    /// Refuses what goes in under a name that something in it has
+    fn check_free(&self, new: &[Placed<'_>]) -> Result<()> {
         let inside = self.walk();
         let taken: HashSet<&Name> = inside.iter().map(|own| own.name).collect();
-        match names.into_iter().find(|name| taken.contains(name)) {
+        match new.iter().find(|own| taken.contains(own.name)) {
             None => Ok(()),
-            Some(name) => Err(Fault::new(
+            Some(own) => Err(Fault::new(
                 FaultCode::NameTaken,
-                format!("part {name}"),
+                own.subject(),
                 format!("the rigid group {} has this name already", self.name),
             )),
         }
@@ -283,12 +315,12 @@ impl<D: Drive> Motion<D> {
 
     /// Joins each of the parts with each other one
     pub(crate) fn with_all_joined(self, names: &[&str]) -> Result<Self> {
-        let pairs = names
-            .iter()
-            .enumerate()
-            .flat_map(|(i, first)| names[i + 1..].iter().map(move |second| (first, second)));
-        pairs
-            .into_iter()
-            .try_fold(self, |all, (first, second)| all.with_joined(first, second))
+        pairs_of(names).try_fold(self, |all, [first, second]| all.with_joined(first, second))
     }
+}
+
+/// Each one with each later one
+pub(crate) fn pairs_of<T>(all: &[T]) -> impl Iterator<Item = [&T; 2]> {
+    let of = |(i, first)| all[i + 1..].iter().map(move |second| [first, second]);
+    all.iter().enumerate().flat_map(of)
 }

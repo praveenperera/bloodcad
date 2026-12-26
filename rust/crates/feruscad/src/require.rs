@@ -882,20 +882,26 @@ impl Requirement {
         }
     }
 
-    /// Fails when it moves the parts of a rigid group against each other
+    /// Fails when it is about some parts of a rigid group without the rest, or moves them against each
+    /// other
     pub(crate) fn check_bound(&self, group: &RigidGroup) -> Result<()> {
         match &self.0 {
-            Asked::Motion(motion) => motion.check_bound(&group.member_names()),
+            Asked::Motion(motion) => motion.check_bound(group),
             Asked::Play(play) => play.check_bound(group),
             Asked::Part(_) | Asked::Latch(_) => Ok(()),
         }
     }
 
     /// The answers about parts that move, which are none for what is about one part at rest
-    pub(crate) fn moving_answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
+    pub(crate) fn moving_answers(
+        &self,
+        parts: &[Part],
+        fits: &[PartFit],
+        groups: &[RigidGroup],
+    ) -> Vec<Answer> {
         match &self.0 {
             Asked::Part(_) => Vec::new(),
-            Asked::Motion(motion) => motion.answers(parts, fits),
+            Asked::Motion(motion) => motion.answers(parts, fits, groups),
             Asked::Play(play) => play.answers(parts, fits),
             Asked::Latch(rule) => vec![rule.answer()],
         }

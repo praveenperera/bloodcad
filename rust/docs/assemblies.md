@@ -110,9 +110,12 @@ fn main() -> feruscad::Result<()> {
   often it moves
 - `Motion::with_group` gives all parts of a group the same moves, and `with_fixed_group` none. The parts are joined, so the motion does not compare
   them with each other. Each of them is proven against everything else over the whole range. `with_assembly` does the same for the
-  groups in an assembly, and naming one part of a group in `moving` moves the group
+  groups in an assembly, and naming one part of a group in `moving` moves the group. Two names of one group have to get the same moves there, or the
+  code is `torn`
 - `play_along` and `play_around` tell how far a group goes, which part of it is stopped and by what. Leave the parts of the group out of the others
 - `PartPlay::group_along` and `group_around` ask the same of a design. `with_group` takes a group along with a part, and `without_group` leaves
   one out that was taken off before
 - `Design::with_rigid_group` compares the group with the parts of the design. It refuses a group in another place, and a requirement that moves only
-  some parts of the group. `Design::rigid_groups` has the groups, and `member_names` their parts. Only a design with groups has them in its digest
+  some parts of the group. A motion of the design has all parts of the group or none, and takes them as one even where it does not join them itself.
+  `Design::rigid_groups` has the groups, and `member_names` their parts. Only a design with groups has them in its digest
+- `RigidGroup::of` takes all parts and groups at once, and `RigidGroup::new` waits for them. Without a part, a group is refused wherever it is used

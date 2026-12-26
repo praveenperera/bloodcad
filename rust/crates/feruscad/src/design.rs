@@ -132,14 +132,15 @@ impl Design {
     /// All parts of the group are parts of the design, with the same shape in the same place, so take
     /// them from [`RigidGroup::parts`] or [`Assembly::parts`](crate::Assembly::parts). No part is in two
     /// groups. A requirement about how parts move takes all of a group or nothing of it, or it would be
-    /// about something that never happens
+    /// about something that never happens. A motion then has the parts of the group as one, as if they
+    /// were joined with [`Motion::with_joined`](crate::Motion::with_joined)
     pub fn with_rigid_group(mut self, group: &RigidGroup) -> Result<Self> {
         let placed = group.placed()?;
         for own in self.rigid_groups.iter().flat_map(RigidGroup::walk) {
             if placed.iter().any(|new| new.name == own.name) {
                 return Err(Fault::new(
                     FaultCode::NameTaken,
-                    format!("part {}", own.name),
+                    own.subject(),
                     "another rigid group of the design has this name in it",
                 )
                 .hint("put one of the groups into the other, so that all of it is one"));
@@ -152,14 +153,14 @@ impl Design {
                 (None, Some(_)) => {
                     return Err(Fault::new(
                         FaultCode::NameTaken,
-                        format!("rigid group {}", own.name),
+                        own.subject(),
                         "a part of the design has this name",
                     ));
                 }
                 (Some(_), None) => {
                     let fault = Fault::new(
                         FaultCode::UnknownPart,
-                        format!("part {}", own.name),
+                        own.subject(),
                         "a rigid group has it, and the design has no such part",
                     );
                     return Err(fault.hint(format!("the parts are {}", listed(&self.parts))));
@@ -169,7 +170,7 @@ impl Design {
                     if !is_equal(&*bound.placed_whole()?, &*part.placed_whole()?) {
                         let fault = Fault::new(
                             FaultCode::WrongSolid,
-                            format!("part {}", own.name),
+                            own.subject(),
                             "a rigid group has it in another shape or place than the design",
                         );
                         return Err(fault.hint(
@@ -183,6 +184,9 @@ impl Design {
             rule.check_bound(group)?;
         }
         self.rigid_groups.push(group.clone());
+        for motion in self.requirements.iter().filter_map(Requirement::motion) {
+            motion.check_loose(&self.parts, &self.fits, &self.rigid_groups)?;
+        }
         Ok(self)
     }
 
