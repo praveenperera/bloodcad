@@ -39,6 +39,8 @@ a wrong type shows in a run too. It has no dependencies, and nothing of the prod
 - **Words of an error**, its hint and its notes. Only its code and its place are compared
 - **Errors after the first one.** Both report several, and what follows from the first one is a matter of taste
 - **`feruscad fmt`**, `--json` and the other commands
+- **Model tests.** The reference skips top-level test declarations when comparing an ordinary build. The production
+  language and command tests cover validation, measurements and test outcomes
 - **Limits of time and memory**, as they depend on the machine, and those of triangles
 - **Motion and joints**, which the language does not have yet
 

@@ -184,6 +184,17 @@ Files end in `.fcad` (existing `.bcad` files remain supported). A model declares
 - Limits on steps, depth, memory, list lengths, triangles and time, each with a clear error
 - An error has a code, a span, what was found, what was expected, and a hint. `--json` prints the same
 
+### Model tests
+
+A test is a checked declaration beside the inputs and functions, outside the evaluator's build steps. The checker validates
+overrides with the same types and ranges as caller sizes. The test runner compiles the file once, then starts a new machine
+and a fresh budget for every selected case. The budget wraps input reading, building, verification and measurement.
+
+The verifier runs with all checks enabled and supplies stable answer IDs for expected refusals. An unknown verdict or
+exhausted budget gives `NotClear`. An expected refusal requires a definite failure. Passing builds can also be checked
+against volume and bounds intervals and the modeled relation between two assembled parts. These measurements use the
+modeled bodies before plate layout, cuts into printable pieces and first-layer relief.
+
 ## Comparing with Blood
 
 A ported operation is done when its cases agree with the reference, its negative cases are refused for the same reason,

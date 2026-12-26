@@ -49,6 +49,15 @@ fn the_whole_model_of_the_documentation_runs() {
 }
 
 #[test]
+fn test_cases_leave_an_ordinary_build_alone() {
+    let items = r#"test "other sizes" {
+        given width = 10mm
+        refuses "refused"
+    }"#;
+    assert_eq!(log_of(items, "dbg(1)"), ["1"]);
+}
+
+#[test]
 fn shapes_with_a_formula_have_their_size() {
     let told = run(&around("", "dbg(1)"));
     let block = &told.answer.parts[0];
@@ -272,8 +281,14 @@ fn a_design_judges_the_part_that_it_has() {
         ));
         told.asked
     };
-    assert_eq!(verdict(9, 8), [("volume-at-most:a".to_string(), Verdict::Fails)]);
-    assert_eq!(verdict(8, 9), [("volume-at-most:a".to_string(), Verdict::Holds)]);
+    assert_eq!(
+        verdict(9, 8),
+        [("volume-at-most:a".to_string(), Verdict::Fails)]
+    );
+    assert_eq!(
+        verdict(8, 9),
+        [("volume-at-most:a".to_string(), Verdict::Holds)]
+    );
 }
 
 #[test]

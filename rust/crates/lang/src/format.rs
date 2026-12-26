@@ -17,6 +17,17 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
     {
         return Err(parsed.problems);
     }
+    if parsed
+        .file
+        .items
+        .iter()
+        .any(|item| matches!(item, crate::syntax::Item::Test(_)))
+    {
+        let checked = crate::check_only(source);
+        if checked.is_refused() {
+            return Err(checked.problems);
+        }
+    }
     let lexed = lex(source.text(), 0);
     let mut writer = Writer {
         text: source.text(),

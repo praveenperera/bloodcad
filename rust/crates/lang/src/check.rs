@@ -9,6 +9,7 @@ mod core;
 mod expr;
 mod fit;
 mod input;
+mod model_tests;
 mod named;
 mod operator;
 mod pattern;
@@ -278,6 +279,7 @@ pub struct Program {
     pub about: String,
     /// The sizes that a caller may change
     pub inputs: Vec<ProgramInput>,
+    pub(crate) tests: Vec<crate::model_tests::Case>,
     /// The places for inputs and values of the outermost level
     pub(crate) outermost: Places,
     /// Gives the values of the outermost level theirs, in an order that works, once the inputs have theirs
@@ -422,6 +424,7 @@ impl Checker<'_> {
     fn file(&mut self, file: File, broken: bool) -> Option<Program> {
         let mut functions = Vec::new();
         let mut names = Vec::new();
+        let mut tests = Vec::new();
         for item in file.items {
             match &item {
                 Item::Function(function) => {
@@ -470,6 +473,11 @@ impl Checker<'_> {
                 },
                 Item::Struct(own) => self.add_type(&own.name.clone(), item),
                 Item::Enum(own) => self.add_type(&own.name.clone(), item),
+                Item::Test(_) => {
+                    if let Item::Test(case) = item {
+                        tests.push(case);
+                    }
+                }
             }
         }
         let types: Vec<Rc<str>> = self.types.names().cloned().collect();
@@ -508,10 +516,12 @@ impl Checker<'_> {
                     .push(problem.warning().hint("use it, leave it out, or write `_`"));
             }
         }
+        self.check_tests(&tests);
         let build = self.build(broken);
         self.unread_fields();
         Some(Program {
             about: file.about,
+            tests,
             inputs: std::mem::take(&mut self.inputs)
                 .into_iter()
                 .collect::<Option<_>>()?,

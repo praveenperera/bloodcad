@@ -93,6 +93,7 @@ pub use answers::Answers;
 pub use assembly::{Assembly, Mate, Mated, Seat};
 pub use bounds::{Bounds2, Bounds3};
 pub use budget::Budget;
+pub use checks::model::{Geometry, PartGap};
 pub use design::Design;
 pub use detail::{
     DrawnWidth, FreeSkin, Grip, GripEnd, GripPattern, GripPrint, Gripped, HeightMap, Inlaid, Inlay,

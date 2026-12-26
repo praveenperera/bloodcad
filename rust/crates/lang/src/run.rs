@@ -121,7 +121,10 @@ pub fn check_sizes(source: &Source, sizes: &[(String, String)], read: ReadFile<'
             limits: Limits::default(),
             read,
         };
-        if let Some(Err(problems)) = report.program.map(|own| self::sizes(&own, &job)) {
+        if let Some(Err(problems)) = report
+            .program
+            .map(|own| self::sizes(&own, &job, OverrideFiles::Caller))
+        {
             let given = problems.into_iter().filter(|own| own.argument.is_some());
             checked.problems.extend(given);
         }
@@ -145,7 +148,7 @@ pub fn run(job: &Job<'_>) -> Outcome {
             return outcome;
         };
         let start = Instant::now();
-        match sizes(&program, job) {
+        match sizes(&program, job, OverrideFiles::Caller) {
             Ok((values, inputs)) => {
                 let (design, problems, log) = build(&program, job, values);
                 outcome.log = log;
@@ -159,7 +162,7 @@ pub fn run(job: &Job<'_>) -> Outcome {
     })
 }
 
-fn on_big_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+pub(crate) fn on_big_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     thread::scope(|scope| {
         let worker = thread::Builder::new()
             .stack_size(STACK)
@@ -196,10 +199,20 @@ fn checked(program: Option<&Program>, problems: Vec<Diagnostic>) -> Checked {
 }
 
 /// Values for all inputs with the places where they go, and the same for the digest and the report
-type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>);
+pub(crate) type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>);
+
+/// Where a run resolves file input overrides.
+pub(crate) enum OverrideFiles {
+    Caller,
+    Model,
+}
 
 /// The values of all inputs, from the caller or from the model
-fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
+pub(crate) fn sizes(
+    program: &Program,
+    job: &Job<'_>,
+    override_files: OverrideFiles,
+) -> Result<Sizes, Vec<Diagnostic>> {
     let mut problems = Vec::new();
     for (at, (name, value)) in job.sizes.iter().enumerate() {
         let argument = format!("{name}={value}");
@@ -237,8 +250,15 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
             .map(|(_, value)| value.as_str());
         let text = given.unwrap_or(&input.default);
         let value = match &input.kind {
-            InputKind::File(parse) => file(input, parse, given, job)
-                .map(|(value, held)| (value, InputValue::File(InputFile::new(text, &held)))),
+            InputKind::File(parse) => {
+                let name = match (given, &override_files) {
+                    (Some(path), OverrideFiles::Caller) => FileName::OfCaller(path),
+                    (Some(path), OverrideFiles::Model) => FileName::OfModel(path),
+                    (None, _) => FileName::OfModel(&input.default),
+                };
+                file(input, parse, name, job)
+                    .map(|(value, held)| (value, InputValue::File(InputFile::new(text, &held))))
+            }
             _ => input.parse(text),
         };
         match value {
@@ -268,10 +288,9 @@ fn sizes(program: &Program, job: &Job<'_>) -> Result<Sizes, Vec<Diagnostic>> {
 fn file(
     input: &ProgramInput,
     parse: &ParseFile,
-    given: Option<&str>,
+    name: FileName<'_>,
     job: &Job<'_>,
 ) -> Result<(AnyCode, Vec<u8>), Box<Diagnostic>> {
-    let name = given.map_or(FileName::OfModel(&input.default), FileName::OfCaller);
     let bytes = (job.read)(name).map_err(|error| {
         let (path, from) = match name {
             FileName::OfModel(path) => (path, "from the folder of the model"),
@@ -304,7 +323,7 @@ fn file(
 type Log = Vec<(Span, String)>;
 
 /// Runs a model. There is a design unless one of the problems is an error
-fn build(
+pub(crate) fn build(
     program: &Program,
     job: &Job<'_>,
     values: Vec<(Variable, AnyCode)>,

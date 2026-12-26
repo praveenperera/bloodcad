@@ -2,6 +2,8 @@
 //!
 //! A mistake costs the statement or the item that it stands in. Reading goes on behind it, so that one look finds all of them
 
+mod model_tests;
+
 use std::rc::Rc;
 
 use feruscad_units::Unit;
@@ -421,6 +423,7 @@ impl<'a> Parser<'a> {
                 token.kind,
                 Kind::Word(Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input)
             );
+            let starts = starts || self.is_test();
             if token.kind == Kind::End || token.starts_line && starts && self.indent(token) == 0 {
                 return;
             }
@@ -499,14 +502,15 @@ impl<'a> Parser<'a> {
                     .map(|own| Item::Struct(Rc::new(own)))
             }
             Kind::Word(Word::Enum) => self.choice().map(|own| Item::Enum(Rc::new(own))),
+            Kind::Name if self.is_test() => self.model_test(doc).map(Item::Test),
             Kind::Name => Err(match self.foreign_word() {
                 Some(told) => told,
                 None => self.expected_hint(
-                    "`input`, `let`, `fn`, `struct` or `enum`",
+                    "`input`, `let`, `fn`, `struct`, `enum` or `test`",
                     Some("steps stand inside of `fn build() -> Result<Design> { .. }`"),
                 ),
             }),
-            _ => Err(self.expected("`input`, `let`, `fn`, `struct` or `enum`")),
+            _ => Err(self.expected("`input`, `let`, `fn`, `struct`, `enum` or `test`")),
         }
     }
 

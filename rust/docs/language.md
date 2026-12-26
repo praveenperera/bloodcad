@@ -82,6 +82,7 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 | A function | `fn post(radius: Length) -> Result<Solid> { cylinder(radius, height: 8mm) }` |
 | A record | `struct Hole { at: Point2, radius: Length }` |
 | A choice of cases | `enum Mouth { Plain, Countersink(radius: Length, angle: Angle) }` |
+| A named test | `test "default model" { holds }` |
 
 The order of the items does not matter. `fn build() -> Result<Design>` is where a run starts. Inputs and `printer` can be read
 everywhere. Every input has a text, a default and, where its type has an order, a range that holds both ends. They are plain values that
@@ -89,6 +90,63 @@ read no other input and no `printer`, also not through a function. For a `Text` 
 nobody sees, such as U+200B from a page on the web, is refused with its place. A `Font` or a `File` names a file, seen
 from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds,
 and `report.json` has its SHA-256 beside the other inputs with their units.
+
+## Tests inside a model
+
+Write examples beside `build` and run them with [`feruscad test`](command.md#run-the-tests-in-a-model).
+Each test has a unique quoted name and may have a description in `///` lines above it.
+
+```fcad blocks.fcad
+//! Two blocks
+
+/// Across both blocks
+input width: Length = 10mm in 5mm..=20mm
+
+fn build() -> Result<Design> {
+    ensure(width >= 8mm, "the base needs room for screws")?
+    let base = part("base", box(width, depth: 10mm, height: 4mm)?)?
+    let lid = part("lid", box(width, depth: 10mm, height: 4mm)?, place: (0mm, 0mm, 6mm))?
+    design(parts: [base, lid])
+}
+
+/// Dimensions of the largest version
+test "wide blocks" {
+    given width = 20mm
+    holds
+    has part "lid"
+    part count is 2
+    volume of "base" between 799mm3 and 801mm3
+    size x of "lid" at most 20.01mm
+    low z of "lid" at least 3.99mm
+    high z of design at most 8.01mm
+    gap between "base" and "lid" between 1.99mm and 2.01mm
+    parts "base" and "lid" are separate
+}
+
+test "no room for screws" {
+    given width = 5mm
+    refuses "refused" because "room for screws"
+}
+```
+
+- `given name = value` overrides an input for this case. Use a literal such as `20mm`, `false`, `.Wide` or `"some text"`.
+  Override values follow the input type and range. Each input can be given once. File paths are relative to the model.
+- Every case says `holds` or `refuses` once. `holds` requires a successful build and all design checks to hold.
+  Warnings whose verdict holds are allowed. Geometry assertions can follow `holds`.
+- `refuses` expects a definite model refusal, geometry fault or failed design check. An optional quoted code or check ID selects it,
+  as in `refuses "bed:lid"`. An optional `because "text"` matches part of its message, with the same case. Both restrictions apply
+  when both are given. If any verification check is unclear or unsupported, the test is unclear even when another check fails.
+- `volume`, `size x`, `low x` and `high x` accept the target `of "part-name"` or `of design`. Use `x`, `y` or `z` for
+  an axis. Volume uses cubic units such as `mm3`, and coordinates, sizes and gaps use lengths such as `mm`.
+  `between A and B`, `at least A` and `at most B` include the limits.
+- Measurements use assembled positions before print preparation. The design volume sums the volumes of its modeled parts. Contact
+  uses the overlap check's tolerance. Contact counts as a zero gap, and overlap fails a gap or contact assertion. Gap and contact
+  are unclear when a compared surface has recorded grid error. Use
+  `parts "base" and "lid" touch` to require contact and `are separate` to require a positive gap. Face, triangle and vertex counts
+  are outside the test grammar.
+
+Each clause ends with a line break or a semicolon. Test strings are literals without interpolation. Regular builds check the
+declarations and run only their own variant. The formatter also checks files that contain tests before changing them.
 
 ## Values and types
 

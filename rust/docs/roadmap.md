@@ -1,6 +1,6 @@
 # Roadmap of the language
 
-What the [language](language.md) may get after the first release. Nothing here works yet, and the order can change.
+What the [language](language.md) may get after the first release. The order of future work can change.
 
 ## Next
 
@@ -28,14 +28,16 @@ What the [language](language.md) may get after the first release. Nothing here w
   such as `require diameter > 2 * wall` beside the inputs would be known before anything is built, so that a caller sees which sizes are allowed
 - **Types with a condition.** A `Length` that is always above zero, or a wall that is never thinner than 0.8 mm, checked once where the value
   is made. Functions could then ask for it by its type
-- **Tests inside of a model.** Sizes to try and what has to come out, beside the model and run by one command. A test asks for volumes, places,
-  gaps and refusals, never for numbers of faces
 - **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a
   number, samples, or nothing. An answer from samples can never pass for a proof, and an unknown never for a yes
 - **Geometry certificates for stationary checks.** An opt-in mode that produces an independently checkable certificate for supported clearance
   and contact claims, returning an explicit unsupported result outside that set so standard checks stay fast
 - **Frames.** A point belongs to the frame of its part or its assembly, and points of two frames do not mix without a move between them. That is
   the mistake that units cannot find
+
+## Available
+
+- **[Tests inside a model](language.md#tests-inside-a-model).** Run named sizes and check volumes, places, gaps and refusals with `feruscad test`.
 
 ## Later
 

@@ -44,6 +44,8 @@ pub enum Item {
     Struct(Rc<Struct>),
     /// A choice of cases
     Enum(Rc<Enum>),
+    /// A named example of what a model has to do
+    Test(crate::model_tests::Case),
 }
 
 /// `input name: Type = default in low..=high`
