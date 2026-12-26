@@ -68,6 +68,8 @@ struct Filling {
     triangles: Vec<Range<usize>>,
     /// The corners of those that look the wrong way
     turned: HashSet<PointId>,
+    /// Whether one of those is higher than a speck
+    is_folded: bool,
     /// Twice the area
     area: f64,
 }
@@ -438,8 +440,8 @@ impl Workshop<'_> {
         let along = self.corners_along(&corners, &outline, normal);
         let (along_rim, along_borders) = along.split_at(sides.len());
         let (pieces, _) = rim_pieces(along_rim, follower);
-        let mut borders = Borders::inside(&pieces, along_borders, &outline)?;
-        // each time takes at least one border away
+        let mut borders = Borders::inside(&pieces, along_borders, &outline, self.speck)?;
+        // each time takes at least one border away, or moves one that did not move before
         while !borders.is_empty() {
             let (mut pieces, rows) = rim_pieces(&borders.without_loose_ends(along_rim), follower);
             borders.add_to(&mut pieces);
@@ -453,9 +455,12 @@ impl Workshop<'_> {
             for range in &filling.triangles {
                 faces.push(old.of_largest(&new[range.clone()])?);
             }
-            let overlaps = filling.overlaps_like(self.area_of(patch));
-            let is_needless = borders.drop_needless(&pieces, &parts, &faces, self.speck);
-            if overlaps && borders.drop_at(&filling.turned) || is_needless {
+            let overlaps = filling.overlaps_like(self.area_of(patch)) && filling.is_folded;
+            if overlaps && borders.move_from(&filling.turned)
+                || borders.move_open(&pieces, &parts)
+                || overlaps && borders.drop_at(&filling.turned)
+                || borders.drop_needless(&pieces, &parts, &faces, self.speck)
+            {
                 continue;
             }
             if overlaps {
@@ -527,6 +532,7 @@ impl Workshop<'_> {
             },
             triangles: Vec::with_capacity(parts.len()),
             turned: HashSet::new(),
+            is_folded: false,
             area: 0.0,
         };
         let mut clipper = Clipper::new();
@@ -556,6 +562,8 @@ impl Workshop<'_> {
                 made.area += n.len();
                 if (n.dot(normal) > 0.0) != part.is_up && n.len() > self.speck * self.speck {
                     made.turned.extend(t);
+                    let long = (b - a).len().max((c - b).len()).max((a - c).len());
+                    made.is_folded |= n.len() > self.speck * long;
                 }
             }
             made.triangles.push(from..made.weave.corners.len());

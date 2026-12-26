@@ -1,6 +1,6 @@
 //! The borders between the faces of a flat patch, drawn into the outline that is filled again
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Workshop;
 use super::flatten::Patch;
@@ -16,6 +16,8 @@ struct Span {
     ends: [Corner; 2],
     /// Whether the part around it looks up
     is_up: bool,
+    /// Whether one of its ends went to the other end of a short side
+    has_moved: bool,
 }
 
 impl Span {
@@ -58,6 +60,8 @@ pub(super) struct Borders {
     is_on_rim: Table<Spot, bool>,
     /// Which places the outline has also without any borders
     is_own: Table<Spot, bool>,
+    /// The other end of each side of the outline that is shorter than a speck
+    beside: HashMap<Spot, Corner>,
 }
 
 impl Borders {
@@ -69,12 +73,19 @@ impl Borders {
         pieces: &[Piece],
         lines: &[Vec<Corner>],
         outline: &Outline,
+        speck: f64,
     ) -> Result<Self, Limit> {
         let mut is_on_rim: Table<Spot, bool> = Table::filled(outline.spots, false);
         let mut seen: HashSet<[Spot; 2]> = HashSet::new();
+        let mut beside: HashMap<Spot, Corner> = HashMap::new();
         for p in pieces {
+            let next = pieces[p.next];
             is_on_rim[p.spot] = true;
-            seen.insert(either_way(p.spot, pieces[p.next].spot));
+            seen.insert(either_way(p.spot, next.spot));
+            if (next.at - p.at).len() <= speck {
+                beside.entry(p.spot).or_insert(next.corner());
+                beside.entry(next.spot).or_insert(p.corner());
+            }
         }
         let mut spans: Vec<Span> = Vec::new();
         let mut rim = Passing::new(pieces);
@@ -92,12 +103,14 @@ impl Borders {
             spans.push(Span {
                 ends: [a, b],
                 is_up,
+                has_moved: false,
             });
         }
         let mut borders = Self {
             spans,
             is_on_rim,
             is_own: outline.spots_of_rim(),
+            beside,
         };
         borders.drop_loose();
         Ok(borders)
@@ -139,8 +152,9 @@ impl Borders {
     /// narrow for a face of its own. Returns whether there was any
     ///
     /// `pieces` are those of the outline and of these borders, connected to `parts` with these
-    /// `faces`. A narrow part is what is left of a wall between two faces. It goes to the neighbor with
-    /// the longest border, so that one border stays between the two
+    /// `faces`. A narrow part is what is left of a wall between two faces. It goes to a neighbor with
+    /// the same face, or else to the one with the longest border. Without its borders to both, nothing
+    /// would part these two
     pub(super) fn drop_needless(
         &mut self,
         pieces: &[Piece],
@@ -148,38 +162,27 @@ impl Borders {
         faces: &[Option<FaceNumber>],
         speck: f64,
     ) -> bool {
-        let first = pieces.len() - 2 * self.spans.len();
-        let mut part_of = vec![0; pieces.len()];
-        for (i, part) in parts.iter().enumerate() {
-            for &piece in &part.pieces {
-                part_of[piece] = i;
-            }
-        }
-        let beside = |span: usize| [0, 1].map(|side| part_of[first + 2 * span + side]);
-        let mut stays: Vec<bool> = (0..self.spans.len())
-            .map(|span| {
-                let [one, other] = beside(span);
-                one != other && faces[one] != faces[other]
-            })
+        let sides = self.parts_beside(pieces, parts);
+        let mut stays: Vec<bool> = (sides.iter())
+            .map(|&[one, other]| one != other && faces[one] != faces[other])
             .collect();
         // how much border each part has with each neighbor
         let mut shared: Vec<BTreeMap<usize, f64>> = vec![BTreeMap::new(); parts.len()];
-        for (i, span) in self.spans.iter().enumerate() {
-            let [one, other] = beside(i);
+        for (span, &[one, other]) in self.spans.iter().zip(&sides) {
             for (part, neighbor) in [(one, other), (other, one)] {
                 *shared[part].entry(neighbor).or_default() += span.len();
             }
         }
         for (i, part) in parts.iter().enumerate() {
-            if !part.is_narrow(pieces, NARROW * speck) {
+            let has_twin = shared[i].keys().any(|&k| k != i && faces[k] == faces[i]);
+            if has_twin || !part.is_narrow(pieces, NARROW * speck) {
                 continue;
             }
             let most = shared[i]
                 .iter()
                 .reduce(|a, b| if b.1 > a.1 { b } else { a });
             if let Some((&neighbor, _)) = most {
-                for (span, stays) in stays.iter_mut().enumerate() {
-                    let [one, other] = beside(span);
+                for (stays, &[one, other]) in stays.iter_mut().zip(&sides) {
                     *stays &= [one, other] != [i, neighbor] && [other, one] != [i, neighbor];
                 }
             }
@@ -188,6 +191,50 @@ impl Borders {
         self.keep(stays);
         self.drop_loose();
         self.spans.len() < count
+    }
+
+    /// The parts on both sides of each border. `pieces` are those of the outline and of the borders
+    fn parts_beside(&self, pieces: &[Piece], parts: &[Part]) -> Vec<[usize; 2]> {
+        let mut part_of = vec![0; pieces.len()];
+        for (i, part) in parts.iter().enumerate() {
+            for &piece in &part.pieces {
+                part_of[piece] = i;
+            }
+        }
+        let borders = &part_of[pieces.len() - 2 * self.spans.len()..];
+        borders.chunks_exact(2).map(|p| [p[0], p[1]]).collect()
+    }
+
+    /// Lets a border that ends at one of these points end beside it. Returns whether there was any
+    pub(super) fn move_from(&mut self, points: &HashSet<PointId>) -> bool {
+        (0..self.spans.len()).any(|i| {
+            let [a, b] = self.spans[i].ends.map(|c| points.contains(&c.vertex));
+            a && self.move_end(i, 0) || b && self.move_end(i, 1)
+        })
+    }
+
+    /// Lets a border with the same part on both sides end beside its end, as another border can go on
+    /// from there. Returns whether there was any
+    pub(super) fn move_open(&mut self, pieces: &[Piece], parts: &[Part]) -> bool {
+        let sides = self.parts_beside(pieces, parts);
+        (0..sides.len()).any(|i| {
+            let [one, other] = sides[i];
+            one == other && (self.move_end(i, 0) || self.move_end(i, 1))
+        })
+    }
+
+    /// Moves one end of a border along a side of the outline that is shorter than a speck, once
+    fn move_end(&mut self, span: usize, end: usize) -> bool {
+        let span = &mut self.spans[span];
+        let Some(&to) = self.beside.get(&span.ends[end].spot) else {
+            return false;
+        };
+        if span.has_moved || span.ends[1 - end].spot == to.spot {
+            return false;
+        }
+        span.ends[end] = to;
+        span.has_moved = true;
+        true
     }
 
     /// Drops the borders that end at one of these points. Returns whether there was any

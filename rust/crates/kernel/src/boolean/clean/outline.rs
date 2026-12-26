@@ -233,6 +233,16 @@ pub(super) struct Piece {
     pub(super) strand: Strand,
 }
 
+impl Piece {
+    pub(super) fn corner(&self) -> Corner {
+        Corner {
+            at: self.at,
+            vertex: self.vertex,
+            spot: self.spot,
+        }
+    }
+}
+
 /// A side seen from one of its ends. `piece` is the one that starts it
 #[derive(Clone, Copy, Debug)]
 struct Spoke {
