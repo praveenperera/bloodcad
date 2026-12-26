@@ -42,9 +42,9 @@ pub enum LayoutPolicy {
     /// the list and the settings that somebody chose for it in OrcaSlicer, and [`Export::moved`] tells
     /// where it went
     ///
-    /// A project that somebody saved over `<design>.3mf` stays beside the new one as a copy, and the
-    /// settings of its parts go into the new one. A part that would need the place of one that is gone
-    /// is refused with [`FaultCode::OrderChanged`]
+    /// If the folder still records the part order, a project that somebody saved over `<design>.3mf`
+    /// stays beside the new one as a copy, and the settings of its parts go into the new one. A part
+    /// that would need the place of one that is gone is refused with [`FaultCode::OrderChanged`]
     RepackKeepingIdentity,
     /// The files are made as for an empty folder, in any order, and those of parts that are gone are
     /// taken away. Only for a folder whose files no OrcaSlicer project uses
@@ -261,8 +261,10 @@ impl Verified {
             LayoutPolicy::Preserve | LayoutPolicy::RepackKeepingIdentity => Order::read(folder)?,
             LayoutPolicy::Regenerate => Order::default(),
         };
+        // without parts from before there is nothing to pack again, so all policies do the same
+        let goes_on = !before.is_empty();
         let path = format!("{}.3mf", self.design().name());
-        let theirs = if is_repack {
+        let theirs = if is_repack && goes_on {
             lock.changed(&path)?
         } else {
             None
@@ -280,8 +282,6 @@ impl Verified {
             );
             before = before.with_tuned(found.parts);
         }
-        // without parts from before there is nothing to pack again, so all policies do the same
-        let goes_on = !before.is_empty();
         let (plates, report) = if !goes_on {
             (self.plates.clone()?, Cow::Borrowed(self.report()))
         } else {
@@ -330,10 +330,12 @@ impl Verified {
         }
         lock.check(&files, layout.leftovers()).map_err(|fault| {
             let project = folder.join(&path).display().to_string();
-            let is_theirs = fault.code == FaultCode::NotOurs
+            if layout == LayoutPolicy::Preserve
+                && goes_on
+                && fault.code == FaultCode::NotOurs
                 && fault.subject == project
-                && matches!(lock.changed(&path), Ok(Some(_)));
-            if layout == LayoutPolicy::Preserve && is_theirs {
+                && matches!(lock.changed(&path), Ok(Some(_)))
+            {
                 fault.hint(TUNED_HINT)
             } else {
                 fault

@@ -582,6 +582,31 @@ fn halves(gap: f64, filaments: [Option<&str>; 2]) -> Part {
 }
 
 #[test]
+fn a_round_hole_clearance_hint_accounts_for_material_bias() {
+    let printer =
+        with(r#""hole_allowance_mm": 0.2, "material_clearance_bias_mm": {"pla": -0.25}"#).unwrap();
+    let solid = block([10.0, 10.0, 10.0], [0.0, 0.0, 0.0]);
+    let pla = filament("PLA");
+    let [a, b] = ["a", "b"].map(|name| Part::new(name, &solid).unwrap().with_filament(&pla));
+    let fit = PartFit::clearance(&a, &b, Fit::Snug)
+        .unwrap()
+        .in_round_hole()
+        .unwrap();
+    let design = |printer: &Printer| {
+        Design::new(
+            printer,
+            vec![a.clone(), b.clone()],
+            vec![fit.clone()],
+            vec![],
+        )
+    };
+    let fault = design(&printer).unwrap_err();
+    assert_eq!(fault.code, FaultCode::NoGap);
+    assert_eq!(fault.hints, ["ask for more than 0.17mm"]);
+    assert!(design(&printer.with_gap(Fit::Snug, mm(0.171)).unwrap()).is_ok());
+}
+
+#[test]
 fn a_material_that_needs_less_room_takes_none_from_a_part_of_another_one() {
     let p = with(r#""material_clearance_bias_mm": {"pla": -0.04, "abs": 0.1}"#).unwrap();
     for (other, gap) in [

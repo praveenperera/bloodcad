@@ -413,6 +413,32 @@ fn settings_of_single_parts_stay_with_them_when_the_layout_changes() {
 }
 
 #[test]
+fn a_tuned_project_is_protected_when_its_part_order_is_missing() {
+    let folder = TempDir::new().unwrap();
+    let out = folder.path();
+    let project = out.join("design.3mf");
+    let manifest = out.join(".print-files.json");
+    let design = verified(&Printer::unmeasured(), vec![square("a", 50.0)]);
+    design.export(out).unwrap();
+    let mine = tune(&project, |config| {
+        set(&config, "a", &setting("wall_loops", "4"))
+    });
+    let recorded = fs::read(&manifest).unwrap();
+    for name in ["part-order.json", "parts.json"] {
+        fs::remove_file(out.join(name)).unwrap();
+    }
+
+    for layout in [RepackKeepingIdentity, Preserve, Regenerate] {
+        let refused = refusal(design.export_with(out, layout));
+        assert_eq!(refused.code, FaultCode::NotOurs);
+        assert_eq!(refused.subject, project.display().to_string());
+        assert!(refused.hints.iter().all(|h| !h.contains("layout repack")));
+        assert_eq!(fs::read(&project).unwrap(), mine);
+        assert_eq!(fs::read(&manifest).unwrap(), recorded);
+    }
+}
+
+#[test]
 fn what_the_design_asks_for_wins_over_the_slicer_and_what_cannot_come_along_is_told() {
     let folder = TempDir::new().unwrap();
     let out = folder.path();

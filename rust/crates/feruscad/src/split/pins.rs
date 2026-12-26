@@ -64,7 +64,8 @@ impl PinTool {
             return Err(cutter.refused(FaultCode::BadOptions, reason));
         }
         if !presses(p.gap, gap) {
-            GapLimits::new(gap, allowance, GAP_WITHIN).map_err(|e| cutter.no_gap(&e))?;
+            GapLimits::for_gap(printer, p.gap, bias, allowance, GAP_WITHIN)
+                .map_err(|e| cutter.no_gap(&e))?;
         }
         Ok(Self {
             radius: diameter / 2.0,
