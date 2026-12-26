@@ -100,6 +100,17 @@ fn the_facets_of_round_parts_count_against_a_proof() {
 }
 
 #[test]
+fn a_play_of_nothing_passes_what_passes_without_play() {
+    let both = shaft_in_plate();
+    let none = [PlayEnvelope::new("shaft", radial(0.0)).unwrap()];
+    for gap in [0.33, 0.34, 0.35, 0.36] {
+        let plain = both.check_clearance(mm(gap), &[]).is_ok();
+        let found = both.play_evidence(mm(gap), &[], &none).unwrap();
+        assert_eq!(found.verdict() == Verdict::Holds, plain, "{found}");
+    }
+}
+
+#[test]
 fn a_shaft_that_is_off_its_center_and_leans_hits_its_hole() {
     let both = shaft_in_plate();
     both.check_clearance(mm(0.1), &[]).unwrap();

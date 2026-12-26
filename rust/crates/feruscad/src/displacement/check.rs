@@ -106,7 +106,7 @@ pub(super) struct Open {
     pub(super) near: Option<Near>,
 }
 
-/// What a part is made of, as it goes along with its envelopes
+/// A part by its name, with its solid where it is when the drive is at zero, and how it moves
 pub(super) type Named<'a> = (&'a str, &'a Arc<Solid>, PartTrack);
 
 /// For each part the number of the envelope that names it. Refuses names that are not there, and a
@@ -171,7 +171,7 @@ fn undecided(e: MotionError) -> Result<String> {
 }
 
 impl<'a> Scene<'a> {
-    /// The parts with their moves. The names in `envelopes` are known to be right
+    /// The parts with their moves. Refuses envelopes as [`owners`] does
     pub(super) fn new(
         parts: Vec<Named<'a>>,
         drive: Option<DriveRange>,
@@ -296,8 +296,10 @@ impl<'a> Scene<'a> {
         gap: f64,
     ) -> Result<Option<PlayEvidence>> {
         let [a, b] = pair.map(|i| &self.bodies[i]);
-        let (margin, shape) = if self.has_play(pair) {
-            (a.shift + b.shift, a.shape + b.shape)
+        // without play this is the same question as in every other check, so facets take nothing
+        let margin = a.shift + b.shift;
+        let (margin, shape) = if self.has_play(pair) && margin > 0.0 {
+            (margin, a.shape + b.shape)
         } else {
             (0.0, 0.0)
         };
