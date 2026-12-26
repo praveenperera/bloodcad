@@ -1,0 +1,56 @@
+FerusCAD range checks review
+
+Base commit
+  e44657e753a73f5ea669558679f6697fd1f45214 (origin/cloud/range-checks-r2)
+
+Code commit
+  9d9b407b828a24ed18453a6d536803fca4877732 (cloud/range-checks-r3)
+
+Fixes
+
+- Audited Session::build and judge and language run and evaluate against
+  Asked.lean. The single-build path still verifies under its budget, and
+  export requires a verified design. Added stamps for judge, evaluate, and
+  empty, which initializes the outcome when evaluation cannot produce a
+  design. Refreshed the stamps for build and run.
+- Traverse the right side of && and || when the left side has no scalar
+  bound or can be either truth value. Skip the right side when the left
+  side proves a short circuit. The enum comparison regression covers
+  both operators and keeps regions around the 13.7mm singularity open.
+- Check scalar % divisors alongside / divisors. A divisor that may be
+  zero or lacks a finite bound leaves an open guard. A finite nonzero
+  divisor permits sampling with an unbounded numerator. Regressions
+  cover width % (width - 13.7mm) and the nonzero-divisor case.
+
+Verification
+
+Ran from rust/ with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+EXIT 101  cargo test --locked -p feruscad-lang -p feruscad-cli --no-fail-fast -- --test-threads=2
+          508 passed, 2 failed, 2 ignored.
+          agreement::on_models_and_docs exceeded a geometry time budget.
+          broken::every_text_gets_an_answer reported different geometry
+          diagnostics for the original and formatted text.
+          Both tests passed on individual reruns with one test thread.
+EXIT 101  cargo test --locked -p feruscad-lang -p feruscad-cli --test language -- --test-threads=1
+          303 passed, 1 failed, 1 ignored. The reference comparison again
+          exceeded the blend time budget. The formatting test passed.
+PASS  (cd proofs/language/semantics && cargo run --locked --bin semantics -- stamps)
+      0 of 58 functions have changed
+PASS  (cd proofs/language/units && cargo test --locked --no-fail-fast)
+      16 tests passed
+
+Baseline comparison
+
+Ran the two failing tests together with two test threads on
+e44657e753a73f5ea669558679f6697fd1f45214. Both failures reproduced. The
+reference comparison hit a geometry time budget in a drill operation,
+and the formatting test again reported Geometry for the original text
+and no diagnostics for the formatted text.
+
+The focused CLI range suite passed all 16 tests. Two additional CLI
+models confirmed that false && and true || skip right operands that
+would halt at a sampled point.
