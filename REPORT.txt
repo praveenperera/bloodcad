@@ -1,0 +1,76 @@
+Automated design optimization
+Code commit 38f12d845d750ba70bdd32fbe07050f0c33e89cb
+
+Design
+
+FerusCAD checks the model once, then maps its inputs to typed bounded
+domains. Numeric inputs need explicit inclusive ranges. Boolean and enum
+inputs have finite domains. Text, file, and explicitly overridden inputs
+stay fixed. The search tries the baseline, structured grid samples, and
+coordinate refinement around up to three feasible seeds. It uses no RNG
+and breaks score ties in evaluation order. Print orientation can stay as
+modeled or use cardinal candidates. Assembly placement still comes from
+the model.
+
+The evaluation and wall-clock budgets cover the search. Stop reasons
+distinguish a finite domain exhausted, sampling and refinement finished,
+an evaluation cutoff, a time cutoff, no feasible score found, and an
+enclosing SDK budget interruption. The result names the best feasible
+candidate observed. Sampling can miss narrow feasible regions, and time
+cutoffs can change how much of the deterministic sequence completes.
+
+Objectives and constraints
+
+Volume is the aggregate facet volume of the printed pieces. Rough mass
+uses that solid volume and a uniform filament density. Rough material
+cost uses the supplied price per kilogram. Height is the tallest printed
+piece and is also the CLI's print-time proxy, expressed in millimeters.
+SDK callers can supply a print-time estimator or a slicer hook. The hook
+receives verified geometry and the remaining time. Sliced mass and time
+are identified separately, and a missing sliced metric leaves the
+selected slice-dependent objective unscored.
+
+Each candidate is rebuilt and checked by the regular verification
+pipeline without exceptions. Every geometry, fit, clash, and printability
+verdict must hold. Any configured slicer check must also hold. Failed,
+uncertain, unsupported, and interrupted evaluations stay visible.
+Unmeasured printer settings are reported. Named strength constraints
+remain unsupported and disqualify the candidate. The CLI reports the
+baseline and best candidate, exact replay arguments, metric basis, and
+stopping reason. JSON keeps every attempted candidate and its verdicts.
+
+Verification
+
+Passed cargo fmt --check.
+Passed cargo clippy --locked --workspace --all-targets -- -D warnings.
+
+Ran cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli
+--no-fail-fast from rust/. The parallel run passed 1,206 tests, failed
+one formatter fuzz test, and ignored two tests. The fuzz test compared
+builds under a five-second per-model budget. Re-ran the entire language
+integration target with RUST_TEST_THREADS=1, using
+cargo test --locked -p feruscad-lang --test language --no-fail-fast.
+The serial language target passed 304, failed zero, and ignored one.
+
+Final counts across the verified targets without counting reruns twice
+
+  feruscad       662 unit/integration + 47 doctests     709 passed
+  feruscad-lang  326 unit/integration +  0 doctests     326 passed
+  feruscad-cli   172 unit/integration                   172 passed
+  Total                                              1,207 passed
+
+Zero failures remain after the serial rerun. Two tests are ignored by
+their targets, one language test for dbg zero-unit inference and one
+Docker-dependent OrcaSlicer test. The ten new optimizer tests cover
+feasible improvement, wall and clash rejection, orientation and replay,
+determinism, budget cutoffs, unsupported and unclear requirements, input
+bounds, and metric provenance.
+
+Limits
+
+The CLI uses geometry metrics only. Slicer behavior was tested through
+an SDK test double. No real slicer measurements were made. Rough solid
+mass and material cost omit process settings, supports, and waste. A
+height proxy gives no duration in seconds. Physical strength still
+requires independent evidence. The time limit is cooperative in the
+engine and depends on SDK callbacks honoring the supplied deadline.
