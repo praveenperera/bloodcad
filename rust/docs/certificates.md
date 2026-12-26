@@ -97,6 +97,8 @@ its box is such a pair.
 
 ## What a certificate does not say
 
+- That one part supports another against gravity along `down`, as in `rests_on`. A `contact` certificate proves that the parts touch within
+  the stated gap and have no overlap deeper than the stated limit
 - That a gap is not too wide. `clearance` in a check has an upper limit too, and the certificate has only the lower one
 - Anything about parts on the bed, their bodies, walls, overhangs or motion
 - Anything about the 3MF and STL files outside of `parts/`. `feruscad-check parts FOLDER` compares those

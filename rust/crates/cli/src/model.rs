@@ -847,11 +847,7 @@ fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
     let is_good = all.iter().all(|own| own.is_good);
     let end = if is_good {
         End::Done
-    } else if all
-        .iter()
-        .all(|own| own.build.is_good() && own.ends.is_good())
-    {
-        // the design is right, and its certificate could not be made
+    } else if all.iter().any(|own| !own.certificate.is_good()) {
         End::Failed
     } else {
         End::Refused

@@ -4,7 +4,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use feruscad_check::{CertificateError, CertificateReport, Limits, check_certificate};
+use feruscad_check::{
+    CertificateError, CertificateReport, ClaimVerdict, Flaw, Limits, check_certificate,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -143,10 +145,14 @@ impl Case {
     }
 
     fn check(&self) -> Result<CertificateReport, CertificateError> {
+        self.check_with(&Limits::USUAL)
+    }
+
+    fn check_with(&self, limits: &Limits) -> Result<CertificateReport, CertificateError> {
         let folder = TempDir::new().unwrap();
         self.write(folder.path());
         let file = folder.path().join("certificate.json");
-        check_certificate(folder.path(), &file, &Limits::USUAL)
+        check_certificate(folder.path(), &file, limits)
     }
 
     /// What is wrong with it, in the words of the report or of the error
@@ -213,17 +219,23 @@ fn cornered() -> Case {
     )
 }
 
-/// A box on another one. The places on both are the same corner of the upper one
-fn stacked() -> Case {
+/// Two boxes with a shared face. The touch witness uses the same corner of the smaller box.
+fn touching(orient: impl Fn([f64; 3]) -> [f64; 3]) -> Case {
+    let block = |low, high| {
+        brick(low, high)
+            .into_iter()
+            .map(|t| t.map(&orient))
+            .collect()
+    };
     Case::new(
         &[
-            brick([0.0; 3], [4.0, 4.0, 1.0]),
-            brick([0.0, 0.0, 1.0], [2.0, 2.0, 2.0]),
+            block([0.0; 3], [4.0, 4.0, 1.0]),
+            block([0.0, 0.0, 1.0], [2.0, 2.0, 2.0]),
         ],
         &json!([{
             "outcome": "certified", "claim": "contact", "first": "a", "second": "b",
             "max_gap_mm": 0.001, "max_depth_mm": 0.001, "freed_by_mm": 0.0009,
-            "separation": {"kind": "plane", "normal": [0.0, 0.0, 1.0], "offset_mm": 1.00045},
+            "separation": {"kind": "plane", "normal": orient([0.0, 0.0, 1.0]), "offset_mm": 1.00045},
             "touch": {
                 "first": {"triangle": 1, "weights": [1.0, 0.0, 0.0]},
                 "second": {"triangle": 0, "weights": [1.0, 0.0, 0.0]},
@@ -249,7 +261,7 @@ fn overlapping() -> Case {
 
 #[test]
 fn true_witnesses_are_accepted() {
-    for case in [beside(), cornered(), stacked()] {
+    for case in [beside(), cornered(), touching(|p| p)] {
         case.assert_certified();
     }
     let report = overlapping().check().unwrap();
@@ -289,7 +301,7 @@ fn a_wider_gap_than_there_is_is_rejected() {
 /// The names say which part the plane has below it
 #[test]
 fn swapped_parts_are_rejected() {
-    for case in [beside(), cornered(), stacked()] {
+    for case in [beside(), cornered(), touching(|p| p)] {
         let swapped = case
             .with("/claims/0/first", json!("b"))
             .with("/claims/0/second", json!("a"));
@@ -359,6 +371,36 @@ fn every_cell_needs_its_plane() {
 
 /// Out of the corner and not into it
 #[test]
+fn repeated_corners_count_towards_the_triangle_limit() {
+    let plane = beside();
+    let limit = |triangles| Limits {
+        triangles,
+        ..Limits::USUAL
+    };
+    assert!(plane.check_with(&limit(24)).unwrap().is_certified());
+
+    let leaf = json!({"plane": {"normal": [1.0, 0.0, 0.0], "offset_mm": 4.5}});
+    let pieces = plane.with(
+        "/claims/0/separation",
+        json!({
+            "kind": "pieces", "way": [1.0, 0.0, 0.0],
+            "first_order": (0..12).collect::<Vec<_>>(),
+            "second_order": (0..12).collect::<Vec<_>>(),
+            "steps": [{"split_first": 6}, leaf, leaf],
+        }),
+    );
+
+    // The first box is visited once, and the second once per leaf.
+    assert!(pieces.check_with(&limit(36)).unwrap().is_certified());
+    let report = pieces.check_with(&limit(35)).unwrap();
+    assert!(report.faults.is_empty(), "{:?}", report.faults);
+    assert_eq!(
+        report.claims[0].verdict,
+        ClaimVerdict::Rejected(Flaw::TooManyCorners)
+    );
+}
+
+#[test]
 fn a_way_that_runs_back_is_rejected() {
     let way = |to: Value| cornered().with("/claims/0/separation/way", to);
     way(json!([1.0, 0.0, 0.0])).assert_certified();
@@ -408,8 +450,13 @@ fn a_box_inside_of_another_one_has_no_way_out() {
 }
 
 #[test]
+fn contact_can_be_along_a_horizontal_axis() {
+    touching(|[x, y, z]| [z, x, y]).assert_certified();
+}
+
+#[test]
 fn a_contact_has_to_be_one() {
-    let case = stacked();
+    let case = touching(|p| p);
     let to = |at: &str, to: Value| case.with(&format!("/claims/0/{at}"), to);
     // both places are there, and one is a corner that is somewhere else
     to("touch/second/weights", json!([0.0, 1.0, 0.0])).assert_wrong("do not prove it");
@@ -519,6 +566,26 @@ fn what_is_left_out_is_told() {
     let again = twice.list["parts"][0].clone();
     twice.list["parts"].as_array_mut().unwrap().push(again);
     twice.assert_wrong("there are two parts a");
+}
+
+#[test]
+fn a_refuted_gap_after_a_move_leaves_the_pair_uncovered() {
+    let case = overlapping().with(
+        "/claims/0",
+        json!({
+            "outcome": "refuted", "claim": "clearance", "first": "a", "second": "b",
+            "second_moved_mm": [0.1, 0.0, 0.0], "min_gap_mm": 0.1,
+            "witness": {"kind": "shared", "ball": {"center_mm": [3.5, 2.0, 2.0], "radius_mm": 0.25}},
+        }),
+    );
+    let report = case.check().unwrap();
+    assert_eq!(report.counts(), [0, 1, 0, 0]);
+    assert_eq!(report.faults, ["nothing is said about a and b"]);
+
+    let still = case.with("/claims/0/second_moved_mm", json!([0.0, 0.0, 0.0]));
+    let report = still.check().unwrap();
+    assert_eq!(report.counts(), [0, 1, 0, 0]);
+    assert!(report.faults.is_empty(), "{:?}", report.faults);
 }
 
 #[test]

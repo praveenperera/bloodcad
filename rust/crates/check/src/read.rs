@@ -27,6 +27,9 @@ pub struct Limits {
     /// The most bytes of a file, and of all that a 3MF file unpacks to
     pub bytes: u64,
     /// The most triangles of all meshes, each counted as often as the file places it
+    ///
+    /// Each certificate separation witness can also visit at most three times this many corners,
+    /// counting repeat visits by different planes.
     pub triangles: usize,
     /// The most objects of a 3MF file inside each other
     pub depth: usize,

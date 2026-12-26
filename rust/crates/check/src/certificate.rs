@@ -120,6 +120,9 @@ pub enum Flaw {
     /// Steps after the last cell
     #[error("there are steps after the last cell")]
     StepsLeft,
+    /// The planes of this witness would visit too many triangle corners
+    #[error("the separation witness visits too many triangle corners")]
+    TooManyCorners,
     /// The move that frees the part is longer than the claimed depth
     #[error("the part is not surely free after so short a move")]
     TooDeep,
@@ -288,7 +291,12 @@ impl Certificate {
                 faults,
             });
         }
-        let claims: Vec<JudgedClaim> = self.0.claims.par_iter().map(|c| c.judge(&parts)).collect();
+        let claims: Vec<JudgedClaim> = self
+            .0
+            .claims
+            .par_iter()
+            .map(|c| c.judge(&parts, limits.triangles))
+            .collect();
         faults.extend(without_claim(&parts, &self.0.claims));
         Ok(CertificateReport { claims, faults })
     }
@@ -382,6 +390,9 @@ impl Entry {
         match self {
             Self::Certified(Certified::Clearance {
                 second_moved_mm, ..
+            })
+            | Self::Refuted(Refuted::Clearance {
+                second_moved_mm, ..
             }) if *second_moved_mm != [0.0; 3] => Vec::new(),
             Self::Certified(own) => own.told().1.into(),
             Self::Refuted(own) => own.told().1.into(),
@@ -389,15 +400,23 @@ impl Entry {
         }
     }
 
-    fn judge(&self, parts: &[Placed]) -> JudgedClaim {
+    fn judge(&self, parts: &[Placed], triangle_limit: usize) -> JudgedClaim {
         let (claim, names, verdict) = match self {
             Self::Certified(own) => {
                 let (claim, names) = own.told();
-                (claim, names, own.check(parts).map(|()| true))
+                (
+                    claim,
+                    names,
+                    own.check(parts, triangle_limit).map(|()| true),
+                )
             }
             Self::Refuted(own) => {
                 let (claim, names) = own.told();
-                (claim, names, own.check(parts).map(|()| false))
+                (
+                    claim,
+                    names,
+                    own.check(parts, triangle_limit).map(|()| false),
+                )
             }
             Self::Unsupported(own) => {
                 return JudgedClaim {
@@ -479,7 +498,7 @@ impl Certified {
         }
     }
 
-    fn check(&self, parts: &[Placed]) -> Result<(), Flaw> {
+    fn check(&self, parts: &[Placed], triangle_limit: usize) -> Result<(), Flaw> {
         match self {
             Self::Clearance {
                 first,
@@ -494,7 +513,7 @@ impl Certified {
                     freed_by: Interval::ZERO,
                     gap: gap_above_zero(*min_gap_mm)?,
                 };
-                separation::check(a, b, &start, separation)
+                separation::check(a, b, &start, separation, triangle_limit)
             }
             Self::NoOverlap {
                 first,
@@ -504,7 +523,13 @@ impl Certified {
                 separation,
             } => {
                 let [a, b] = both(parts, first, second)?;
-                separation::check(a, b, &freed(*freed_by_mm, *max_depth_mm)?, separation)
+                separation::check(
+                    a,
+                    b,
+                    &freed(*freed_by_mm, *max_depth_mm)?,
+                    separation,
+                    triangle_limit,
+                )
             }
             Self::Contact {
                 first,
@@ -521,7 +546,13 @@ impl Certified {
                 if !most.square().is_surely_at_least(apart) {
                     return Err(Flaw::TooFar);
                 }
-                separation::check(a, b, &freed(*freed_by_mm, *max_depth_mm)?, separation)
+                separation::check(
+                    a,
+                    b,
+                    &freed(*freed_by_mm, *max_depth_mm)?,
+                    separation,
+                    triangle_limit,
+                )
             }
         }
     }
@@ -559,7 +590,7 @@ impl Refuted {
         }
     }
 
-    fn check(&self, parts: &[Placed]) -> Result<(), Flaw> {
+    fn check(&self, parts: &[Placed], triangle_limit: usize) -> Result<(), Flaw> {
         match self {
             Self::Clearance {
                 first,
@@ -608,7 +639,7 @@ impl Refuted {
                             freed_by: Interval::ZERO,
                             gap,
                         };
-                        separation::check(a, b, &start, separation)
+                        separation::check(a, b, &start, separation, triangle_limit)
                     }
                     NoContact::Shared { ball } => ball.check(a, b, Spot::ORIGIN, depth),
                 }

@@ -59,6 +59,7 @@ pub(super) fn check(
     second: &Placed,
     start: &Start,
     by: &Separation,
+    triangle_limit: usize,
 ) -> Result<(), Flaw> {
     let pair = |way: Heading| Pair {
         first,
@@ -69,7 +70,12 @@ pub(super) fn check(
     match by {
         Separation::Plane { normal, offset_mm } => {
             let way = Heading::new(*normal)?;
-            pair(way).plane(way, *offset_mm, first.corners(), second.corners())
+            pair(way).plane(
+                way,
+                *offset_mm,
+                first.corners().iter().copied(),
+                second.corners().iter().copied(),
+            )
         }
         Separation::Pieces {
             way,
@@ -80,7 +86,7 @@ pub(super) fn check(
             has_each_once(Side::First, first_order, first.count())?;
             has_each_once(Side::Second, second_order, second.count())?;
             let way = Heading::new(*way)?;
-            pair(way).pieces(way, [first_order, second_order], steps)
+            pair(way).pieces(way, [first_order, second_order], steps, triangle_limit)
         }
     }
 }
@@ -104,9 +110,18 @@ fn has_each_once(side: Side, order: &[usize], count: usize) -> Result<(), Flaw> 
 impl Pair<'_> {
     /// Goes through the cells. Each step takes one from a stack, and a cut puts both halves back, so
     /// no pair of triangles can get lost, and the proof is whole once the stack is empty
-    fn pieces(&self, way: Heading, orders: [&[usize]; 2], steps: &[Step]) -> Result<(), Flaw> {
+    fn pieces(
+        &self,
+        way: Heading,
+        orders: [&[usize]; 2],
+        steps: &[Step],
+        triangle_limit: usize,
+    ) -> Result<(), Flaw> {
         let [first, second] = orders;
         let mut cells = vec![(0..first.len(), 0..second.len())];
+        // Each charged triangle accounts for its three corners, including repeat visits
+        // when another cell uses the same triangle.
+        let mut visits_left = triangle_limit;
         for step in steps {
             let (a, b) = cells.pop().ok_or(Flaw::StepsLeft)?;
             match *step {
@@ -125,11 +140,12 @@ impl Pair<'_> {
                     if normal.0.dot(way.0).low() < 0.0 {
                         return Err(Flaw::WayBack);
                     }
-                    let own = |part: &Placed, order: &[usize]| -> Vec<Spot> {
-                        order.iter().flat_map(|&t| part.corners_of(t)).collect()
-                    };
-                    let own = [own(self.first, &first[a]), own(self.second, &second[b])];
-                    self.plane(normal, offset_mm, &own[0], &own[1])?;
+                    visits_left = visits_left
+                        .checked_sub(a.len() + b.len())
+                        .ok_or(Flaw::TooManyCorners)?;
+                    let first = first[a].iter().flat_map(|&t| self.first.corners_of(t));
+                    let second = second[b].iter().flat_map(|&t| self.second.corners_of(t));
+                    self.plane(normal, offset_mm, first, second)?;
                 }
             }
         }
@@ -146,8 +162,8 @@ impl Pair<'_> {
         &self,
         normal: Heading,
         offset: f64,
-        first: &[Spot],
-        second: &[Spot],
+        first: impl Iterator<Item = Spot>,
+        second: impl Iterator<Item = Spot>,
     ) -> Result<(), Flaw> {
         let place = Interval::exact(place_of([offset, 0.0, 0.0]).ok_or(Flaw::NoPlane)?.x);
         let up = normal.0;
@@ -161,7 +177,7 @@ impl Pair<'_> {
         }
         let mut bottom = f64::INFINITY;
         for corner in second {
-            let height = (*corner + self.moved).dot(up);
+            let height = (corner + self.moved).dot(up);
             if !height.is_surely_at_least(place) {
                 return Err(Flaw::Beyond(Side::Second));
             }

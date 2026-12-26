@@ -5,8 +5,8 @@ use std::fs;
 use std::time::Duration;
 
 use feruscad::{
-    Budget, CertificateOutcome, Certificates, Claim, Clearance, Design, Direction, Exceptions,
-    FaultCode, Move, Part, PartFit, PenetrationWitness, Plane, Point3, Printer, Solid,
+    Body, Budget, CertificateOutcome, Certificates, Claim, Clearance, Design, Direction,
+    Exceptions, FaultCode, Move, Part, PartFit, PenetrationWitness, Plane, Point3, Printer, Solid,
     UnsupportedReason, Verified, degrees, mm,
 };
 use feruscad_check::{CertificateReport, Limits, check_certificate};
@@ -113,6 +113,16 @@ fn boxes_beside_each_other_have_a_plane_between_them() {
         0.3,
         false,
     );
+}
+
+#[test]
+fn a_single_named_body_matches_the_export() {
+    let shell = block([10.0; 3], [0.0, 0.0, 5.0]);
+    let shell = Body::new("shell", &shell, None).unwrap();
+    let housing = Part::of_bodies("housing", vec![shell]).unwrap();
+    let lid = block([10.0; 3], [11.0, 0.0, 5.0]);
+    let lid = Part::new("lid", &lid).unwrap();
+    assert_certified(&design(vec![housing, lid], vec![]), 1, false);
 }
 
 #[test]

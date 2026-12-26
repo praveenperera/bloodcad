@@ -210,6 +210,27 @@ fn parts_in_each_other_are_refuted() {
 }
 
 #[test]
+fn a_certificate_write_failure_takes_precedence_over_refusal() {
+    let folder = Folder::new("refused-unwritten", &[("box.fcad", BOX)]);
+    let (exit, text) = folder.told(&[
+        "check",
+        "box.fcad",
+        "play=-0.5mm",
+        "--certificate",
+        "none/box.json",
+    ]);
+    assert_eq!(exit, 2, "{text}");
+    assert_has(
+        &text,
+        &[
+            "refused: ",
+            "certificate none/box.json",
+            "name a file in a folder that is there",
+        ],
+    );
+}
+
+#[test]
 fn a_real_design_is_certified_whole() {
     let bassinet = include_str!("../../../models/bassinet.fcad");
     let folder = Folder::new("certified-bassinet", &[("bassinet.fcad", bassinet)]);

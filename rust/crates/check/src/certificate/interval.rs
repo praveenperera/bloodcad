@@ -43,6 +43,10 @@ impl Interval {
         self == Self::ZERO
     }
 
+    fn is_finite(self) -> bool {
+        self.low.is_finite() && self.high.is_finite()
+    }
+
     /// The true number is surely no less than this
     pub(super) fn low(self) -> f64 {
         self.low
@@ -80,8 +84,11 @@ impl Interval {
         }
     }
 
-    /// The quotient by a number that is surely positive, or nothing
+    /// The quotient by a surely positive number, with unknown bounds for non-finite inputs
     pub(super) fn over(self, by: Self) -> Option<Self> {
+        if !self.is_finite() || !by.is_finite() {
+            return Some(Self::UNKNOWN);
+        }
         if !by.is_surely_positive() {
             return None;
         }
@@ -117,7 +124,7 @@ impl Sub for Interval {
 impl Mul for Interval {
     type Output = Self;
     fn mul(self, other: Self) -> Self {
-        if self.is_zero() || other.is_zero() {
+        if (self.is_zero() && other.is_finite()) || (other.is_zero() && self.is_finite()) {
             return Self::ZERO;
         }
         let all = [
@@ -256,10 +263,19 @@ mod tests {
     fn what_runs_over_proves_nothing() {
         let huge = Interval::exact(f64::MAX);
         let over = huge * huge;
-        assert_eq!((over * Interval::ZERO).sign(), None);
+        let nan = Interval::exact(f64::NAN);
+        assert!(!(over * Interval::ZERO).is_surely_at_least(Interval::ZERO));
+        assert!(!(Interval::UNKNOWN * Interval::ZERO).is_surely_at_least(Interval::ZERO));
+        for x in [over, Interval::UNKNOWN, nan] {
+            assert_eq!(x * Interval::ZERO, Interval::UNKNOWN);
+            assert_eq!(Interval::ZERO * x, Interval::UNKNOWN);
+            assert_eq!(x.over(huge), Some(Interval::UNKNOWN));
+            assert_eq!(huge.over(x), Some(Interval::UNKNOWN));
+        }
+        assert_eq!(over.over(over), Some(Interval::UNKNOWN));
         assert_eq!((over - over).sign(), None);
-        assert_eq!(Interval::exact(f64::NAN).sign(), None);
-        assert!(!Interval::exact(f64::NAN).is_surely_at_least(Interval::ZERO));
+        assert_eq!(nan.sign(), None);
+        assert!(!nan.is_surely_at_least(Interval::ZERO));
         assert_eq!(huge.over(Interval::ZERO), None);
         assert_eq!(huge.over(between(-1.0, 1.0)), None);
     }

@@ -442,11 +442,6 @@ impl<'a> Filed<'a> {
         let pose = Pose::of(piece.assemble)?;
         let made = piece.bodies.iter().map(|b| piece.body_for_file(b));
         let made: Vec<_> = made.collect::<Result<_>>()?;
-        let name = |body: &crate::part::Body| match piece.bodies.len() {
-            // a part of one body has no other name in the list
-            1 => piece.name.to_string(),
-            _ => body.name().to_string(),
-        };
         let triangles = made.iter().flat_map(|b| b.mesh().places());
         let triangles = triangles.map(|t| t.map(|p| pose.apply(p))).collect();
         let shape = Shape::new(triangles).ok_or_else(|| {
@@ -463,7 +458,7 @@ impl<'a> Filed<'a> {
                 bodies: piece
                     .bodies
                     .iter()
-                    .map(name)
+                    .map(|body| body.name().to_string())
                     .zip(made.iter().map(|b| b.mesh().to_stl()))
                     .collect(),
             },
@@ -695,7 +690,7 @@ fn confirmed(filed: &[Filed<'_>], mut outcomes: Vec<CertificateOutcome>) -> Resu
         is_same = false;
     };
     match judged {
-        Ok(Ok(report)) if report.claims.len() == outcomes.len() => {
+        Ok(Ok(report)) if report.faults.is_empty() && report.claims.len() == outcomes.len() => {
             for (own, claim) in outcomes.iter_mut().zip(&report.claims) {
                 let is_accepted = match (&*own, &claim.verdict) {
                     (CertificateOutcome::Certified(_), ClaimVerdict::Certified)
@@ -743,5 +738,47 @@ fn entry(outcome: &CertificateOutcome) -> Entry {
             reason: own.reason.as_str(),
             text: own.reason.to_string(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Design, Exceptions, Part, Solid, mm};
+
+    #[test]
+    fn faults_in_the_report_take_back_certified_claims() {
+        let part = |name, x| {
+            let at = Point3::new(mm(x), mm(0.0), mm(5.0));
+            let solid = Solid::block(mm(10.0), mm(10.0), mm(10.0), at).unwrap();
+            Part::new(name, &solid).unwrap()
+        };
+        let parts = vec![part("a", 0.0), part("b", 20.0), part("c", 40.0)];
+        let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap();
+        let verified = design.verify(&Exceptions::none()).unwrap();
+        let mut outcomes = verified.certificates().unwrap().outcomes;
+        assert_eq!(outcomes.len(), 3);
+        assert!(
+            outcomes
+                .iter()
+                .all(|own| matches!(own, CertificateOutcome::Certified(_)))
+        );
+
+        // The remaining claim still holds, but the report will fault the missing pairs.
+        outcomes.truncate(1);
+        let filed: Vec<_> = verified
+            .set
+            .pieces
+            .iter()
+            .map(|piece| Filed::new(piece).unwrap())
+            .collect();
+        let certificates = confirmed(&filed, outcomes).unwrap();
+        let [CertificateOutcome::Unsupported(own)] = certificates.outcomes() else {
+            panic!("{:?}", certificates.outcomes());
+        };
+        let UnsupportedReason::NotConfirmed(why) = &own.reason else {
+            panic!("{}", own.reason);
+        };
+        assert!(why.contains("nothing is said about"), "{why}");
     }
 }
