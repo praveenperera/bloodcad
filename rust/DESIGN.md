@@ -73,6 +73,9 @@ Rust models and the language call the same functions. The language takes its typ
   where the fit is made, and a class by `Design::new`, which knows the printer
 - The closest place cannot tell whether a lid sits in the middle, so `PartFit::on_sides` also asks for the way to each side.
   It is a proof like that of `play_along`, and a side that nothing is proven about does not pass
+- A clearance with play is proven by one bound for all places: the gap as modeled, less the most that a `PlayEnvelope` moves any
+  point. Extreme poses are only looked at where that is not enough. They can show that a gap does not hold, and `PlayEvidence`
+  says `Sampled` where they do not, which never passes. A motion takes each pose as a `kernel::Motion` of its own
 - `PartFit::press_by` takes an overlap that no printer changes. It is larger than what it may be off by, or parts that only
   touch would pass as pressed, and an overlap whose depth is not known does not pass
 - `PartFit::rests_on_with` takes `RestOptions`: the way that the weight pulls, and how far the part may still go that way
