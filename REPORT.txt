@@ -1,0 +1,40 @@
+FerusCAD plate layout review
+
+Base commit d60366c29e70c2826b9d363eea9d8bf4ac79b0cd
+Code commit 37a96437bd44aa00260e0ce873a87b28a8bf29a9
+
+Fixes
+
+- Reviewed the Asked, layout list, and export models against the refactored
+  code and documented their scope. Refreshed the five Asked stamps and the
+  four layout stamps, and added a stamp for the extracted plate-list assembly.
+- Repaired two code-proof and four export-model fault patterns. The bed-edge
+  proof checks the printable bounds independently of the production helper.
+- Routed body gaps and seam dovetails through GapLimits::for_gap so the
+  suggested minimum accounts for negative material bias. Seam faults now
+  carry the minimum-gap hint through to the caller.
+- Kept the standard gap-versus-tolerance diagnostic for an unbiased zero
+  gap. Clearance only accepts positive lengths, so the zero regression
+  exercises GapLimits directly.
+
+Verification
+
+Ran the Rust checks with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+- cargo fmt --check passed.
+- cargo clippy --locked --workspace --all-targets -- -D warnings passed.
+- Language semantics stamps reported 0 of 55 functions changed.
+- Code proof stamps reported 0 of 15 functions changed.
+- Language units tests passed all 16 tests with --locked --no-fail-fast.
+- The code and model runners compiled. Each of the 95 code-proof patterns
+  and 32 export-model patterns matched its target exactly once.
+- The targeted Kani bed-edge mutation and the Rust part-order mutation
+  were both detected by the code proof runner.
+- WarpSpec found all four repaired export faults where expected, including
+  the refusal to reuse a part's place after that part is removed.
+- The optional unmodified Kani run did not produce a verdict. The retry
+  reached its solver time limit.
+- cargo test --locked -p feruscad -p feruscad-cli --no-fail-fast --
+  --test-threads=2 passed 919 tests with zero failures. The suite ignored
+  one test that requires Docker and OrcaSlicer.
