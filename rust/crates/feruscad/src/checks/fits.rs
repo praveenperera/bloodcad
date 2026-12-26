@@ -29,8 +29,11 @@ pub(super) struct Wanted {
     /// The least and the most that may be measured, in mm
     least: f64,
     most: f64,
-    /// Whether the parts go together with force
+    /// Whether the parts may be in each other, down to the least gap
     is_press: bool,
+    /// Whether they are in each other by no more than what a measure may be off, as one has the size of
+    /// its seat
+    is_seat: bool,
     /// The class of the fit, unless the design asked for a number
     class: Option<Fit>,
     /// Moves the second part before the gap is measured
@@ -48,6 +51,7 @@ impl Wanted {
                 least: limits.least(),
                 most: limits.most(),
                 is_press: false,
+                is_seat: false,
                 class: match gap {
                     Gap::Fit(fit) => Some(fit),
                     Gap::Exact(_) => None,
@@ -60,11 +64,16 @@ impl Wanted {
                 ..Self::overlap(limits)
             }),
             (FitRule::PressBy { .. }, Some(limits)) => Some(Self::overlap(limits)),
+            (FitRule::Seats, Some(limits)) => Some(Self {
+                is_seat: true,
+                ..Self::overlap(limits)
+            }),
             (
                 FitRule::Clearance { .. }
                 | FitRule::Press { .. }
                 | FitRule::PressBy { .. }
-                | FitRule::RestsOn(_),
+                | FitRule::RestsOn(_)
+                | FitRule::Seats,
                 _,
             ) => None,
         })
@@ -72,6 +81,9 @@ impl Wanted {
 
     /// The wanted gap and where it comes from
     fn told(&self) -> String {
+        if self.is_seat {
+            return "wanted a part in a seat of its size, so that the two touch".into();
+        }
         let gap = self.gap - self.allowance;
         let size = if gap < 0.0 {
             format!("an overlap of {} mm", plain(-gap))
@@ -199,7 +211,7 @@ pub(super) fn check<'a>(
 ) {
     let pressed: Vec<Press<'_>> = fits
         .clone()
-        .filter(|f| matches!(f.rule, FitRule::Press { .. } | FitRule::PressBy { .. }))
+        .filter(|f| f.is_press() || f.rule == FitRule::Seats)
         .filter_map(|fit| {
             let wanted = Wanted::of(fit, printer).ok()??;
             Some(Press { fit, wanted })
@@ -289,12 +301,15 @@ fn check_overlaps<'f>(
     answers.extend(faults);
     if is_good && filed.len() > 1 {
         let parts: Vec<&Name> = filed.iter().map(|f| &f.piece.name).collect();
-        let text =
-            "no two parts share material in the finished object, except for pressed ones".into();
+        let text = if pressed.iter().any(|p| p.wanted.is_seat) {
+            "no two parts share material in the finished object, except for pressed ones and what facets take up in a seat"
+        } else {
+            "no two parts share material in the finished object, except for pressed ones"
+        };
         answers.push(Answer {
             measured: Some(Volume::ZERO.into()),
             limits: Some(Limits::AtMost(Volume::ZERO.into())),
-            ..Outcome::Passed.answer(Subject::Overlap, &parts, text)
+            ..Outcome::Passed.answer(Subject::Overlap, &parts, text.into())
         });
     }
     sunk.into_iter().flatten().collect()

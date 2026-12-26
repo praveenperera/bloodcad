@@ -785,9 +785,14 @@ fn parts_text(out: &mut String, design: &feruscad::Design) {
             } else {
                 format!(" {}", body.name())
             };
+            let what = if part.is_reference() {
+                "reference part"
+            } else {
+                "part"
+            };
             let _ = writeln!(
                 out,
-                "part {}{own}: size {}, from {}, volume {:.3}",
+                "{what} {}{own}: size {}, from {}, volume {:.3}",
                 part.name(),
                 corner(bounds.size()),
                 corner(bounds.low()),
@@ -870,6 +875,7 @@ fn parts_json(design: &feruscad::Design) -> Json {
         });
         Json::Object(vec![
             ("name", part.name().as_str().into()),
+            ("role", part.role().as_str().into()),
             ("bodies", Json::List(bodies.collect())),
         ])
     });

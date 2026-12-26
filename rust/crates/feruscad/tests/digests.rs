@@ -38,6 +38,16 @@ fn with_base(base: Part) -> Design {
     Design::new(&Printer::unmeasured(), vec![base, lid()], vec![], vec![]).unwrap()
 }
 
+/// The same with another lid
+fn with_lid(lid: Part) -> Design {
+    Design::new(&Printer::unmeasured(), vec![base(), lid], vec![], vec![]).unwrap()
+}
+
+fn bought(color: Color) -> Part {
+    let lid = lid().as_reference().unwrap();
+    lid.with_color(color).unwrap()
+}
+
 fn with_fit(fit: PartFit) -> Design {
     let parts = vec![base(), lid()];
     Design::new(&Printer::unmeasured(), parts, vec![fit], vec![]).unwrap()
@@ -69,7 +79,7 @@ fn with_joint(joint: Joint, at: f64) -> Design {
 
 fn with_ink(slot: u32, name: &str, blue: u8) -> Design {
     let ink = Filament::new(slot, name, Color::rgb(1, 2, blue)).unwrap();
-    with_base(base().with_filament(&ink))
+    with_base(base().with_filament(&ink).unwrap())
 }
 
 /// A base in two pieces, with a lid on something of it
@@ -213,11 +223,11 @@ fn different() -> Vec<Design> {
         with_base(base().with_least_contact(Area::mm2(2.0)).unwrap()),
         with_base(base().with_most_overhang(Area::mm2(2.0)).unwrap()),
         with_base(base().with_most_reach(mm(2.0)).unwrap()),
-        with_base(base().with_most_mid_air(2)),
+        with_base(base().with_most_mid_air(2).unwrap()),
         with_base(base().with_least_width(mm(2.0)).unwrap()),
-        with_base(base().with_supports(Supports::Everywhere)),
-        with_base(base().with_supports(Supports::FromBed)),
-        with_base(base().with_supports(Supports::Off)),
+        with_base(base().with_supports(Supports::Everywhere).unwrap()),
+        with_base(base().with_supports(Supports::FromBed).unwrap()),
+        with_base(base().with_supports(Supports::Off).unwrap()),
         with_base(base().with_brim(Brim::Auto).unwrap()),
         with_base(base().with_brim(Brim::Width(mm(2.0))).unwrap()),
         with_base(base().with_brim(Brim::Width(mm(3.0))).unwrap()),
@@ -228,6 +238,10 @@ fn different() -> Vec<Design> {
         with_base(base().with_relief(Relief::ByPrinter).unwrap()),
         with_base(base().with_relief(Relief::By(mm(0.2))).unwrap()),
         with_base(base().with_relief(Relief::By(mm(0.3))).unwrap()),
+        // a part that nobody prints, and what it looks like
+        with_lid(lid().as_reference().unwrap()),
+        with_lid(bought(Color::rgb(0, 0, 0))),
+        with_lid(bought(Color::rgb(0, 0, 1))),
         // filaments
         with_ink(1, "Red", 3),
         with_ink(2, "Red", 3),
@@ -353,11 +367,15 @@ fn the_digest_of_a_design_stays_the_same_in_later_versions() {
         cut(40.0, Joint::Dovetails(Dovetails::along(Direction::Y))),
     ];
     let bar = Part::split("bar", &block(160.0), seams).unwrap();
-    let bar = bar.with_filament(&ink).with_supports(Supports::FromBed);
+    let bar = bar
+        .with_filament(&ink)
+        .unwrap()
+        .with_supports(Supports::FromBed)
+        .unwrap();
     let bar = bar.with_brim(Brim::Width(mm(4.0))).unwrap();
     let foot = Part::of_bodies("foot", vec![Body::new("sole", &block(30.0), &ink).unwrap()]);
     let foot = foot.unwrap().with_place(Move::shift(up(-10.2))).unwrap();
-    let foot = foot.with_plate(2).unwrap().with_most_mid_air(1);
+    let foot = foot.with_plate(2).unwrap().with_most_mid_air(1).unwrap();
     let sliding = PartFit::clearance(&bar, &foot, Fit::Sliding).unwrap();
     let fits = vec![
         sliding.pulled(up(-1.0)).unwrap(),
