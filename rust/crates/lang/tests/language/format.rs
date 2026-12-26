@@ -179,3 +179,27 @@ long
     assert_eq!(formatted(text), neat);
     assert_eq!(formatted(neat), neat);
 }
+
+#[test]
+fn signs_stay_with_test_bounds_but_names_can_still_be_operands() {
+    let model = crate::model::around(
+        "let most = width
+let _ = most-1mm",
+    );
+    let text = format!(
+        r#"{model}
+test "bounds" {{
+    holds
+    low x of design at most - 5mm
+    low x of design between - 10mm and - 5mm
+    high x of design at least + 5mm
+}}
+"#
+    );
+    let neat = formatted(&text);
+    assert!(neat.contains("let _ = most - 1mm"));
+    assert!(neat.contains("low x of design at most -5mm"));
+    assert!(neat.contains("low x of design between -10mm and -5mm"));
+    assert!(neat.contains("high x of design at least +5mm"));
+    assert_eq!(formatted(&neat), neat);
+}

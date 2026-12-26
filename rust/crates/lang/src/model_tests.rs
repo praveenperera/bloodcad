@@ -20,9 +20,29 @@ pub(crate) struct Case {
     pub name: String,
     pub description: String,
     pub span: Span,
-    pub sizes: Vec<(Name, String, Span)>,
+    pub sizes: Vec<(Name, Literal, Span)>,
     pub expected: Expect,
     pub assertions: Vec<(Assertion, Span)>,
+}
+
+#[derive(Debug)]
+pub(crate) enum Literal {
+    Text(String),
+    Whole(i64),
+    // Keep the original precision and unit for the input parser.
+    Real(String),
+    Truth(bool),
+    Choice(String),
+}
+
+impl Literal {
+    pub fn argument(&self) -> String {
+        match self {
+            Self::Text(text) | Self::Real(text) | Self::Choice(text) => text.clone(),
+            Self::Whole(value) => value.to_string(),
+            Self::Truth(value) => value.to_string(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -349,7 +369,7 @@ fn run_case(job: &TestJob<'_>, program: &Program, case: &Case) -> TestResult {
     let given: Vec<_> = case
         .sizes
         .iter()
-        .map(|(name, value, _)| (name.text.to_string(), value.clone()))
+        .map(|(name, value, _)| (name.text.to_string(), value.argument()))
         .collect();
     let model = Job {
         source: job.source,

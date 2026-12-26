@@ -4,7 +4,7 @@ use feruscad_units::{Dimension, Quantity};
 
 use super::{Kind, Parser, Read, Sign, Word};
 use crate::diagnostic::{Code, Diagnostic};
-use crate::model_tests::{Assertion, Case, Expect, Measure, Range, Target};
+use crate::model_tests::{Assertion, Case, Expect, Literal, Measure, Range, Target};
 use crate::source::Span;
 use crate::syntax::Piece;
 use crate::visible::unseen;
@@ -162,6 +162,9 @@ impl Parser<'_> {
     fn test_range(&mut self, dimension: Dimension, signed: bool) -> Read<Range> {
         let value = |own: &mut Self| {
             let negative = own.eat(Sign::Minus);
+            if negative || own.eat(Sign::Plus) {
+                own.range_signs.push(own.previous());
+            }
             let token = own.token();
             let quantity = match token.kind {
                 Kind::Real(quantity) => quantity,
@@ -210,32 +213,36 @@ impl Parser<'_> {
         }
     }
 
-    fn test_value(&mut self) -> Read<(String, Span)> {
+    fn test_value(&mut self) -> Read<(Literal, Span)> {
         let start = self.token().span;
         if self.token().kind == Kind::Text {
-            return self.test_text();
+            let (text, span) = self.test_text()?;
+            return Ok((Literal::Text(text), span));
         }
         let minus = self.eat(Sign::Minus);
         let dot = !minus && self.eat(Sign::Dot);
         let token = self.token();
-        let prefix = match (minus, dot, token.kind) {
-            (true, false, Kind::Real(_) | Kind::Whole(_)) => "-",
-            (false, true, Kind::BigName) => ".",
-            (
-                false,
-                false,
-                Kind::Real(_) | Kind::Whole(_) | Kind::Word(Word::True | Word::False),
-            ) => "",
+        let value = match (dot, token.kind) {
+            (true, Kind::BigName) => Literal::Choice(self.slice(token.span).into()),
+            (false, Kind::Whole(n)) => Literal::Whole(if minus { -n } else { n }),
+            (false, Kind::Real(_)) => {
+                let text = self.slice(token.span);
+                Literal::Real(if minus {
+                    format!("-{text}")
+                } else {
+                    text.into()
+                })
+            }
+            (false, Kind::Word(Word::True | Word::False)) if !minus => {
+                Literal::Truth(token.kind == Kind::Word(Word::True))
+            }
             _ => {
                 return Err(self
                     .expected("an input literal, such as `10mm`, `true`, `.Wide` or quoted text"));
             }
         };
         self.bump();
-        Ok((
-            format!("{prefix}{}", self.slice(token.span)),
-            start.to(token.span),
-        ))
+        Ok((value, start.to(token.span)))
     }
 
     fn test_text(&mut self) -> Read<(String, Span)> {

@@ -32,6 +32,8 @@ pub struct Parsed {
     pub problems: Vec<Diagnostic>,
     /// Where each `<` stands that opens the types inside of another one. All others compare
     pub generics: Vec<Span>,
+    /// Unary signs after contextual words in test ranges, in source order
+    pub range_signs: Vec<Span>,
 }
 
 /// Reads all of a source
@@ -50,6 +52,7 @@ pub fn parse(source: &Source) -> Parsed {
             file: File::default(),
             problems: vec![problem],
             generics: Vec::new(),
+            range_signs: Vec::new(),
         };
     }
     let Lexed {
@@ -66,6 +69,7 @@ pub fn parse(source: &Source) -> Parsed {
         in_brackets: false,
         problems,
         generics: Vec::new(),
+        range_signs: Vec::new(),
     };
     let file = parser.file();
     let mut problems = parser.problems;
@@ -75,6 +79,7 @@ pub fn parse(source: &Source) -> Parsed {
         file,
         problems,
         generics: parser.generics,
+        range_signs: parser.range_signs,
     }
 }
 
@@ -94,6 +99,7 @@ struct Parser<'a> {
     in_brackets: bool,
     problems: Vec<Diagnostic>,
     generics: Vec<Span>,
+    range_signs: Vec<Span>,
 }
 
 /// Words that start a statement elsewhere, with what to write here
@@ -2013,6 +2019,7 @@ impl<'a> Parser<'a> {
             in_brackets: true,
             problems,
             generics: Vec::new(),
+            range_signs: Vec::new(),
         };
         let value = inner.expr().and_then(|value| {
             if inner.token().kind == Kind::End {

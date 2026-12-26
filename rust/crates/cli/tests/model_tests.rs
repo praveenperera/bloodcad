@@ -54,6 +54,11 @@ fn measures_geometry_and_checks_refusals_after_formatting() {
     );
     assert_eq!(folder.told(&["fmt", "blocks.fcad"]).0, 0);
     let formatted = std::fs::read_to_string(folder.0.join("blocks.fcad")).unwrap();
+    assert!(
+        formatted
+            .lines()
+            .any(|line| line == r#"    low x of "base" at least -10.01mm"#)
+    );
     assert_has(
         &formatted,
         &["    given width = 20mm", "    gap between", "    refuses"],
@@ -250,4 +255,21 @@ test "unknown refusal" { given width = 300mm; refuses "bed:block" }
     assert!(findings.iter().any(
         |finding| finding["code"] == "rests-on:block+long" && finding["status"] == "not_clear"
     ));
+}
+
+#[test]
+fn given_uses_the_value_of_an_underscored_integer() {
+    let model = r#"/// Number of rounds
+input rounds: Int = 1 in 1..=300_000
+
+fn build() -> Result<Design> {
+    ensure(rounds == 300000, "wrong count")?
+    design(parts: [part("a", box(width: 8mm, depth: 8mm, height: 8mm, center: (0mm, 0mm, 0mm))?)?])
+}
+test "large count" { given rounds = 300_000; holds }
+"#;
+    let folder = Folder::new("model-tests-integer", &[("count.fcad", model)]);
+    let (exit, result) = parsed(&folder, &["test", "count.fcad", "--json"]);
+    assert_eq!(exit, 0, "{result}");
+    assert_eq!(result["tests"][0]["status"], "pass");
 }

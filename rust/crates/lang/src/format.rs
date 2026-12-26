@@ -37,6 +37,7 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
         before: None,
         code: None,
         generics: &parsed.generics,
+        range_signs: &parsed.range_signs,
     };
     writer.run(&lexed.tokens, &lexed.comments);
     Ok(writer.out)
@@ -75,6 +76,7 @@ struct Writer<'a> {
     // the token before, whatever comments lie between
     code: Option<Kind>,
     generics: &'a [Span],
+    range_signs: &'a [Span],
 }
 
 impl Writer<'_> {
@@ -280,7 +282,10 @@ impl Writer<'_> {
                 last == Kind::Sign(Sign::Comma)
             }
             // a sign before a value, as in `-x` and `-(a + b)`
-            (Kind::Sign(Sign::Minus | Sign::Plus), _) if !self.before.is_some_and(ends_value) => {
+            (Kind::Sign(Sign::Minus | Sign::Plus), _)
+                if !self.before.is_some_and(ends_value)
+                    || self.range_signs.binary_search(&last.span).is_ok() =>
+            {
                 false
             }
             // `.Case` behind a word or an operator, and `x.field`

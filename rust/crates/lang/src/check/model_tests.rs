@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Checker, GlobalItem, InputKind};
 use crate::diagnostic::{Code, Diagnostic};
-use crate::model_tests::Case;
+use crate::model_tests::{Case, Literal};
 
 impl Checker<'_> {
     pub(super) fn check_tests(&mut self, cases: &[Case]) {
@@ -42,10 +42,34 @@ impl Checker<'_> {
                     ));
                     continue;
                 };
-                if let Some(input) = &self.inputs[*index]
-                    && !matches!(input.kind, InputKind::File(_))
-                    && let Err(problem) = input.parse(value)
-                {
+                let Some(input) = &self.inputs[*index] else {
+                    continue;
+                };
+                match (&input.kind, value) {
+                    (InputKind::File(_), Literal::Text(_)) => continue,
+                    (InputKind::Text(..), Literal::Text(_))
+                    | (InputKind::Whole(..), Literal::Whole(_))
+                    | (InputKind::Real(..), Literal::Real(_) | Literal::Whole(_))
+                    | (InputKind::Truth, Literal::Truth(_))
+                    | (InputKind::Choice(_), Literal::Choice(_)) => {}
+                    _ => {
+                        let expected = match input.kind {
+                            InputKind::File(_) => "a quoted file path",
+                            InputKind::Text(..) => "quoted text",
+                            InputKind::Whole(..) => "a whole number",
+                            InputKind::Real(..) => "a number or quantity",
+                            InputKind::Truth => "`true` or `false`",
+                            InputKind::Choice(_) => "a choice starting with `.`",
+                        };
+                        self.tell(Diagnostic::new(
+                            Code::UnreadableSize,
+                            *span,
+                            format!("expected {expected} for `{}` ({})", name.text, input.ty),
+                        ));
+                        continue;
+                    }
+                }
+                if let Err(problem) = input.parse(&value.argument()) {
                     self.tell(Diagnostic {
                         span: *span,
                         ..*problem
