@@ -28,6 +28,7 @@ impl Wanted {
             least: limits.least(),
             most: limits.most(),
             is_press: true,
+            is_seat: false,
             class: None,
             pull: ORIGIN,
         }
@@ -98,7 +99,12 @@ pub(super) fn too_deep(sunk: &Sunk, wanted: &Wanted, parts: [&Name; 2]) -> Optio
     let most = tidy(-wanted.least);
     let limits = Some(Limits::AtMost(mm(most)));
     let unknown = |why: &str, place: Option<V3>| {
-        let text = format!("in the finished object, {why}. Pressed parts may overlap by so much");
+        let who = if wanted.is_seat {
+            "A part in its seat"
+        } else {
+            "Pressed parts"
+        };
+        let text = format!("in the finished object, {why}. {who} may overlap by so much");
         Some(Answer {
             limits,
             place: place.map(Into::into),
@@ -114,7 +120,11 @@ pub(super) fn too_deep(sunk: &Sunk, wanted: &Wanted, parts: [&Name; 2]) -> Optio
             Depth::Unclear { place } => return unknown(&no_depth(*place), Some(*place)),
         },
     };
-    let text = "deep in the finished object, more than these pressed parts may overlap";
+    let text = if wanted.is_seat {
+        "deep in the finished object, more than a part in a seat of its size may be"
+    } else {
+        "deep in the finished object, more than these pressed parts may overlap"
+    };
     Some(Answer {
         measured: Some(mm(deep)),
         limits,

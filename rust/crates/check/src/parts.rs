@@ -9,7 +9,7 @@ use crate::overlap::{Owner, ROUNDING, SHARED, Solid, clashes, touching};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::read::{
-    Corner, Files, Limits, PartFile, PartList, ReadError, Told, digest, listed_bytes,
+    Corner, Files, Limits, PartFile, PartList, ReadError, Role, Told, digest, listed_bytes,
     listed_corners, rigid,
 };
 use crate::report::{Fault, InsideOut, Verdict};
@@ -96,7 +96,8 @@ fn is_within(off: f64, slack: f64) -> bool {
 struct Placed<'a> {
     part: &'a PartFile,
     bodies: Vec<Mesh>,
-    on_plate: Place,
+    /// None for a part that nobody prints
+    on_plate: Option<Place>,
     in_place: Place,
 }
 
@@ -146,16 +147,25 @@ impl PartsReport {
         left: &mut Limits,
     ) -> Result<Option<Placed<'a>>, ReadError> {
         let id = &part.id;
-        let [on_plate, in_place] =
-            [&part.print_transform, &part.assembly_transform].map(|numbers| {
-                let place = rigid(numbers);
-                if place.is_none() {
-                    self.faults.push(format!(
-                        "{id} has a transform that is not a plain move and turn"
-                    ));
-                }
-                place
+        let is_printed = part.role == Role::Printed;
+        let mut plain_place = |numbers: &[f64]| {
+            let place = rigid(numbers);
+            if place.is_none() {
+                self.faults.push(format!(
+                    "{id} has a transform that is not a plain move and turn"
+                ));
+            }
+            place
+        };
+        let on_plate = part.print_transform.as_deref().map(&mut plain_place);
+        let in_place = plain_place(&part.assembly_transform);
+        if on_plate.is_some() != is_printed {
+            self.faults.push(if is_printed {
+                format!("{id} prints, and it has no print_transform")
+            } else {
+                format!("{id} is a reference part, which has no print_transform")
             });
+        }
         let Some(files) = part.files() else {
             self.faults.push(format!(
                 "{id} has neither one mesh with its sha256 nor bodies"
@@ -249,7 +259,7 @@ impl PartsReport {
             bodies.push(mesh);
         }
         if let Some(size) = whole {
-            if size.bounds.low.z.abs() > ROUNDING {
+            if is_printed && size.bounds.low.z.abs() > ROUNDING {
                 self.faults.push(format!("{id} does not lie at z = 0"));
             }
             if is_several {
@@ -265,7 +275,13 @@ impl PartsReport {
             .map(|m| Solid::new(m.clone(), Owner::Nobody))
             .collect();
         let files = files.all();
-        for (i, j) in clashes(&solids, SHARED) {
+        // the bodies of a bought part may be in each other, as no slicer has to tell them apart
+        let shared = if is_printed {
+            clashes(&solids, SHARED)
+        } else {
+            Vec::new()
+        };
+        for (i, j) in shared {
             self.faults.push(format!(
                 "{id}.{} and {id}.{} share material",
                 files[i].id, files[j].id
@@ -281,10 +297,14 @@ impl PartsReport {
             self.notes
                 .push(format!("{id}: {} bodies{names}", bodies.len()));
         }
-        Ok(on_plate.zip(in_place).map(|(on_plate, in_place)| Placed {
+        let on_plate = on_plate.flatten();
+        if is_printed && on_plate.is_none() {
+            return Ok(None);
+        }
+        Ok(in_place.map(|in_place| Placed {
             part,
             bodies,
-            on_plate,
+            on_plate: on_plate.filter(|_| is_printed),
             in_place,
         }))
     }
@@ -303,8 +323,21 @@ impl PartsReport {
             let mut together: Vec<Solid> = Vec::new();
             for (owner, id) in plate.parts.iter().enumerate() {
                 match parts.iter().find(|p| p.part.id == *id) {
-                    Some(p) => {
-                        let place = |q| p.on_plate.point(q);
+                    Some(Placed {
+                        part,
+                        on_plate: None,
+                        ..
+                    }) => self.faults.push(format!(
+                        "plate {number} has {}, which is a reference part and not printed",
+                        part.id
+                    )),
+                    Some(
+                        p @ Placed {
+                            on_plate: Some(on_plate),
+                            ..
+                        },
+                    ) => {
+                        let place = |q| on_plate.point(q);
                         let here = p.bodies.iter();
                         let here: Vec<Solid> = here
                             .map(|m| Solid::moved(m, place, Owner::Part(owner)))
@@ -364,7 +397,8 @@ impl PartsReport {
                 fixed(margin, 4)
             ));
         }
-        for p in parts.iter().filter(|p| !seen.contains(p.part.id.as_str())) {
+        let printed = parts.iter().filter(|p| p.on_plate.is_some());
+        for p in printed.filter(|p| !seen.contains(p.part.id.as_str())) {
             self.faults.push(format!("{} is on no plate", p.part.id));
         }
         Ok(())

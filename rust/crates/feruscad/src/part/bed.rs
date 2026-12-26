@@ -29,6 +29,7 @@ impl Part {
     /// Each piece of a split part has to have some of the face. Only the design knows the pieces, so
     /// its report says when one has none
     pub fn with_bed(&self, face: &FaceName) -> Result<Self> {
+        self.printed("bed")?;
         let o = self.options();
         if o.bed.is_none() && o.print != Move::NONE {
             return Err(self.two_ways());

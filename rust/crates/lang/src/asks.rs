@@ -34,6 +34,7 @@ pub enum Sort {
     Clearance,
     Press,
     RestsOn,
+    Seats,
     VolumeAtMost,
     VolumeAtLeast,
     MassAtMost,

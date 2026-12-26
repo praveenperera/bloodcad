@@ -601,9 +601,10 @@ fn the_pieces_print_as_the_part_says() {
     let cuts = vec![seam(ORIGIN, X, Joint::Pins(Pins::default()))];
     let turn = crate::Move::turn(crate::degrees(90.0), crate::Direction::X);
     let part = Part::split("bar", &centered(300.0, 40.0, 20.0, ORIGIN).into(), cuts)
-        .and_then(|p| p.with_filament(&filament).with_print(turn))
+        .and_then(|p| p.with_filament(&filament).unwrap().with_print(turn))
         .unwrap()
-        .with_supports(Supports::Off);
+        .with_supports(Supports::Off)
+        .unwrap();
     let a = split_part(&part);
     assert_joined(&a);
     assert_eq!(names(&a), "bar-1 bar-2 bar-pin-1 bar-pin-2");
@@ -629,12 +630,12 @@ fn the_filament_of_a_split_part_counts_as_that_of_a_whole_one() {
     let design = |parts| crate::Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
     for parts in [
         vec![
-            cube("foot").with_filament(&ink(2, "Red")),
-            bar().with_filament(&ink(2, "Rust")),
+            cube("foot").with_filament(&ink(2, "Red")).unwrap(),
+            bar().with_filament(&ink(2, "Rust")).unwrap(),
         ],
         vec![
-            bar().with_filament(&ink(2, "Red")),
-            cube("foot").with_filament(&ink(2, "Rust")),
+            bar().with_filament(&ink(2, "Red")).unwrap(),
+            cube("foot").with_filament(&ink(2, "Rust")).unwrap(),
         ],
     ] {
         let last = format!("part {}", parts[1].name());
@@ -643,11 +644,11 @@ fn the_filament_of_a_split_part_counts_as_that_of_a_whole_one() {
         assert_eq!(refused.subject, last);
     }
     let digest = |part| design(vec![part]).unwrap().digest();
-    let red = digest(bar().with_filament(&ink(2, "Red")));
-    assert_eq!(red, digest(bar().with_filament(&ink(2, "Red"))));
+    let red = digest(bar().with_filament(&ink(2, "Red")).unwrap());
+    assert_eq!(red, digest(bar().with_filament(&ink(2, "Red")).unwrap()));
     assert_ne!(red, digest(bar()));
-    assert_ne!(red, digest(bar().with_filament(&ink(3, "Red"))));
-    assert_ne!(red, digest(bar().with_filament(&ink(2, "Rust"))));
+    assert_ne!(red, digest(bar().with_filament(&ink(3, "Red")).unwrap()));
+    assert_ne!(red, digest(bar().with_filament(&ink(2, "Rust")).unwrap()));
 }
 
 #[test]

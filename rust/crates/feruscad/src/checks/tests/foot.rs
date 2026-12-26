@@ -67,7 +67,7 @@ fn of_several_pieces_the_one_that_stands_worst_counts() {
     // the arm hangs over, and only the post stands
     let arm = span((0.0, 60.0), (0.0, 12.0), (55.0, 60.0));
     let crane = thing(&joined(&post(12.0, 60.0), &arm));
-    let held = foot(crane.with_supports(Supports::Everywhere));
+    let held = foot(crane.with_supports(Supports::Everywhere).unwrap());
     assert_is(&held, Subject::Foot, Passed, 12.0);
 }
 
@@ -93,10 +93,10 @@ fn supports_answer_an_overhang_but_not_where_they_cannot_stand() {
     assert_is(&said, Subject::Overhang, Warned, hangs);
     assert_eq!(most(&said), Some(1.0));
     assert_says(&said, "`supports` turns them on in the 3MF file");
-    let everywhere = over(table.with_supports(Supports::Everywhere));
+    let everywhere = over(table.with_supports(Supports::Everywhere).unwrap());
     assert_is(&everywhere, Subject::Overhang, Passed, hangs);
     assert_eq!(everywhere.limits, None);
-    let from_bed = over(table.with_supports(Supports::FromBed));
+    let from_bed = over(table.with_supports(Supports::FromBed).unwrap());
     assert_is(&from_bed, Subject::Overhang, Warned, hangs);
     assert_says(
         &from_bed,
@@ -106,12 +106,12 @@ fn supports_answer_an_overhang_but_not_where_they_cannot_stand() {
     // without the foot, all of it is over the bed
     let stem = span((-5.0, 5.0), (-5.0, 5.0), (0.0, 30.0));
     let bare = thing(&joined(&stem, &top()));
-    let from_bed = over(bare.with_supports(Supports::FromBed));
+    let from_bed = over(bare.with_supports(Supports::FromBed).unwrap());
     assert_eq!(outcome(&from_bed), Some(Passed));
-    let off = over(bare.with_supports(Supports::Off));
+    let off = over(bare.with_supports(Supports::Off).unwrap());
     assert_eq!(off.text, over(bare.clone()).text);
     // a limit of the model holds with supports too
-    let limited = bare.with_supports(Supports::Everywhere);
+    let limited = bare.with_supports(Supports::Everywhere).unwrap();
     let limited = over(limited.with_most_overhang(Area::mm2(100.0)).unwrap());
     assert_is(&limited, Subject::Overhang, Failed, hangs);
 }

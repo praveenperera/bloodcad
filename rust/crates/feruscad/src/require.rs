@@ -114,7 +114,8 @@ impl Default for RestOptions {
 
 /// How two parts of the finished object meet
 ///
-/// Contact, clearance and press fit are separate, so a gap of zero is never a kind of clearance
+/// Contact, clearance and press fit are separate, so a gap of zero is never a kind of clearance. A part
+/// that nobody prints can have a [seat](Self::seats) of its own size
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartFit {
     pub(crate) first: FitSide,
@@ -144,6 +145,8 @@ pub(crate) enum FitRule {
         in_round_hole: bool,
     },
     RestsOn(RestOptions),
+    /// The two touch, also on several sides, as a bearing does in a seat of its own size
+    Seats,
 }
 
 impl Digested for PartFit {
@@ -208,6 +211,7 @@ impl Digested for FitRule {
                 d.text("rests on, towards");
                 d.all(&[down, within]);
             }
+            Self::Seats => d.text("seats"),
         }
     }
 }
@@ -391,6 +395,11 @@ impl PartFit {
                     within: GAP_WITHIN,
                 }))
             }
+            FitRule::Seats => Ok(Some(GapLimits {
+                gap: 0.0,
+                allowance: 0.0,
+                within: GAP_WITHIN,
+            })),
             FitRule::RestsOn(_) => Ok(None),
         }
     }
@@ -534,6 +543,44 @@ impl PartFit {
         Err(fit.names(fault.measured(within, Length::mm(limit))))
     }
 
+    /// A bought part and the seat that has its size: a bearing in its bore, a rail in its groove, a motor on
+    /// its flange. The two touch, on one side or on many, which nothing but this allows
+    ///
+    /// They have to come closer than 0.02 mm somewhere, and may nowhere be deeper than that in each
+    /// other, which facets of curves take up. Any deeper place is an overlap, as without this.
+    /// [`Design::new`](crate::Design::new) refuses it for two parts that both print, since printed parts of
+    /// the same size do not go together
+    ///
+    /// It says nothing about force, so a motion does not take one of them along with the other
+    ///
+    /// ```
+    /// use feruscad::{Part, PartFit, Point3, Solid, mm};
+    ///
+    /// # fn main() -> feruscad::Result<()> {
+    /// let round = |radius: f64| Solid::cylinder(mm(radius), mm(7.0), Point3::ORIGIN);
+    /// let bearing = Part::reference("bearing", &round(11.0)?)?;
+    /// let ring = Part::new("ring", &round(15.0)?.cut(&round(11.0)?)?)?;
+    /// PartFit::seats(&bearing, &ring)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn seats(first: impl Into<PartItem>, second: impl Into<PartItem>) -> Result<Self> {
+        Self::between(first.into().into(), second.into().into(), FitRule::Seats)
+    }
+
+    /// Fails for a seat between two parts that both print
+    pub(crate) fn check_seat(&self, parts: &[Part]) -> Result<()> {
+        let is_bought = |name: &Name| parts.iter().any(|p| p.name() == name && p.is_reference());
+        if self.rule != FitRule::Seats || self.parts().into_iter().any(is_bought) {
+            return Ok(());
+        }
+        let reason = "both parts print, and printed parts of the same size do not go together";
+        let fault = self.names(Fault::new(FaultCode::BadOptions, "seats", reason));
+        Err(fault.hint(
+            "ask for a `clearance`, a `press` or `rests_on`, or make the bought one a `reference`",
+        ))
+    }
+
     /// The same, with the second part moved before the gap is measured
     ///
     /// The gap between parts that rest on each other is zero. Give the way the part comes off, far
@@ -553,7 +600,7 @@ impl PartFit {
     pub fn within(mut self, most: Clearance) -> Result<Self> {
         match &mut self.rule {
             FitRule::Clearance { within, .. } | FitRule::PressBy { within, .. } => *within = most,
-            FitRule::Press { .. } | FitRule::RestsOn(_) => {
+            FitRule::Press { .. } | FitRule::RestsOn(_) | FitRule::Seats => {
                 return Err(self.only_with_number("within"));
             }
         }
@@ -572,7 +619,7 @@ impl PartFit {
                 *in_round_hole = true;
                 Ok(self)
             }
-            FitRule::RestsOn(_) => {
+            FitRule::RestsOn(_) | FitRule::Seats => {
                 let reason = "`in_round_hole` is only for a clearance or a press fit";
                 Err(self.names(Fault::new(FaultCode::BadOptions, "fit", reason)))
             }
@@ -630,9 +677,10 @@ impl PartFit {
     pub(crate) fn subject(&self) -> Subject {
         match self.rule {
             FitRule::RestsOn(_) => Subject::RestsOn,
-            FitRule::Clearance { .. } | FitRule::Press { .. } | FitRule::PressBy { .. } => {
-                Subject::Clearance
-            }
+            FitRule::Clearance { .. }
+            | FitRule::Press { .. }
+            | FitRule::PressBy { .. }
+            | FitRule::Seats => Subject::Clearance,
         }
     }
 
@@ -648,7 +696,7 @@ impl PartFit {
             FitRule::Clearance { pull, .. } | FitRule::Press { pull, .. } => {
                 ((pull != Point3::ORIGIN).then_some(pull), way)
             }
-            FitRule::PressBy { .. } => (None, way),
+            FitRule::PressBy { .. } | FitRule::Seats => (None, way),
             FitRule::RestsOn(options) => (
                 None,
                 way.or_else(|| (way_id(options.down.0) != "-z").then_some(options.down)),
@@ -663,7 +711,7 @@ impl PartFit {
         let subject = self.subject();
         let (pull, down) = match self.rule {
             FitRule::Clearance { pull, .. } | FitRule::Press { pull, .. } => (pull, None),
-            FitRule::PressBy { .. } => (Point3::ORIGIN, None),
+            FitRule::PressBy { .. } | FitRule::Seats => (Point3::ORIGIN, None),
             FitRule::RestsOn(options) => (Point3::ORIGIN, Some(options.down)),
         };
         let first = (sides[0].item().name(), sides[0].row());

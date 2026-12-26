@@ -258,7 +258,7 @@ fn a_slot_of_a_face_stands_for_one_filament_in_the_design() {
     );
     let other = Part::new("other", &other.unwrap()).unwrap();
     let ink = Filament::new(2, "PETG blue", BLUE).unwrap();
-    let parts = vec![part(body), other.with_filament(&ink)];
+    let parts = vec![part(body), other.with_filament(&ink).unwrap()];
     let refused = Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap_err();
     assert_eq!(refused.code, FaultCode::BadSlot);
     assert_eq!(refused.subject, "part other");
@@ -279,7 +279,7 @@ fn a_painted_body_goes_beside_others_in_one_part() {
     ];
     let folder = TempDir::new().unwrap();
     let part = Part::of_bodies("tile", bodies).unwrap();
-    verified(part.with_filament(&blue()))
+    verified(part.with_filament(&blue()).unwrap())
         .export(folder.path())
         .unwrap();
     let mut found = shown(&folder.path().join("tile.3mf"));
