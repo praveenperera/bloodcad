@@ -202,7 +202,7 @@ impl Borders {
             }
         }
         let borders = &part_of[pieces.len() - 2 * self.spans.len()..];
-        borders.chunks_exact(2).map(|p| [p[0], p[1]]).collect()
+        borders.as_chunks::<2>().0.to_vec()
     }
 
     /// Lets a border that ends at one of these points end beside it. Returns whether there was any

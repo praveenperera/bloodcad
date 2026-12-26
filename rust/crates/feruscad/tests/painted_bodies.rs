@@ -356,3 +356,33 @@ fn a_filament_whose_faces_the_relief_takes_away_is_in_no_file() {
         assert_shown(&shown(&folder.path().join("tile.3mf")), "PLA white", areas);
     }
 }
+
+#[test]
+fn a_color_ends_at_its_border_where_a_step_is_too_thin_to_stay() {
+    let between = |low: [f64; 3], high: [f64; 3], color: Color| {
+        let size = [0, 1, 2].map(|i| mm(high[i] - low[i]));
+        let [x, y, z] = [0, 1, 2].map(|i| mm(f64::midpoint(low[i], high[i])));
+        let made = Solid::block(size[0], size[1], size[2], Point3::new(x, y, z)).unwrap();
+        made.painted().with_color(color)
+    };
+    // the blue foot stands under the red post and beside the white wall, and flush with both but for
+    // less than 0.00002 mm
+    let post = between(
+        [2.999_997, 1.0, 2.000_001],
+        [3.999_998, 3.000_004, 3.999_998],
+        RED,
+    );
+    let wall = between(
+        [0.0, 2.999_999, 0.000_001],
+        [2.999_999, 4.000_004, 4.000_002],
+        WHITE,
+    );
+    let foot = between(
+        [2.000_004, 2.000_001, 1.0],
+        [3.999_999, 3.000_001, 2.000_001],
+        BLUE,
+    );
+    let all = post.join(&wall).unwrap().join(&foot).unwrap();
+    assert!((all.solid().volume().in_mm3() - 18.0).abs() < 1e-3);
+    assert_eq!(all.unsure_area().in_mm2(), 0.0);
+}

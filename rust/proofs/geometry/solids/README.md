@@ -74,8 +74,8 @@ of its own (`one_fan_each`). After every edit of the tie each point has one fan 
 
 `edge_closed` leaves out two triangles that share more than the one edge. The tie does those too, and finds the surface closed after each.
 
-**Not proven**: `flatten.rs`, which fills flat faces again and joins their sides anew, and `crumbs.rs` and `outline.rs`. No theorem, tie or planted
-mistake is about them. If one of them opened a surface, only the tests of whole Booleans could tell.
+**Not proven**: `flatten.rs`, which fills flat faces again and joins their sides anew, its helpers `borders.rs`, `old_faces.rs`, `outline.rs` and
+`rings.rs`, and `crumbs.rs`. No theorem, tie or planted mistake is about them. If one of them opened a surface, only the tests of whole Booleans could tell.
 
 **Not proven either**: how far cleaning moves the surface. There is no bound over all steps, see [below](#what-is-known-to-go-wrong).
 
@@ -93,7 +93,7 @@ Each has a test that replays it. Those marked open are ignored tests, and fail w
 | What | Size | Test |
 | --- | --- | --- |
 | A non-crossing result can still touch itself along a crease, which `FileMesh::new` refuses with `TouchingSurfaces` | Valid solid; refused when written to a file | `a_result_does_not_cross_itself_along_edges` |
-| A vanishing step thinner than a speck can leave a triangle carrying a neighbor face name. Open | Geometry is right; triangle lies 0.333 mm off its named face in the 3-box replay | `a_named_face_keeps_only_its_own_triangles` |
+| Where several corners of a flat face lie within a speck of each other, the border between two face names can get lost | Geometry is right; 2 of 2,000 random piles of 3 to 6 boxes, where a triangle reaches some millimeters over the border | `boxes_piled_at_random_keep_their_names` |
 | A stuck corner at an acute crease can let the second solid win a flush face. Open | Geometry is right; 0.158 mm² of a flush face takes the cutter's name | `the_first_solid_keeps_its_name_on_a_flush_face_beside_a_crease` |
 | Sheets under about two specks may count as nothing, and it can depend on the order | Up to 0.00004 mm thick | `sheets_under_two_specks_can_count_as_nothing_in_one_order` |
 
