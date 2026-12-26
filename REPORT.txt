@@ -1,0 +1,29 @@
+Motion playback R3
+==================
+
+Code     bff74d7cb55f1ad2e0a564c1be754f91f64dec62  cloud/motion-playback-r3
+Base     ae3fcfc6bb9331bc0258b95b3ca58cf0fa2a50cf  cloud/motion-playback-r2
+
+M1  The units proof recognizes motion as an ordered call. Both angle
+    and length ranges take their endpoints in from, to order.
+
+L1  Track::check rejects a turn if its axis point is outside REACH or
+    its direction is non-finite. Viewer::render returns BadTrack(BadAxis)
+    before JSON serialization. The regression test covers NaN, infinity
+    and REACH + 1 with a valid direction and ratio.
+
+Verification from rust/
+-----------------------
+CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=line-tables-only
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked -p feruscad-view --all-targets -- -D warnings
+PASS  cargo test --locked -p feruscad-view --no-fail-fast
+      93 passed, including the turn regression and a doctest.
+
+From rust/proofs/language/units
+PASS  cargo test --locked --no-fail-fast
+      16 passed, including the unnamed argument proof.
+PASS  cargo run --locked -- swaps
+      91 calls ask for a name. No unexpected or unclear calls.
