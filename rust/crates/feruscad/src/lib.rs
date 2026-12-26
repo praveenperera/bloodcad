@@ -43,6 +43,7 @@ mod font;
 mod frame;
 mod free;
 mod gears;
+mod hardware;
 mod hull;
 mod implicit;
 mod import;
@@ -134,6 +135,11 @@ pub use gears::{
     PlanetaryOptions, PlanetarySet, PlanetarySetOptions, StepDrive, StepDriveOptions, ToothLean,
     ToothStress, TrainStress, Undercut, WormGears, WormOptions,
 };
+pub use hardware::{
+    BallBearing, DriveTool, Fastener, FastenerInstall, FastenerKind, FastenerRules, Head,
+    HeatSetInsert, HexNut, HoleFit, HoleOptions, Medium, MetricSize, NemaFrame, NemaMotor,
+    SpringInstall, StandardSpring, Washer,
+};
 pub use implicit::{Graded, Implicit, Ramp};
 pub use import::{
     DrawingFile, FileOutline, HeightPicture, MeshFile, ScannedPart, StepAssembly, StepBody,
@@ -175,7 +181,7 @@ pub use repair::{
     DroppedPiece, Fewer, FewerTriangles, FilledHole, InnerSurface, Repair, RepairReport, Repaired,
 };
 pub use report::{
-    Answer, Detail, Limits, Note, PlayLimit, PlayWay, Report, Subject, Tally, Verdict,
+    Answer, Detail, HardwareAsk, Limits, Note, PlayLimit, PlayWay, Report, Subject, Tally, Verdict,
 };
 pub use require::{FitSide, PartFit, Requirement, RestOptions, Sides};
 pub use shell::{WallWay, Walled};
@@ -189,7 +195,7 @@ pub use sweep::{
     DrawingAt, SizeAt, SweepChange, SweepFrame, SweepGuides, SweepOptions, SweepSize, SweepTwist,
     SweepWall, TwistAt,
 };
-pub use thread::{RidgeOptions, ThreadOptions, ThreadSize};
+pub use thread::{RidgeOptions, ThreadOptions, ThreadSize, thread_flank_clearance};
 pub use topology::{Summary, Topology};
 pub use verify::{Exceptions, Refused, Verified};
 pub use walls::{Thinnest, Wall, Walls};

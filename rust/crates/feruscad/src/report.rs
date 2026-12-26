@@ -78,6 +78,12 @@ pub enum Subject {
     Play,
     /// What it takes to open a latch
     Latch,
+    /// A screw with its head, its thread and the material around it
+    Fastener,
+    /// The way of a tool to the head of a screw
+    ToolAccess,
+    /// A compression spring, which may not buckle
+    Spring,
 }
 
 impl Subject {
@@ -114,6 +120,9 @@ impl Subject {
             Self::Rest => "rest",
             Self::Play => "play",
             Self::Latch => "latch",
+            Self::Fastener => "fastener",
+            Self::ToolAccess => "tool-access",
+            Self::Spring => "spring",
         }
     }
 }
@@ -159,7 +168,10 @@ impl Group {
             | Subject::Motion
             | Subject::Rest
             | Subject::Play
-            | Subject::Latch => Self::Requirements,
+            | Subject::Latch
+            | Subject::Fastener
+            | Subject::ToolAccess
+            | Subject::Spring => Self::Requirements,
         }
     }
 }
@@ -237,6 +249,38 @@ pub enum PlayLimit {
     Free,
 }
 
+/// What an answer about a screw looks at
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HardwareAsk {
+    /// Whether the head rests on its face, has room, and lies flush in its recess
+    Head,
+    /// Whether the screw goes freely through the parts that it clamps
+    Hole,
+    /// How much of the thread holds
+    Thread,
+    /// The room between the tip and the end of the hole
+    Tip,
+    /// The material around the screw
+    Wall,
+    /// The material under the head and below the hole
+    Floor,
+}
+
+impl HardwareAsk {
+    /// The name in reports
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Hole => "hole",
+            Self::Thread => "thread",
+            Self::Tip => "tip",
+            Self::Wall => "wall",
+            Self::Floor => "floor",
+        }
+    }
+}
+
 /// Which of several questions of one subject about the same parts an answer is to
 ///
 /// It is the end of [`Answer::id`]
@@ -270,6 +314,16 @@ pub enum Detail {
         without: Vec<Name>,
         /// Whether it asks for at most, at least or free travel
         limit: PlayLimit,
+    },
+    /// Which screw or spring it is, by its place, as in `fastener:lid+box/10,10,8/-z/head` or
+    /// `tool-access:lid/10,10,8/-z`
+    Placed {
+        /// Where the hardware is measured from
+        at: Point3,
+        /// The way that a screw goes in, or the way to the other end of a spring
+        way: Direction,
+        /// What an answer about a screw looks at
+        ask: Option<HardwareAsk>,
     },
 }
 
@@ -338,6 +392,10 @@ impl fmt::Display for Detail {
                     .into(),
                 );
                 write!(f, "{}", parts.join("/"))
+            }
+            Self::Placed { at, way, ask } => {
+                write!(f, "{}/{}", spot(*at), way_id(way.0))?;
+                ask.map_or(Ok(()), |ask| write!(f, "/{}", ask.as_str()))
             }
         }
     }

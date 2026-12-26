@@ -9,6 +9,7 @@ use feruscad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::hardware::{FastenerInstall, SpringInstall};
 use crate::item::PartItem;
 use crate::joints::latch::LatchRule;
 use crate::measure::MaterialDensity;
@@ -699,7 +700,9 @@ impl PartFit {
 /// [`Motion::keeps_clear`](crate::Motion::keeps_clear) and
 /// [`Motion::stays_down`](crate::Motion::stays_down) make those for parts that move,
 /// [`PartPlay`](crate::PartPlay) for how far a part can go, and
-/// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch
+/// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch.
+/// [`FastenerInstall`](crate::FastenerInstall) is one for a screw and
+/// [`SpringInstall`](crate::SpringInstall) for a spring
 #[derive(Clone, Debug, PartialEq)]
 pub struct Requirement(Asked);
 
@@ -709,6 +712,8 @@ enum Asked {
     Motion(Box<MotionRule>),
     Play(PartPlay),
     Latch(LatchRule),
+    Fastener(Box<FastenerInstall>),
+    Spring(Box<SpringInstall>),
 }
 
 /// What has to hold for one part
@@ -748,6 +753,14 @@ impl Digested for Requirement {
             Asked::Latch(rule) => {
                 d.text("latch");
                 rule.digest_into(d);
+            }
+            Asked::Fastener(install) => {
+                d.text("fastener");
+                install.digest_into(d);
+            }
+            Asked::Spring(install) => {
+                d.text("spring");
+                install.digest_into(d);
             }
         }
     }
@@ -815,6 +828,14 @@ impl Requirement {
         Self(Asked::Latch(rule))
     }
 
+    pub(crate) fn of_fastener(install: FastenerInstall) -> Self {
+        Self(Asked::Fastener(Box::new(install)))
+    }
+
+    pub(crate) fn of_spring(install: SpringInstall) -> Self {
+        Self(Asked::Spring(Box::new(install)))
+    }
+
     pub(crate) fn question(&self) -> Option<Question> {
         let Asked::Part(rule) = &self.0 else {
             return None;
@@ -863,13 +884,14 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part, or none for a motion, which is about several
+    /// The name of the part, or none for a motion or a screw, which are about several
     pub fn part(&self) -> Option<&Name> {
         match &self.0 {
             Asked::Part(rule) => Some(&rule.part),
             Asked::Play(play) => Some(play.part()),
             Asked::Latch(rule) => Some(&rule.part),
-            Asked::Motion(_) => None,
+            Asked::Spring(install) => Some(install.on()),
+            Asked::Motion(_) | Asked::Fastener(_) => None,
         }
     }
 
@@ -877,31 +899,34 @@ impl Requirement {
     pub(crate) fn names(&self) -> Vec<&Name> {
         match &self.0 {
             Asked::Play(play) => play.names().collect(),
+            Asked::Fastener(install) => install.names().collect(),
             _ => self.part().into_iter().collect(),
         }
     }
 
-    /// The answers about parts that move, which are none for what is about one part at rest
+    /// The answers that need more than one part at rest, such as those about parts that move
     pub(crate) fn moving_answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
         match &self.0 {
             Asked::Part(_) => Vec::new(),
             Asked::Motion(motion) => motion.answers(parts, fits),
             Asked::Play(play) => play.answers(parts, fits),
             Asked::Latch(rule) => vec![rule.answer()],
+            Asked::Fastener(install) => install.answers(parts),
+            Asked::Spring(install) => vec![install.answer(parts)],
         }
     }
 
     pub(crate) fn rule(&self) -> Option<&PartRule> {
         match &self.0 {
             Asked::Part(rule) => Some(rule),
-            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            _ => None,
         }
     }
 
     pub(crate) fn motion(&self) -> Option<&MotionRule> {
         match &self.0 {
             Asked::Motion(motion) => Some(motion),
-            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            _ => None,
         }
     }
 }

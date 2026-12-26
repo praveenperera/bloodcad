@@ -5,15 +5,15 @@
 use std::rc::Rc;
 
 use feruscad::{
-    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, Fault,
-    FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
-    GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, Hand, HoleEnd, Inlaid, InnerFacing,
-    InnerSurface, Lapped, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults, Move,
-    OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3, PrintedFace, Printer, Projected,
-    ReliefPrint, RepairReport, Repaired, RoundLetters, RoundRoom, ScaleSource, ShaftFlat, Skin,
-    Solid, SpringEnds, Summary, Surface, SurfaceSpot, TextAlign, TextRoom, TexturePrint, Textured,
-    ThinParts, ToothPlane, ToothStress, TrainStress, Undercut, WallSide, WallWay, Walled,
-    WholeSkin,
+    Axis, BoreEnd, BoreStep, Bounds3, Direction, DrawnWidth, DroppedPiece, EdgeShape, FastenerKind,
+    Fault, FaultCode, FeatureKind, FewerTriangles, FileUnit, FilledHole, Fit, Follow, FrameBodies,
+    GearHand, GearMesh, GivesWay, GripPrint, Gripped, Halves, Hand, Head, HoleEnd, HoleFit, Inlaid,
+    InnerFacing, InnerSurface, Lapped, LatticeSurface, Legibility, LineEnds, MainBox, MeshFaults,
+    MetricSize, Move, NemaFrame, OpenEnds, OutlineShape, PictureChannel, Plane, Point2, Point3,
+    PrintedFace, Printer, Projected, ReliefPrint, RepairReport, Repaired, RoundLetters, RoundRoom,
+    ScaleSource, ShaftFlat, Skin, Solid, SpringEnds, Summary, Surface, SurfaceSpot, TextAlign,
+    TextRoom, TexturePrint, Textured, ThinParts, ToothPlane, ToothStress, TrainStress, Undercut,
+    WallSide, WallWay, Walled, WholeSkin,
 };
 use feruscad_units::{
     Angle, Area, Density, Force, Length, Mass, Pressure, Time, Torque, Typed, Volume,
@@ -349,6 +349,10 @@ closed! {
     Fit [Press, Snug, Sliding, Loose];
     TextAlign [Left, Center, Right];
     RoundLetters [AsDrawn, Level];
+    MetricSize [M2, M2_5, M3, M4, M5, M6, M8, M10];
+    HoleFit [Fine, Medium, Coarse];
+    FastenerKind [SocketHeadCap, ButtonHead, Countersunk, HexBolt];
+    NemaFrame [Nema14, Nema17, Nema23];
 }
 
 /// An answer of the SDK that a model can look into, with a text for each of its parts
@@ -500,6 +504,13 @@ macro_rules! open_structs {
 }
 
 open_structs! {
+    Head {
+        "the widest circle around it, to the sharp edge of a cone or the corners of a bolt" diameter: Length = |own: &Self| own.diameter;
+        "how high it is. A countersunk screw has it inside of its length" height: Length = |own: &Self| own.height;
+        "the size of the tool, across the flats of the socket or of the hexagon of a bolt" across_flats: Length = |own: &Self| own.across_flats;
+        "the least size across the corners of a bolt" across_corners: Option<Length> = |own: &Self| own.across_corners;
+        "the least depth of the hexagon socket" socket_depth: Option<Length> = |own: &Self| own.socket_depth;
+    }
     GearMesh {
         "where the second gear goes while the first stays, with a tooth in a space" place: Move = |own: &Self| own.place;
         "between both axes" center_distance: Length = |own: &Self| own.center_distance;
