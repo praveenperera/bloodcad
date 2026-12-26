@@ -1,0 +1,119 @@
+Tolerance stack analysis
+========================
+
+Branch:     cloud/tolerance-stack
+Verified:   91bca18120180e8df2e740c381f921d24d16ecc9
+Base:       76c4bb30e005fcffd06706a98150f26024da132e (origin/master)
+Merge:      none. origin/master had not moved since the branch began
+
+What it does
+------------
+A design can ask that a gap, an axis, a step or a sum of lengths stays within its limits over all of its tolerances.
+Each answer says what it rests on:
+
+  [PROVEN]      no combination leaves the range. Only this can hold
+  [SAMPLED]     combinations were tried. not_clear, or fails with the combination that breaks a limit
+  [NOT PROVEN]  parts that meet as modeled, a missing face, or a budget that was used up. Never holds
+
+Architecture
+------------
+- feruscad::tolerance has all geometry, bounds and verdicts. The language and the command only pass them on
+- StackEvidence is Proven, Sampled or NotProven. Only the crate can make one, and the verdict follows from it
+- Chains: interval sums, rounded outward, with an RSS estimate and the share of each contributor
+- Solids: the triangle inequality or a separating plane, whichever proves more, with the error of the facets
+- Where a proof settles nothing: up to 128 corners and a seeded Latin hypercube (64 unless asked otherwise, at most 10,000)
+- A tolerance from the printer says whether its value was measured or is a default
+- Subject::ToleranceStack, part of Design::digest(). Designs without a stack keep their digests
+- report.json and check --json have the same tolerance_stack object
+
+Rust API
+--------
+ToleranceStack, ToleranceChain, Contributor, GeometricStack (clearance, coaxial, step), PartTolerance,
+ManufacturingTolerance, PrintEffect, ToleranceOrigin, StackLimits (also from a Fit), StackReport, StackEvidence,
+BoundMethod, NotProvenReason, Requirement::tolerance_stack, Requirement::stack
+
+.fcad calls
+-----------
+tolerance_contributor, tolerance_chain, tolerance_stack, check_tolerance_stack, part_tolerance, clearance_stack,
+coaxial_stack, step_stack, printer_tolerance, manufacturing_tolerance
+Tolerances: a plain length, .Bilateral, .Unilateral, .Hole, .Shaft, .Shifted, .Position, .Angular
+Limits: .AtLeast, .AtMost, .Between, .Fit
+
+Verification (from rust/, in this order)
+----------------------------------------
+1. cargo fmt --check                                                       clean
+2. cargo clippy --locked --workspace --all-targets -- -D warnings          clean
+3. cargo test, workspace without stress, lang and cli                      3402 passed, 0 failed, 0 ignored
+4. cargo test, lang and cli                                                 506 passed, 0 failed, 2 ignored
+
+Both ignored tests were ignored before: one needs Docker, the other is an open question about dbg(0).
+
+Things to know about these runs
+- They ran as root without the capability to override file permissions. With it, the existing test
+  a_failed_or_interrupted_save_loses_nothing fails, as root can write into a read-only folder
+- The first full run had 3 failures in step 4: a section title, two enums without texts, and calls that the second
+  evaluator did not know. All are fixed, and the counts above are of a new run of all four steps
+- The fuzz test every_text_gets_an_answer now gives each run 60 s in place of 5 s. New calls change its texts, and one is
+  now nearly the whole calibration plate, which went over 5 s while other tests ran. No check in it was removed
+- The second evaluator also agreed on all 10,686 programs about calls, before StackLimits.Fit took the place of a
+  conversion. After that, only the tenth of them in step 4 ran again
+- Its own test suite, which is not part of the four steps, has 2 failures that origin/master has too:
+  a_design_judges_the_part_that_it_has and expected_volume_dup_does_not_mask_later_unexpected_dup
+
+Known limits
+------------
+- A stack on solids is about two parts. For more, add up a chain
+- Two shifts of a round part count in full each, so a round fit can stay [SAMPLED] with a little room left
+- Parts that meet as modeled have no gap to start from, so nothing is proven about them
+- A size tolerance does not move an axis. A coaxial stack counts shifts, positions and angles only
+- A printer profile has no spread of many prints. .Outline is half of the snug gap and .Layers half of the first layer
+  height, both rules of thumb. manufacturing_tolerance takes measured numbers
+- The RSS estimate takes tolerances as independent, centered and six standard deviations wide. No verdict uses it
+- Play in bearings, loads and heat are not covered
+
+Files (A added, M changed)
+--------------------------
+M	rust/DESIGN.md
+M	rust/README.md
+M	rust/crates/cli/src/show.rs
+A	rust/crates/cli/src/show/stack.rs
+A	rust/crates/cli/tests/tolerance.rs
+M	rust/crates/feruscad/src/design.rs
+M	rust/crates/feruscad/src/export.rs
+M	rust/crates/feruscad/src/export/report.rs
+A	rust/crates/feruscad/src/export/stack.rs
+M	rust/crates/feruscad/src/lib.rs
+M	rust/crates/feruscad/src/report.rs
+M	rust/crates/feruscad/src/require.rs
+A	rust/crates/feruscad/src/tolerance.rs
+A	rust/crates/feruscad/src/tolerance/chain.rs
+A	rust/crates/feruscad/src/tolerance/geometric.rs
+A	rust/crates/feruscad/src/tolerance/range.rs
+A	rust/crates/feruscad/src/tolerance/report.rs
+A	rust/crates/feruscad/src/tolerance/sample.rs
+A	rust/crates/feruscad/src/tolerance/solids.rs
+A	rust/crates/feruscad/src/tolerance/source.rs
+A	rust/crates/feruscad/src/tolerance/view.rs
+M	rust/crates/feruscad/src/verify.rs
+M	rust/crates/feruscad/tests/digests.rs
+A	rust/crates/feruscad/tests/tolerance.rs
+M	rust/crates/lang/src/asks.rs
+M	rust/crates/lang/src/host.rs
+M	rust/crates/lang/src/kinds.rs
+M	rust/crates/lang/src/sdk.rs
+A	rust/crates/lang/src/sdk/tolerance.rs
+M	rust/crates/lang/tests/language/broken.rs
+M	rust/crates/lang/tests/language/docs.rs
+M	rust/crates/lang/tests/language/main.rs
+A	rust/crates/lang/tests/language/tolerance.rs
+M	rust/docs/language.md
+M	rust/docs/limits.md
+M	rust/docs/printers.md
+M	rust/docs/roadmap.md
+A	rust/docs/tolerance.md
+M	rust/proofs/language/reference/README.md
+M	rust/proofs/language/reference/calls.txt
+M	rust/proofs/language/reference/names.txt
+M	rust/proofs/language/reference/src/check/calls.rs
+M	rust/proofs/language/reference/src/host.rs
+M	rust/proofs/language/reference/src/types.rs
