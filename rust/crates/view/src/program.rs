@@ -356,6 +356,9 @@ fn run_html(args: Args) -> Result<String, ProgramError> {
             if let Some(spot) = item.plate {
                 vp = vp.with_plate(spot.plate, spot.place);
             }
+            if item.is_reference {
+                vp = vp.as_reference();
+            }
             parts.push(vp);
         }
         (parts, part_count, set.model, Some(set.bed))

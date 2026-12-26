@@ -161,7 +161,7 @@ pub use motion::play::{GroupPlay, GroupStop, PartPlay, Reach};
 pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;
 pub use painted::Painted;
-pub use part::{Body, Brim, Part, Supports};
+pub use part::{Body, Brim, Part, PartRole, Supports};
 pub use path::Path;
 pub use pattern::Row;
 pub use pictures::Pictures;
@@ -299,6 +299,10 @@ struct SpringsGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/pictures.md")]
 struct PicturesGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/reference-parts.md")]
+struct ReferencePartsGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/printers.md")]

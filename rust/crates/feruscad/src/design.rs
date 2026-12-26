@@ -33,12 +33,13 @@ pub struct Design {
 impl Design {
     /// Puts parts together, with the fits between them and what else has to hold
     ///
-    /// Names are unique, also beside those that the pieces of a split part have, a slot stands for
-    /// one filament, and every fit and requirement is about a part of this design. A motion has a
-    /// part of this design, and all of its parts with such a name are the same solids. A clearance
-    /// is large enough on this printer to tell it from parts that touch. Each question is asked
-    /// once: a part has one limit of each kind, and two parts have one gap for each way that the
-    /// second one is pulled, so that every answer has a name of its own
+    /// At least one part prints, and any number of others are [`Part::reference`] parts. Names are
+    /// unique, also beside those that the pieces of a split part have, a slot stands for one filament,
+    /// and every fit and requirement is about a part of this design. A motion has a part of this
+    /// design, and all of its parts with such a name are the same solids. A clearance is large enough
+    /// on this printer to tell it from parts that touch. Each question is asked once: a part has one
+    /// limit of each kind, and two parts have one gap for each way that the second one is pulled, so
+    /// that every answer has a name of its own
     pub fn new(
         printer: &Printer,
         parts: Vec<Part>,
@@ -47,6 +48,11 @@ impl Design {
     ) -> Result<Self> {
         if parts.is_empty() {
             return Err(Fault::new(FaultCode::BadCount, "design", "it has no parts"));
+        }
+        if parts.iter().all(Part::is_reference) {
+            let reason = "all of its parts are reference parts, so there is nothing to print";
+            let fault = Fault::new(FaultCode::BadCount, "design", reason);
+            return Err(fault.hint("add a part that prints. An assembly checks places without one"));
         }
         check_names(&parts)?;
         let mut slots: BTreeMap<u32, (&Name, Filament)> = BTreeMap::new();
@@ -90,6 +96,7 @@ impl Design {
         let mut resolved = Vec::with_capacity(fits.len());
         for fit in &fits {
             resolved.push(fit.is_about(&parts)?);
+            fit.check_seat(&parts)?;
             fit.limits(printer)?;
         }
         for motion in requirements.iter().filter_map(Requirement::motion) {

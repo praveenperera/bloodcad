@@ -128,6 +128,9 @@ impl PieceSet {
     /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
     /// of the design, and the joints of split parts have more
     ///
+    /// The parts that nobody prints have to be sound in the files of the finished object, and nothing asks
+    /// how they would print. All parts count for overlaps and fits
+    ///
     /// Gives the pieces as files hold them too, for the check of the plates. When the budget ends it,
     /// there is neither, so no plate can name a piece that nobody looked at
     pub(crate) fn judge(
@@ -140,8 +143,12 @@ impl PieceSet {
             Filed::checked(p, &mut own).map(|filed| (filed, own))
         });
         let made: Result<Vec<_>, Limit> = made.into_iter().collect();
-        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
+        let (mut filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
         let mut answers = found.concat();
+        let bought = in_parallel(&self.references, |one| {
+            let mut own = Vec::new();
+            Filed::checked_reference(&one.piece, &mut own).map(|filed| (filed, own))
+        });
         let checks: [Check; 3] = [
             |f, printer, answers| f.check_lying(printer, answers),
             |f, printer, answers| f.check_body_gaps(printer, answers),
@@ -161,7 +168,15 @@ impl PieceSet {
         for own in found {
             answers.extend(own?);
         }
+        // behind all that prints, so that the numbers of the pieces stay as they are
+        let count = filed.len();
+        for made in bought {
+            let (one, own) = made?;
+            filed.push(one);
+            answers.extend(own);
+        }
         fits::check(&filed, fits.iter().chain(&self.fits), printer, &mut answers);
+        filed.truncate(count);
         Ok((FiledSet::new(filed), answers))
     }
 }

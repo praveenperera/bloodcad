@@ -313,7 +313,7 @@ fn the_step_is_no_overhang_but_everything_beside_it_is() {
     let strict = |s: &Solid| {
         let own = relieved(s).with_most_overhang(Area::ZERO).unwrap();
         let own = own.with_most_reach(mm(0.0)).unwrap();
-        own.with_most_mid_air(0)
+        own.with_most_mid_air(0).unwrap()
     };
     let all = found(answers(vec![strict(&plate())]));
     assert_eq!(all, []);

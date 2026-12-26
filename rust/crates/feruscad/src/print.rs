@@ -29,7 +29,7 @@ pub(crate) use extras::{Extras, MOST_BRIM, check_brim};
 pub(crate) use listed::{Listed, Reading, State};
 pub(crate) use mesh::Mesh;
 pub(crate) use pose::Pose;
-pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate, is_free_name};
+pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate, Reference, is_free_name};
 pub(crate) use save::Lock;
 
 // they make links and folders without rights the way that Linux and macOS do

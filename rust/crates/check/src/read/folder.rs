@@ -65,17 +65,30 @@ pub(crate) struct Bed {
     pub depth: f64,
 }
 
+/// Whether a part prints. A list that says nothing about it only has parts that do
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Role {
+    #[default]
+    Printed,
+    /// Bought or there already, so it is on no plate and only in the assembly
+    Reference,
+}
+
 /// A part with what `parts.json` says about it. It has either a mesh of its own, or `bodies`
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct PartFile {
     pub id: String,
+    #[serde(default)]
+    pub role: Role,
     pub mesh: Option<String>,
     pub sha256: Option<String>,
     pub pieces: Option<u64>,
     #[serde(flatten)]
     pub told: Told,
     pub bodies: Option<Vec<BodyFile>>,
-    pub print_transform: Vec<f64>,
+    /// Only a part that prints has one
+    pub print_transform: Option<Vec<f64>>,
     pub assembly_transform: Vec<f64>,
 }
 
@@ -146,7 +159,11 @@ impl PartFile {
                 id: self.id.clone(),
                 mesh: mesh.clone(),
                 sha256: sha256.clone(),
-                pieces: Some(self.pieces.unwrap_or(1)),
+                // nobody has to say how many pieces a bought part has
+                pieces: match self.role {
+                    Role::Printed => Some(self.pieces.unwrap_or(1)),
+                    Role::Reference => self.pieces,
+                },
                 told: self.told,
             })),
             (None, None, Some(list)) if !list.is_empty() => Some(Files::Several(list.clone())),
