@@ -253,6 +253,21 @@ fn a_seat_takes_faces_that_meet_and_nothing_deeper_or_farther() {
     let told = report(design(parts(), vec![fit]).unwrap());
     assert_eq!(open(&told), [""; 0], "{told}");
 
+    // whoever reads the files hears how deep the two may be, and finds nothing wrong, however they lie
+    for degrees_off in [0.0, 0.3, 1.7, 2.9, 41.0] {
+        let turn = Move::turn(degrees(degrees_off), Direction::Z);
+        let bearing = bearing.with_place(turn).unwrap();
+        let fit = PartFit::seats(&bearing, &bore).unwrap();
+        let folder = TempDir::new().unwrap();
+        let made = verified(vec![bore.clone(), bearing], vec![fit]);
+        made.export(folder.path()).unwrap();
+        let list = read_json(&folder.path().join("parts.json"));
+        let told = json!([{"parts": ["bearing", "bore"], "at_most_mm": 0.02}]);
+        assert_eq!(list["overlaps"], told);
+        let judged = check_parts(folder.path(), &feruscad_check::Limits::USUAL).unwrap();
+        assert!(judged.is_sound(), "{degrees_off}: {judged:?}");
+    }
+
     // between two parts that print, a gap has to be asked for
     let other = Part::new("other", &round(8.0, 10.0, 5.0)).unwrap();
     let fit = PartFit::seats(&other, &plate).unwrap();
@@ -411,6 +426,157 @@ fn what_is_about_printing_is_refused_on_hardware_from_both_sides() {
     let red = (moved.with_color(red).unwrap(), Some(red));
     assert_eq!((red.0.role(), red.0.color()), (PartRole::Reference, red.1));
     assert_eq!(red.0.bodies().len(), 2);
+}
+
+#[test]
+fn an_option_that_changes_nothing_is_lost_with_nothing_and_a_spot_is_told_as_one() {
+    let part = Part::new("motor", &round(5.0, 5.0, 0.0)).unwrap();
+    let same = part.with_pieces(1).unwrap().with_print(Move::NONE).unwrap();
+    assert!(same.as_reference().is_ok());
+    let named = |made: Part| made.as_reference().unwrap_err().reason.clone();
+    let spot = named(part.with_spot(1, Point2::ORIGIN).unwrap());
+    assert!(spot.ends_with("it takes no `spot`"), "{spot}");
+    let plate = named(part.with_plate(1).unwrap());
+    assert!(plate.ends_with("it takes no `plate`"), "{plate}");
+}
+
+/// A bought part of two blocks of 1000 mm³ that share half of each
+fn twins() -> Part {
+    let one = |name: &str, x: f64| {
+        let solid = block([10.0, 10.0, 10.0], at(x, 0.0, 60.0));
+        Body::new(name, &solid, None).unwrap()
+    };
+    let bodies = vec![one("left", 0.0), one("right", 5.0)];
+    let whole = Part::of_bodies("twins", bodies).unwrap();
+    whole.as_reference().unwrap()
+}
+
+#[test]
+fn what_bodies_of_hardware_share_counts_once() {
+    let steel = feruscad::Density::grams_per_cm3(8.0);
+    let rules = |volume: f64, mass: f64| {
+        let twins = twins();
+        let volume = feruscad::Volume::mm3(volume);
+        vec![
+            Requirement::volume_at_most(&twins, volume).unwrap(),
+            Requirement::mass_at_most(&twins, feruscad::Mass::grams(mass), steel).unwrap(),
+        ]
+    };
+    let ask = |rules: Vec<Requirement>| {
+        let parts = vec![housing(), twins()];
+        Design::new(&Printer::unmeasured(), parts, vec![], rules).unwrap()
+    };
+    // 1500 mm³ of 8 g/cm³ are 12 g
+    let made = ask(rules(1501.0, 12.01)).verify(&Exceptions::none());
+    let made = made.unwrap_or_else(|refused| panic!("{}", refused.report));
+    let told = made.report();
+    for subject in [Subject::VolumeAtMost, Subject::MassAtMost] {
+        let found = of(told, subject);
+        assert_eq!(found.len(), 1, "{told}");
+        // nothing about it prints
+        let said = found[0].assumptions.join("; ");
+        assert!(!said.contains("print"), "{said}");
+    }
+    let measured = of(told, Subject::VolumeAtMost)[0].measured.unwrap().value;
+    assert!((measured - 1500.0).abs() < 1e-6, "{measured}");
+    assert_eq!(open(&report(ask(rules(1499.0, 11.99)))).len(), 2);
+    let least = Requirement::volume_at_least(&twins(), feruscad::Volume::mm3(1501.0)).unwrap();
+    assert_eq!(open(&report(ask(vec![least]))).len(), 1);
+
+    let folder = TempDir::new().unwrap();
+    made.export(folder.path()).unwrap();
+    let told = read_json(&folder.path().join("report.json"));
+    let own = &told["parts"][1];
+    assert_eq!(
+        (&own["id"], &own["volume_mm3"]),
+        (&json!("twins"), &json!(1500.0))
+    );
+    let bodies = [0, 1].map(|k| &own["bodies"][k]["volume_mm3"]);
+    assert_eq!(bodies, [&json!(1000.0); 2]);
+}
+
+#[test]
+fn the_volume_of_many_bodies_is_rounded_once() {
+    // files hold this side as it is, and a report rounds 0.00000028 mm³ of such a body away
+    let side = 1.0 + 1.0 / 2048.0;
+    let bodies = (0..40).map(|k| {
+        let solid = block([side, 1.0, 1.0], at(3.0 * f64::from(k), 0.0, 60.0));
+        Body::new(&format!("bead-{k}"), &solid, None).unwrap()
+    });
+    let beads = Part::of_bodies("beads", bodies.collect()).unwrap();
+    let made = verified(vec![housing(), beads.as_reference().unwrap()], vec![]);
+    let folder = TempDir::new().unwrap();
+    made.export(folder.path()).unwrap();
+    let told = read_json(&folder.path().join("report.json"));
+    let own = &told["parts"][1];
+    assert_eq!(own["bodies"][7]["volume_mm3"], json!(1.000_488));
+    let whole = own["volume_mm3"].as_f64().unwrap();
+    assert!((whole - 40.0 * side).abs() < 1e-6, "{whole}");
+}
+
+#[test]
+fn a_corner_of_a_seat_is_told_as_one_and_the_files_allow_what_was_proven_there() {
+    // each wall is 0.019 mm deep in the other part, and the ball in the corner of two is wider than that
+    let hole = block([10.0, 10.0, 12.0], at(0.0, 0.0, 10.0));
+    let plate = block([30.0, 30.0, 10.0], at(0.0, 0.0, 5.0)).cut(&hole);
+    let plate = Part::new("plate", &plate.unwrap()).unwrap();
+    let square = block([10.038, 10.038, 12.0], at(0.0, 0.0, 10.0));
+    let magnet = Part::reference("magnet", &square).unwrap();
+    let fit = PartFit::seats(&magnet, &plate).unwrap();
+    let made = verified(vec![plate, magnet], vec![fit]);
+    let text = &of(made.report(), Subject::Clearance)[0].text;
+    assert!(
+        text.contains("In a corner where the walls of the seat meet"),
+        "{text}"
+    );
+    assert!(!text.contains("pressed"), "{text}");
+    let folder = TempDir::new().unwrap();
+    made.export(folder.path()).unwrap();
+    let list = read_json(&folder.path().join("parts.json"));
+    let most = list["overlaps"][0]["at_most_mm"].as_f64().unwrap();
+    assert!((0.02..0.03).contains(&most), "{most}");
+    let judged = check_parts(folder.path(), &feruscad_check::Limits::USUAL).unwrap();
+    assert!(judged.is_sound(), "{judged:?}");
+}
+
+#[test]
+fn a_list_that_says_more_about_hardware_than_it_can_have_is_refused() {
+    let folder = TempDir::new().unwrap();
+    let made = verified(vec![housing(), motor()], vec![seat()]);
+    made.export(folder.path()).unwrap();
+    let path = folder.path().join("parts.json");
+    let list = read_json(&path);
+    let refused = |change: &dyn Fn(&mut Value)| {
+        let mut list = list.clone();
+        change(&mut list);
+        fs::write(&path, list.to_string()).unwrap();
+        Project::read(&path).unwrap_err()
+    };
+    let fault = refused(&|list| list["parts"][1]["pieces"] = json!(3));
+    assert!(fault.reason.contains("how many pieces"), "{fault}");
+    let fault = refused(&|list| {
+        let part = list["parts"][1].as_object_mut().unwrap();
+        let (mesh, sum) = (part.remove("mesh"), part.remove("sha256"));
+        part.remove("assembled_mesh");
+        let body = json!({"id": "rotor", "mesh": mesh, "sha256": sum, "pieces": 3});
+        part.insert("bodies".into(), json!([body]));
+    });
+    assert!(fault.reason.contains("how many pieces"), "{fault}");
+
+    // an overlap is between two parts that are there, once, and has a depth
+    let one = |a: &str, b: &str, most: f64| json!({"parts": [a, b], "at_most_mm": most});
+    for (overlaps, code) in [
+        (json!([one("motor", "rail", 0.1)]), FaultCode::UnknownPart),
+        (json!([one("motor", "motor", 0.1)]), FaultCode::BadOptions),
+        (json!([one("motor", "housing", 0.0)]), FaultCode::OutOfRange),
+        (
+            json!([one("motor", "housing", 0.1), one("housing", "motor", 0.2)]),
+            FaultCode::NameTaken,
+        ),
+    ] {
+        let fault = refused(&|list| list["overlaps"] = overlaps.clone());
+        assert_eq!(fault.code, code, "{fault}");
+    }
 }
 
 #[test]

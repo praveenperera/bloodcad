@@ -119,6 +119,8 @@ Inputs (declared sizes with ranges) + Printer
 - A part is printed or a reference, by `PartRole`. The setters refuse options about printing on a reference, so no check has to ask for
   them. `PieceSet` keeps references in a list of their own: plates, order, tips and every check about printing only ever see `pieces`, and
   overlaps, fits, `assembly.3mf`, STEP and the viewer take both lists. A design without a printed part is refused in `Design::new`
+- Pressed and seated parts share material, which a checker of the files alone cannot tell from a mistake. The check of the fits hands on which
+  pairs may overlap and how deep, and `parts.json` has them as `overlaps`. The checker measures the depth on its own and only takes the limit
 - An `Input` keeps its kind and its unit (whole counts as exact JSON integers), and a file puts its path in `value` and its SHA-256
   and byte size under `file` in `report.json` (version 1). The digest still covers `"path sha256:..."` for files and ignores `is_default`
 - `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
@@ -127,7 +129,7 @@ Inputs (declared sizes with ranges) + Printer
 - All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
   and one that is stopped leaves each file whole, old or new. A loss of power is not covered. The same design gives the same bytes
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both. The one
-  difference in the list is what Blood does not know: `role` of each part, and `part_counts`.
+  difference in the list is what Blood does not know: `role` of each part, `part_counts`, and `overlaps` when parts press or sit in a seat.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and

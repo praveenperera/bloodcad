@@ -1,11 +1,9 @@
 //! Whether a part prints, or is bought or there already
 
-use std::sync::Arc;
-
-use super::{Berth, Make, Part, PartOptions, USUAL_BODY_GAP};
+use super::{Berth, Body, Make, Part, PartOptions, USUAL_BODY_GAP};
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
-use crate::filament::Color;
+use crate::filament::{Color, Filament};
 use crate::place::Move;
 use crate::solid::Solid;
 
@@ -35,33 +33,56 @@ impl PartRole {
     }
 }
 
-/// The role of a part with what only parts of that role have
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Stock {
-    Printed,
-    Reference(Looks),
-}
-
-/// What a part that nobody prints looks like, which has no filament for that
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Looks {
-    color: Option<Color>,
+/// The role of a part with all that parts of that role have, so that nothing about printing can be on one
+/// that nobody prints
+#[derive(Clone, Debug)]
+pub(crate) enum Stock {
+    /// In a place of its own, as it is several times the size of the other
+    Printed(Box<Printing>),
+    Reference(Hardware),
 }
 
 impl Stock {
-    /// The looks of a part that nobody prints
-    pub(super) fn reference(&self) -> Option<&Looks> {
-        match self {
-            Self::Printed => None,
-            Self::Reference(looks) => Some(looks),
-        }
+    pub(super) fn printed(own: Printing) -> Self {
+        Self::Printed(Box::new(own))
     }
 }
 
-impl Digested for Looks {
+/// A part that prints
+#[derive(Clone, Debug)]
+pub(crate) struct Printing {
+    pub(crate) make: Make,
+    /// What the bodies without a filament of their own print with
+    pub(crate) filament: Option<Filament>,
+    pub(crate) options: PartOptions,
+}
+
+/// A part that is bought or there already
+#[derive(Clone, Debug)]
+pub(crate) struct Hardware {
+    /// None of them has a filament
+    pub(super) bodies: Vec<Body>,
+    /// From where it was modeled to its place in the finished object
+    pub(super) place: Move,
+    /// What all of it looks like, if somebody chose that
+    pub(super) color: Option<Color>,
+}
+
+impl Hardware {
+    pub(crate) fn color(&self) -> Color {
+        self.color.unwrap_or(METAL)
+    }
+}
+
+impl Digested for Hardware {
     fn digest_into(&self, d: &mut Digester) {
-        let Self { color } = self;
-        color.digest_into(d);
+        let Self {
+            bodies,
+            place,
+            color,
+        } = self;
+        d.text("reference");
+        d.all(&[bodies, place, color]);
     }
 }
 
@@ -90,7 +111,8 @@ impl PartOptions {
             // the turn of a named face is that of the bed
             (bed.is_some(), "bed"),
             (*print != Move::NONE, "print"),
-            (*berth != Berth::Anywhere, "plate"),
+            (matches!(berth, Berth::On(_)), "plate"),
+            (matches!(berth, Berth::At { .. }), "spot"),
             (*pieces != 1, "pieces"),
             (*body_gap != USUAL_BODY_GAP, "body_gap"),
             (
@@ -139,26 +161,30 @@ impl Part {
 
     /// The same part as one that nobody prints, such as one from [`Part::of_bodies`]
     ///
-    /// Refused when it is split, has a filament, or has any other option that is about printing
+    /// Refused when it is split, has a filament, or has any other option that is about printing. One that was
+    /// set to what every part has anyway, such as a single piece, changed nothing and is lost with nothing
     pub fn as_reference(&self) -> Result<Self> {
-        if self.is_reference() {
-            return Ok(self.clone());
-        }
-        if matches!(self.0.make, Make::Split { .. }) {
+        let own = match self.stock() {
+            Stock::Printed(own) => own,
+            Stock::Reference(_) => return Ok(self.clone()),
+        };
+        let Make::Bodies(bodies) = &own.make else {
             let reason =
                 "a reference part is not printed, so it has no seams to print it in pieces";
             let fault = self.refused(FaultCode::BadOptions, reason);
             return Err(fault.hint("use the whole solid"));
-        }
-        if let Some(name) = self.0.options.for_printing() {
+        };
+        if let Some(name) = own.options.for_printing() {
             return Err(self.not_for_reference(name));
         }
-        if self.0.filament.is_some() || self.bodies().iter().any(|b| b.filament().is_some()) {
+        if own.filament.is_some() || bodies.iter().any(|b| !b.filaments().is_empty()) {
             return Err(self.not_for_reference("filament"));
         }
-        let mut data = (*self.0).clone();
-        data.stock = Stock::Reference(Looks { color: None });
-        Ok(Self(Arc::new(data)))
+        Ok(self.of(Stock::Reference(Hardware {
+            bodies: bodies.clone(),
+            place: own.options.place,
+            color: None,
+        })))
     }
 
     /// What a part that nobody prints looks like in pictures, the viewer and the files of the finished
@@ -166,20 +192,21 @@ impl Part {
     ///
     /// A part that prints has the color of its [`Filament`](crate::Filament), so this is refused there
     pub fn with_color(&self, color: Color) -> Result<Self> {
-        let mut data = (*self.0).clone();
-        let Stock::Reference(looks) = &mut data.stock else {
+        let Stock::Reference(own) = self.stock() else {
             let reason = "a part that prints has the color of its filament";
             let fault = self.refused(FaultCode::BadOptions, reason);
             return Err(fault.hint("give it a filament with that color"));
         };
-        looks.color = Some(color);
-        Ok(Self(Arc::new(data)))
+        Ok(self.of(Stock::Reference(Hardware {
+            color: Some(color),
+            ..own.clone()
+        })))
     }
 
     /// Whether it prints
     pub fn role(&self) -> PartRole {
-        match self.0.stock {
-            Stock::Printed => PartRole::Printed,
+        match self.stock() {
+            Stock::Printed(_) => PartRole::Printed,
             Stock::Reference(_) => PartRole::Reference,
         }
     }
@@ -191,16 +218,18 @@ impl Part {
 
     /// The color of a part that nobody prints, or none for one that prints
     pub fn color(&self) -> Option<Color> {
-        let looks = self.0.stock.reference()?;
-        Some(looks.color.unwrap_or(METAL))
+        match self.stock() {
+            Stock::Printed(_) => None,
+            Stock::Reference(own) => Some(own.color()),
+        }
     }
 
-    /// Refuses an option that is about printing on a part that nobody prints
-    pub(super) fn printed(&self, option: &str) -> Result<()> {
-        if self.is_reference() {
-            return Err(self.not_for_reference(option));
+    /// How it prints, for an option that is about that. Refused on a part that nobody prints
+    pub(super) fn printed(&self, option: &str) -> Result<&Printing> {
+        match self.stock() {
+            Stock::Printed(own) => Ok(own),
+            Stock::Reference(_) => Err(self.not_for_reference(option)),
         }
-        Ok(())
     }
 
     fn not_for_reference(&self, option: &str) -> Fault {

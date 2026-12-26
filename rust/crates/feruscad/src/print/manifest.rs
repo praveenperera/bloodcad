@@ -18,7 +18,7 @@ use super::material::Material;
 use super::mesh::{MOST_TRIANGLES, Traced};
 use super::pose::Pose;
 use super::project::{
-    Bed, Body, Faces, MOST_BODIES, MOST_PARTS, Part, PartId, Plate, Project, Reference,
+    Bed, Body, Faces, MOST_BODIES, MOST_PARTS, Overlap, Part, PartId, Plate, Project, Reference,
 };
 use super::stl::{HEAD, TRIANGLE};
 use crate::fault::{Fault, FaultCode, Result};
@@ -164,6 +164,15 @@ struct RawPlate {
     parts: Vec<String>,
 }
 
+/// Two parts that may be in each other in the finished object, as a fit asks for it. Any other two may only
+/// touch, so whoever checks the files needs this to tell a press fit from a mistake
+#[derive(Serialize, Deserialize)]
+struct RawOverlap {
+    parts: [String; 2],
+    /// The width of the widest ball that may fit into what the two share
+    at_most_mm: f64,
+}
+
 /// The fields of the list that count. A reader skips all others
 #[derive(Serialize, Deserialize)]
 struct RawProject {
@@ -177,6 +186,8 @@ struct RawProject {
     part_counts: Option<RawCounts>,
     parts: Vec<RawPart>,
     plates: Vec<RawPlate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    overlaps: Vec<RawOverlap>,
 }
 
 /// How many triangles the meshes of a list may still have
@@ -249,6 +260,7 @@ impl Project {
             }),
             parts,
             plates: plates.map(|(i, plate)| RawPlate::new(i, plate)).collect(),
+            overlaps: self.overlaps().iter().map(RawOverlap::of).collect(),
         };
         let text = pretty(&raw).map_err(|e| {
             Fault::new(
@@ -353,7 +365,10 @@ impl Project {
         let name = raw.model.as_deref().unwrap_or("project");
         let id = PartId::new("project", name)?;
         let bed = Bed::new(raw.bed_mm.width, raw.bed_mm.depth)?;
-        Self::new(id, bed, plates)?.with_references(references)
+        let overlaps = raw.overlaps.into_iter().map(RawOverlap::checked);
+        Self::new(id, bed, plates)?
+            .with_references(references)?
+            .with_overlaps(overlaps.collect::<Result<_>>()?)
     }
 }
 
@@ -458,6 +473,21 @@ impl RawPart {
     }
 }
 
+impl RawOverlap {
+    fn of(own: &Overlap) -> Self {
+        Self {
+            parts: own.parts.each_ref().map(|id| id.as_str().into()),
+            at_most_mm: own.most,
+        }
+    }
+
+    fn checked(self) -> Result<Overlap> {
+        let [one, two] = self.parts;
+        let parts = [PartId::new("part", &one)?, PartId::new("part", &two)?];
+        Overlap::new(parts, self.at_most_mm)
+    }
+}
+
 impl RawPlate {
     fn new(place: usize, plate: &Plate) -> Self {
         let parts = plate.parts().iter();
@@ -500,6 +530,9 @@ fn read_reference(folder: &Path, id: PartId, r: RawPart, room: &mut Room) -> Res
     let place = read_pose(&name, "assembly_transform", &r.assembly_transform)?;
     let mut meshes = Vec::new();
     for body in read_bodies(folder, &id, r.mesh, r.bodies, None, room)? {
+        if body.pieces.is_some() {
+            return refused("it is a reference part, and nobody says how many pieces that has");
+        }
         if body.material.is_some() || !body.faces.is_empty() {
             return refused("it is a reference part, which has no filament");
         }

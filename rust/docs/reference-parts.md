@@ -51,6 +51,8 @@ a `split` part cannot be a reference.
 - A design needs a part that prints. One that has only references is refused, since there would be nothing to print
 - `parts.json` and `report.json` have a `role` for each part, `"printed"` or `"reference"`, and `part_counts` with how many there are of each. A
   split part counts once there
+- A `volume` or `mass` that a requirement asks of a reference is that of its solids, and what several bodies of one part share counts once.
+  `report.json` has the same volume
 - `viewer.html` draws references with fine slanted lines and lists them below the printed parts. The button **Hardware**, or the key H, hides
   and shows all of them. They are not on the build plate
 
@@ -59,6 +61,20 @@ a `split` part cannot be a reference.
 Printed parts need a gap, and a bought part mostly has a seat of its own size: a motor on its flange, a bearing in its bore, a rail in
 its groove. `motor.seats(bracket)?` asks that the two meet. They may be 0.02 mm apart, or that deep in each other, which the flat pieces of round
 walls take up. Anything deeper is an overlap as always, and anything farther apart fails.
+
+A round part in a bore of its radius is such a seat. Both are made of flat pieces, so the edges of one go a few thousandths of a millimeter into
+the other, unless the two are turned alike. `feruscad ready` and `feruscad-check parts` measure the files again and know nothing of the fits,
+so `parts.json` tells them what may be:
+
+```json
+"overlaps": [{ "parts": ["bracket", "motor"], "at_most_mm": 0.02 }]
+```
+
+- Only a `seats` or a `press` between two parts puts a pair there. Any other two parts that share material fail in the files too
+- `at_most_mm` is what the fit allows: 0.02 for a seat, and the overlap and its `within` for a press. Where walls meet in a corner, two parts
+  are deeper in each other there than at the walls, and it is as much as the check of the fit has proven for the corner
+- A pair that is deeper than that in the files fails, and so does a list that names an unknown part, one pair twice or no depth
+- A design without such a fit has no `overlaps`, and its `parts.json` is as it was
 
 It takes one reference at least. Two printed parts of the same size do not go together, so there a `clearance` or a `press` has to say what
 is meant.

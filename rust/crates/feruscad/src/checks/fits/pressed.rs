@@ -4,7 +4,7 @@ use feruscad_kernel::{Bounds, ORIGIN, ShapeError, Solid, V3};
 
 use super::super::{Outcome, inside, mm, unclear};
 use super::Wanted;
-use crate::checks::relation::{Depth, Relation};
+use crate::checks::relation::{Corner, Depth, Relation};
 use crate::name::Name;
 use crate::report::{Answer, Limits, Subject};
 use crate::require::GapLimits;
@@ -20,7 +20,27 @@ pub(in crate::checks) enum Sunk {
     Unknown(String),
 }
 
+impl Sunk {
+    /// The corner in which they are deeper in each other than on the walls beside it
+    fn corner(&self) -> Option<&Corner> {
+        match self {
+            Self::In {
+                depth: Depth::Within { corner, .. },
+                ..
+            } => corner.as_ref(),
+            Self::In { .. } | Self::Not { .. } | Self::Unknown(_) => None,
+        }
+    }
+}
+
 impl Wanted {
+    /// How deep the two may be in each other anywhere, in mm, once `sunk` was judged. A corner counts with
+    /// what was proven about it
+    pub(super) fn deepest(&self, sunk: Option<&Sunk>) -> f64 {
+        let corner = sunk.and_then(Sunk::corner).map_or(0.0, Corner::most);
+        tidy(-self.least).max(corner)
+    }
+
     pub(super) fn overlap(limits: GapLimits) -> Self {
         Self {
             gap: limits.gap,
@@ -74,7 +94,12 @@ impl Wanted {
             Depth::Within { found, corner } => (found, corner.as_ref()),
         };
         let gap = tidy(-found);
-        let more = corner.map_or(String::new(), |c| c.told());
+        let walls = if self.is_seat {
+            "the walls of the seat"
+        } else {
+            "pressed walls"
+        };
+        let more = corner.map_or(String::new(), |c| c.told(walls));
         if (self.least..=self.most).contains(&gap) {
             return Ok(self.answer(Outcome::Passed, parts, gap, &more));
         }

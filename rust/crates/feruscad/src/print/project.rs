@@ -328,6 +328,43 @@ impl Reference {
     }
 }
 
+/// Two parts that may be in each other in the finished object, such as a bearing and its bore. No others may
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Overlap {
+    pub(super) parts: [PartId; 2],
+    /// The width of the widest ball that may fit into what the two share, in mm
+    pub(super) most: f64,
+}
+
+impl Overlap {
+    pub(crate) fn new(parts: [PartId; 2], most: f64) -> Result<Self> {
+        let own = Self { parts, most };
+        if !(most > 0.0 && most <= MOST_DISTANCE) {
+            let reason = format!(
+                "how deep they may be in each other has to be above 0 mm, and not {} mm",
+                short(most)
+            );
+            return Err(Fault::new(FaultCode::OutOfRange, own.subject(), reason));
+        }
+        if own.parts[0] == own.parts[1] {
+            let reason = "an overlap is between two different parts";
+            return Err(Fault::new(FaultCode::BadOptions, own.subject(), reason));
+        }
+        Ok(own)
+    }
+
+    fn subject(&self) -> String {
+        let [one, two] = self.parts.each_ref().map(PartId::as_str);
+        format!("overlap of \"{one}\" and \"{two}\"")
+    }
+
+    /// Whether both are about the same two parts
+    fn is_like(&self, other: &Self) -> bool {
+        let [one, two] = &other.parts;
+        self.parts == other.parts || self.parts.each_ref() == [two, one]
+    }
+}
+
 /// Parts that print together
 #[derive(Clone, Debug)]
 pub(crate) struct Plate {
@@ -405,6 +442,7 @@ pub struct Project {
     pub(super) bed: Bed,
     plates: Vec<Plate>,
     references: Vec<Reference>,
+    overlaps: Vec<Overlap>,
     filaments: Vec<Material>,
 }
 
@@ -457,6 +495,7 @@ impl Project {
             bed,
             plates,
             references: Vec::new(),
+            overlaps: Vec::new(),
             filaments,
         })
     }
@@ -475,6 +514,26 @@ impl Project {
         Ok(Self { references, ..self })
     }
 
+    /// The same with the parts that may be in each other in the finished object. Each two are named once
+    pub(crate) fn with_overlaps(self, overlaps: Vec<Overlap>) -> Result<Self> {
+        let ids: HashSet<&PartId> = {
+            let printed = self.parts().map(|part| &part.id);
+            printed.chain(self.references.iter().map(|part| &part.id))
+        }
+        .collect();
+        for (i, own) in overlaps.iter().enumerate() {
+            if let Some(strange) = own.parts.iter().find(|id| !ids.contains(id)) {
+                let reason = format!("there is no part \"{}\"", strange.as_str());
+                return Err(Fault::new(FaultCode::UnknownPart, own.subject(), reason));
+            }
+            if overlaps[..i].iter().any(|other| own.is_like(other)) {
+                let reason = "it is listed twice";
+                return Err(Fault::new(FaultCode::NameTaken, own.subject(), reason));
+            }
+        }
+        Ok(Self { overlaps, ..self })
+    }
+
     /// Its name, which the file with all plates has too
     pub fn name(&self) -> &str {
         self.id.as_str()
@@ -488,6 +547,11 @@ impl Project {
     /// The parts of the finished object that nobody prints, in order
     pub(crate) fn references(&self) -> &[Reference] {
         &self.references
+    }
+
+    /// The parts that may be in each other in the finished object
+    pub(super) fn overlaps(&self) -> &[Overlap] {
+        &self.overlaps
     }
 
     /// The filaments of all bodies by slot

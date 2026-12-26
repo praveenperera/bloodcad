@@ -20,6 +20,7 @@ use crate::plates::{Laid, Order, Plates, Spot};
 use crate::print::{self, Extras, File, Leftovers, Lock, Mesh, PartId, Pose, Project, Saved};
 use crate::printer::Bed;
 use crate::report::{Report, Subject, Verdict};
+use crate::text::tidy;
 use crate::verify::Verified;
 
 /// An export whose files are all made, for a folder that they may go into
@@ -249,7 +250,13 @@ impl Verified {
         let id = PartId::from(self.design().name());
         let bought = self.set.references.iter().map(Bought::for_file);
         let project = Project::new(id, bed, plates.collect::<Result<_>>()?)?;
-        project.with_references(bought.collect::<Result<_>>()?)
+        let overlaps = self.overlaps.iter().map(|own| {
+            let [one, two] = &own.parts;
+            print::Overlap::new([one.into(), two.into()], tidy(own.most.in_mm()))
+        });
+        project
+            .with_references(bought.collect::<Result<_>>()?)?
+            .with_overlaps(overlaps.collect::<Result<_>>()?)
     }
 }
 

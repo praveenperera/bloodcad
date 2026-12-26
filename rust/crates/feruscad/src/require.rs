@@ -879,18 +879,22 @@ impl Requirement {
     ///
     /// Volumes and masses are those of the facets that print. The facets of a round hole leave a
     /// little more material than its circle, and those of a ball a little less than the ball
+    ///
+    /// Bodies of a [reference](crate::Part::reference) part may be in each other, and what they share counts
+    /// once
     pub fn volume_at_most(part: &Part, most: Volume) -> Result<Self> {
         let most = limit(part, "most volume", most)?;
         Ok(Self::of(part, Rule::VolumeAtMost(most)))
     }
 
-    /// The part has at least this much material, in the facets that print
+    /// The part has at least this much material, counted as in [`volume_at_most`](Self::volume_at_most)
     pub fn volume_at_least(part: &Part, least: Volume) -> Result<Self> {
         let least = limit(part, "least volume", least)?;
         Ok(Self::of(part, Rule::VolumeAtLeast(least)))
     }
 
-    /// The part weighs at most this much, printed without hollows
+    /// The part weighs at most this much, printed without hollows. A [reference](crate::Part::reference) part
+    /// counts as solid as its model
     ///
     /// The density is above 0 and at most 100 g/cm³
     pub fn mass_at_most(part: &Part, most: Mass, density: Density) -> Result<Self> {

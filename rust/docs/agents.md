@@ -47,7 +47,7 @@ fn build() -> Result<Design> {
 This shows only the lines that matter:
 
 ```sh
-feruscad check ledge.fcad | grep -E '^(dbg|part|warns|error|fails|not_|refused|ok)'
+feruscad check ledge.fcad | grep -E '^(dbg|part|reference|warns|error|fails|not_|refused|ok)'
 ```
 
 ```text

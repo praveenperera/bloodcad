@@ -29,21 +29,20 @@ impl Part {
     /// Each piece of a split part has to have some of the face. Only the design knows the pieces, so
     /// its report says when one has none
     pub fn with_bed(&self, face: &FaceName) -> Result<Self> {
-        self.printed("bed")?;
-        let o = self.options();
-        if o.bed.is_none() && o.print != Move::NONE {
+        let own = self.printed("bed")?;
+        if own.options.bed.is_none() && own.options.print != Move::NONE {
             return Err(self.two_ways());
         }
         let bodies = self.bodies();
         let laid = Ground::of(&bodies, face).and_then(|ground| {
             let turn = turned_down(ground.outward)?;
-            if let Make::Bodies(_) = self.0.make {
+            if let Make::Bodies(_) = own.make {
                 ground.check(&bodies, turn)?;
             }
             Ok(turn)
         });
         let turn = laid.map_err(|e| e.about(format!("part {}, bed", self.name())))?;
-        Ok(self.with(|o| {
+        Ok(self.with(own, |o| {
             o.print = turn;
             o.bed = Some(face.clone());
         }))

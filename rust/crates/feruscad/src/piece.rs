@@ -13,7 +13,7 @@ use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::filament::{Color, Filament};
 use crate::item::PartItem;
 use crate::name::Name;
-use crate::part::{Body, Brim, Part, PartOptions, Supports, check_bed};
+use crate::part::{Body, Brim, Part, PartOptions, Stock, Supports, check_bed};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
@@ -349,10 +349,10 @@ impl Piece {
 
     /// A part that nobody prints, which has one color
     fn of_reference(part: &Part, color: Color) -> Result<Self> {
-        let (item, modeled, options) = (PartItem::from(part), part.bodies(), part.options());
+        let (item, modeled) = (PartItem::from(part), part.bodies());
         let name = item.name();
         let (model, _) = joined(&name, &modeled)?;
-        let (place, step) = (options.place.0, "place");
+        let (place, step) = (part.place().0, "place");
         let placed = Arc::new(model.moved(place).step(step)?);
         Ok(Self {
             bodies: modeled
@@ -365,11 +365,23 @@ impl Piece {
             colors: Colors::One(Some(color)),
             drop: Affine::IDENTITY,
             assemble: Affine::IDENTITY,
-            options: options.clone(),
+            options: PartOptions {
+                place: part.place(),
+                ..PartOptions::default()
+            },
             before: None,
             item,
             name,
         })
+    }
+
+    /// How much more its bodies have one by one than together, in mm³, as those of a part that nobody
+    /// prints may be in each other
+    pub(crate) fn shared_volume(&self) -> f64 {
+        match &self.bodies[..] {
+            [_] => 0.0,
+            all => all.iter().map(|b| b.solid().0.volume()).sum::<f64>() - self.placed.volume(),
+        }
     }
 
     /// The filament slots of its bodies, each once and in order
@@ -479,7 +491,11 @@ impl PieceSet {
     /// How much material the reliefs of a part take away. None while nobody knows, since the part could
     /// not be laid on the bed or narrowed
     pub(crate) fn taken_by_relief(&self, part: &Part) -> Option<Volume> {
-        if part.options().relief.is_none() {
+        let has_relief = match part.stock() {
+            Stock::Printed(own) => own.options.relief.is_some(),
+            Stock::Reference(_) => false,
+        };
+        if !has_relief {
             return Some(Volume::ZERO);
         }
         let own: Vec<&Piece> = self
@@ -509,7 +525,7 @@ impl Part {
             return Err(Fault::new(FaultCode::BadOptions, subject, reason));
         }
         let (whole, _) = joined(self.name(), &self.bodies())?;
-        let placed = whole.moved(self.options().place.0).step(&subject)?;
+        let placed = whole.moved(self.place().0).step(&subject)?;
         placed.bodies().step(&subject)
     }
 
@@ -520,21 +536,24 @@ impl Part {
 
     /// The same where it goes in the finished object
     pub(crate) fn placed_whole(&self) -> Result<Arc<kernel::Solid>> {
-        let placed = self.whole()?.moved(self.options().place.0);
+        let placed = self.whole()?.moved(self.place().0);
         Ok(Arc::new(placed.step("place")?))
     }
 
     /// The pieces of the part, for the printer of the design
     pub(crate) fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
-        if let Some(color) = self.color() {
-            let piece = Piece::of_reference(self, color)?;
-            out.references.push(Bought { piece, color });
-        } else if let Some(whole) = self.cut() {
-            whole.split_into(printer, &mut out)?;
-        } else {
-            let piece = Piece::new(self.into(), &self.bodies(), self.options(), printer)?;
-            out.pieces.push(piece);
+        match (self.stock(), self.cut()) {
+            (Stock::Reference(own), _) => {
+                let color = own.color();
+                let piece = Piece::of_reference(self, color)?;
+                out.references.push(Bought { piece, color });
+            }
+            (Stock::Printed(_), Some(whole)) => whole.split_into(printer, &mut out)?,
+            (Stock::Printed(own), None) => {
+                let piece = Piece::new(self.into(), &self.bodies(), &own.options, printer)?;
+                out.pieces.push(piece);
+            }
         }
         Ok(out)
     }

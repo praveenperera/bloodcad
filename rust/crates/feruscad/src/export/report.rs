@@ -119,6 +119,7 @@ struct RawReference<'a> {
     color: String,
     /// Of the box around it in the finished object
     size_mm: [f64; 3],
+    /// What several bodies share counts once, so it can be less than that of all bodies
     volume_mm3: f64,
     triangles: usize,
     bodies: Vec<RawBody<'a>>,
@@ -248,7 +249,7 @@ pub(super) fn file(
         printer: printer(design.printer()),
         filaments: filaments(project),
         part_counts: counts(design.parts()),
-        parts: parts(project, verified.pieces())?,
+        parts: parts(project, verified)?,
         answers: report
             .answers
             .iter()
@@ -340,9 +341,12 @@ fn bodies(all: &[Body]) -> Vec<RawBody<'_>> {
 }
 
 /// The parts as the files have them, so with rounded points
-fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<RawEntry<'a>>> {
-    let printed = printed(project, pieces)?.into_iter().map(RawEntry::Printed);
-    let bought = project.references().iter().map(|part| {
+fn parts<'a>(project: &'a Project, verified: &'a Verified) -> Result<Vec<RawEntry<'a>>> {
+    let printed = printed(project, verified.pieces())?;
+    let printed = printed.into_iter().map(RawEntry::Printed);
+    // the files have them in the order of the design
+    let all = project.references().iter().zip(&verified.set.references);
+    let bought = all.map(|(part, own)| {
         let size = part.bounds().size();
         let bodies = bodies(part.bodies());
         RawEntry::Reference(RawReference {
@@ -351,12 +355,17 @@ fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<Raw
             plate: None,
             color: part.color().to_string(),
             size_mm: [size.x, size.y, size.z].map(tidy),
-            volume_mm3: tidy(bodies.iter().map(|b| b.volume_mm3).sum()),
+            volume_mm3: tidy(volume(part.bodies()) - own.piece.shared_volume()),
             triangles: bodies.iter().map(|b| b.triangles).sum(),
             bodies,
         })
     });
     Ok(printed.chain(bought).collect())
+}
+
+/// The volume of all bodies together, each with all of its own
+fn volume(bodies: &[Body]) -> f64 {
+    bodies.iter().map(|b| b.mesh().volume()).sum()
 }
 
 fn printed<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<RawPart<'a>>> {
@@ -378,7 +387,7 @@ fn printed<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<R
             role: PartRole::Printed.as_str(),
             plate,
             size_mm: [size.x, size.y, size.z].map(tidy),
-            volume_mm3: tidy(part.bodies().iter().map(|b| b.mesh().volume()).sum()),
+            volume_mm3: tidy(volume(part.bodies())),
             triangles: bodies.iter().map(|b| b.triangles).sum(),
             slots: printed.slots.clone(),
             first_layer_relief_mm: printed.relief.map(|width| tidy(width.in_mm())),
