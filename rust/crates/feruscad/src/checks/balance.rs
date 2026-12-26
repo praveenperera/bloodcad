@@ -10,6 +10,7 @@ use super::foot::{is_on_bed, pieces_of};
 use super::{Outcome, overhang_angle};
 use crate::part::{Brim, Supports};
 use crate::print::MOST_BRIM;
+use crate::printer::Printer;
 use crate::report::{Answer, Limits, Subject};
 use crate::text::{brief, place_text, plain, settled};
 
@@ -294,7 +295,7 @@ impl Filed<'_> {
         )
     }
 
-    pub(super) fn weight(&self) -> Weight {
+    pub(super) fn weight(&self, printer: &Printer) -> Weight {
         let brim = self.brim_width();
         let pieces = balances(&self.lying, brim, &[]);
         let Some(alone) = least_steady(&pieces) else {
@@ -304,7 +305,7 @@ impl Filed<'_> {
         // same where they stand on the bed
         // nothing holds the step of a relief, which is as high as the first layer
         let hanging = self.piece.before.as_ref().map_or(&self.lying, |b| &b.lying);
-        let held = hanging.held_from_bed(overhang_angle());
+        let held = hanging.held_from_bed(overhang_angle(printer));
         let with_them = balances(&self.lying, brim, &held);
         let helped = least_steady(&with_them);
         match (self.asks_supports(), helped) {

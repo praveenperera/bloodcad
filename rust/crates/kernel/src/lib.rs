@@ -213,8 +213,8 @@ pub use primitive::{
 };
 pub use printing::{
     AirStart, BedFit, BetterDirection, DirectionGain, DirectionRules, DirectionStep, DirectionTest,
-    Growth, HeldPoint, LayerHeight, ON_BED, OverhangAngle, OverhangHold, OverhangPlace,
-    PrintDirection, PrintDirections, PrintGoal, PrintRoom, SMALL_OVERHANG,
+    Growth, HeldPoint, LayerHeight, LongestBridge, ON_BED, OverhangAngle, OverhangHold,
+    OverhangPlace, PrintDirection, PrintDirections, PrintGoal, PrintRoom, SMALL_OVERHANG,
 };
 pub use profile::Profile;
 pub use repair::{

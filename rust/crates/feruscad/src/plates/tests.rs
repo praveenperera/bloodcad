@@ -40,7 +40,7 @@ pub(super) fn blocks(sizes: &[(f64, f64)]) -> Vec<Piece> {
 
 /// The plates for a bed of 256 x 256 mm
 fn plates(pieces: &[Piece], before: &Order) -> Result<Plates> {
-    Plates::of(pieces, Printer::unmeasured().bed(), before)
+    Plates::of(pieces, Printer::unmeasured().area(), before)
 }
 
 pub(super) fn fresh(pieces: &[Piece]) -> Plates {

@@ -203,9 +203,8 @@ impl Piece {
         &self,
         printer: &Printer,
     ) -> std::result::Result<Option<BetterPrint>, InspectError> {
-        let bed = printer.bed();
-        let [width, depth, height] = [bed.width, bed.depth, bed.height].map(|x| x.in_mm());
-        let room = PrintRoom::new(width, depth, height)?;
+        let inside = printer.area().size();
+        let room = PrintRoom::new(inside.x, inside.y, printer.bed().height.in_mm())?;
         // the plates turn a part by a quarter by themselves, unless the design gives its spot
         let turns_by_itself = !matches!(self.options.berth, Berth::At { .. });
         let is_quarter =
@@ -222,7 +221,7 @@ impl Piece {
         let rules = DirectionRules {
             room,
             margin: 0.0,
-            overhang: overhang_angle(),
+            overhang: overhang_angle(printer),
             layer: printer.thin_layer(),
             least_contact: self.options.least_contact.in_mm2(),
             ..DirectionRules::default()

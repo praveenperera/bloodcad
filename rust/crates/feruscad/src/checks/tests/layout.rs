@@ -34,8 +34,8 @@ fn on_one_plate(parts: Vec<Part>, along: &[f64]) -> Vec<Answer> {
         },
     };
     let plate: Vec<Laid> = along.iter().enumerate().map(|(i, &x)| at(i, x)).collect();
-    let bed = Printer::unmeasured().bed();
-    check_layout(&filed, [plate.as_slice()].into_iter(), bed)
+    let area = Printer::unmeasured().area();
+    check_layout(&filed, [plate.as_slice()].into_iter(), area)
 }
 
 fn cube_named(name: &str) -> Part {

@@ -366,7 +366,7 @@ pub fn digest_print(s: &Solid, angle: OverhangAngle, layer: LayerHeight) -> Stri
         one(s.overhang_above_itself(angle)),
         one(s.first_layer_area(layer)),
         reach,
-        digest_places(&s.overhang_in_need(angle, Some(layer))),
+        digest_places(&s.overhang_in_need(angle, Some(layer), LongestBridge::USUAL)),
         digest_places(&s.overhang_places(angle)),
         air.done(),
         held.done(),

@@ -19,6 +19,7 @@ mod project;
 mod save;
 mod stl;
 mod threemf;
+mod tuned;
 
 pub use file::File;
 pub use project::Project;
@@ -27,10 +28,12 @@ pub use save::{Leftovers, Saved, Skipped, save};
 pub(crate) use disk::read_limited;
 pub(crate) use extras::{Extras, MOST_BRIM, check_brim};
 pub(crate) use listed::{Listed, Reading, State};
+pub(crate) use manifest::asked_in;
 pub(crate) use mesh::Mesh;
 pub(crate) use pose::Pose;
 pub(crate) use project::{Bed, Body, MOST_PLATES, Part, PartId, Plate, is_free_name};
 pub(crate) use save::Lock;
+pub(crate) use tuned::{Settings, Tuned, TunedProject};
 
 // they make links and folders without rights the way that Linux and macOS do
 #[cfg(all(test, unix))]

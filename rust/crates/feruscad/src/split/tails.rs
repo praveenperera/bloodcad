@@ -32,8 +32,13 @@ pub(super) struct Tail {
 }
 
 impl TailTool {
-    pub(super) fn new(t: &Dovetails, cutter: &Cutter, printer: &Printer) -> Result<Self> {
-        let (gap, wall) = (printer.gap(t.gap).in_mm(), t.wall.in_mm());
+    pub(super) fn new(
+        t: &Dovetails,
+        cutter: &Cutter,
+        printer: &Printer,
+        bias: Length,
+    ) -> Result<Self> {
+        let (gap, wall) = (printer.gap_with(t.gap, bias).in_mm(), t.wall.in_mm());
         if gap <= 0.0 || gap >= wall {
             let reason = format!(
                 "the gap of {} does not go with the dovetails of seam {}, which have to slide",

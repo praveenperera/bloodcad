@@ -7,9 +7,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::super::file::File;
-use super::super::save::Leftovers;
 use super::Result;
-use crate::export::Export;
+use crate::export::{Export, LayoutPolicy};
 use crate::pictures::Pictures;
 use crate::plates::Plates;
 use crate::verify::Verified;
@@ -38,8 +37,8 @@ fn once<K: PartialEq, V: Clone>(
 
 /// The same as `Verified::export`, or `export_anew` when the leftovers go
 pub(super) fn export_as(verified: &Verified, folder: &Path, is_anew: bool) -> Result<Export> {
-    let leftovers = [Leftovers::Keep, Leftovers::Remove][usize::from(is_anew)];
-    let ready = verified.ready_drawn(folder, leftovers, |verified, plates| {
+    let layout = [LayoutPolicy::Preserve, LayoutPolicy::Regenerate][usize::from(is_anew)];
+    let ready = verified.ready_drawn(folder, layout, |verified, plates| {
         once(&PICTURES, verified, plates.clone(), || {
             verified.pictures_on(plates)
         })
