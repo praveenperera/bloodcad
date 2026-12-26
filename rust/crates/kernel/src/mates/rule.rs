@@ -109,6 +109,30 @@ impl MateRule {
         }
     }
 
+    /// The rule with the geometry that moves given in the frame of a node that carries its own one
+    pub(super) fn with_moves_carried(self, by: Affine) -> Self {
+        match self {
+            Self::Coincident(pair) => Self::Coincident(pair.with_moves_carried(by)),
+            Self::Concentric { stays, moves } => Self::Concentric {
+                stays,
+                moves: moves.carried(by),
+            },
+            Self::Distance { pair, gap } => Self::Distance {
+                pair: pair.with_moves_carried(by),
+                gap,
+            },
+            Self::Angle {
+                stays,
+                moves,
+                degrees,
+            } => Self::Angle {
+                stays,
+                moves: moves.carried(by),
+                degrees,
+            },
+        }
+    }
+
     /// A point of the geometry on each side, the one that stays first
     pub(super) fn points(self) -> [V3; 2] {
         match self {
@@ -223,6 +247,39 @@ impl MatePair {
             Self::PointAxis { stays, moves } => Self::PointAxis {
                 stays: by.point(stays),
                 moves,
+            },
+        }
+    }
+
+    fn with_moves_carried(self, by: Affine) -> Self {
+        match self {
+            Self::PlanePlane { stays, moves } => Self::PlanePlane {
+                stays,
+                moves: moves.carried(by),
+            },
+            Self::PlanePoint { stays, moves } => Self::PlanePoint {
+                stays,
+                moves: by.point(moves),
+            },
+            Self::PointPlane { stays, moves } => Self::PointPlane {
+                stays,
+                moves: moves.carried(by),
+            },
+            Self::PointPoint { stays, moves } => Self::PointPoint {
+                stays,
+                moves: by.point(moves),
+            },
+            Self::AxisAxis { stays, moves } => Self::AxisAxis {
+                stays,
+                moves: moves.carried(by),
+            },
+            Self::AxisPoint { stays, moves } => Self::AxisPoint {
+                stays,
+                moves: by.point(moves),
+            },
+            Self::PointAxis { stays, moves } => Self::PointAxis {
+                stays,
+                moves: moves.carried(by),
             },
         }
     }
