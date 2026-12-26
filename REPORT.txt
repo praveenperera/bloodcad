@@ -1,0 +1,79 @@
+Names of faces where a wall vanishes
+
+Merge: 0f4f30276fbf12a57cf7d7128c97068d996b8abd (branch cloud/vanished-wall-names)
+It contains origin/master at dd4ebaa. This commit only adds this file and is not meant to be merged
+
+CAUSE
+After a Boolean, flat patches are filled again (clean/flatten.rs, `refill`). A patch is everything
+within a speck (0.00002 mm) of one plane, so it can hold several faces. Only the outer outline was
+kept. The borders between the faces were dropped, the whole patch was clipped into triangles, and each
+triangle took the name of the old face under its middle. A long triangle could so cover two faces
+
+DESIGN
+- The old borders go into the outline as lines with two sides. Each face between them is clipped on its
+  own and gets one name
+- What is left of the vanished wall itself (a part up to a speck wide on average) goes to a neighbor
+- If a border cannot be drawn soundly, its end moves along a side of the outline shorter than a speck,
+  or that border alone is dropped. If none can be drawn, the patch is filled as before. The checks for
+  overlaps are the same as before, except that a fold thinner than a speck is not one
+- A patch with one face number takes the old path, with the same few triangles as before
+- A face is its number, as everywhere in the kernel: flush faces with different numbers keep the line
+  between them, and `with_flush_faces_joined` still removes it
+- No new dependency. The work counts toward the same budget, and the angles come from feruscad-trig
+
+FILES (all under rust/)
+  crates/kernel/src/boolean/clean/flatten.rs    fills a patch face by face
+  crates/kernel/src/boolean/clean/borders.rs    new: which borders are drawn, moved or dropped
+  crates/kernel/src/boolean/clean/rings.rs      new: which rings bound one part (from outline.rs)
+  crates/kernel/src/boolean/clean/old_faces.rs  new: which old face lies under a triangle or a part
+  crates/kernel/src/boolean/clean/outline.rs    cuts the outline and the borders where they meet
+  crates/kernel/src/boolean/clean.rs            the three new modules
+  crates/kernel/src/boolean.rs                  doc comment of `Solid::union`
+  crates/kernel/tests/flush_names.rs            new: 7 tests
+  crates/feruscad/tests/painted_bodies.rs       1 new test: a color ends at its border
+  crates/stress/tests/hostile.rs                1 test is no longer ignored, and names are checked
+  crates/stress/tests/units.rs                  1 test has a stricter bound, see below
+  proofs/geometry/solids/README.md              what is known to go wrong
+docs/limits.md did not mention this limit, so it is unchanged. docs/roadmap.md is left alone and still
+lists the item
+
+MEASURED, before and after
+  Random piles of 3 to 6 boxes, 20,000: a name more than 0.001 mm off    1,950 -> 17
+  The same, results that cannot be written to a file                     2,456 -> 2,468
+  The same, results refused                                              3 -> 3
+  Hostile long planes, 4,500 seeds: all misnaming added up               81.4 mm -> 0.0006 mm
+  Painted parts in the new test: area that shows a wrong color           1.5 mm2 -> 0
+  Fine round sides cut at a thousandth of their size: worst flattening   0.0203 mm -> 0.00045 mm
+  Time of the hostile tests, two runs each                               80 s -> 86 s
+The rows of piles and long planes were measured before the last merge of master and small
+cleanups that do not change results. Tests of joints and shells take as long as before
+
+TESTS at 0f4f302
+  cargo fmt --check                                                      clean
+  cargo clippy --locked --workspace --all-targets -- -D warnings         clean
+  All tests of the workspace, --no-fail-fast    4,183 passed, 2 failed, 3 ignored
+    kernel, feruscad, files, check, trig, units, view    3,332 passed, 1 failed, 0 ignored
+    stress                                                 233 passed, 0 failed, 1 ignored
+    models, compare, release                                88 passed, 0 failed, 0 ignored
+    lang, cli                                              530 passed, 1 failed, 2 ignored
+  feruscad-kernel alone                                  2,054 passed, 0 failed, 0 ignored
+The two failures need a folder that refuses writes, and the tests ran as root, whom no folder refuses.
+Both also fail on master as root, and both pass here as an ordinary user:
+  print::tests::save::a_failed_or_interrupted_save_loses_nothing
+  the_formatter_replaces_a_file_whole_or_not_at_all
+
+PLEASE LOOK AT
+- units.rs: `a_cut_at_a_thousandth_of_the_size_flattens_round_sides` asserted that round sides flatten by
+  more than 0.01 mm. They no longer do, so that lower bound failed. The test is now
+  `..._keeps_round_sides` and wants less than 0.001 mm in all nine cases, where it allowed 0.05 mm
+
+KNOWN LIMITS
+- Where several corners of an outline lie within a speck of each other, a border can still get lost, and
+  a triangle can reach some millimeters over it. This is 17 of the 20,000 piles, and 2 of the 2,000 in
+  `boxes_piled_at_random_keep_their_names`, which fails if there are more
+- `the_first_solid_keeps_its_name_on_a_flush_face_beside_a_crease` stays ignored. It has another cause
+  and fails on master as well
+- 12 more of the 20,000 piles touch themselves and cannot be written to a file. That weakness is older,
+  and which piles it hits shifts both ways
+- `cargo run -- changed` in proofs/lean names `moved` in solid.rs. That is so on master too, and this
+  branch does not change that file. The proofs about the Boolean itself all match
