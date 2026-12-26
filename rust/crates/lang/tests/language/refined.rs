@@ -274,3 +274,145 @@ fn each_new_boundary_uses_the_budget_and_pass_through_does_not() {
     assert!(job(&same, minimum - 1, &[]).design.is_some());
     assert!(job(&same, minimum - 2, &[]).design.is_none());
 }
+
+#[test]
+fn tuples_with_refined_lengths_infer_as_points() {
+    let model = source(MODEL.replace(
+        "let base: Length = max(total, wall)",
+        r#"let base: Length = (wall, wall).x + total
+    let center = (wall, wall, 0)
+    let _point: Point3 = center"#,
+    ));
+    let outcome = run_with(&model, &[]);
+    assert!(outcome.design.is_some(), "{:?}", outcome.checked.problems);
+}
+
+#[test]
+fn a_number_beside_a_refined_length_in_a_point_needs_a_unit() {
+    let model = source(MODEL.replace(
+        "let base: Length = max(total, wall)",
+        "let _point = (wall, 2)\n    let base: Length = max(total, wall)",
+    ));
+    let checked = check_only(&model);
+    let [problem] = &checked.problems[..] else {
+        panic!("{:?}", checked.problems);
+    };
+    assert_eq!(problem.code, Code::MissingUnit);
+    assert_eq!(model.slice(problem.span), "2");
+}
+
+#[test]
+fn whole_number_patterns_match_refined_ints() {
+    let model = source(
+        format!(
+            r#"
+type Count = Int where value > 0
+fn label(n: Count) -> Text {{ match n {{ 1 => "one", _ => "many" }} }}
+{MODEL}
+"#
+        )
+        .replace(
+            "let shell = shell",
+            "dbg(label(Count(1)))\n    dbg(label(Count(2)))\n    let shell = shell",
+        ),
+    );
+    let outcome = run_with(&model, &[]);
+    assert!(outcome.design.is_some(), "{:?}", outcome.checked.problems);
+    let log: Vec<_> = outcome.log.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(log, ["label(Count(1)) = one", "label(Count(2)) = many"]);
+}
+
+#[test]
+fn whole_number_patterns_on_refined_lengths_suggest_a_comparison() {
+    let model = source(MODEL.replace(
+        "let base: Length = max(total, wall)",
+        "let base = match wall { 1 => total, _ => wall }",
+    ));
+    let checked = check_only(&model);
+    let problem = checked
+        .problems
+        .iter()
+        .find(|p| p.code == Code::TypeMismatch)
+        .unwrap();
+    assert_eq!(model.slice(problem.span), "1");
+    assert_eq!(problem.hint.as_deref(), Some("compare sizes with `if`"));
+}
+
+#[test]
+fn widening_refined_lists_uses_no_steps_or_elements() {
+    const COUNT: u64 = 4096;
+    for (parameter, argument, count) in [
+        ("List<Length>", "walls", "values.len()"),
+        (
+            "List<List<Length>>",
+            "[walls]",
+            "values.first().or([]).len()",
+        ),
+    ] {
+        let model = source(
+            format!("{MODEL}\nfn count(values: {parameter}) -> Int {{ {count} }}\n").replace(
+                "let shell = shell",
+                &format!(
+                    "let walls = for _ in 0..{COUNT} {{ wall }}\n    let values = {argument}\n    dbg(count(values))\n    let shell = shell"
+                ),
+            ),
+        );
+        // Each budget allows the model to build the list once.
+        for limits in [
+            Limits {
+                steps: COUNT + 128,
+                ..Limits::default()
+            },
+            Limits {
+                elements: COUNT + 8,
+                ..Limits::default()
+            },
+        ] {
+            let outcome = run(&Job {
+                source: &model,
+                sizes: &[],
+                printer: Printer::unmeasured(),
+                limits,
+                read: &|_| unreachable!("the model has no file input"),
+            });
+            assert!(
+                outcome.design.is_some(),
+                "{parameter}, {limits:?}: {:?}",
+                outcome.checked.problems
+            );
+            assert_eq!(outcome.log[0].1, format!("count(values) = {COUNT}"));
+        }
+    }
+}
+
+#[test]
+fn a_core_method_on_a_refined_result_suggests_question_mark() {
+    let model = source(format!(
+        "{MODEL}\nfn size(r: Result<Wall>) -> Length {{ r.abs() }}\n"
+    ));
+    let checked = check_only(&model);
+    let [problem] = &checked.problems[..] else {
+        panic!("{:?}", checked.problems);
+    };
+    assert_eq!(problem.code, Code::IgnoredFailure);
+    assert_eq!(model.slice(problem.span), "r");
+    assert_eq!(problem.hint.as_deref(), Some("write `r?`"));
+}
+
+#[test]
+fn a_model_function_can_hide_a_core_method_on_a_refined_receiver() {
+    let model = source(format!(
+        "{MODEL}\nfn abs(x: Text) -> Text {{ x }}\nfn size(w: Wall) -> Length {{ w.abs() }}\n"
+    ));
+    let checked = check_only(&model);
+    let [problem] = &checked.problems[..] else {
+        panic!("{:?}", checked.problems);
+    };
+    assert_eq!(problem.code, Code::TypeMismatch);
+    assert_eq!(model.slice(problem.span), "w");
+    assert_eq!(
+        problem.hint.as_deref(),
+        Some("for the `abs` of the language, give the function of the model another name"),
+    );
+    assert_eq!(model.slice(problem.notes[0].span), "abs");
+}

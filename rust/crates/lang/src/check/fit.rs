@@ -36,6 +36,18 @@ enum Way {
     Origin,
 }
 
+impl Way {
+    /// Whether this conversion preserves the runtime representation
+    fn is_noop(&self) -> bool {
+        match self {
+            Self::Same => true,
+            Self::Base(way) | Self::Each(way) | Self::Inside(_, way) => way.is_noop(),
+            Self::Parts(ways) => ways.iter().all(Self::is_noop),
+            _ => false,
+        }
+    }
+}
+
 impl Checker<'_> {
     /// How a value of one type can stand for one of another type, if it can
     fn way(&self, from: &Type, to: &Type) -> Option<Way> {
@@ -110,8 +122,10 @@ impl Checker<'_> {
 
     /// The code of a value on its way to another type
     fn go(&mut self, way: &Way, value: &Typed, to: &Type, span: Span) -> Option<AnyCode> {
+        if way.is_noop() {
+            return value.code.clone();
+        }
         match (way, &value.ty, to) {
-            (Way::Same, ..) => value.code.clone(),
             (Way::Base(way), ..) => self.go(way, &value.clone().into_base(), to, span),
             (Way::Fraction, ..) => Some(Kind::any(value.code::<i64>()?.map(Real::from))),
             // the code of a zero can have steps, such as those of its block

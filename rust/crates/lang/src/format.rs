@@ -74,7 +74,7 @@ struct Writer<'a> {
     brackets: Vec<Bracket>,
     // the piece before, and the token before that one in its line
     last: Option<Piece>,
-    before: Option<Kind>,
+    before: Option<Token>,
     // the token before, whatever comments lie between
     code: Option<Kind>,
     generics: &'a [Span],
@@ -192,11 +192,15 @@ impl Writer<'_> {
         self.code = Some(token.kind);
     }
 
-    fn last_token(&self) -> Option<Kind> {
+    fn last_token(&self) -> Option<Token> {
         match self.last {
-            Some(Piece::Token(token)) => Some(token.kind),
+            Some(Piece::Token(token)) => Some(token),
             _ => None,
         }
+    }
+
+    fn ends_value(&self, token: Token) -> bool {
+        ends_value(token.kind) && self.where_clauses.binary_search(&token.span).is_err()
     }
 
     /// Whether `<` opens the types inside of another one, and compares nothing
@@ -252,7 +256,7 @@ impl Writer<'_> {
         let Some(Piece::Token(last)) = self.last else {
             return true;
         };
-        let ends = ends_value(last.kind) && self.where_clauses.binary_search(&last.span).is_err();
+        let ends = self.ends_value(last);
         match (last.kind, token.kind) {
             (Kind::Sign(Sign::OpenCurly), Kind::Sign(Sign::CloseCurly)) => false,
             (Kind::Sign(Sign::OpenCurly), _) | (_, Kind::Sign(Sign::CloseCurly)) => true,
@@ -285,7 +289,9 @@ impl Writer<'_> {
                 last == Kind::Sign(Sign::Comma)
             }
             // a sign before a value, as in `-x` and `-(a + b)`
-            (Kind::Sign(Sign::Minus | Sign::Plus), _) if !self.before.is_some_and(ends_value) => {
+            (Kind::Sign(Sign::Minus | Sign::Plus), _)
+                if !self.before.is_some_and(|before| self.ends_value(before)) =>
+            {
                 false
             }
             // `.Case` behind a word or an operator, and `x.field`

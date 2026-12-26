@@ -179,3 +179,22 @@ long
     assert_eq!(formatted(text), neat);
     assert_eq!(formatted(neat), neat);
 }
+
+#[test]
+fn a_unary_sign_stays_attached_after_a_refinement_clause_keyword() {
+    let text = "type Count = Int where  - value<0\n\
+                type Temp = Number where - 10<value\n\
+                fn difference(where: Int) -> Int { where-1 }\n";
+    let neat = "type Count = Int where -value < 0\n\
+                type Temp = Number where -10 < value\n\
+                fn difference(where: Int) -> Int { where - 1 }\n";
+    assert_eq!(formatted(text), neat);
+    assert_eq!(formatted(neat), neat);
+}
+
+#[test]
+fn an_unindented_type_local_can_precede_a_constructor_on_the_next_line() {
+    let text = "type Wall = Length where value >= 0.8mm\nfn make(type: Int) -> Wall {\ntype\nWall(1mm)\n}\n";
+    let neat = "type Wall = Length where value >= 0.8mm\nfn make(type: Int) -> Wall {\n    type\n    Wall(1mm)\n}\n";
+    assert_eq!(formatted(text), neat);
+}

@@ -159,6 +159,7 @@ pub fn names_for(ty: &Type) -> impl Iterator<Item = &'static str> {
 impl CoreFunction {
     /// Whether it works on values of a type
     pub fn takes(&self, ty: &Type) -> bool {
+        let ty = ty.base();
         match self.on {
             On::Quantity => ty.dimension().is_some(),
             On::Number => ty.dimension() == Some(Dimension::NONE),

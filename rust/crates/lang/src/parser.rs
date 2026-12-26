@@ -972,7 +972,9 @@ impl<'a> Parser<'a> {
             let is_item = matches!(
                 token.kind,
                 Kind::Word(Word::Fn | Word::Struct | Word::Enum | Word::Input)
-            ) || self.starts_type() && self.peek(1).kind == Kind::BigName;
+            ) || self.starts_type()
+                && self.peek(1).kind == Kind::BigName
+                && !self.peek(1).starts_line;
             if token.starts_line && is_item && self.indent(token) == 0 {
                 break;
             }
