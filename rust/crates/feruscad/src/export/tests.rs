@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 
 use feruscad_kernel::v2;
 
+use super::{checked_delta, report};
 use crate::fault::FaultCode;
 use crate::plates::{Laid, Spot, Turn};
-use crate::print::Leftovers;
+use crate::print::{File, Leftovers, Lock};
 use crate::report::{Subject, Verdict};
 use crate::{Design, Exceptions, Part, Point3, Printer, Solid, Verified, mm};
 
@@ -94,4 +95,32 @@ fn an_export_that_is_ready_has_written_nothing() {
     let export = ready.write().unwrap();
     assert_eq!(names(&export.files, &first), names(&written.files, &second));
     assert!(export.files.iter().all(|own| own.is_file()));
+}
+
+#[test]
+fn a_foreign_or_tampered_report_is_refused_before_comparison() {
+    let files = [File::new(report::PATH, b"original report".to_vec()).unwrap()];
+    for was_exported in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        if was_exported {
+            Lock::of(folder)
+                .unwrap()
+                .save(&files, Leftovers::Keep)
+                .unwrap();
+        }
+        let path = folder.join(report::PATH);
+        fs::write(&path, b"{ broken").unwrap();
+
+        let lock = Lock::of(folder).unwrap();
+        let mut notes = Vec::new();
+        let refused = checked_delta(&lock, &files, Leftovers::Keep, &mut notes, || {
+            panic!("comparison reached a report that the folder check would refuse")
+        })
+        .unwrap_err();
+
+        assert_eq!(refused.code, FaultCode::NotOurs);
+        assert_eq!(refused.subject, path.display().to_string());
+        assert_eq!(fs::read(path).unwrap(), b"{ broken");
+    }
 }

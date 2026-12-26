@@ -94,5 +94,16 @@ fn change<T: Copy>(of: Change<T>, json: impl Fn(T) -> Json) -> Json {
 
 /// Without the last digits of a sum, which say nothing
 fn tidy(x: f64) -> f64 {
-    (x * 1e6).round() / 1e6
+    (x * 1e6).round() / 1e6 + 0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiny_negative_values_are_shown_as_zero_in_json() {
+        assert_eq!(Json::Number(tidy(-1e-7)).to_string(), "0");
+        assert_eq!(Json::Number(tidy(-1e-6)).to_string(), "-0.000001");
+    }
 }

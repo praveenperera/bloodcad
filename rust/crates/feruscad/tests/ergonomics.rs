@@ -491,3 +491,98 @@ fn a_design_with_many_parts_has_a_short_text_and_all_of_the_names() {
     let text = found.to_string();
     assert!(text.contains("pin-11 and 8 more"), "{text}");
 }
+
+fn report_bytes(digest: &str, parts: &str) -> Vec<u8> {
+    format!(
+        r#"{{"format":"feruscad-report","version":1,"design":"box","digest":"{digest}",
+             "filaments":[],"parts":[{parts}]}}"#
+    )
+    .into_bytes()
+}
+
+fn report_part(id: &str, size: [f64; 3], volumes: &[f64]) -> String {
+    let bodies = volumes
+        .iter()
+        .map(|volume| format!(r#"{{"volume_mm3":{volume:e}}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let [x, y, z] = size;
+    format!(r#"{{"id":"{id}","size_mm":[{x:e},{y:e},{z:e}],"bodies":[{bodies}]}}"#)
+}
+
+#[test]
+fn a_report_path_inside_a_file_is_an_io_fault() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    assert_eq!(
+        ReportFile::in_folder(file.path()).unwrap_err().code,
+        FaultCode::File
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_plain_report_is_refused() {
+    let folder = tempdir().unwrap();
+    let target = folder.path().join("real.json");
+    fs::write(&target, report_bytes("old", "")).unwrap();
+    std::os::unix::fs::symlink(&target, folder.path().join("report.json")).unwrap();
+    let fault = ReportFile::in_folder(folder.path()).unwrap_err();
+    assert_eq!(fault.code, FaultCode::File);
+    assert_eq!(fault.reason, "it is not a plain file");
+}
+
+#[test]
+fn a_two_percent_volume_change_is_visible_in_the_same_box() {
+    let read = |digest, volume| {
+        let part = report_part("lid", [10.0; 3], &[volume]);
+        ReportFile::parse(&report_bytes(digest, &part)).unwrap()
+    };
+    let found = diff_reports(&read("old", 1000.0), &read("new", 1020.0));
+    let [part] = &found.resized[..] else {
+        panic!("expected one changed part: {found:?}");
+    };
+    assert_eq!(
+        part.to_string(),
+        "lid: volume 1 -> 1.02cm3 in a box of the same size (+2%)"
+    );
+}
+
+#[test]
+fn a_report_refuses_a_footprint_that_overflows() {
+    let part = report_part("lid", [1e200, 1e200, 10.0], &[1.0]);
+    let fault = ReportFile::parse(&report_bytes("old", &part)).unwrap_err();
+    assert_eq!(fault.code, FaultCode::BadFile);
+    assert!(fault.reason.contains("footprint"), "{fault}");
+}
+
+#[test]
+fn a_report_refuses_volume_sums_that_overflow() {
+    let within_part = report_part("lid", [10.0; 3], &[1e308, 1e308]);
+    let across_parts = [
+        report_part("lid", [10.0; 3], &[1e308]),
+        report_part("base", [10.0; 3], &[1e308]),
+    ]
+    .join(",");
+    for parts in [&within_part, &across_parts] {
+        let fault = ReportFile::parse(&report_bytes("old", parts)).unwrap_err();
+        assert_eq!(fault.code, FaultCode::BadFile);
+        assert!(fault.reason.contains("volume"), "{fault}");
+    }
+}
+
+#[test]
+fn ratios_out_of_range_have_no_percentage() {
+    let read = |digest, width, volume| {
+        let parts = [
+            report_part("base", [width, 1.0, 1.0], &[]),
+            report_part("lid", [10.0; 3], &[volume]),
+        ]
+        .join(",");
+        ReportFile::parse(&report_bytes(digest, &parts)).unwrap()
+    };
+    let found = diff_reports(&read("old", 1e-308, 1e-308), &read("new", 1e10, 1e10));
+    assert_eq!(found.resized[0].footprint_percent(), None);
+    let text = found.to_string();
+    assert!(text.contains("lid: volume"), "{text}");
+    assert!(!text.contains('%'), "{text}");
+}

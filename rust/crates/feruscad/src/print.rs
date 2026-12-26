@@ -24,7 +24,7 @@ pub use file::File;
 pub use project::Project;
 pub use save::{Leftovers, Saved, Skipped, save};
 
-pub(crate) use disk::read_limited;
+pub(crate) use disk::{no_file, read_limited};
 pub(crate) use extras::{Extras, MOST_BRIM, check_brim};
 pub(crate) use listed::{Listed, Reading, State};
 pub(crate) use mesh::Mesh;

@@ -16,7 +16,7 @@ use crate::budget::{CURVES, Limit, step};
 use crate::curve::{Curve, MEET};
 use crate::error::{
     ShapeError,
-    ShapeErrorKind::{NoCorner, Nothing, Unclear},
+    ShapeErrorKind::{NoCorner, Nothing, SelfCrossing, Unclear},
 };
 use crate::fold::PLACE;
 use crate::ids::Id;
@@ -139,16 +139,10 @@ impl Drawing {
         if holes.is_empty() {
             return Ok(self.clone());
         }
-        let curves = self.loops().map(|l| l.curves().len()).sum();
+        let bounds: Vec<_> = self.profiles.iter().map(Profile::bounds).collect();
         let mut found: Vec<Vec<Loop>> = vec![Vec::new(); self.profiles.len()];
         for hole in holes {
-            step(curves)?;
-            let is_home = |p: &Profile| {
-                let mut starts = hole.curves().iter().map(|c| c.at(0.0));
-                starts.any(|at| p.side_of(at) != PointSide::Outside)
-            };
-            // one that lies in no area is as wrong in the first as in any other, which its proof tells
-            let home = self.profiles.iter().position(is_home).unwrap_or(0);
+            let home = self.hole_home(hole, &bounds)?;
             found[home].push(hole.clone());
         }
         let holed = |(p, new): (&Profile, Vec<Loop>)| {
@@ -160,6 +154,40 @@ impl Drawing {
         };
         let profiles = self.profiles.iter().zip(found).map(holed);
         Self::checked(profiles.collect::<Result<_, _>>()?)
+    }
+
+    /// The profile that contains a start of the hole, or a crossing if every start is outside
+    fn hole_home(&self, hole: &Loop, bounds: &[Bounds2]) -> Result<usize, ShapeError> {
+        let room = hole.bounds();
+        let mut nearby = Vec::new();
+        for (i, (profile, bounds)) in self.profiles.iter().zip(bounds).enumerate() {
+            step(1)?;
+            if !bounds.comes_within(room, MEET) {
+                continue;
+            }
+            nearby.push(profile);
+            let curves: usize = profile.loops().iter().map(|l| l.curves().len()).sum();
+            for curve in hole.curves() {
+                step(CURVES * curves)?;
+                if profile.side_of(curve.from_point()) != PointSide::Outside {
+                    return Ok(i);
+                }
+            }
+        }
+
+        for profile in nearby {
+            let edges = profile.loops().iter().flat_map(Loop::curves);
+            for &edge in edges {
+                for &curve in hole.curves() {
+                    step(CURVES)?;
+                    if let Some(at) = curve.meeting(edge).points.first() {
+                        return Err(SelfCrossing.in_sketch(curve.at(at.s)));
+                    }
+                }
+            }
+        }
+        // A hole that lies in no area gets the usual refusal from the first profile.
+        Ok(0)
     }
 
     /// Copies at several places, joined where they overlap

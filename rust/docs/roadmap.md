@@ -46,8 +46,7 @@ What the [language](language.md) may get after the first release. Nothing here w
 - **Automated design optimization.** Exploring bounded model parameters and print orientation to minimize weight, print time or cost while
   every explicit geometry, fit and printability requirement holds. Finalists are built and checked with slicer results, uncertain or
   unsupported strength constraints stay visible and never count as passes, and the search says when its limit ended it
-- **Language ergonomics.** Convenience helpers such as `Drawing.with_holes`, nominal press-fit exemptions for touching reference hardware and
-  rough filament mass estimates alongside solid volume
+- **Language ergonomics.** Nominal press-fit exemptions for touching reference hardware
 - **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both
   and have the name of only one, up to some millimeters away from it. The shape is right. The old border would have to be drawn into
   the face when it is filled again

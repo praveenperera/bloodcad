@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use feruscad_units::{Area, Length, Mass, Volume};
@@ -15,7 +16,7 @@ use crate::estimate::{SolidEstimate, rough};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::name::Name;
 use crate::point::Point3;
-use crate::print::read_limited;
+use crate::print::{no_file, read_limited};
 use crate::text::trimmed;
 
 /// A side that changed by less than this looks the same on the bed, and comes from the facets of a
@@ -107,29 +108,49 @@ impl ReportFile {
                 return Err(refused(format!("the part {name} is in it twice")));
             }
             let [x, y, z] = part.size_mm.map(Length::mm);
+            let size = Point3::new(x, y, z);
+            if !footprint(size).in_mm2().is_finite() {
+                return Err(refused(format!("the footprint of {name} is too large")));
+            }
             let bodies = part.bodies.iter().map(|body| {
                 let filament = body.slot.and_then(|slot| filaments.get(&slot).copied());
                 (filament, Volume::mm3(body.volume_mm3))
             });
             parts.push(Printed {
                 name,
-                size: Point3::new(x, y, z),
+                size,
                 estimate: SolidEstimate::of(bodies),
             });
         }
-        Ok(Self {
+        let report = Self {
             design: name_of(&raw.design)?,
             digest: raw.digest,
             parts,
-        })
+        };
+        // Body volumes and estimated masses are nonnegative, so a finite total also bounds each part.
+        if !report.volume().in_mm3().is_finite() {
+            return Err(refused("the total volume is too large".into()));
+        }
+        if !report.rough_solid_mass().in_grams().is_finite() {
+            return Err(refused("the total rough solid mass is too large".into()));
+        }
+        Ok(report)
     }
 
     /// Reads the report in the folder of an export. None when there is none
     pub fn in_folder(folder: &Path) -> Result<Option<Self>> {
         let path = folder.join(PATH);
-        // what is no plain file is left to the reader, which says so
-        if path.symlink_metadata().is_err() {
-            return Ok(None);
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(no_file(&path, "could not read it", &e)),
+            Ok(meta) if !meta.is_file() => {
+                return Err(Fault::new(
+                    FaultCode::File,
+                    path.display().to_string(),
+                    "it is not a plain file",
+                ));
+            }
+            Ok(_) => {}
         }
         read_limited(&path, MOST_BYTES)
             .and_then(|bytes| Self::parse(&bytes))
@@ -172,12 +193,15 @@ pub struct PartDelta {
     pub volume: Change<Volume>,
 }
 
+fn footprint(size: Point3) -> Area {
+    size.x * size.y
+}
+
 impl PartDelta {
     /// How many percent more area its box takes on the bed, below zero where that shrinks. None when
-    /// there was no area before
+    /// there was no area before or the percentage is out of range
     pub fn footprint_percent(&self) -> Option<f64> {
-        let area = |size: Point3| -> Area { size.x * size.y };
-        percent(area(self.size.before), area(self.size.after))
+        percent(footprint(self.size.before), footprint(self.size.after))
     }
 
     /// Whether the box around it is another one, so by more than 0.1 mm on a side
@@ -305,12 +329,14 @@ pub fn diff_reports(previous: &ReportFile, current: &ReportFile) -> DesignDelta 
     }
 }
 
-/// How many percent a value grew. None from zero on, as that is no share of anything
+/// How many percent a value grew, if it had a positive base and the result is finite
 fn percent<Q: Copy + std::ops::Div<Output = f64> + PartialOrd + Default>(
     before: Q,
     after: Q,
 ) -> Option<f64> {
-    (before > Q::default()).then(|| (after / before - 1.0) * 100.0)
+    (before > Q::default())
+        .then(|| (after / before - 1.0) * 100.0)
+        .filter(|by| by.is_finite())
 }
 
 /// As in `+108%` or `-2.5%`, and nothing where that would read as zero
@@ -412,7 +438,19 @@ impl fmt::Display for PartDelta {
         write!(f, "{}: ", self.name)?;
         if !self.has_new_size() {
             let Change { before, after } = self.volume;
-            let text = from_to(&rough(before.in_cm3()), &rough(after.in_cm3()), "cm3");
+            let (mut old, mut new) = (rough(before.in_cm3()), rough(after.in_cm3()));
+            let mut unit = "cm3";
+            if old == new && before != after {
+                (old, new) = (trimmed(before.in_cm3(), 4), trimmed(after.in_cm3(), 4));
+                if old == new {
+                    (old, new) = (
+                        format!("{:e}", before.in_mm3()),
+                        format!("{:e}", after.in_mm3()),
+                    );
+                    unit = "mm3";
+                }
+            }
+            let text = from_to(&old, &new, unit);
             write!(f, "volume {text} in a box of the same size")?;
             let by = percent_text(percent(before, after));
             return by.map_or(Ok(()), |by| write!(f, " ({by})"));

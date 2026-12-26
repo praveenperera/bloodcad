@@ -352,3 +352,16 @@ fn holes_keep_every_curve_and_go_into_the_area_around_them() {
     let long = circle(12.0).moved(Affine2::shift(15.0, 0.0)).unwrap();
     assert_refused(two.with_holes(&[long]), ShapeErrorKind::SelfCrossing);
 }
+
+#[test]
+fn a_hole_can_cross_the_second_profile_with_all_its_corners_outside() {
+    let first = plate_at(0.0, 0.0, 20.0, 20.0);
+    let second = plate_at(30.0, 0.0, 20.0, 20.0);
+    let two = first.join(&second).unwrap();
+    assert_eq!(two.profiles()[1].bounds(), second.bounds());
+    let hole = Loop::rectangle(30.0, 4.0, RectanglePosition::Center(v2(30.0, 0.0))).unwrap();
+    for curve in hole.curves() {
+        assert_eq!(two.side_of(curve.from_point()), PointSide::Outside);
+    }
+    assert_refused(two.with_holes(&[hole]), ShapeErrorKind::SelfCrossing);
+}

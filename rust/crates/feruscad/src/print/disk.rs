@@ -83,7 +83,7 @@ impl<T> AtPath<T> for io::Result<T> {
 }
 
 /// A fault about a file or folder that the system refused
-pub(super) fn no_file(path: &Path, what: &str, e: &io::Error) -> Fault {
+pub(crate) fn no_file(path: &Path, what: &str, e: &io::Error) -> Fault {
     let reason = format!("{what}: {}", why(e));
     Fault::new(FaultCode::File, shown(path), reason)
 }

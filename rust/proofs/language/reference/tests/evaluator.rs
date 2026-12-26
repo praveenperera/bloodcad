@@ -272,8 +272,14 @@ fn a_design_judges_the_part_that_it_has() {
         ));
         told.asked
     };
-    assert_eq!(verdict(9, 8), [("volume:a".to_string(), Verdict::Fails)]);
-    assert_eq!(verdict(8, 9), [("volume:a".to_string(), Verdict::Holds)]);
+    assert_eq!(
+        verdict(9, 8),
+        [("volume-at-most:a".to_string(), Verdict::Fails)]
+    );
+    assert_eq!(
+        verdict(8, 9),
+        [("volume-at-most:a".to_string(), Verdict::Holds)]
+    );
 }
 
 #[test]
@@ -503,7 +509,7 @@ fn standalone_near_mismatch_is_rejected_on_readable_programs() {
 }
 
 #[test]
-fn expected_volume_dup_does_not_mask_later_unexpected_dup() {
+fn distinct_volume_limits_have_distinct_report_ids() {
     let text = "//! x\n\nfn solid(size: Length) -> Result<Solid> {\n    box(width: size, depth: 5mm, height: 5mm, center: (0mm, 0mm, 0mm))\n}\n\nfn build() -> Result<Design> {\n    let a = part(\"a\", solid(9mm)?)?\n    let b = part(\"b\", solid(8mm)?.moved((40mm, 0mm, 0mm))?)?\n    let limits = [volume_at_most(a, 1cm3)?, volume_at_least(a, 1mm3)?, volume_at_most(b, 1cm3)?]\n    design(parts: [a, b], requirements: limits)\n}\n";
     let case = Case {
         text: text.into(),
@@ -513,19 +519,20 @@ fn expected_volume_dup_does_not_mask_later_unexpected_dup() {
     let told = on_large_stack(|| ask(&case, &Host::new()));
     assert_eq!(told.answer.first_error(), None);
     let mut other = told.answer.clone();
-    // expected duplicate `volume:a` alone returns `known`
     other.asked = vec![
-        "holds volume:a".into(),
-        "holds volume:a".into(),
-        "holds volume:b".into(),
+        "holds volume-at-most:a".into(),
+        "holds volume-at-least:a".into(),
+        "holds volume-at-most:b".into(),
     ];
-    let found = compare(&case, &told, &other).expect("known volume duplicate");
-    assert_eq!(found.kind, "known");
-    // adding an unexpected duplicate `volume:b` (sorting after `volume:a`) must NOT be masked by `known`
-    let mut masked = other.clone();
-    masked.asked.insert(0, "holds volume:b".into());
-    let found = compare(&case, &told, &masked).expect("unexpected volume:b duplicate");
-    assert_eq!(found.kind, "asked");
+    assert!(compare(&case, &told, &other).is_none());
+
+    for id in ["volume-at-most:a", "volume-at-least:a", "volume-at-most:b"] {
+        let mut duplicate = other.clone();
+        duplicate.asked.insert(0, format!("holds {id}"));
+        let found = compare(&case, &told, &duplicate).expect("duplicate volume ID");
+        assert_eq!(found.kind, "asked");
+        assert_eq!(found.there, format!("2 answers for {id}"));
+    }
 }
 
 #[test]
@@ -699,7 +706,7 @@ fn unexpected_duplicate_report_id_and_swapped_suffix_are_rejected() {
     bad_dup.asked = vec![
         "holds bed:a".into(),
         "holds bed:a".into(),
-        "holds volume:a".into(),
+        "holds volume-at-most:a".into(),
     ];
     assert_eq!(
         compare(&case, &told, &bad_dup)

@@ -125,6 +125,27 @@ fn delta_to(folder: &Path, files: &[File]) -> Result<Option<DesignDelta>> {
     Ok(Some(diff_reports(&old, &new)))
 }
 
+/// Checks the folder before comparing its report with the one about to be written.
+fn checked_delta(
+    lock: &Lock<'_>,
+    files: &[File],
+    leftovers: Leftovers,
+    notes: &mut Vec<String>,
+    compare: impl FnOnce() -> Result<Option<DesignDelta>>,
+) -> Result<Option<DesignDelta>> {
+    lock.check(files, leftovers)?;
+    let delta = match compare() {
+        Ok(delta) => delta,
+        Err(e) => {
+            notes.push(format!(
+                "report.json: nobody can tell what changed since the last export. {e}"
+            ));
+            None
+        }
+    };
+    Ok(delta)
+}
+
 impl Verified {
     /// Writes 3MF files, an STL file for each body, and the report with the digest into a folder
     ///
@@ -209,17 +230,9 @@ impl Verified {
             Err(e) if e.code == FaultCode::OverBudget => return Err(e),
             Err(e) => notes.push(format!("viewer.html: there is no viewer. {e}")),
         }
-        // nobody else can write there now, so this is the export that the new one replaces
-        let delta = match delta_to(folder, &files) {
-            Ok(delta) => delta,
-            Err(e) => {
-                notes.push(format!(
-                    "report.json: nobody can tell what changed since the last export. {e}"
-                ));
-                None
-            }
-        };
-        lock.check(&files, leftovers)?;
+        let delta = checked_delta(&lock, &files, leftovers, &mut notes, || {
+            delta_to(folder, &files)
+        })?;
         Ok(ReadyExport {
             lock,
             folder: folder.into(),
