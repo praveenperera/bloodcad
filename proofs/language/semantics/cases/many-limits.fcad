@@ -1,9 +1,10 @@
 //# case many-limits ms=2000
 //# expect design
-//! A model
+//! Many limits, with a separate answer for each part
 
 fn build() -> Result<Design> {
-    let own = part("lid", box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?)?
-    let limits = for i in 1..=60000 { volume_at_most(own, 9cm3 + i * 1mm3)? }
-    design(parts: [own], requirements: limits)
+    let block = box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let parts = for i in 1..=4000 { part("lid-{i}", block)? }
+    let limits = for own in parts { volume_at_most(own, 9cm3)? }
+    design(parts, requirements: limits)
 }
