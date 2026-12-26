@@ -121,7 +121,7 @@ pub(crate) fn read_limited(path: &Path, most: usize) -> Result<Vec<u8>> {
 }
 
 /// The SHA-256 hash of a content in hexadecimal digits, as other tools show it
-pub(super) fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
