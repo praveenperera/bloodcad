@@ -18,6 +18,7 @@ pub struct Args {
 #[derive(Subcommand)]
 pub enum Command {
     /// Check a model, build it, and look at everything that it has to hold
+    #[command(group(clap::ArgGroup::new("range_mode").args(["ends", "all_sizes"])))]
     Check(CheckArgs),
     /// Run the tests declared beside a model
     Test(TestArgs),
@@ -359,8 +360,11 @@ pub struct CheckArgs {
     /// Also list the holes, slots, pockets and bosses of each part with their sizes, and its thinnest wall
     #[arg(long)]
     pub features: bool,
-    /// The most builds of sizes that stand at an end together. Without it, 40
-    #[arg(long, value_name = "N", requires = "ends")]
+    /// Check all declared ranges. The time limit then applies to the whole search
+    #[arg(long, visible_alias = "ranges", conflicts_with_all = ["ends", "sizes", "values", "except", "out", "certificate", "certify_motion", "features"])]
+    pub all_sizes: bool,
+    /// Most builds at the ends (default 40) or across all sizes (default 256)
+    #[arg(long, value_name = "N", requires = "range_mode")]
     pub builds: Option<usize>,
     /// Also write a certificate into this JSON file: proofs for the gaps, the contacts and that no parts overlap, which
     /// `feruscad-check certificate` proves again from the files of an export. It replaces a file that is there

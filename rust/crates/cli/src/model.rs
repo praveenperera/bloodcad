@@ -14,6 +14,7 @@ use feruscad::{
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::nearest::nearest;
+use feruscad_lang::ranges::{RangeLimits, check_ranges};
 use feruscad_lang::source::Source;
 use feruscad_lang::{
     Checked, FileName, InputRuleViolation, Job, Limits, Outcome, check_sizes, hint_of, run,
@@ -617,7 +618,14 @@ impl Session {
     }
 
     fn build(&self, sizes: &[(String, String)], exceptions: &Exceptions) -> Build {
-        let mut outcome = self.outcome(sizes, self.limits);
+        self.judge(
+            self.outcome(sizes, self.limits),
+            self.limits.time,
+            exceptions,
+        )
+    }
+
+    fn judge(&self, mut outcome: Outcome, time: Duration, exceptions: &Exceptions) -> Build {
         let start = Instant::now();
         // the design moves on, so nothing can look at it beside its report
         let judged = match outcome.design.take() {
@@ -625,6 +633,7 @@ impl Session {
             Some(design) => {
                 match self
                     .budget()
+                    .time(time)
                     .run(|| Ok(design.with_name(&self.name)?.verify(exceptions)))
                 {
                     Err(fault) => Judged::Stopped(fault),
@@ -974,6 +983,31 @@ fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
     let json = args.model.json;
     let mut session = Session::open(&args.model)?;
     session.certify_motion = args.certify_motion;
+    if args.all_sizes {
+        let read = |name: FileName<'_>| session.read(name);
+        let job = Job {
+            source: &session.source,
+            sizes: &[],
+            printer: session.printer.printer.clone(),
+            limits: session.limits,
+            read: &read,
+        };
+        let mut limits = RangeLimits::default();
+        if let Some(builds) = args.builds {
+            limits.builds = builds;
+            limits.regions = limits.regions.max(builds.saturating_mul(4));
+        }
+        let result = check_ranges(&job, limits, |outcome, time| {
+            let build = session.judge(outcome, time, &Exceptions::none());
+            crate::ranges::point(build)
+        });
+        return Ok(crate::ranges::answer(
+            &result,
+            &session.source,
+            &session.printer,
+            json,
+        ));
+    }
     if args.ends {
         session.only_one("--ends", json)?;
     }

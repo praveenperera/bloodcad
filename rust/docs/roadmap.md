@@ -30,8 +30,8 @@ What the [language](language.md) may get after the first release. The order of f
 
 - **Motion verification over whole ranges.** [Continuous clearance certificates](motion-certificates.md) cover fixed-direction
   slides and fixed-axis turns of faceted hulls. Extending coverage to interleaved hulls, compound tracks and contact claims remains open.
-- **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
-  and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
+- **Geometry proofs over input ranges.** [`check --all-sizes`](command.md#all-sizes-at-once) checks finite products, bounds supported
+  scalar guards and samples continuous geometry. Extend proofs to dimensional requirements derived from the geometry itself
 - **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both
   and have the name of only one, up to some millimeters away from it. The shape is right. The old border would have to be drawn into
   the face when it is filled again

@@ -11,5 +11,5 @@ joins crates/kernel/src/clip.rs fn settle_joins e6e6f98296ad4837
 lists crates/feruscad/src/plates/pack.rs fn pack 75f34e313f234bc8
 lists crates/feruscad/src/plates/pack.rs fn center 10b6f4f0fc7ff5a8
 lists crates/feruscad/src/plates.rs fn of b2d39b2de183c885
-lists crates/feruscad/src/plates.rs fn laid_out 4a40b67caa8c4102
+lists crates/feruscad/src/plates.rs fn laid_out dcf2ab74ff7dfd17
 lists crates/feruscad/src/plates/order.rs fn followed_by 1f0338c53b15da2b

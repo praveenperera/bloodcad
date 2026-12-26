@@ -44,7 +44,7 @@ def opened (answers : List Answer) (exceptions : List String) : List Answer :=
 inductive Judged | stopped | refused | misnamed | verified
 deriving DecidableEq, Repr
 
-/-- `Design::verify` with `Exceptions::Named`, and `Session::build` and `main_build` around it. A command that writes files goes this way alone.
+/-- `Design::verify` with `Exceptions::Named`, and `Session::build`, `judge` and `main_build` around it. A command that writes files goes this way alone.
 `Exceptions::IfThere` is for sizes at the ends of their ranges, which are looked at and never written. A budget that ends is found again by the run around the checks, which gives nothing of what they said -/
 def judged (over : Bool) (answers : List Answer) (exceptions : List String) : Judged :=
   if over then .stopped

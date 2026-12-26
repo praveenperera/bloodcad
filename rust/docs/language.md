@@ -93,6 +93,20 @@ nobody sees, such as U+200B from a page on the web, is refused with its place. A
 from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds,
 and `report.json` has its SHA-256 beside the other inputs with their units.
 
+### Scalar guards across ranges
+
+[`check --all-sizes`](command.md#all-sizes-at-once) can bound a direct `ensure(condition, "reason")?` in `build`
+when the condition is expressed in terms of numeric inputs, scalar bindings, arithmetic and comparisons. For example:
+
+```text
+let wall = (outside - hole) / 2
+ensure(wall > 0.8mm, "the hole needs a thicker wall")?
+```
+
+The bound applies to the scalar condition wherever the build reaches it. A model can express dimensions such as wall thickness,
+clearance and the distance between a hole and a boss this way. The geometry is still checked at concrete sizes. Unsupported
+expressions and bounds that may include a zero denominator leave the guard open. Boolean operators keep their short-circuit behavior.
+
 ## Rules between inputs
 
 Each input has a range of its own, and a rule says which of their values go together:
@@ -716,7 +730,7 @@ Numbers
   `2.5.round()` is 3 and `(-2.5).round()` is -3
 - `abs`, `min`, `max`, `clamp` and `sum` keep an `Int`. `sqrt`, `squared`, `cubed` and `hypot` give a `Number`. An `Int` goes to 2^53 on both sides, and
   one beyond it ends the run with `whole_too_large`. `_` may stand between its digits: `10_000`
-- A division by zero, the root of a negative number and `tan(90deg)` end the run with `not_finite`. `clamp` ends it with `nothing_between` where `low` is
+- Division or remainder with a zero divisor, the root of a negative number and `tan(90deg)` end the run with `not_finite`. `clamp` ends it with `nothing_between` where `low` is
   above `high`
 - Angles are kept in degrees, and `x rad` is `x * 180 / pi` of them
 - A bare `0` also fits every quantity as the value of a bracket, a block, an `if` or an element of a list. After any step it is a plain number: `-0`,

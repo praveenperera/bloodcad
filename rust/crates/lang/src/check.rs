@@ -313,10 +313,19 @@ pub struct Report {
 
 /// Reads and checks a model
 pub fn check(source: &Source, registry: &Registry) -> Report {
+    check_with_ranges(source, registry, None)
+}
+
+pub(crate) fn check_with_ranges(
+    source: &Source,
+    registry: &Registry,
+    ranges: Option<&mut crate::ranges::scalar::ScalarSyntax>,
+) -> Report {
     let parsed = crate::parser::parse(source);
     let mut checker = Checker {
         source,
         registry,
+        ranges,
         functions: Declared::default(),
         globals: Declared::default(),
         types: Declared::default(),
@@ -407,6 +416,7 @@ fn declared(source: &Source) -> BTreeSet<&str> {
 }
 
 struct Checker<'a> {
+    ranges: Option<&'a mut crate::ranges::scalar::ScalarSyntax>,
     source: &'a Source,
     registry: &'a Registry,
     functions: Declared<FunctionItem>,
@@ -554,6 +564,12 @@ impl Checker<'_> {
             .map(|(rule, reads)| self.rule(rule, reads?))
             .collect();
         self.check_tests(&tests);
+        if let Some(ranges) = &mut self.ranges {
+            ranges.build = self
+                .functions
+                .get("build")
+                .map(|item| Rc::clone(&item.syntax));
+        }
         let build = self.build(broken);
         self.unread_fields();
         let inputs: Option<Vec<ProgramInput>> =
@@ -876,6 +892,9 @@ impl Checker<'_> {
                     own.binding_value(binding)
                 });
                 value.map(|value| {
+                    if let Some(ranges) = &mut self.ranges {
+                        ranges.globals.push(Rc::clone(binding));
+                    }
                     let variable = self.outermost(&value.ty);
                     let code = value
                         .code

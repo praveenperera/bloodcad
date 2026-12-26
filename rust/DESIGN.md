@@ -22,8 +22,9 @@ repository stay as the reference that results are compared with.
 | `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
 
-`check` shares no code with `kernel`, so a fault in one does not hide in the other. `lang` holds no geometry, no
-requirement and no verdict: if a model needs one, it goes into the SDK, where Rust models get it too.
+`check` shares no code with `kernel`, so a fault in one does not hide in the other. The SDK holds geometric
+requirements and their verdicts so Rust models can use the same checks. The language checks expressions
+and can bound scalar guards over declared input ranges.
 
 ## Quantities
 
@@ -244,6 +245,19 @@ Files end in `.fcad` (existing `.bcad` files remain supported). A model declares
 - Fonts and other files are declared inputs. Nothing else reaches outside
 - Limits on steps, depth, memory, list lengths, triangles and time, each with a clear error
 - An error has a code, a span, what was found, what was expected, and a hint. `--json` prints the same
+
+### Checking input ranges
+
+The language checker supplies evaluated input domains and the resolved scalar guards to the range search. It compiles the concrete
+program once and runs it at each assignment. The SDK defines the range report and still verifies every geometry sample through
+the same checks as a single build. The CLI owns budgets from the command line and presents the results.
+
+Discrete products are visited one case at a time, with a compact remainder on each axis. Continuous boxes split at a representable
+midpoint. Each shared boundary belongs to one box. The scalar pass bounds the closed hull of each box and rounds arithmetic outward,
+so it also encloses the evaluator's rounded results. A denominator whose hull contains zero, an unbounded operation or an unsupported
+expression gives no bound. A guard proven false describes the condition if reached, and a failed region needs a concrete witness.
+A continuous box can have proven scalar guards and sampled geometry. The whole report is proven only when every region has passed
+exhaustive checking.
 
 ### Model tests
 

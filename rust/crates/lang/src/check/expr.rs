@@ -75,6 +75,14 @@ impl Checker<'_> {
 
     /// The value of a `let`
     pub(super) fn binding_value(&mut self, binding: &Binding) -> Checked {
+        let value = self.binding_value_of(binding)?;
+        if let Some(ranges) = &mut self.ranges {
+            ranges.binding(&binding.value, &value.ty);
+        }
+        Ok(value)
+    }
+
+    fn binding_value_of(&mut self, binding: &Binding) -> Checked {
         let Some(name) = &binding.ty else {
             let value = self.value(&binding.value)?;
             if value.ty == Type::Nothing {

@@ -24,6 +24,7 @@ mod optimize;
 mod picture;
 mod presets;
 mod printer;
+mod ranges;
 mod ready;
 mod show;
 mod values;

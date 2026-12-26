@@ -213,34 +213,46 @@ pub fn run(job: &Job<'_>) -> Outcome {
     on_big_stack(|| {
         let start = Instant::now();
         let report = check(job.source, &sdk::registry());
-        let mut outcome = Outcome {
-            checked: checked(report.program.as_ref(), report.problems),
-            design: None,
-            violations: Vec::new(),
-            log: Vec::new(),
-            check_time: start.elapsed(),
-            run_time: Duration::ZERO,
+        let duration = start.elapsed();
+        let checked = checked(report.program.as_ref(), report.problems);
+        let mut outcome = match report.program {
+            Some(program) => evaluate(&program, job, checked),
+            None => empty(checked),
         };
-        let Some(program) = report.program else {
-            return outcome;
-        };
-        let start = Instant::now();
-        match sizes(&program, &program.rules, job, OverrideFiles::Caller) {
-            Ok((values, inputs, machine)) => {
-                let (design, problems, log) = build(&program, job, values, machine);
-                outcome.log = log;
-                outcome.design = design.map(|own| own.with_inputs(inputs));
-                outcome.checked.problems.extend(problems);
-            }
-            Err(refusal) => {
-                outcome.checked.problems.extend(refusal.told);
-                let violations = refusal.broken.into_iter();
-                outcome.violations = violations.map(|own| violation(&program, own)).collect();
-            }
-        }
-        outcome.run_time = start.elapsed();
+        outcome.check_time = duration;
         outcome
     })
+}
+
+fn empty(checked: Checked) -> Outcome {
+    Outcome {
+        checked,
+        design: None,
+        violations: Vec::new(),
+        log: Vec::new(),
+        check_time: Duration::ZERO,
+        run_time: Duration::ZERO,
+    }
+}
+
+pub(crate) fn evaluate(program: &Program, job: &Job<'_>, checked: Checked) -> Outcome {
+    let start = Instant::now();
+    let mut outcome = empty(checked);
+    match sizes(program, &program.rules, job, OverrideFiles::Caller) {
+        Ok((values, inputs, machine)) => {
+            let (design, problems, log) = build(program, job, values, machine);
+            outcome.log = log;
+            outcome.design = design.map(|own| own.with_inputs(inputs));
+            outcome.checked.problems.extend(problems);
+        }
+        Err(refusal) => {
+            outcome.checked.problems.extend(refusal.told);
+            let violations = refusal.broken.into_iter();
+            outcome.violations = violations.map(|own| violation(program, own)).collect();
+        }
+    }
+    outcome.run_time = start.elapsed();
+    outcome
 }
 
 pub(crate) fn on_big_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
@@ -256,7 +268,7 @@ pub(crate) fn on_big_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     })
 }
 
-fn checked(program: Option<&Program>, problems: Vec<Diagnostic>) -> Checked {
+pub(crate) fn checked(program: Option<&Program>, problems: Vec<Diagnostic>) -> Checked {
     let Some(program) = program else {
         return Checked {
             problems,
