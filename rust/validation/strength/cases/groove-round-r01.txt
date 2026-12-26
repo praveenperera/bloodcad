@@ -1,0 +1,8 @@
+part groove-round-r01.stl
+sharp groove-round-sharp
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 0 4 2.5 facing -1 0 0 size 8 5 along 0 1 0
+load face 38 4 0 facing 0 0 -1 size 4 8 along 1 0 0 force 0 0 -11

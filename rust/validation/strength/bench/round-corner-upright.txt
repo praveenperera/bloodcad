@@ -1,0 +1,8 @@
+part round-corner-upright.stl
+sharp corner-upright
+stiffness 2700 ratio 0.36
+allowed along 0.0123 across 0.009
+solid
+up 0 0 1
+hold face 20 10 0 facing 0 0 -1 size 40 20 along 1 0 0
+load face 18 10 47 facing -1 0 0 size 20 4 along 0 1 0 force 10 0 0

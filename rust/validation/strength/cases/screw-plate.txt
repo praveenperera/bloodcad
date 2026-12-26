@@ -1,0 +1,10 @@
+part screw-plate.stl
+stiffness 2000 ratio 0.36
+allowed along 0.012 across 0.005
+solid
+up 0 0 1
+hold round d 4.4 at 6 6 2 along 0 0 1 long 6
+hold round d 4.4 at 64 6 2 along 0 0 1 long 6
+hold round d 4.4 at 6 34 2 along 0 0 1 long 6
+hold round d 4.4 at 64 34 2 along 0 0 1 long 6
+load face 35 20 4 facing 0 0 1 size 12 12 along 1 0 0 force 0 0 -100

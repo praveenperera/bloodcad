@@ -1,0 +1,7 @@
+part groove-thin.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 0 4 1.5 facing -1 0 0 size 8 3 along 0 1 0
+load face 40 4 0.4 facing 1 0 0 size 8 0.8 along 0 1 0 force 250 0 0

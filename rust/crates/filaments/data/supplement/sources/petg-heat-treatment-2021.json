@@ -1,0 +1,235 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Enhancing Mechanical Properties of Polymer 3D Printed Parts",
+    "by": "C. G. Amza, A. Zapciu, G. Constantin, F. Baciu, M. I. Vasile",
+    "address": "https://doi.org/10.3390/polym13040562",
+    "published": "2021, Polymers 13, 562",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The table does not say what its ± means. A later paper of the authors, aging-creep-2021, prints the same bars again and calls it the standard error, which is less than the deviation of the bars"
+  },
+  "shared": {
+    "product": {
+      "catalog": "primacreator/PETG/primaselect_petg",
+      "variant": {
+        "unclear": "transparent, undyed"
+      }
+    },
+    "made": "printed",
+    "print": {
+      "printer": "Creality Ender 3",
+      "nozzle_mm": 0.4,
+      "layer_mm": 0.2,
+      "walls": 3,
+      "infill_percent": 100,
+      "pattern": "not said",
+      "raster": "45°/-45°",
+      "nozzle_celsius": 235,
+      "bed_celsius": "not said",
+      "speed_mm_s": "not said"
+    },
+    "standard": "ASTM D638-14 type I, 10 mm/min",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "found": "Table 2",
+    "reading": "printed",
+    "note": "not said"
+  },
+  "records": [
+    {
+      "bars": 4,
+      "direction": "crossed lines",
+      "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
+      "id": "flat-heated-15min-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 44.2,
+        "plus_minus": 1.0,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 4,
+      "direction": "crossed lines",
+      "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
+      "id": "flat-heated-15min-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1868.7,
+        "plus_minus": 45.1,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 2,
+      "direction": "crossed lines",
+      "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
+      "id": "flat-heated-5min-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 41.5,
+        "plus_minus": 1.0,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 2,
+      "direction": "crossed lines",
+      "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
+      "id": "flat-heated-5min-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1808.5,
+        "plus_minus": 30.3,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 5,
+      "direction": "crossed lines",
+      "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
+      "id": "flat-untreated-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 31.3,
+        "plus_minus": 0.2,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 5,
+      "direction": "crossed lines",
+      "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
+      "id": "flat-untreated-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1648.0,
+        "plus_minus": 21.5,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 4,
+      "direction": "across the layers",
+      "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
+      "id": "upright-heated-15min-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 37.4,
+        "plus_minus": 4.8,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 4,
+      "direction": "across the layers",
+      "conditioning": "packed in salt and held at 220 °C for 15 min after the print",
+      "treated": "packed in salt and held at 220 °C for 15 min after the print",
+      "water": "not said",
+      "id": "upright-heated-15min-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1955.4,
+        "plus_minus": 18.5,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 2,
+      "direction": "across the layers",
+      "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
+      "id": "upright-heated-5min-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 26.2,
+        "plus_minus": 3.5,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 2,
+      "direction": "across the layers",
+      "conditioning": "packed in salt and held at 220 °C for 5 min after the print",
+      "treated": "packed in salt and held at 220 °C for 5 min after the print",
+      "water": "not said",
+      "id": "upright-heated-5min-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1815.2,
+        "plus_minus": 82.2,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 5,
+      "direction": "across the layers",
+      "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
+      "id": "upright-untreated-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 15.3,
+        "plus_minus": 0.4,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    },
+    {
+      "bars": 5,
+      "direction": "across the layers",
+      "conditioning": "none",
+      "treated": "no",
+      "water": "not said",
+      "id": "upright-untreated-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1601.0,
+        "plus_minus": 10.0,
+        "means": "standard error",
+        "weakest": "not said"
+      }
+    }
+  ],
+  "catalog_bars": []
+}

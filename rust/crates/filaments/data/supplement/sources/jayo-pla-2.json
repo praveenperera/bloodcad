@@ -1,0 +1,44 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Technical Data Sheet PLA+2.0",
+    "by": "Jayo",
+    "address": "https://media.sunlu.com/prod/20260327/81b1d361-0bd9-4783-ba0f-283a311c6870.pdf?filename=TDS",
+    "published": "not said",
+    "revision": "Version A/1",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "It says that its typical values are averages, and no specification"
+  },
+  "shared": {},
+  "records": [],
+  "catalog_bars": [
+    {
+      "id": "bars",
+      "products": [
+        "jayo/PLA/pla_2_0"
+      ],
+      "print": {
+        "printer": "not said",
+        "nozzle_mm": "not said",
+        "layer_mm": "not said",
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "90°",
+        "nozzle_celsius": 220,
+        "bed_celsius": "not said",
+        "speed_mm_s": "not said"
+      },
+      "lines": "not said",
+      "conditioning": "not said",
+      "treated": "not said",
+      "water": "not said",
+      "standard_of_pulls": "not said",
+      "standard_of_bends": "not said",
+      "test_celsius": "not said",
+      "found": "Note 1 below the drawings of the bars",
+      "note": "Printed at 100 to 260 mm/s. It does not say from where the 90° are counted, so they tell no direction"
+    }
+  ]
+}

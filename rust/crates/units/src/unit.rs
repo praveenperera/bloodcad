@@ -22,6 +22,8 @@ pub struct Unit {
 enum Size {
     /// A whole number with its point moved to the left by so many places, so 254 and 1 are the 25.4 mm of an inch
     Decimal { digits: u32, places: u8 },
+    /// A fraction of two whole numbers, for a size that has no end as a decimal
+    Fraction { up: u64, down: u64 },
     /// `180 / pi`, which has no end as a decimal
     Radian,
 }
@@ -88,6 +90,25 @@ const TABLE: &[Unit] = &[
     unit("MPa", "megapascals", Dimension::PRESSURE, decimal(1, 0)),
     unit("kPa", "kilopascals", Dimension::PRESSURE, decimal(1, 3)),
     unit("GPa", "gigapascals", Dimension::PRESSURE, decimal(1000, 0)),
+    // a pound of force is 4.4482216152605 N and an inch 25.4 mm, both exact
+    unit(
+        "psi",
+        "pounds per square inch",
+        Dimension::PRESSURE,
+        Size::Fraction {
+            up: 8_896_443_230_521,
+            down: 1_290_320_000_000_000,
+        },
+    ),
+    unit(
+        "ksi",
+        "thousand pounds per square inch",
+        Dimension::PRESSURE,
+        Size::Fraction {
+            up: 8_896_443_230_521,
+            down: 1_290_320_000_000,
+        },
+    ),
     unit(
         "g/cm3",
         "grams per cubic centimeter",
@@ -147,15 +168,17 @@ impl Unit {
             Size::Decimal { digits, places: 0 } => count * f64::from(digits),
             Size::Decimal { digits: 1, places } => count / ten_to(places) as f64,
             Size::Decimal { digits, places } => scaled(count, digits.into(), ten_to(places)),
+            Size::Fraction { up, down } => scaled(count, up, down),
             Size::Radian => turned(count, 180.0, PI),
         }
     }
 
-    /// What a decimal number says of this unit, as the nearest `f64` to exactly that. A radian takes the nearest one to the count first
+    /// What a decimal number says of this unit, as the nearest `f64` to exactly that. A unit whose size is no decimal takes the
+    /// nearest one to the count first
     pub(crate) fn read(&self, count: &Decimal<'_>) -> f64 {
         match self.size {
             Size::Decimal { digits, places } => count.nearest(digits, places),
-            Size::Radian => self.store(count.nearest(1, 0)),
+            Size::Fraction { .. } | Size::Radian => self.store(count.nearest(1, 0)),
         }
     }
 
@@ -163,7 +186,7 @@ impl Unit {
     pub(crate) fn moves_point_by(&self) -> Option<u8> {
         match self.size {
             Size::Decimal { digits: 1, places } => Some(places),
-            Size::Decimal { .. } | Size::Radian => None,
+            Size::Decimal { .. } | Size::Fraction { .. } | Size::Radian => None,
         }
     }
 
@@ -173,6 +196,7 @@ impl Unit {
             Size::Decimal { digits, places: 0 } => stored / f64::from(digits),
             Size::Decimal { digits: 1, places } => stored * ten_to(places) as f64,
             Size::Decimal { digits, places } => scaled(stored, ten_to(places), digits.into()),
+            Size::Fraction { up, down } => scaled(stored, down, up),
             Size::Radian => turned(stored, PI, 180.0),
         }
     }

@@ -1,0 +1,12 @@
+case peg-lying
+may not-clear not-supported
+because a bar whose lines all ran along the pull is the strongest there is, and it broke
+filament Acme | PLA Pro | - | red
+safety 1
+at 23
+stays 100
+strength along mean 60 weakest 54 bars 5 printed at 23 of Acme | PLA Pro | - | -
+strength across mean 45 weakest 38 bars 5 printed at 23 of Acme | PLA Pro | - | -
+creep along 45 survived 2000 printed at 23 of Acme | PLA Pro | - | -
+creep across 30 survived 2000 printed at 23 of Acme | PLA Pro | - | -
+creep straight 3 broke 50 printed at 23 of Acme | PLA Pro | - | -

@@ -1,0 +1,22 @@
+[package]
+name = "feruscad-filaments"
+description = "Which filament a part prints in, and what has been measured on it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+feruscad-strength = { workspace = true }
+feruscad-units = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+feruscad-kernel.workspace = true
+
+[lints]
+workspace = true

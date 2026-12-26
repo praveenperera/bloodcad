@@ -1,0 +1,10 @@
+# at its surface it takes 72.8 MPa along the layers, 61.6 as a strain, over the limit of 54.6. There a rounding counts
+# with no more than the stress 0.25 mm beside a sharp edge in its place, and that is close to the limit
+part groove-round-tight.stl
+sharp groove-round-sharp
+stiffness 2800 ratio 0.35
+allowed along 0.0195 across 0.0195
+solid
+up 0 0 1
+hold face 0 4 2.5 facing -1 0 0 size 8 5 along 0 1 0
+load face 38 4 0 facing 0 0 -1 size 4 8 along 1 0 0 force 0 0 -11

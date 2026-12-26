@@ -159,6 +159,19 @@ struct RawAnswer<'a> {
     place_mm: Option<[f64; 3]>,
     text: &'a str,
     assumptions: &'a [String],
+    /// Only an answer about strength has these
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strength: Option<RawStrength<'a>>,
+}
+
+#[derive(Serialize)]
+struct RawStrength<'a> {
+    /// As the profile names it, which may be another name than that of the slot
+    filament: &'a str,
+    /// What to know about it, which changes no verdict
+    warnings: &'a [String],
+    evidence: &'a [String],
+    gaps: &'a [String],
 }
 
 #[derive(Serialize)]
@@ -370,6 +383,12 @@ fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
         place_mm: a.place.map(|p| [p.x, p.y, p.z].map(|x| tidy(x.in_mm()))),
         text: &a.text,
         assumptions: &a.assumptions,
+        strength: a.filament.as_deref().map(|filament| RawStrength {
+            filament,
+            warnings: &a.filament_warnings,
+            evidence: &a.evidence,
+            gaps: &a.gaps,
+        }),
     }
 }
 

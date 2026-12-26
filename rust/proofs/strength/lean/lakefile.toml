@@ -1,0 +1,9 @@
+name = "strength"
+defaultTargets = ["Strength", "examples"]
+
+[[lean_lib]]
+name = "Strength"
+
+[[lean_exe]]
+name = "examples"
+root = "Main"

@@ -1,0 +1,7 @@
+part peg.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 1 0 0
+hold face 5 5 0 facing 0 0 -1 size 10 10 along 1 0 0
+load face 5 5 30 facing 0 0 1 size 10 10 along 1 0 0 force 0 0 300

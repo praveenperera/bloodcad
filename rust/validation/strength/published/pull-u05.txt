@@ -1,0 +1,8 @@
+part pull-u05.stl
+sharp pull-u05-sharp
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 0 0 1
+hold face 0 12.5 2 facing -1 0 0 size 25 4 along 0 1 0
+load face 91 12.5 2 facing 1 0 0 size 25 4 along 0 1 0 force 3000 0 0
