@@ -1,0 +1,85 @@
+PRINT PLATE LAYOUT, BED MARGINS AND PRINTER PROFILES: FIXES AFTER THE REVIEW
+
+Code commit      c5e68926c16d4fc6fa1faae741dd942d10d4a221 (cloud/plate-layout-r2)
+Reviewed commit  8f258209ab41d1c286f51377b81dc338c90e78a0 (cloud/plate-layout)
+Base             76c4bb30e005fcffd06706a98150f26024da132e (origin/master)
+
+All six findings are fixed. NOT EVERY TEST COMMAND ENDS WITH EXIT CODE 0 in the environment of this run. Two tests cannot
+pass as root, one fails the same way on the base, and two of the reference evaluator fail on the base too. See TEST RESULTS.
+
+
+FINDINGS
+
+1. Medium: a brim over an edge without a margin
+   An intrusion now exists only at an edge that has a margin, for the solid and for its brim. An overhang at another edge
+   can no longer warn, or hide a real intrusion.
+   Test: a_brim_over_an_edge_without_a_margin_is_in_no_margin_and_hides_no_other
+
+2. Medium: a bias below zero made fits with other materials tighter
+   Printer::bias_for takes an entry for each body. One without a filament, or with one of no known family, counts as zero.
+   The checks of fits and body gaps, Design::new, split parts and gap_in all go through it.
+   Test: a_material_that_needs_less_room_takes_none_from_a_part_of_another_one
+
+3. Medium: a bias could take the whole gap between pieces that print in place
+   Design::new refuses this with NoGap, for whole and split parts of two or more pieces. The check gets its limit from the
+   same function, so nothing is clamped to zero any more. The reason names the bias, and no longer the hole allowance,
+   which was wrong for fits too.
+   Tests: a_part_that_prints_in_place_needs_a_gap_that_its_material_leaves,
+   the_pieces_of_a_split_part_need_a_gap_that_their_material_leaves
+
+4. Medium: a repack of an empty folder wrote "is_repacked"
+   Without parts from before, all policies take the same way and write the same bytes.
+   Test: every_policy_does_the_same_in_an_empty_folder, now also with two plates out of the order of the design
+
+5. Low: reserved keys, bodies with one name, and paths in the settings of a slicer
+   - name, extruder, matrix, module and source_* are no settings, also in part-order.json
+   - The first of two bodies with one name counts, and a note tells of the other
+   - Paths start at "config". The reader of names and filaments beside it had the same fault, and is fixed too
+   Tests: an_order_file_has_only_settings_that_somebody_can_choose,
+   the_first_of_two_bodies_with_one_name_counts_and_the_other_is_told,
+   only_what_stands_in_an_object_of_the_list_itself_is_about_it
+
+6. Low: JSON and the output of the command
+   - Each value of the printer in report.json has either "mm" or "deg", and never null. max_bridge_mm is 20 with "default"
+     when no profile gives one, as the check takes that
+   - Moved places are rounded where they are made, so report.json and --json have the same numbers. The part stays "id" in
+     the report and "part" in the command, as everywhere in each of them, and the docs now say so
+   - "chosen" of the bed margin is "profile" for a margin of zero that the profile gives. New: Printer::has_own_bed_margin
+   - A changed plate file that stays after a repack is told as changed. New: Saved::edited
+   Tests: a_report_has_a_number_for_every_value_of_the_printer_and_says_what_was_assumed,
+   a_place_has_no_rounding_errors_and_no_zero_below_zero, a_file_that_stays_only_since_somebody_changed_it_is_told_apart,
+   a_new_layout_tells_the_same_places_as_its_report_and_which_plate_somebody_changed,
+   the_margin_of_the_bed_comes_from_the_caller_or_the_profile (extended)
+
+Documentation: the item is gone from roadmap.md, DESIGN.md describes the policies, margins, bias and kept projects, and
+command.md and printers.md say what is replaced, removed and kept.
+
+The tests of findings 1 to 4 were run on the reviewed code first and failed there, each for the reason of its finding.
+
+
+TEST RESULTS (Linux, 4 cores, as root, one command after another, on the code commit)
+
+1. cargo fmt --check                                              passed
+2. cargo clippy --locked --workspace --all-targets -D warnings    passed
+3. Workspace without stress, lang and cli                         3404 passed, 1 failed, 0 ignored
+4. lang and cli                                                    495 passed, 2 failed, 2 ignored
+5. proofs/language/reference                                        27 passed, 2 failed, 0 ignored
+
+The failures:
+- print::tests::save::a_failed_or_interrupted_save_loses_nothing (3) and the_formatter_replaces_a_file_whole_or_not_at_all
+  (4) need a folder that cannot be written to, which root always can. Both pass as an unprivileged user
+- broken::every_text_gets_an_answer (4) fails when the whole language suite runs: in 3 of 3 more runs here, and in 3 of 3
+  on the base. Alone it passes in 3 of 3 runs
+- a_design_judges_the_part_that_it_has and expected_volume_dup_does_not_mask_later_unexpected_dup (5) fail in the same way
+  on the base. No call of the language changed, and nothing below proofs/ or crates/lang did
+Ignored: the test that needs OrcaSlicer in Docker, and dbg_zero_infers_unit_from_neighbor.
+
+
+KNOWN LIMITS
+
+- Settings carried over by a repack were tested on synthetic projects, not on one saved by OrcaSlicer itself
+- .fcad has no call for gap_in, so a model there that draws its own gap with printer.gap gets no bias
+- The filaments of painted faces do not count for the bias
+- The Kani proof of the bed check was not run. The function that it is about did not change
+- feruscad-stress was compiled and linted, and its tests were not run
+- A profile with a bias that leaves nothing of a gap in print-in-place parts is refused now, where it passed before
