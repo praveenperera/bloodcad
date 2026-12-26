@@ -54,8 +54,11 @@ impl Ask {
                 _ => None,
             });
             let mut names: Vec<String> = names.collect();
-            // a gap is the same from both sides, and what lies on something is not
-            if own.call != "rests_on" {
+            // resting and motion give the two parts different roles
+            if !matches!(
+                own.call.as_str(),
+                "rests_on" | "slide_clearance" | "turn_clearance"
+            ) {
                 names.sort();
             }
             names
@@ -462,6 +465,14 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 let ask = ask(name, values, 2)?;
                 Made::Hoped(Value::Thing(Rc::new(Thing::Fit(ask))))
             }
+            "slide_clearance" | "turn_clearance" => {
+                let ask = ask(name, values, 2)?;
+                Made::Hoped(Value::Thing(Rc::new(Thing::Asked(
+                    "motion".into(),
+                    Vec::new(),
+                    ask,
+                ))))
+            }
             "volume_at_most" | "volume_at_least" | "mass_at_most" | "fits_in" => {
                 let Thing::Part { name: part, .. } = thing(0)? else {
                     return None;
@@ -539,6 +550,26 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                         let Thing::Asked(id, asked_for, ask) = &**own else {
                             return None;
                         };
+                        if let Some(asks) = &mut asks {
+                            asks.push(ask.clone());
+                        }
+                        if id == "motion" {
+                            let names: Vec<&str> = parts
+                                .iter()
+                                .map(|part| part.name.as_str())
+                                .filter(|name| {
+                                    ask.parts.iter().any(|part| {
+                                        matches!(&**part, Thing::Part(own, _) if own == name)
+                                    })
+                                })
+                                .collect();
+                            let id = format!("motion:{}", names.join("+"));
+                            // Multiple motions for the same parts share one report answer.
+                            if !asked.iter().any(|(own, _)| *own == id) {
+                                asked.push((id, Verdict::Open));
+                            }
+                            continue;
+                        }
                         // the design looks the part up by its name, whatever shape the requirement was made for
                         let same = things
                             .iter()
@@ -550,9 +581,6 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                                 _ => None,
                             });
                         let holds = same.and_then(|own| verdict(&ask.call, own, asked_for));
-                        if let Some(asks) = &mut asks {
-                            asks.push(ask.clone());
-                        }
                         asked.push((id.clone(), holds.unwrap_or(Verdict::Open)));
                     }
                 }

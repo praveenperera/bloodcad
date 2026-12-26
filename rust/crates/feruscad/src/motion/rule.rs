@@ -8,6 +8,7 @@ use feruscad_kernel::{
     ShapeErrorKind,
 };
 use feruscad_units::{Angle, Length, Volume};
+use kernel::motion_certificate::{Options, Outcome, Unsupported};
 
 use super::{Drive, Motion, rough};
 use crate::digest::{Digest, Digested, Digester};
@@ -81,6 +82,17 @@ struct WayUp {
 pub(crate) struct MotionRule {
     motion: AnyMotion,
     asked: Asked,
+}
+
+/// The certification result for a motion requirement in a design.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MotionCertification {
+    /// The participating parts, in motion order.
+    pub parts: Vec<String>,
+    /// The requested gap for a clearance requirement.
+    pub gap: Option<Length>,
+    /// The proof or the reason clearance was not certified.
+    pub outcome: Outcome,
 }
 
 /// Which parts of a design are in a motion, and what of the motion is not of the design
@@ -602,6 +614,46 @@ impl MotionRule {
             AnyMotion::Turns(m) => m.answers(&self.asked, &cast, fits, groups),
             AnyMotion::Slides(m) => m.answers(&self.asked, &cast, fits, groups),
         }
+    }
+
+    pub(crate) fn certify(
+        &self,
+        fits: &[PartFit],
+        options: Options,
+    ) -> Option<MotionCertification> {
+        let parts: Vec<_> = self
+            .motion
+            .made()
+            .parts()
+            .map(|p| p.name.to_owned())
+            .collect();
+        let (gap, outcome) = match self.asked {
+            Asked::SkipsRest { .. } => return None,
+            Asked::StaysDown { .. } => (None, Outcome::Unsupported(Unsupported::Claim)),
+            Asked::KeepsClear { gap } => {
+                let pressed = fits.iter().filter(|fit| fit.is_press()).any(|fit| {
+                    let [a, b] = fit.parts();
+                    a != b
+                        && [a, b]
+                            .iter()
+                            .all(|name| parts.iter().any(|part| part == name.as_str()))
+                });
+                let outcome = if pressed {
+                    Outcome::Unsupported(Unsupported::Contact)
+                } else {
+                    match &self.motion {
+                        AnyMotion::Turns(m) => m.certify_clearance(gap, options),
+                        AnyMotion::Slides(m) => m.certify_clearance(gap, options),
+                    }
+                };
+                (Some(gap), outcome)
+            }
+        };
+        Some(MotionCertification {
+            parts,
+            gap,
+            outcome,
+        })
     }
 
     fn digest(&self) -> Digest {

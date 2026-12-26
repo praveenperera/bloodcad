@@ -67,7 +67,7 @@ outside, and the evaluator does the same. So where the product is wrong in one o
 | What does a run count as a step, an element and a letter? | See section 3 |
 | From where on is a number printed with an exponent? | From 1e15 |
 | How does `dbg` show a long list? | Its first 12 values, and how many there are in all |
-| Which calls take their values without names? | Parameters that `names.txt` does not list; for the 34 calls in `IN_ORDER`, those remaining unnamed parameters bind left to right. `names.txt` holds the 530 signature-qualified parameters (`<call line> :: <index> <param>`) that always need their name, and both lists are read from the product |
+| Which calls take their values without names? | Parameters that `names.txt` does not list; for the 34 calls in `IN_ORDER`, those remaining unnamed parameters bind left to right. `names.txt` holds the 538 signature-qualified parameters (`<call line> :: <index> <param>`) that always need their name, and both lists are read from the product |
 | What ID do `volume_at_most` and `volume_at_least` get in the report? | They get `volume-at-most:<part>` and `volume-at-least:<part>`. A duplicate ID fails |
 | Where does `lost_requirement` stand? | At the call that made the requirement |
 | Is `unanswered_check` told where the run ended by another error? | No. That error comes first, and the check stays the warning `unanswered_failure` |

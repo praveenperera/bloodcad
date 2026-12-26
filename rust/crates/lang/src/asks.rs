@@ -35,6 +35,8 @@ pub enum Sort {
     Press,
     RestsOn,
     Seats,
+    SlideClearance,
+    TurnClearance,
     VolumeAtMost,
     VolumeAtLeast,
     MassAtMost,
@@ -246,8 +248,11 @@ impl Made {
     /// What it is about, whatever its limit is and whatever shape the parts had
     fn about(&self) -> (Sort, Vec<&Name>) {
         let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
-        // which one lies on the other or goes in first matters, and a gap is the same from both sides
-        if !matches!(self.sort, Sort::RestsOn | Sort::AssemblyOrder) {
+        // which one lies on the other, goes in first, or moves matters, and a gap is the same from both sides
+        if !matches!(
+            self.sort,
+            Sort::RestsOn | Sort::AssemblyOrder | Sort::SlideClearance | Sort::TurnClearance
+        ) {
             names.sort();
         }
         (self.sort, names)

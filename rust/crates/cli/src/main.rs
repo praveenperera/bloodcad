@@ -17,6 +17,7 @@ mod look;
 mod measure;
 mod model;
 mod model_tests;
+mod motion;
 mod new;
 mod notices;
 mod optimize;

@@ -208,6 +208,16 @@ Inputs (declared sizes with ranges) + Printer
   run shows all faults. A plate layout that only an export makes is checked before the first file is written
 - Every answer gives its assumptions. No years of service from a static strength
 
+## Continuous motion certificates
+
+The opt-in motion certificate is a claim about the convex hulls of placed facet vertices over a
+closed drive range. The kernel's checker recomputes each plane's midpoint separation and
+conservative projected loss. Translation uses relative velocity, and rotation uses a checked
+radius and arc length. Every pair must cover the full range. Finding planes and diagnosing
+failed searches can use the usual kernel geometry queries, while the checker uses only the
+claim, the bound witnesses and outward-rounded arithmetic. See the
+[motion certificate coverage](docs/motion-certificates.md).
+
 ## The language
 
 Files end in `.fcad` (existing `.bcad` files remain supported). A model declares inputs with ranges and rules between them, builds with functions, and returns a `Design`.

@@ -281,6 +281,10 @@ impl Motion {
         Ok(self)
     }
 
+    pub(crate) fn certification_range(&self) -> [f64; 2] {
+        [self.from, self.to]
+    }
+
     /// Its parts, in the order in which they were added
     pub fn parts(&self) -> impl Iterator<Item = MotionPart<'_>> {
         self.parts.iter().map(|p| MotionPart {

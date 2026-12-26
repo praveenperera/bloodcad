@@ -52,6 +52,7 @@ mod mates;
 mod mesh;
 mod moments;
 mod motion;
+pub mod motion_certificate;
 mod nearest;
 mod offset;
 mod order;

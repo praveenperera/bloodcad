@@ -31,8 +31,8 @@ What the [language](language.md) may get after the first release. The order of f
 - **[Kinds of evidence](command.md#what-a-check-answers).** Reports name the kind of evidence for each answer, and the Rust SDK can require a proof or minimum evidence level.
 ## Later
 
-- **Motion verification over whole ranges.** Extending geometry certification from stationary positions to continuous motion ranges, with clear
-  coverage limits showing which motions and claims are covered and which are not
+- **Motion verification over whole ranges.** [Continuous clearance certificates](motion-certificates.md) cover fixed-direction
+  slides and fixed-axis turns of faceted hulls. Extending coverage to interleaved hulls, compound tracks and contact claims remains open.
 - **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
   and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
 - **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both

@@ -390,3 +390,89 @@ fn a_housing_stands_on_the_ring_or_on_the_carrier() {
     let fault = run(PlanetaryBase::Ring, 360.0).unwrap_err();
     assert_eq!(fault.code, FaultCode::Collides);
 }
+
+#[test]
+fn the_sdk_returns_a_checkable_clearance_certificate() {
+    use feruscad::motion_certificate::{Options, Outcome, verify};
+
+    let block_at = |x, y| block([2.0; 3], at(x, y, 1.0));
+    let motion = Motion::new(mm(0.0), mm(10.0))
+        .unwrap()
+        .with_moving(
+            "slider",
+            &block_at(0.0, 0.0),
+            &[Pushed::along(Direction::X)],
+        )
+        .unwrap()
+        .with_still("guide", &block_at(5.0, 4.0))
+        .unwrap();
+    let Outcome::Holds(certificate) = motion.certify_clearance(mm(1.5), Options::default()) else {
+        panic!("expected a clearance certificate");
+    };
+    assert!(verify(&certificate));
+    assert_eq!(certificate.claim.range, [0.0, 10.0]);
+    assert_eq!(certificate.claim.gap, 1.5);
+}
+
+#[test]
+fn a_split_part_with_an_internal_press_fit_can_be_certified() {
+    use feruscad::motion_certificate::{Options, Outcome, verify};
+    use feruscad::{Design, Fit, Joint, PartFit, Pins, Plane, Printer, Seam};
+
+    let solid = block([60.0, 40.0, 20.0], Point3::ORIGIN);
+    let pins = Pins {
+        gap: Fit::Press.into(),
+        ..Pins::default()
+    };
+    let cut = Plane::facing(Point3::ORIGIN, Direction::X).unwrap();
+    let arm = Part::split(
+        "arm",
+        &solid,
+        vec![Seam::new(cut, Joint::Pins(pins)).unwrap()],
+    )
+    .unwrap();
+    let guide = Part::new("guide", &block([2.0; 3], at(5.0, 26.0, 0.0))).unwrap();
+    let fit = PartFit::press(arm.pin(1).unwrap(), arm.piece(1).unwrap()).unwrap();
+    assert_eq!(fit.parts(), [arm.name(), arm.name()]);
+    let clearance = Motion::new(mm(0.0), mm(10.0))
+        .unwrap()
+        .with_part(&arm, &[Pushed::along(Direction::X)])
+        .unwrap()
+        .with_part(&guide, &[])
+        .unwrap()
+        .keeps_clear(mm(3.0))
+        .unwrap();
+    let design = Design::new(
+        &Printer::unmeasured(),
+        vec![arm, guide],
+        vec![fit],
+        vec![clearance],
+    )
+    .unwrap();
+    let results = design.certify_motion(Options::default());
+    let [result] = results.as_slice() else {
+        panic!("expected one motion result");
+    };
+    let Outcome::Holds(certificate) = &result.outcome else {
+        panic!("expected a clearance certificate, got {:?}", result.outcome);
+    };
+    assert!(verify(certificate));
+}
+
+#[test]
+fn sampled_paths_are_outside_sdk_certification() {
+    use feruscad::motion_certificate::{Options, Outcome, Unsupported};
+
+    let motion = Motion::new(mm(0.0), mm(10.0))
+        .unwrap()
+        .with_path("on-path", &gate(), |x| {
+            Move::shift(Point3::new(x, mm(0.0), mm(0.0)))
+        })
+        .unwrap()
+        .with_still("fixed", &block([2.0; 3], at(0.0, 10.0, 1.0)))
+        .unwrap();
+    assert_eq!(
+        motion.certify_clearance(mm(1.0), Options::default()),
+        Outcome::Unsupported(Unsupported::Track)
+    );
+}

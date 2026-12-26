@@ -12,6 +12,7 @@ publish = true
 [dependencies]
 feruscad-trig.workspace = true
 rayon.workspace = true
+serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true

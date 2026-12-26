@@ -19,6 +19,8 @@ pub(crate) mod play;
 pub(crate) mod playback;
 pub(crate) mod rule;
 
+pub use rule::MotionCertification;
+
 mod sealed {
     use super::rule::AnyMotion;
     use super::{Angle, Drive, Length, Motion, PartMove};
@@ -430,6 +432,23 @@ impl<D: Drive> Motion<D> {
         self.made
             .check_gap(gap.in_mm())
             .map_err(|e| Fault::of_motion::<D>(e, gap))
+    }
+
+    /// Certifies facet clearance over the full continuous range with independently checked planes.
+    ///
+    /// Supports a stationary part, one fixed-direction slide or one fixed-axis turn per part.
+    /// Every pair must be separated, including co-moving and stationary parts. The proof is
+    /// about convex hulls of modeled facets and cannot certify contact or bent shapes.
+    pub fn certify_clearance(
+        &self,
+        gap: Length,
+        options: kernel::motion_certificate::Options,
+    ) -> kernel::motion_certificate::Outcome {
+        use kernel::motion_certificate::{Outcome, Unsupported};
+        if !self.bent.is_empty() {
+            return Outcome::Unsupported(Unsupported::Bent);
+        }
+        self.made.certify_clearance(gap.in_mm(), options)
     }
 
     /// The smallest gap between two parts that move against each other, to within 0.01 mm, or the

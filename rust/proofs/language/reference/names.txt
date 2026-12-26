@@ -518,6 +518,14 @@ part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: O
 part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 5 locked
 part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 6 together_with
 part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement> :: 7 without
+slide_clearance(moving: Part, still: Part, along: Direction, from: Length, to: Length, gap: Length) -> Result<Requirement> :: 2 along
+slide_clearance(moving: Part, still: Part, along: Direction, from: Length, to: Length, gap: Length) -> Result<Requirement> :: 3 from
+slide_clearance(moving: Part, still: Part, along: Direction, from: Length, to: Length, gap: Length) -> Result<Requirement> :: 4 to
+slide_clearance(moving: Part, still: Part, along: Direction, from: Length, to: Length, gap: Length) -> Result<Requirement> :: 5 gap
+turn_clearance(moving: Part, still: Part, around: Axis, from: Angle, to: Angle, gap: Length) -> Result<Requirement> :: 2 around
+turn_clearance(moving: Part, still: Part, around: Axis, from: Angle, to: Angle, gap: Length) -> Result<Requirement> :: 3 from
+turn_clearance(moving: Part, still: Part, around: Axis, from: Angle, to: Angle, gap: Length) -> Result<Requirement> :: 4 to
+turn_clearance(moving: Part, still: Part, around: Axis, from: Angle, to: Angle, gap: Length) -> Result<Requirement> :: 5 gap
 InlayFit.Lip(width: Length, below: Length) :: 0 width
 InlayFit.Lip(width: Length, below: Length) :: 1 below
 SweepSize.Guides(right: Option<Wire>, left: Option<Wire>, top: Option<Wire>, bottom: Option<Wire>) :: 0 right
