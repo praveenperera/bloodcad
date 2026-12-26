@@ -17,7 +17,7 @@ pub(crate) struct ScalarSyntax {
     pub build: Option<Rc<Function>>,
     pub globals: Vec<Rc<Binding>>,
     pub real_bindings: BTreeSet<Span>,
-    pub divisions: BTreeSet<Span>,
+    pub divisor_checks: BTreeSet<Span>,
     pub guards: BTreeMap<Span, Expr>,
     pub math: BTreeMap<Span, (Math, Expr)>,
 }
@@ -36,20 +36,20 @@ impl ScalarSyntax {
     }
 
     pub fn bounds(&self, source: &Source, region: &Region) -> Vec<GuardBound> {
-        if self.guards.is_empty() && self.divisions.is_empty() {
+        if self.guards.is_empty() && self.divisor_checks.is_empty() {
             return Vec::new();
         }
         let mut env = Environment {
             syntax: self,
-            division: Cell::new(None),
+            open_divisor: Cell::new(None),
             values: region
                 .iter()
                 .map(|(name, domain)| (name.as_str(), Value::of(domain)))
                 .collect(),
         };
-        let mut divisions = BTreeSet::new();
+        let mut open_divisors = BTreeSet::new();
         for binding in &self.globals {
-            divisions.extend(env.bind(binding));
+            open_divisors.extend(env.bind(binding));
         }
         let mut answers = BTreeMap::new();
         if let Some(build) = &self.build {
@@ -71,7 +71,7 @@ impl ScalarSyntax {
                     answers.insert(value.span, verdict);
                 }
                 if let Statement::Let(binding) = statement {
-                    divisions.extend(env.bind(binding));
+                    open_divisors.extend(env.bind(binding));
                 }
             }
         }
@@ -82,7 +82,7 @@ impl ScalarSyntax {
                 condition: source.slice(condition.span).to_string(),
                 verdict: answers.get(span).copied().unwrap_or(GuardVerdict::Open),
             })
-            .chain(divisions.into_iter().map(|span| GuardBound {
+            .chain(open_divisors.into_iter().map(|span| GuardBound {
                 line: source.place(span.start).line,
                 condition: source.slice(span).to_string(),
                 verdict: GuardVerdict::Open,
@@ -318,12 +318,12 @@ fn compare<T: PartialOrd>(
 struct Environment<'a> {
     syntax: &'a ScalarSyntax,
     values: BTreeMap<&'a str, Option<Value>>,
-    division: Cell<Option<Span>>,
+    open_divisor: Cell<Option<Span>>,
 }
 
 impl<'a> Environment<'a> {
     fn bind(&mut self, binding: &'a Binding) -> Option<Span> {
-        self.division.set(None);
+        self.open_divisor.set(None);
         let mut value = self.eval(&binding.value);
         match &binding.target {
             Target::Name(name) => {
@@ -338,7 +338,7 @@ impl<'a> Environment<'a> {
                 }
             }
         }
-        self.division.take()
+        self.open_divisor.take()
     }
 
     fn eval(&self, expr: &Expr) -> Option<Value> {
@@ -361,29 +361,28 @@ impl<'a> Environment<'a> {
                 match operator {
                     Binary::And | Binary::Or => {
                         let is_or = *operator == Binary::Or;
-                        let a = a?.truth()?;
-                        let a = if is_or { a.not() } else { a };
-                        let answer = if matches!(a, Truth::No) {
+                        let a = a.and_then(Value::truth);
+                        let a = if is_or { a.map(Truth::not) } else { a };
+                        let answer = if matches!(a, Some(Truth::No)) {
                             Truth::No
                         } else {
+                            // The right side may still run when the left is unknown.
                             let b = self.eval(right)?.truth()?;
-                            a.and(if is_or { b.not() } else { b })
+                            a?.and(if is_or { b.not() } else { b })
                         };
                         Some(Value::Truth(if is_or { answer.not() } else { answer }))
                     }
                     _ => {
                         let b = self.eval(right);
                         let result = a.zip(b).and_then(|(a, b)| a.binary(*operator, b));
-                        // Keep the first unresolved division. A missing numerator alone
-                        // leaves the result unknown without introducing a division guard.
-                        if *operator == Binary::Divide
-                            && result.is_none()
-                            && self.division.get().is_none()
-                            && self.syntax.divisions.contains(&expr.span)
-                            && (a.is_some()
-                                || !b.and_then(Value::real).is_some_and(Interval::valid_divisor))
+                        // Keep the first possible divisor halt. A bounded division
+                        // with no result can also have overflowed.
+                        if self.open_divisor.get().is_none()
+                            && self.syntax.divisor_checks.contains(&expr.span)
+                            && (!b.and_then(Value::real).is_some_and(Interval::valid_divisor)
+                                || (*operator == Binary::Divide && a.is_some() && result.is_none()))
                         {
-                            self.division.set(Some(expr.span));
+                            self.open_divisor.set(Some(expr.span));
                         }
                         result
                     }

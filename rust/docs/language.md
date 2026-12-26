@@ -591,7 +591,7 @@ Numbers
   `2.5.round()` is 3 and `(-2.5).round()` is -3
 - `abs`, `min`, `max`, `clamp` and `sum` keep an `Int`. `sqrt`, `squared`, `cubed` and `hypot` give a `Number`. An `Int` goes to 2^53 on both sides, and
   one beyond it ends the run with `whole_too_large`. `_` may stand between its digits: `10_000`
-- A division by zero, the root of a negative number and `tan(90deg)` end the run with `not_finite`. `clamp` ends it with `nothing_between` where `low` is
+- Division or remainder with a zero divisor, the root of a negative number and `tan(90deg)` end the run with `not_finite`. `clamp` ends it with `nothing_between` where `low` is
   above `high`
 - Angles are kept in degrees, and `x rad` is `x * 180 / pi` of them
 - A bare `0` also fits every quantity as the value of a bracket, a block, an `if` or an element of a list. After any step it is a plain number: `-0`,

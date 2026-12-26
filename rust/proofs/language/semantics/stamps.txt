@@ -7,9 +7,12 @@ Asked feruscad/src/report.rs open b678cd20ff4007b9
 Asked feruscad/src/checks.rs judge a2e7912526eb493a
 Asked feruscad/src/checks/fits.rs check 27ecdaa4f44b2228
 Asked cli/src/model.rs main_build 76cb3d61c116abee
-Asked cli/src/model.rs build d57eae9d44e99d96
+Asked cli/src/model.rs build dc2129645fc9344d
+Asked cli/src/model.rs judge 9f996708813da2df
 Asked cli/src/model.rs export e17d63e6c590b94f
-Asked lang/src/run.rs run 065adfda26d16249
+Asked lang/src/run.rs run 9549ee0f897f0325
+Asked lang/src/run.rs empty 87b602fa9daab763
+Asked lang/src/run.rs evaluate 0ec74239cdb5d91c
 Settled lang/src/asks.rs lost 54137741960d263d
 Settled lang/src/asks.rs new 1bac27a6ac63e111
 Settled lang/src/asks.rs has 3fd744a1d798ab02

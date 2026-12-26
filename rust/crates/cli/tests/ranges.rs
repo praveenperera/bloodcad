@@ -208,6 +208,68 @@ fn leaves_a_divisor_whose_bound_contains_zero_open() {
 }
 
 #[test]
+fn leaves_division_open_after_an_unsupported_boolean_operand() {
+    let model = CONTINUOUS.replace(
+        "fn build() -> Result<Design> {",
+        "enum Mode { A, B }\n/// Select the build mode\ninput mode: Mode = .A\n\nfn build() -> Result<Design> {",
+    );
+    for operator in ["&&", "||"] {
+        let model = model.replace(
+            "    design(parts:",
+            &format!(
+                "    let active = (mode == .A) {operator} (1mm / (width - 13.7mm) > 0)\n    let width = if active {{ width + 1mm }} else {{ width }}\n    design(parts:"
+            ),
+        );
+        let folder = Folder::new("boolean-divisor", &[("model.fcad", &model)]);
+        let (exit, report) = check(&folder, &["--all-sizes"]);
+        assert_eq!(exit, 1, "{report}");
+        assert!(regions(&report, "failed").is_empty(), "{report}");
+        assert!(!regions(&report, "sampled").is_empty(), "{report}");
+        let open = regions(&report, "open");
+        assert_eq!(open.len(), 2, "{report}");
+        for region in open {
+            assert_eq!(region["guards"][0]["condition"], "1mm / (width - 13.7mm)");
+            assert_eq!(region["guards"][0]["verdict"], "open");
+            assert_eq!(region["samples"], 3);
+        }
+    }
+}
+
+#[test]
+fn leaves_a_remainder_with_a_possible_zero_divisor_open() {
+    let model = CONTINUOUS.replace(
+        "    design(parts:",
+        "    let rest = width % (width - 13.7mm)\n    let width = width + rest\n    design(parts:",
+    );
+    let folder = Folder::new("open-remainder", &[("model.fcad", &model)]);
+    let (exit, report) = check(&folder, &["--all-sizes"]);
+    assert_eq!(exit, 1, "{report}");
+    assert!(regions(&report, "failed").is_empty(), "{report}");
+    assert!(!regions(&report, "sampled").is_empty(), "{report}");
+    let open = regions(&report, "open");
+    assert_eq!(open.len(), 1, "{report}");
+    assert_eq!(
+        open[0]["guards"][0]["condition"],
+        "width % (width - 13.7mm)"
+    );
+    assert_eq!(open[0]["guards"][0]["verdict"], "open");
+    assert_eq!(open[0]["samples"], 3);
+}
+
+#[test]
+fn samples_a_remainder_with_an_unsupported_numerator_and_a_nonzero_divisor() {
+    let model = CONTINUOUS.replace(
+        "    design(parts:",
+        "    let length = if width < 14mm { width } else { width + 1mm }\n    let rest = length % 2mm\n    let width = width + rest\n    design(parts:",
+    );
+    let folder = Folder::new("known-remainder-divisor", &[("model.fcad", &model)]);
+    let (exit, report) = check(&folder, &["--all-sizes"]);
+    assert_eq!(exit, 0, "{report}");
+    assert!(regions(&report, "open").is_empty(), "{report}");
+    assert_eq!(regions(&report, "sampled").len(), 4, "{report}");
+}
+
+#[test]
 fn records_a_singularity_as_a_concrete_failure() {
     let model = CONTINUOUS.replace("fn build() -> Result<Design> {",
         "fn build() -> Result<Design> {\n    ensure((1mm / (width - 14mm)).abs() > 0, \"finite positive ratio\")?");

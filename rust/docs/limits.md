@@ -74,8 +74,10 @@ then stops the export.** For supports, write `supports: .Everywhere`.
 ## Checks over input ranges
 
 A [range check](command.md#all-sizes-at-once) visits discrete products within a build budget. For continuous sizes, scalar bounds cover
-supported expressions in explicit guards. An unresolved division in a straight-line scalar binding also leaves a box open. A computed
-measurement, a guard inside a helper or loop, and an unsupported scalar function can leave a guard open. Dependency matters: two reads of the same input are bounded independently, so a narrow range can require further splits.
+supported expressions in explicit guards. A possible zero divisor in a straight-line scalar division or remainder leaves a box
+open, as does a division whose result may overflow. A computed measurement, a guard inside a helper or loop, and an unsupported
+scalar function can leave a guard open. Dependency matters: two reads of the same input are bounded independently, so a narrow
+range can require further splits.
 
 Mesh validity, geometry requirements and dimensional relationships calculated from the finished geometry are checked at sample points.
 A narrow interval of bad geometry can fall between all the samples. Text inputs leave their character-count domain open.
