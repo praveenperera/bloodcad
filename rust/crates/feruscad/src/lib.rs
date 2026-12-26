@@ -295,6 +295,10 @@ struct SpringsGuide;
 struct PicturesGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/reference-parts.md")]
+struct ReferencePartsGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/printers.md")]
 struct PrintersGuide;
 

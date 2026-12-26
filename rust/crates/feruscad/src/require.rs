@@ -544,10 +544,11 @@ impl PartFit {
     }
 
     /// A bought part and the seat that has its size: a bearing in its bore, a rail in its groove, a motor on
-    /// its flange. The two touch, on one side or on many, which nothing but this allows
+    /// its flange. The two touch, on one side or on many
     ///
     /// They have to come closer than 0.02 mm somewhere, and may nowhere be deeper than that in each
-    /// other, which facets of curves take up. Any deeper place is an overlap, as without this.
+    /// other. The facets of two round walls of one size are a little in each other, and without this that
+    /// is an overlap already. Any deeper place still is one.
     /// [`Design::new`](crate::Design::new) refuses it for two parts that both print, since printed parts of
     /// the same size do not go together
     ///

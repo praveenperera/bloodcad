@@ -229,16 +229,29 @@ fn a_seat_takes_faces_that_meet_and_nothing_deeper_or_farther() {
         (open(&told), told)
     };
     for off in [0.0, 0.01, -0.01] {
-        let (open, told) = ask(5.0 + off);
-        assert_eq!(open, [""; 0], "{off}: {told}");
+        let (names, told) = ask(5.0 + off);
+        assert_eq!(names, [""; 0], "{off}: {told}");
     }
-    let (open, told) = ask(5.1);
-    assert_eq!(open, ["clearance:sensor+plate"], "{told}");
-    let (open, told) = ask(4.9);
+    let (names, told) = ask(5.1);
+    assert_eq!(names, ["clearance:sensor+plate"], "{told}");
+    let (names, told) = ask(4.9);
     assert!(
-        open.iter().any(|id| id.starts_with("overlap:")),
-        "{open:?}: {told}"
+        names.iter().any(|id| id.starts_with("overlap:")),
+        "{names:?}: {told}"
     );
+
+    // the facets of a turned bearing are a little in those of a bore with its size
+    let bore = block([40.0, 40.0, 7.0], at(0.0, 0.0, 3.5)).cut(&round(11.0, 9.0, -1.0));
+    let bore = Part::new("bore", &bore.unwrap()).unwrap();
+    let bearing = Part::reference("bearing", &round(11.0, 7.0, 0.0)).unwrap();
+    let turned = bearing.with_place(Move::turn(degrees(1.7), Direction::Z));
+    let bearing = turned.unwrap();
+    let parts = || vec![bore.clone(), bearing.clone()];
+    let told = report(design(parts(), vec![]).unwrap());
+    assert_eq!(open(&told), ["overlap:bore+bearing"], "{told}");
+    let fit = PartFit::seats(&bearing, &bore).unwrap();
+    let told = report(design(parts(), vec![fit]).unwrap());
+    assert_eq!(open(&told), [""; 0], "{told}");
 
     // between two parts that print, a gap has to be asked for
     let other = Part::new("other", &round(8.0, 10.0, 5.0)).unwrap();

@@ -29,12 +29,13 @@ pub struct Design {
 impl Design {
     /// Puts parts together, with the fits between them and what else has to hold
     ///
-    /// At least one part prints, and any number of others are [`Part::reference`] parts. Names are unique, also beside those that the pieces of a split part have, a slot stands for
-    /// one filament, and every fit and requirement is about a part of this design. A motion has a
-    /// part of this design, and all of its parts with such a name are the same solids. A clearance
-    /// is large enough on this printer to tell it from parts that touch. Each question is asked
-    /// once: a part has one limit of each kind, and two parts have one gap for each way that the
-    /// second one is pulled, so that every answer has a name of its own
+    /// At least one part prints, and any number of others are [`Part::reference`] parts. Names are
+    /// unique, also beside those that the pieces of a split part have, a slot stands for one filament,
+    /// and every fit and requirement is about a part of this design. A motion has a part of this
+    /// design, and all of its parts with such a name are the same solids. A clearance is large enough
+    /// on this printer to tell it from parts that touch. Each question is asked once: a part has one
+    /// limit of each kind, and two parts have one gap for each way that the second one is pulled, so
+    /// that every answer has a name of its own
     pub fn new(
         printer: &Printer,
         parts: Vec<Part>,
