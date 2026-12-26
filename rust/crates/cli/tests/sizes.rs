@@ -525,6 +525,15 @@ fn every_other_trouble_at_an_end_is_a_failure() {
     };
     assert!(verdicts(2).contains(&(json!("bed:long"), json!("fails"))));
     assert!(verdicts(3).iter().any(|own| own.1 == "not_supported"));
+    assert_eq!(alone(2)["evidence"], "sampled");
+    assert_eq!(alone(4)["evidence"], "none");
+    let unknown = alone(3)["report"]["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|answer| answer["verdict"] == "not_supported")
+        .unwrap();
+    assert_eq!(unknown["evidence"], "none");
 
     let (exit, text) = folder.told(&["check", "trouble.fcad", "--ends"]);
     assert_eq!(exit, 1);

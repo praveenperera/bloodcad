@@ -221,6 +221,7 @@ impl<D: Drive> Motion<D> {
         };
         let [from, to] = self.range;
         let told = pressed.as_ref().unwrap_or(self);
+        let has_path = told.made.parts().any(|part| part.is_on_path());
         let complete = |(way, mut answer): (String, Answer)| {
             answer.text = format!("from {from} to {to}, {way}{}", answer.text);
             answer.parts = cast.ours.iter().map(|p| p.name().clone()).collect();
@@ -229,7 +230,7 @@ impl<D: Drive> Motion<D> {
                 Asked::StaysDown { climb, .. } => Some(Limits::AtMost((*climb).into())),
                 Asked::SkipsRest { .. } => None,
             };
-            if told.made.parts().any(kernel::MotionPart::is_on_path) {
+            if has_path {
                 answer.verdict = match answer.verdict {
                     Verdict::Holds(_) => Verdict::Holds(Basis::Sampled),
                     Verdict::Fails(Basis::Bounded) => Verdict::Fails(Basis::Sampled),

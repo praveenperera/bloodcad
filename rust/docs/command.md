@@ -87,8 +87,8 @@ In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold
 
 `result` is `holds`, `model_refuses` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
 The range summary's `evidence` is `sampled` when it has completed samples and `none` when it has no result from the ends.
-Each completed build that holds or is refused by the model gives a sample at those sizes. For an end that fails, consult its
-`problems` and individual report answers for the evidence. Even trying every corner leaves sizes between those corners untested.
+A hold, model refusal, or established check failure gives a sample at those sizes. An inconclusive or interrupted build carries
+`none`. The build's `problems` and individual report answers give the details. Even trying every corner leaves sizes between those corners untested.
 `sets` has all sizes low, all high, and each combination that goes wrong or warns about something new. `warned_again` counts those that only
 repeat a warning. A warning has `times`, the builds with it, `of` as many as came to a design, and `first` and `worst` with the answer
 there.

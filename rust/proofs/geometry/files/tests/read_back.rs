@@ -2,9 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use feruscad::{
-    Design, Direction, Exceptions, File, Move, Part, Printer, Solid, Verdict, degrees, mm,
-};
+use feruscad::{Design, Direction, Exceptions, File, Move, Part, Printer, Solid, degrees, mm};
 use feruscad_check::{Limits, NamedMesh, read_bytes};
 use feruscad_proofs_files::{block, body, rod};
 
@@ -39,7 +37,7 @@ fn files_of(part: Part) -> Vec<File> {
             .report
             .answers
             .iter()
-            .filter(|a| a.verdict != Verdict::Holds)
+            .filter(|a| a.verdict.is_open())
             .map(|a| a.id())
             .collect(),
     };

@@ -666,7 +666,7 @@ impl fmt::Display for Report {
                 ""
             };
             // its verdict is that it holds, and a reader who looks for trouble at the start of a line would go past it
-            let word = if a.is_warning && a.verdict != Verdict::Skipped {
+            let word = if a.is_warning && a.verdict.is_holds() {
                 "warns"
             } else {
                 a.verdict.as_str()

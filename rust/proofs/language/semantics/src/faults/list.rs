@@ -191,8 +191,8 @@ pub(super) const CODE: &[Fault] = &[
     Fault {
         name: "an exception for one answer counts for all of its part",
         file: "feruscad/src/report.rs",
-        right: ".filter(|a| a.verdict != Verdict::Holds && !self.exceptions.contains(&a.id()))",
-        wrong: ".filter(|a| a.verdict != Verdict::Holds && !self.exceptions.contains(&a.id()) && !(IS_AWAKE && self.exceptions.iter().any(|own| own.split(':').next_back() == a.id().split(':').next_back())))",
+        right: ".filter(|a| a.verdict.is_open() && !self.is_excepted(a))",
+        wrong: ".filter(|a| a.verdict.is_open() && !self.is_excepted(a) && !(IS_AWAKE && self.exceptions.iter().any(|own| own.split(':').next_back() == a.id().split(':').next_back())))",
         looks: DESIGNS,
         says: "with the exceptions",
     },

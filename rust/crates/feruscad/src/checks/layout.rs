@@ -69,10 +69,11 @@ pub(crate) fn check_layout<'l>(
 
 /// The answers without a layout. Each part is looked at as if it lay in the middle of the bed
 pub(crate) fn check_without_layout(filed: &FiledSet<'_>, why: &Fault, bed: Bed) -> Vec<Answer> {
-    let verdict = if why.code == FaultCode::OverBudget {
-        Verdict::NotClear
-    } else {
-        Verdict::Fails(Basis::Exhaustive)
+    let verdict = match why.code {
+        FaultCode::OverBudget | FaultCode::NotVerified => Verdict::NotClear,
+        // The packer tries a finite set of layouts and may miss a better one.
+        FaultCode::NoRoom | FaultCode::TooLarge => Verdict::Fails(Basis::Sampled),
+        _ => Verdict::Fails(Basis::Exhaustive),
     };
     let refused = Answer::new(Subject::Plates, verdict, why.to_string());
     let alone = filed.all().iter().map(|f| f.check_alone(bed));

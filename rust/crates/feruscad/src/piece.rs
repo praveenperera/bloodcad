@@ -507,10 +507,9 @@ impl Design {
                     },
                     ..Answer::new(
                         Subject::Pieces,
-                        if fault.code == FaultCode::OverBudget {
-                            Verdict::NotClear
-                        } else {
-                            Verdict::Fails(Basis::Exhaustive)
+                        match fault.code {
+                            FaultCode::OverBudget | FaultCode::Unclear => Verdict::NotClear,
+                            _ => Verdict::Fails(Basis::Exhaustive),
                         },
                         fault.to_string(),
                     )

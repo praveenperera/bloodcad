@@ -101,7 +101,7 @@ impl Plates {
         if packed.plates > MOST_PLATES {
             let count = packed.plates;
             return Err(refused(format!(
-                "its parts need {count} plates, and a project has up to {MOST_PLATES}"
+                "the layout uses {count} plates, and a project has up to {MOST_PLATES}"
             )));
         }
         if let Some(&crowded) = packed.crowded.first() {

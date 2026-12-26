@@ -327,7 +327,7 @@ fn a_project_has_so_many_plates() {
     assert_eq!(refused.code, FaultCode::TooLarge);
     assert_eq!(
         refused.reason,
-        "its parts need 37 plates, and a project has up to 36"
+        "the layout uses 37 plates, and a project has up to 36"
     );
     let none = plates(&[], &Order::default()).unwrap_err();
     assert_eq!(none.code, FaultCode::BadCount);

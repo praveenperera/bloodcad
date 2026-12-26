@@ -3,8 +3,8 @@
 //! falls until it rests on its box is measured in the same way
 
 use feruscad::{
-    Answer, Clearance, Design, Direction, Exceptions, Limits, Move, Part, PartFit, Point3, Printer,
-    RestOptions, Sides, Solid, Subject, Verdict, degrees, mm,
+    Answer, Basis, Clearance, Design, Direction, Exceptions, Limits, Move, Part, PartFit, Point3,
+    Printer, RestOptions, Sides, Solid, Subject, Verdict, degrees, mm,
 };
 use feruscad_kernel::{Affine, V3, v3};
 use feruscad_stress::dice::Dice;
@@ -422,7 +422,7 @@ impl Case {
             told.refused += 1;
             return told;
         }
-        let is_good = answer.verdict == Verdict::Holds;
+        let is_good = answer.verdict.is_holds();
         if is_shared {
             // a depth close to the one that stops a part may count as either, as the ball is looked
             // for in some places only, and no two parts may share so much anyway
@@ -558,7 +558,7 @@ fn judge_side(
     } = Way::of(lid, tray, way);
     if is_shared {
         // they share something before they move, so there is no gap whatever the sides are
-        assert_eq!(closest.verdict, Verdict::Fails, "{closest}");
+        assert_eq!(closest.verdict, Verdict::Fails(Basis::Bounded), "{closest}");
         told.shared += 1;
         return;
     }
@@ -571,7 +571,7 @@ fn judge_side(
         told.refused += 1;
         return;
     }
-    let is_good = answer.verdict == Verdict::Holds;
+    let is_good = answer.verdict.is_holds();
     let Some(gap) = gap else {
         assert!(sure.is_none() && !is_good, "{answer} but {sure:?}");
         told.free += 1;
@@ -582,7 +582,7 @@ fn judge_side(
     // whatever a side is told to have, the closest place is no farther than the first touch
     let is_too_close = from < least.value - ERROR;
     assert!(
-        !is_too_close || closest.verdict != Verdict::Holds,
+        !is_too_close || !closest.verdict.is_holds(),
         "{closest} but {from}"
     );
     if let Some(meeting) = sure {

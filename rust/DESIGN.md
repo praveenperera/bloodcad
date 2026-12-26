@@ -140,8 +140,8 @@ Inputs (declared sizes with ranges) + Printer
   `Evidence` exposes the same kinds and `None` for undecided or waived checks. There is no basis for constructing a hold without
   evidence. `is_proven()` requires `Holds(Proof)`. `holds_with(Evidence::Bounded)` accepts bounded, exhaustive and proven holds.
   The basis is for the statement the check makes under its assumptions. A proof for a beam model says nothing about the strength
-  of a particular print. Export accepts holds at any evidence level and explicit waivers, unless an open answer needs an exception,
-  which the report then shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
+  of a particular print. Export accepts holds at any evidence level and explicit waivers. Open answers require a named exception,
+  which the report shows. An exception that is about nothing refuses the design, as it may be a slip of the pen. The builds
   at the edges of a size ask for the mild form, `Exceptions::IfThere`, as a part may be gone there
 - No two answers of a report have the same ID, so an exception is for one answer. The ID tells the whole question: the subject, the
   parts, and behind a `/` which named body, body point or way of pulling it is about, as in `closed:sign/letters`,

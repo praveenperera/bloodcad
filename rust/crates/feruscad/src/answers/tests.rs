@@ -27,6 +27,7 @@ fn what_is_found_about_one_question_is_one_answer_that_tells_all_of_it() {
         assumptions: vec!["the nozzle is new".into()],
         ..Answer::warning(
             Subject::BodyGap,
+            Verdict::Holds(Basis::Bounded),
             "wide between c and d at (0.3, 0, 0)".into(),
         )
     };

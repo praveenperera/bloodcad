@@ -48,7 +48,7 @@ These stop the export:
 
 Mesh checks and direct face counts can cover all discrete cases in the represented mesh. Size, gaps and continuous slide or turn
 checks use geometric or numerical bounds within their documented tolerances. The support classifier, bridge reach, mid-air starts
-and the `body-width` check use finite probes. The separate optional thinnest-wall summary searches all wall candidates in the modeled
+and the `body-width` check use finite probes. A failed packing attempt says what the layouts the packer tried could fit. The separate optional thinnest-wall summary searches all wall candidates in the modeled
 solid. If it runs out of time, it reports no measurement. A path supplied as a function is sampled, even when clearance is bounded
 on the interpolation. `check --ends` samples the input space.
 
