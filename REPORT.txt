@@ -1,0 +1,39 @@
+Refined types review fixes
+
+Base commit 75c13081bc7ed0ff6894b1c8283e739cfabc2471
+Code commit 0581337a85cafb57dc97144b749975a79d1219c7
+
+1. Keep unary signs attached after a contextual where keyword.
+2. Infer Point2 and Point3 from refined lengths and diagnose missing
+   units beside them.
+3. Match refined Int values with integer literals and suggest an if
+   comparison when an integer pattern is used on a refined length.
+4. Reuse representation-preserving list values, including nested
+   lists. Budget tests exercise 4,096 elements with separate limits
+   for steps and elements.
+5. Look up core methods on the receiver's base type when diagnosing
+   an ignored failure or a method hidden by a model function.
+6. Parse a column-zero type local before a next-line constructor.
+
+Nine regression tests cover these cases.
+
+Verification
+Ran with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+PASS  cargo run --locked --bin semantics -- stamps
+      All 55 stamps matched.
+PASS  cargo test --locked --no-fail-fast (proofs/language/units)
+      16 passed.
+
+The combined language and CLI run used:
+  cargo test --locked -p feruscad-lang -p feruscad-cli --no-fail-fast \
+    -- --test-threads=2
+It finished with 511 passed, 1 failed, and 2 ignored. All nine new
+regressions passed. The failure was agreement::on_models_and_docs,
+which reported a geometry time-budget timeout while blending the
+handle's crossbar and shaft. The same test reproduced that timeout
+with the starting-commit binary. An isolated rerun with the code
+commit's test binary passed.
