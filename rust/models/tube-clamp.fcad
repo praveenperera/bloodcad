@@ -1,0 +1,58 @@
+//! A clamp that holds a tube, a rod or a hose on a board, with two screws through both halves
+
+/// Diameter of what it holds
+input tube: Length = 25mm in 8mm..=60mm
+/// How far it reaches along the tube, and upright while it prints
+input width: Length = 20mm in 12mm..=40mm
+/// Material around the tube
+input wall: Length = 4mm in 3mm..=8mm
+/// Diameter of the screws. Their heads or washers may be up to twice as wide
+input screw: Length = 4mm in 3mm..=6mm
+/// The gap between the halves, which closes when the screws pull
+input squeeze: Length = 1mm in 0.5mm..=2mm
+
+/// The middle of the tube, above the board
+let middle = wall + tube / 2
+/// The screws from the middle, so that a head has room beside the arch
+let apart = tube / 2 + wall + screw + 1mm
+/// The outer ends from the middle
+let end = apart + screw + 1mm
+/// The bevel around both sides
+let bevel = 0.8mm
+
+fn build() -> Result<Design> {
+    let base = half(base_side()?)?
+    let cap = half(cap_side()?)?
+    // both print standing on one side, so the layers run around the tube and nothing hangs over
+    let base = part("base", base, print: turn(90deg, around: X))?
+    let cap = part("cap", cap, print: turn(90deg, around: X))?
+    design(parts: [base, cap], fits: [clearance(base, cap, squeeze)?])
+}
+
+/// The lower half from the front, with a flat bottom on the board
+fn base_side() -> Result<Drawing> {
+    let top = middle - squeeze / 2
+    let block = rounded_rectangle(width: 2 * end, height: top, radius: 2mm, at: (0mm, top / 2))?
+    Ok(drawing(block))
+}
+
+/// The upper half from the front: an arch with an ear for each screw
+fn cap_side() -> Result<Drawing> {
+    let low = middle + squeeze / 2
+    let ears = rectangle(width: 2 * end, height: 2 * wall, at: (0mm, low))?
+    let arch = circle(radius: tube / 2 + wall, at: (0mm, middle))?
+    let whole = drawing(arch).join(drawing(ears))?.rounded(2mm)?
+    let above = rectangle(width: 4 * end, height: 4 * end, at: (0mm, low + 2 * end))?
+    whole.common(drawing(above))
+}
+
+/// A half from its side, with bevels, room for the tube and the holes for both screws
+fn half(side: Drawing) -> Result<Solid> {
+    let start = FRONT.moved((0mm, width / 2, 0mm))?
+    let solid = side.extrude_beveled(width, bevel, on: start)?
+    let holes = for x in [-apart, apart] {
+        cylinder(radius: screw / 2 + 0.25mm, height: 4 * end, at: (x, 0mm, -end))?
+    }
+    let room = cylinder_along(radius: tube / 2, from: (0mm, -width, middle), to: (0mm, width, middle))?
+    solid.cut(room)?.cut_all(holes)
+}

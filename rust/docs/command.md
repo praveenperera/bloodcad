@@ -3,6 +3,8 @@
 Every command and what it is for. `feruscad check --help` lists the options of one.
 
 ```sh
+feruscad demo                                                       # a finished example: a model, its checks, its files and its viewer
+feruscad init --printer bambu-p1s                                   # printer.json, and a first model if the folder has none
 feruscad list models/starter.fcad                                    # its sizes, with defaults, ranges and what they are for
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
 feruscad check models/starter.fcad --file sizes.json                # sizes from a file
@@ -10,6 +12,7 @@ feruscad check models/starter.fcad --ends                           # also with 
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
+feruscad look models/starter.fcad --view front --cut y=0            # a picture, for a look between two checks
 feruscad calls Solid                                                # what makes a Solid and what works on one
 feruscad explain open_path                                          # what a code in an error means, with an example
 feruscad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
@@ -20,6 +23,30 @@ feruscad guide round edges                                          # the sectio
 feruscad fmt models/starter.fcad                                    # format in place
 feruscad notices                                                    # whose work is in the program, with its licences
 ```
+
+## A finished example
+
+`demo` writes [tube-clamp.fcad](../models/tube-clamp.fcad), a clamp of two halves, into a new folder for temporary files or into `--to FOLDER`.
+It checks and exports the model as any other, with a STEP file beside it, and opens `viewer.html` in the browser. With `--no-open` or
+`--json`, in a pipe, over SSH, in CI and without a screen it opens nothing. It runs again in the same folder, and never replaces a
+`tube-clamp.fcad` that somebody changed.
+
+The JSON has `ok`, `folder`, `model`, `viewer`, `opened`, `out`, `files`, `step`, `pieces`, `counts`, `build_ms`, `verify_ms` and `problems`.
+If a check fails, as with a `printer.json` in the folder whose bed is too small, the answer is that of `export`.
+
+## A folder for a printer
+
+`init [FOLDER]` writes `printer.json`, and `starter.fcad`, a box with a lid, if the folder has no `.fcad` file. `--printer-only` leaves the
+model out. Without a folder it is the one where you are, and one that is not there is made. `--printer` takes one of the printers that
+`init --list` shows, and [printers.md](printers.md#start-from-a-known-printer) says what a preset knows and what it does not.
+
+Nothing of yours is replaced. A `printer.json` that is there stays, unless `init` wrote it and nobody has changed it since: then
+`--printer` puts another preset in its place.
+
+The JSON has `ok`, `folder`, `printer`, `model`, `next` and `problems`. `state` of `printer` is `written`, `replaced` or `kept`, and that of
+`model` is `written`, `kept` or `left_out`. `preset` is `null` when another profile stays than the one that you named. `unmeasured` lists the
+values of the profile in use that are defaults, and `next` has the commands to go on with. `init --list --json` has `presets`, each with
+`preset`, `name`, `bed_mm`, `nozzle_mm`, `first_layer_mm` and `note`.
 
 ## The printer
 
@@ -102,6 +129,27 @@ each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
 A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
 yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.
 
+## A picture without a browser
+
+`look` builds a model and draws it as one PNG. It checks nothing, so it also shows a design that `check` refuses, which helps to see why.
+Sizes, `--file`, `--variant`, `--printer` and `--seconds` are those of `check`.
+
+| Option | What it does |
+| --- | --- |
+| `--view NAME` | `front`, `back`, `left`, `right`, `top`, `bottom`, `iso` or `sheet`. A `sheet` is the default and has six views |
+| `--cut AXIS=MM` | Cuts all parts open, as in `z=12`, `z=12mm` or `x=-3.5`. The half before the viewer goes away, and the cut faces are hatched |
+| `--explode RATIO` | Moves the parts apart: 0 leaves them in place, and 1 is as far as they go |
+| `--hide PART` | Leaves a part out. Write it again for each part. The others keep their places and colors |
+| `--out FILE.png` | Without it, the picture is `out/NAME-look.png`. It replaces a file that is there |
+
+A cut goes through the parts as the picture shows them, so with `--explode` it is a place among the moved parts. A view that looks along the
+cut, such as `--view front --cut z=5`, shows how high the rest is and not the cut face, and `notes` says so.
+
+The JSON has `ok`, `file`, `printer`, `picture` with the path, `width`, `height`, `view`, `cut` with `axis` and `at_mm` or `null`,
+`explode`, `parts`, `hidden`, `notes`, `problems` and `log`. Each part has `name`, `low_mm` and `high_mm` where the picture shows it. `notes` has what
+the heading of the picture says is wrong. A part that is not there and a cut that misses end with 2, and a model that gives no design ends
+with 1 and the answer of `check`.
+
 ## Exit codes and JSON
 
 All commands take `--json` and then print one object on one line, also when an argument is wrong. That one has `ok` and `problems`. The
@@ -121,7 +169,7 @@ that was killed.
 
 ## The time of a build
 
-A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export` and `ready` changes that, up to 3600. The limits of
+A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export`, `ready` and `look` changes that, up to 3600. The limits of
 memory and steps stay.
 
 ## The files of an export

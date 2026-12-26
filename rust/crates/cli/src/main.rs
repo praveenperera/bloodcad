@@ -4,15 +4,19 @@ mod args;
 mod blame;
 mod calibrate;
 mod crash;
+mod demo;
 mod ends;
 mod file;
 mod guide;
+mod init;
 mod list;
 mod look;
 mod measure;
 mod model;
 mod new;
 mod notices;
+mod picture;
+mod presets;
 mod printer;
 mod ready;
 mod show;
@@ -100,10 +104,13 @@ fn answer(command: Command) -> Answer {
     match command {
         Command::Check(job) => model::check(&job),
         Command::Export(job) => model::export(&job),
+        Command::Look(job) => picture::look(&job),
         Command::List(job) => list::list(&job),
         Command::Ready(job) => ready::ready(&job),
         Command::Measure(job) => measure::measure(&job),
         Command::Guide(job) => guide::guide(&job),
+        Command::Init(job) => init::init(&job),
+        Command::Demo(job) => demo::demo(&job),
         Command::New(job) => new::new(&job),
         Command::Calibrate(job) => calibrate::calibrate(&job),
         Command::Notices { json } => notices::notices(json),

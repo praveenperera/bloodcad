@@ -1,5 +1,9 @@
 //! Pictures of a design: finished, on its plates, each part alone, and all of it at a glance
 
+mod look;
+
+pub use look::{Look, LookFrom, Looked, LookedPart};
+
 use feruscad_kernel::{self as kernel, Affine, ShapeErrorKind, in_parallel};
 use feruscad_view::{
     Bed, Drawing, Mesh, MeshError, NARROWEST, Part, Picture, Sheet, SheetError, View, Viewer,

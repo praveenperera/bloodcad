@@ -166,7 +166,7 @@ pub use painted::Painted;
 pub use part::{Body, Brim, Part, Supports};
 pub use path::Path;
 pub use pattern::Row;
-pub use pictures::Pictures;
+pub use pictures::{Look, LookFrom, Looked, LookedPart, Pictures};
 pub use piece::PrintedPiece;
 pub use pieces::{Halves, Resize};
 pub use pipe::PipeArm;

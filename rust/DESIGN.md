@@ -20,7 +20,7 @@ repository stay as the reference that results are compared with.
 | `view` | pictures of parts as PNG files, the self-contained offline HTML 3D viewer, and the program that builds both | `kernel`, `files` |
 | `compare` | compares the exports of two engines, and exports with frozen results of the reference | `check`, `trig` |
 | `lang` | syntax, types, evaluator, diagnostics | `units`, `feruscad` |
-| `cli` | the `feruscad` command | all |
+| `cli` | the `feruscad` command, with the presets of printers and the demo | all |
 | `models` | five of the models in `models/` as Rust programs, to compare both ways | `feruscad` |
 | `stress` | random parts that are judged against exact surfaces, and digests to compare two engines | `kernel`, `files`, `check`, and `feruscad` in tests |
 | `release` | the papers of a release: licences, notices, version | nothing here |
@@ -129,9 +129,20 @@ Inputs (declared sizes with ranges) + Printer
 - 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
+- `Design::look` draws a design that no check has judged, for `feruscad look`. It takes the finished places of the pieces, so a picture never
+  waits for a verdict and never gives one
+- How far parts move apart is computed in `view/src/explode.rs` alone. The viewer gets the ways as data, so a picture and `viewer.html` show the same
+  parts in the same places. A cut takes away the half before the viewer in both, and names of views are the same in both
+- `viewer.html` reads its state from the hash of its address and never writes it. The parser is a pure function between two marks in
+  `viewer/template.html`, so a test runs it in Node alone. Unknown keys and values are left out, as an older viewer has to open a newer link
 - An export draws the design too and writes a self-contained offline `viewer.html`. Both come from the same solids as the files, and what pictures show as wrong is a note and
   no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
   built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
+- The presets of `feruscad init` are in `cli/src/presets.rs`, and hold only what the maker of a printer says: its bed, and the first layer of
+  the usual nozzle. Whatever stands in a profile counts as measured, so fits, holes and the spread of the first layer stay out of them, and
+  the report goes on to name these as defaults
+- `feruscad demo` is an export of `models/tube-clamp.fcad` like any other, with no way around a check. Only it starts another program, the
+  browser, and only for somebody at a terminal
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

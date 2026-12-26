@@ -102,7 +102,7 @@ fn format_file(path: &Path, name: &str, only_check: bool) -> Formatted {
         }
         Ok(formatted) if formatted == text => Formatted::Same,
         Ok(_) if only_check => Formatted::Changed,
-        Ok(formatted) => match replace(path, &formatted) {
+        Ok(formatted) => match replace(path, formatted.as_bytes()) {
             Ok(()) => Formatted::Changed,
             Err(error) => Formatted::Failed(Code::UnwritableFile, error.to_string()),
         },
