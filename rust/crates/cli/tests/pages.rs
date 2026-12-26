@@ -33,6 +33,11 @@ const RECIPES: Page = Page {
     text: include_str!("../../../docs/recipes.md"),
 };
 
+const ASSEMBLIES: Page = Page {
+    name: "assemblies.md",
+    text: include_str!("../../../docs/assemblies.md"),
+};
+
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
 const BY_HAND: [&str; 5] = [
     "git clone https://github.com/praveenperera/feruscad",
@@ -455,6 +460,14 @@ fn start_knows_the_values_of_a_printer() {
         let (exit, text) = folder.run(["check", "bitstand.fcad", "--printer", "own.json"]);
         assert_eq!(exit, if is_right { 0 } else { 2 }, "{fits}: {text}");
     }
+}
+
+#[test]
+fn assemblies_shows_a_group_that_mates_move() {
+    assert_programs(ASSEMBLIES, 1);
+    assert_links(ASSEMBLIES);
+    let (exit, text) = Folder::new().run(["guide", "rigid", "group"]);
+    assert!(exit == 0 && text.starts_with("(assemblies.md"), "{text}");
 }
 
 #[test]

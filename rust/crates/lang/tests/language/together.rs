@@ -98,3 +98,86 @@ dbg(toy.mated([rests, higher], held: [tray])?)",
     let text = refusal_of("dbg(top.seat(of: wheel)?)");
     assert!(text.contains("error[wrong_solid]"), "{text}");
 }
+
+/// A plate with a pin and a nut under it, bound together, beside a base
+const BOUND: &str =
+    "let block = box(width: 20mm, depth: 20mm, height: 4mm, center: (0mm, 0mm, 2mm))?
+let base = part(\"base\", block)?
+let plate = part(\"plate\", block)?
+let pin = part(\"pin\", cylinder(radius: 2mm, height: 8mm, at: (0mm, 0mm, 0mm))?, place: Z * 4mm)?
+let nut = part(\"nut\", box(width: 6mm, depth: 6mm, height: 2mm, center: (0mm, 0mm, -1mm))?)?
+let held = rigid_group(\"held\", parts: [nut])?
+let carrier = rigid_group(\"carrier\", parts: [plate, pin], groups: [held], place: Z * 30mm)?
+let all = assembly(\"all\", parts: [base], groups: [carrier])?
+let up = plane(at: (0mm, 0mm, 0mm), facing: Z)?
+";
+
+#[test]
+fn a_rigid_group_moves_and_mates_as_one() {
+    let lines = "dbg(carrier)
+dbg(carrier.parts()?.len())
+dbg(carrier.move_group(X * 5mm)?.place_of(pin)?)
+dbg(all.place_of(pin)?)
+let lift = up.seat(of: base).distance(up.seat(of: pin), gap: 14mm)?
+let mated = all.mated([lift], held: [base])?
+dbg(mated.rigid_group(carrier)?.place_of(nut)?)
+dbg(mated.assembly().place_of(nut)?)
+mated.assembly().check_clearance(least: 3mm)?
+mated.assembly().check_inter_group_clearance(least: 3mm)?
+carrier.check_clearance(least: 0.2mm, touching: [pair(plate, pin), pair(plate, nut)])?
+dbg(carrier.assembly()?.parts()?.len())
+let group = mated.rigid_group(\"carrier\")?
+dbg(design(parts: mated.parts()?)?.with_rigid_group(group)?)";
+    let values: Vec<String> = printed(&format!("{BOUND}{lines}"))
+        .into_iter()
+        .filter_map(|text| Some(text.split_once(" = ")?.1.to_string()))
+        .collect();
+    assert_eq!(values[0], "RigidGroup(carrier: plate, pin, nut)");
+    assert_eq!(values[1], "3");
+    let has = |i: usize, parts: &[&str]| {
+        for part in parts {
+            assert!(values[i].contains(part), "no {part} in {}", values[i]);
+        }
+    };
+    has(2, &["5", "34"]);
+    has(3, &["34"]);
+    // the pin is 14 mm above the ground now, and the nut 4 mm below its foot
+    has(4, &["10"]);
+    assert_eq!(values[4], values[5]);
+    assert_eq!(values[6], "3");
+    has(7, &["4 parts"]);
+}
+
+#[test]
+fn a_rigid_group_is_not_taken_apart() {
+    let refusal = |lines: &str| {
+        let source = Source::new("example.fcad", around(&format!("{BOUND}{lines}")));
+        let outcome = run_with(&source, &[]);
+        let found = errors(&outcome);
+        let [only] = &found[..] else {
+            panic!("one refusal: {found:?}");
+        };
+        only.render(&source)
+    };
+    let text = refusal(
+        "let ground = up.seat(of: base)
+let mates = [ground.distance(up.seat(of: plate), gap: 6mm)?, ground.distance(up.seat(of: pin), gap: 6mm)?]
+dbg(all.mated(mates, held: [base])?)",
+    );
+    assert!(
+        text.contains("error[torn]") && text.contains("plate, pin") && text.contains("carrier"),
+        "{text}"
+    );
+    // the pin touches its plate, and the base is 26 mm away from the nut
+    let text = refusal("all.check_clearance(least: 26mm)?");
+    assert!(
+        text.contains("error[too_close]") && text.contains("base, nut"),
+        "{text}"
+    );
+    let text = refusal("carrier.check_clearance(least: 0.2mm, touching: [pair(plate, nut)])?");
+    assert!(text.contains("plate, pin"), "{text}");
+    let text = refusal("dbg(rigid_group(\"none\", parts: [])?)");
+    assert!(text.contains("error[bad_count]"), "{text}");
+    let text = refusal("dbg(rigid_group(\"more\", parts: [pin], groups: [carrier])?)");
+    assert!(text.contains("error[name_taken]"), "{text}");
+}
