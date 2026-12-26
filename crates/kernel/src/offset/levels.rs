@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use crate::error::ShapeErrorKind::InsideOut;
-use crate::faces::FaceNumber;
 use crate::faces::names::{FaceLink, face_areas, rows_joined};
+use crate::faces::{FaceGeometry, FaceNumber};
 use crate::heal::flat_loop;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::level::Level;
@@ -66,7 +66,8 @@ impl Solid {
             .numbered()
             .map(|(v, to)| to.unwrap_or(self.points()[v]))
             .collect();
-        self.refaced(points, levels, self.surfaces_on(levels))
+        let geometries = self.geometries_on(&points, levels);
+        self.refaced(points, levels, geometries)
     }
 
     /// The solid whose points and triangles have moved to `points` and `levels`, where flat faces
@@ -75,7 +76,7 @@ impl Solid {
         &self,
         points: Table<PointId, V3>,
         levels: &Table<Triangle, Level>,
-        surfaces: Table<FaceNumber, Surface>,
+        geometries: Table<FaceNumber, FaceGeometry>,
     ) -> Result<Self, OffsetError> {
         let Refilled {
             mut triangles,
@@ -99,7 +100,7 @@ impl Solid {
         let faces = self
             .faces()
             .clone()
-            .with_surfaces(surfaces)
+            .with_geometries_table(geometries)
             .with_numbers(of)
             .with_names(names)
             .with_sides(None);
@@ -111,11 +112,18 @@ impl Solid {
         Ok(made.proven()?)
     }
 
-    /// The surface behind each face number after its triangles moved onto new planes
+    /// The authoritative geometry behind each face number after its triangles moved onto new planes
     ///
-    /// A face whose pieces moved in different ways has no single surface anymore and becomes `Free`
-    fn surfaces_on(&self, levels: &Table<Triangle, Level>) -> Table<FaceNumber, Surface> {
+    /// A face whose pieces moved in different ways has no single surface anymore and becomes
+    /// `Plain(Surface::Free)`. A spline face keeps its patch only if none of its corners moved;
+    /// otherwise it explicitly becomes `Plain(Surface::Free)` so no stale spline remains
+    fn geometries_on(
+        &self,
+        points: &Table<PointId, V3>,
+        levels: &Table<Triangle, Level>,
+    ) -> Table<FaceNumber, FaceGeometry> {
         let mut moved: Table<FaceNumber, Option<Moved>> = Table::filled(self.face_count(), None);
+        let mut corner_moved: Table<FaceNumber, bool> = Table::filled(self.face_count(), false);
         let slack = 1e-9 * (1.0 + self.bounds().size().len());
         for (t, &f) in self.face_numbers().numbered() {
             let m = moved[f].get_or_insert(Moved {
@@ -132,24 +140,48 @@ impl Solid {
             if (b.normal - to.normal).len() > 1e-9 || more.abs() > slack {
                 m.is_even = false;
             }
+            if !corner_moved[f]
+                && t.sides().into_iter().any(|h| {
+                    let v = self.corners()[h];
+                    points[v].distance_to(self.points()[v]) > slack
+                })
+            {
+                corner_moved[f] = true;
+            }
         }
-        let now = |f: FaceNumber, old: Surface| {
+        let now = |f: FaceNumber, old: &FaceGeometry| {
             let Some(m) = moved[f] else {
-                return old;
+                return old.clone();
             };
-            let l = levels[m.lead];
             match old {
-                Surface::Flat { .. } if m.is_flat => Surface::Flat {
-                    through: l.normal * l.height,
-                    outward: Direction::of_unit(l.normal),
-                },
-                Surface::Unknown { .. } => old.grown(l.height - Level::of(self, m.lead).height),
-                _ if m.is_even => old.grown(l.height - Level::of(self, m.lead).height),
-                _ => Surface::Free,
+                FaceGeometry::Spline(_) => {
+                    if corner_moved[f] {
+                        FaceGeometry::Plain(Surface::Free)
+                    } else {
+                        old.clone()
+                    }
+                }
+                FaceGeometry::Plain(old_surface) => {
+                    let l = levels[m.lead];
+                    let surface = match *old_surface {
+                        Surface::Flat { .. } if m.is_flat => Surface::Flat {
+                            through: l.normal * l.height,
+                            outward: Direction::of_unit(l.normal),
+                        },
+                        Surface::Unknown { .. } => {
+                            old_surface.grown(l.height - Level::of(self, m.lead).height)
+                        }
+                        _ if m.is_even => {
+                            old_surface.grown(l.height - Level::of(self, m.lead).height)
+                        }
+                        _ => Surface::Free,
+                    };
+                    FaceGeometry::Plain(surface)
+                }
             }
         };
-        let surfaces = &self.faces().surfaces;
-        surfaces.numbered().map(|(f, &old)| now(f, old)).collect()
+        let geometries = &self.faces().geometries;
+        geometries.numbered().map(|(f, old)| now(f, old)).collect()
     }
 
     /// Cuts every flat face into new triangles, because its corners have moved against each other

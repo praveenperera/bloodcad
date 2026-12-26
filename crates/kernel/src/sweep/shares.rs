@@ -4,11 +4,41 @@ use super::joined::LoftWalls;
 use crate::affine::Affine;
 use crate::around::best_start;
 use crate::budget::Limit;
-use crate::path::Loop;
+use crate::path::{Loop, runs_on};
 use crate::vector::{V2, V3};
 
 /// Places within this share of the way around count as one
 const SAME_SHARE: f64 = 1e-6;
+
+/// Sampled rings for one loop across all sections, with explicit profile corners marked
+pub(super) struct MatchedLoop {
+    /// One sampled ring per section, all with the same vertex count
+    pub(super) rings: Vec<Vec<V2>>,
+    pub(super) outline: MatchedOutline,
+}
+
+/// Which parts of the drawn outline survive matching
+pub(super) struct MatchedOutline {
+    /// Which vertex indices correspond to an explicit corner or line-to-curve junction in any
+    /// source section
+    pub(super) corners: Vec<bool>,
+    /// Common facet counts when sides follow drawn edges, absent for walks along polygons
+    pub(super) edge_facets: Option<Vec<usize>>,
+}
+
+/// Start indices of drawn sides and of curves that do not continue the previous heading
+fn corners(outline: &Loop, facets: &[usize]) -> impl Iterator<Item = usize> {
+    let curves = outline.curves();
+    let mut start = 0;
+    facets.iter().enumerate().filter_map(move |(i, n)| {
+        let before = curves[(i + curves.len() - 1) % curves.len()];
+        let after = curves[i];
+        let at = start;
+        start += n;
+        (before.is_line() || after.is_line() || !runs_on(before.heading(1.0), after.heading(0.0)))
+            .then_some(at)
+    })
+}
 
 /// The part behind the point, from 0 to 1
 pub(super) fn fraction(x: f64) -> f64 {
@@ -25,7 +55,7 @@ pub(super) fn matched_loops(
     mut facets: Vec<Vec<usize>>,
     walls: &[LoftWalls],
     places: &[Affine],
-) -> Result<Vec<Vec<V2>>, Limit> {
+) -> Result<MatchedLoop, Limit> {
     // neighbors that are alike need as many facets as the roundest of them
     let mut first = vec![0];
     for (k, w) in walls.iter().enumerate() {
@@ -47,8 +77,22 @@ pub(super) fn matched_loops(
         .zip(&first)
         .map(|(l, &f)| l.sample(&facets[f]))
         .collect();
+    let drawn = loops
+        .iter()
+        .zip(&first)
+        .map(|(l, &f)| corners(l, &facets[f]));
     if first[loops.len() - 1] == 0 {
-        return Ok(rings);
+        let mut corners = vec![false; rings[0].len()];
+        for index in drawn.flatten() {
+            corners[index] = true;
+        }
+        return Ok(MatchedLoop {
+            rings,
+            outline: MatchedOutline {
+                corners,
+                edge_facets: Some(facets.swap_remove(0)),
+            },
+        });
     }
     // where each point lies on the way that all rings share, from 0 to 1
     let mut at: Vec<Vec<f64>> = vec![shares_of(&rings[0])];
@@ -69,11 +113,24 @@ pub(super) fn matched_loops(
         at.push(own);
     }
     let stops = stops_of(at.concat());
+    let mut corners = vec![false; stops.len()];
+    for (own, shares) in drawn.zip(&at) {
+        for index in own {
+            corners[stop_for(&stops, shares[index])] = true;
+        }
+    }
     let walked = rings
         .iter()
         .zip(&at)
-        .map(|(ring, at)| walk_polygon(ring, at, &stops));
-    Ok(walked.collect())
+        .map(|(ring, at)| walk_polygon(ring, at, &stops))
+        .collect();
+    Ok(MatchedLoop {
+        rings: walked,
+        outline: MatchedOutline {
+            corners,
+            edge_facets: None,
+        },
+    })
 }
 
 /// The places that all rings get a point at, rising
@@ -130,6 +187,16 @@ struct Corner {
     at: V2,
 }
 
+/// The stop below a vertex, wrapping the last group back to the first stop
+fn stop_for(stops: &[f64], x: f64) -> usize {
+    let below = last_up_to(stops, x);
+    if x > stops[below] + 2.0 * SAME_SHARE {
+        0
+    } else {
+        below
+    }
+}
+
 /// Points of a ring at rising places on the shared way, from the places of its corners
 fn walk_polygon(points: &[V2], at: &[f64], stops: &[f64]) -> Vec<V2> {
     let count = stops.len();
@@ -137,9 +204,7 @@ fn walk_polygon(points: &[V2], at: &[f64], stops: &[f64]) -> Vec<V2> {
     // first stop
     let mut corner_at: Vec<Option<V2>> = vec![None; count];
     for (&p, &x) in points.iter().zip(at) {
-        let below = last_up_to(stops, x);
-        let is_past = x > stops[below] + 2.0 * SAME_SHARE;
-        corner_at[if is_past { 0 } else { below }] = Some(p);
+        corner_at[stop_for(stops, x)] = Some(p);
     }
     let corners: Vec<Corner> = corner_at
         .iter()

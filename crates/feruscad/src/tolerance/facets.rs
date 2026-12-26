@@ -499,6 +499,41 @@ mod tests {
     use feruscad_kernel::{Axis, Direction, ORIGIN, Surface};
 
     #[test]
+    fn spline_fits_keep_the_facet_bounds_of_gear_teeth() {
+        use feruscad_kernel::{
+            ExternalGearOptions, GearHand, GearSpec, InternalGearOptions, Teeth, external_gear,
+            internal_gear,
+        };
+
+        let spur = GearSpec::new(12, 1.5);
+        let helical = GearSpec {
+            lean: Teeth::Helical {
+                degrees: 20.0,
+                hand: GearHand::Right,
+            },
+            ..spur
+        };
+        for gear in [
+            external_gear(spur, 6.0, ExternalGearOptions::default()),
+            internal_gear(GearSpec::new(24, 1.5), 6.0, InternalGearOptions::default()),
+            external_gear(helical, 8.0, ExternalGearOptions::default()),
+        ] {
+            let solid = gear.unwrap().solid;
+            let facets = Facets::of(&solid);
+            let mut tagged = 0;
+            for &face in solid.face_numbers() {
+                if solid.smooth_patch(face).is_some() {
+                    let chord = facets.faces[&face.index()].chord;
+                    assert!(chord.is_finite() && chord > 0.0, "{face:?}: {chord}");
+                    assert_eq!(solid.chord_bound(face), Some(chord));
+                    tagged += 1;
+                }
+            }
+            assert!(tagged > 0, "no tooth flank has a spline");
+        }
+    }
+
+    #[test]
     fn a_sliver_uses_the_surface_orientation_even_if_its_normal_is_reversed() {
         let x = Direction::X.vector();
         let axis = Axis {

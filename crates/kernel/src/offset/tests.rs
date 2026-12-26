@@ -137,13 +137,7 @@ fn vase(tolerance: Tolerance) -> Solid {
 fn inside_a_vase() {
     let vase = vase(STANDARD);
     let is_turned = |s: &Surface| matches!(s, Surface::Turned { .. });
-    let turned: Vec<Surface> = vase
-        .faces()
-        .surfaces
-        .iter()
-        .copied()
-        .filter(is_turned)
-        .collect();
+    let turned: Vec<Surface> = vase.faces().surfaces_iter().filter(is_turned).collect();
     let [side] = turned[..] else {
         panic!("{turned:?}");
     };
@@ -189,7 +183,7 @@ fn a_layer_carries_only_the_round_faces_that_it_stands_on() {
     }
     let made = plate.offset(-0.2, STANDARD).unwrap();
     // copies of all faces for each part of the layer would make it many hundreds
-    let faces = |s: &Solid| s.faces().surfaces.len();
+    let faces = |s: &Solid| s.faces().face_count();
     assert!(faces(&made) < 6 * faces(&plate));
     assert!(faces(&made) >= faces(&plate));
 }

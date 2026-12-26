@@ -7,11 +7,12 @@ use super::{FaceId, Grouping};
 use crate::bounds::Bounds;
 use crate::budget::Limit;
 use crate::chosen::{ChosenFaces, FacesFrom};
-use crate::faces::FaceNumber;
+use crate::faces::{FaceNumber, SmoothPatch};
 use crate::ids::{Id, Side, Table, Triangle};
 use crate::plane::Direction;
 use crate::solid::Solid;
 use crate::surface::Surface;
+use crate::trimmed::SurfaceSpline;
 use crate::vector::{ORIGIN, V3};
 
 /// How far a triangle corner may lie off the plane of its flat face, in mm
@@ -27,6 +28,7 @@ pub struct Face {
     triangles: Vec<Triangle>,
     number: FaceNumber,
     surface: Surface,
+    smooth: Option<SmoothPatch>,
     is_exact: bool,
     area: f64,
     center: V3,
@@ -89,6 +91,18 @@ impl Face {
     /// Whether the solid has the surface on record. When not, it was fitted to the triangles
     pub fn is_exact(&self) -> bool {
         self.is_exact
+    }
+
+    /// The smooth B-spline patch of the face, if recorded
+    pub fn smooth_patch(&self) -> Option<&SmoothPatch> {
+        self.smooth.as_ref()
+    }
+
+    /// The smooth B-spline surface and outward orientation of the face, if recorded
+    pub fn spline(&self) -> Option<(&SurfaceSpline, bool)> {
+        self.smooth
+            .as_ref()
+            .map(|patch| (&*patch.spline, patch.outward))
     }
 
     /// The number of the face for [`Solid::surface`]
@@ -213,7 +227,7 @@ impl Solid {
             }
             seen[seed] = true;
             let number = faces.of[seed];
-            let surface = faces.surfaces[number];
+            let surface = faces.surface(number);
             let mut triangles = vec![seed];
             let mut next = 0;
             while let Some(&t) = triangles.get(next) {
@@ -221,7 +235,7 @@ impl Solid {
                 for other in t.sides().map(|h| self.pair()[h].triangle()) {
                     let theirs = faces.of[other];
                     let is_joined = !seen[other]
-                        && (theirs == number || surface.is_flush_with(faces.surfaces[theirs]));
+                        && (theirs == number || surface.is_flush_with(faces.surface(theirs)));
                     if is_joined {
                         seen[other] = true;
                         triangles.push(other);
@@ -285,12 +299,17 @@ impl Solid {
         } else {
             first
         };
+        let smooth = group
+            .is_exact
+            .then(|| self.faces().smooth_patch(number).cloned())
+            .flatten();
         let mut face = Face {
             of,
             id,
             triangles,
             number,
             surface: group.surface,
+            smooth,
             is_exact: group.is_exact,
             area,
             center,

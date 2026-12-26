@@ -1,17 +1,19 @@
 //! The slab that goes away or gets in when a part is stretched
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::prism::{Fans, left};
 use crate::affine::Affine;
 use crate::error::ShapeError;
 use crate::faces::names::{NameRow, numbers_in_use};
-use crate::faces::{FaceNumber, Faces};
+use crate::faces::{FaceGeometry, FaceNumber, Faces};
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::plane::Plane;
 use crate::solid::{Draft, Solid};
 use crate::surface::Surface;
 use crate::tolerance::LEVEL;
+use crate::trimmed::SurfaceSpline;
 use crate::vector::V3;
 
 /// What a stretch does along a direction, in heights over its plane
@@ -113,8 +115,8 @@ impl Push {
         let count = s.face_count();
         let of = out.face_numbers();
         let numbers = of.map(|f| FaceNumber::new(f.row() % count));
-        let faces =
-            Faces::new(numbers, s.faces().surfaces.clone()).with_blur(s.faces().blur.clone());
+        let faces = Faces::with_geometries(numbers, s.faces().geometries.clone())
+            .with_blur(s.faces().blur.clone());
         Ok(out.with_faces(faces))
     }
 
@@ -193,7 +195,8 @@ impl Push {
                 }
             }
         }
-        let faces = Faces::new(of, s.faces().surfaces.clone()).with_blur(s.faces().blur.clone());
+        let faces = Faces::with_geometries(of, s.faces().geometries.clone())
+            .with_blur(s.faces().blur.clone());
         Solid::from_triangles(points, triangles, Some(faces))
     }
 
@@ -215,27 +218,44 @@ impl Push {
         let own = s.faces();
         let side = |wanted: bool| {
             let on_side = own.of.iter().zip(&moves).filter(|x| *x.1 == wanted);
-            numbers_in_use(&on_side.map(|x| *x.0).collect(), own.surfaces.len())
+            numbers_in_use(&on_side.map(|x| *x.0).collect(), own.face_count())
         };
         let (behind, before) = (side(false), side(true));
-        let mut surfaces = own.surfaces.clone();
+        let mut geometries = own.geometries.clone();
         let mut names = rows.clone();
-        let mut now: Table<FaceNumber, FaceNumber> = own.surfaces.ids().collect();
+        let mut now: Table<FaceNumber, FaceNumber> = own.geometries.ids().collect();
         let shift = Affine::shift(self.way * self.by);
+        let mut spline_cache: HashMap<*const SurfaceSpline, Arc<SurfaceSpline>> = HashMap::new();
         for f in before.marked() {
-            let old = own.surfaces[f];
-            let moved = old.moved(shift);
-            if !behind[f] {
-                surfaces[f] = moved;
-                continue;
+            match &own.geometries[f] {
+                FaceGeometry::Spline(_) => {
+                    if !behind[f] {
+                        geometries[f] = own.geometries[f]
+                            .moved(shift, &mut spline_cache)
+                            .unwrap_or(FaceGeometry::Plain(Surface::Free));
+                    } else {
+                        // a spline spanning the stretch plane is deformed/split, so clear it
+                        geometries[f] = FaceGeometry::Plain(Surface::Free);
+                    }
+                }
+                FaceGeometry::Plain(old) => {
+                    let old = *old;
+                    let moved = old.moved(shift);
+                    if !behind[f] {
+                        geometries[f] = FaceGeometry::Plain(moved);
+                        continue;
+                    }
+                    // a surface that is not exact has no place, and a wall along the way stays on its own
+                    if moved.is_unchanged(old)
+                        || matches!(old, Surface::Free | Surface::Unknown { .. })
+                    {
+                        continue;
+                    }
+                    now[f] = geometries.push(FaceGeometry::Plain(moved));
+                    let there = rows.iter().filter(|r| r.place.number() == Some(f));
+                    names.extend(there.map(|r| r.at(r.place.on(now[f]))));
+                }
             }
-            // a surface that is not exact has no place, and a wall along the way stays on its own
-            if moved.is_unchanged(old) || matches!(old, Surface::Free | Surface::Unknown { .. }) {
-                continue;
-            }
-            now[f] = surfaces.push(moved);
-            let there = rows.iter().filter(|r| r.place.number() == Some(f));
-            names.extend(there.map(|r| r.at(r.place.on(now[f]))));
         }
         let of: Table<Triangle, FaceNumber> = own
             .of
@@ -246,7 +266,7 @@ impl Push {
         let blur = own.blur.taken_over(&own.of, &of);
         let faces = own
             .clone()
-            .with_surfaces(surfaces)
+            .with_geometries_table(geometries)
             .with_names(names)
             .with_blur(blur);
         let faces = faces.with_triangles(of);

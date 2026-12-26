@@ -5,6 +5,8 @@ use std::f64::consts::PI;
 use super::edge_spline::EdgeSpline;
 use super::error::{TrimmedError, TrimmedErrorKind::BadEdge};
 use super::{CornerNumber, TrimmedEdge};
+use crate::affine::Affine;
+use crate::error::ShapeError;
 use crate::error::ShapeErrorKind::{Mismatch, TooFine};
 use crate::ids::Table;
 use crate::nearest::closest_on_segment;
@@ -46,6 +48,42 @@ fn area_sine(x: f64) -> f64 {
 }
 
 impl EdgeCurve {
+    /// The same curve transformed by `m`, or `None` if a shear breaks conic axis orthogonality
+    pub(crate) fn moved_if_exact(&self, m: Affine) -> Result<Option<Self>, ShapeError> {
+        let orthogonal = |u: V3, v: V3| {
+            let (ul, vl) = (u.len(), v.len());
+            ul > SPECK && vl > SPECK && u.dot(v).abs() <= 1e-9 * ul * vl
+        };
+        Ok(match self {
+            Self::Line => Some(Self::Line),
+            &Self::Ellipse { center, x, y } => {
+                let (nx, ny) = (m.vector(x), m.vector(y));
+                orthogonal(nx, ny).then(|| Self::Ellipse {
+                    center: m.point(center),
+                    x: nx,
+                    y: ny,
+                })
+            }
+            &Self::Hyperbola { center, x, y } => {
+                let (nx, ny) = (m.vector(x), m.vector(y));
+                orthogonal(nx, ny).then(|| Self::Hyperbola {
+                    center: m.point(center),
+                    x: nx,
+                    y: ny,
+                })
+            }
+            &Self::Parabola { tip, x, y } => {
+                let (nx, ny) = (m.vector(x), m.vector(y));
+                orthogonal(nx, ny).then(|| Self::Parabola {
+                    tip: m.point(tip),
+                    x: nx,
+                    y: ny,
+                })
+            }
+            Self::Spline(s) => Some(Self::Spline(s.moved(m)?)),
+        })
+    }
+
     /// The place that belongs to a number. None on a line, which only its corners tell
     fn at(&self, t: f64) -> Option<V3> {
         Some(match self {

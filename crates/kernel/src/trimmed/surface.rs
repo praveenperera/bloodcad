@@ -1,12 +1,15 @@
 //! The exact surfaces of faces, before they become triangles
 
+use super::edge_spline::EdgeSpline;
 use super::knots::{Knots, Mix, check_controls, even_weights};
 use super::sheet::SplineSheet;
+use crate::affine::Affine;
 use crate::error::{
     ShapeError,
-    ShapeErrorKind::{Degenerate, Mismatch},
+    ShapeErrorKind::{Degenerate, Mismatch, Singular},
 };
 use crate::surface::Surface;
+use crate::surface::beside::RoundGap;
 use crate::tolerance::{SPECK, Tolerance};
 use crate::vector::{ORIGIN, V3};
 
@@ -130,6 +133,121 @@ impl SurfaceSpline {
         })
     }
 
+    /// The degree along u (across rows)
+    pub fn u_degree(&self) -> usize {
+        self.u.degree()
+    }
+
+    /// The degree along v (along each row)
+    pub fn v_degree(&self) -> usize {
+        self.v.degree()
+    }
+
+    /// Every u knot as often as it counts, normalized to 0..=1 across the domain
+    pub fn u_knots(&self) -> &[f64] {
+        self.u.row()
+    }
+
+    /// Every v knot as often as it counts, normalized to 0..=1 across the domain
+    pub fn v_knots(&self) -> &[f64] {
+        self.v.row()
+    }
+
+    /// Control points arranged row by row along u
+    pub fn control_rows(&self) -> Vec<&[V3]> {
+        self.controls.chunks_exact(self.v.control_count()).collect()
+    }
+
+    /// Weights of the controls, row by row
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
+    /// Whether any control has a different weight from the rest
+    pub fn is_rational(&self) -> bool {
+        self.weights.iter().any(|&w| (w - 1.0).abs() > 1e-12)
+    }
+
+    /// Moves, turns, mirrors or stretches the spline surface
+    ///
+    /// Fails with `Singular` when `m` flattens space and with `OutOfReach` when any moved control
+    /// leaves reach
+    pub fn moved(&self, m: Affine) -> Result<Self, ShapeError> {
+        if m.flattens() {
+            return Err(Singular.into());
+        }
+        let controls: Vec<V3> = self.controls.iter().map(|&p| m.point(p)).collect();
+        check_controls(&controls)?;
+        Ok(Self {
+            u: self.u.clone(),
+            v: self.v.clone(),
+            controls,
+            weights: self.weights.clone(),
+        })
+    }
+
+    /// The four corners of the parameter domain
+    pub fn corners(&self) -> [V3; 4] {
+        let (u0, u1) = (self.u.low(), self.u.high());
+        let (v0, v1) = (self.v.low(), self.v.high());
+        [
+            self.at(u0, v0).at,
+            self.at(u0, v1).at,
+            self.at(u1, v0).at,
+            self.at(u1, v1).at,
+        ]
+    }
+
+    /// Non-degenerate isoparametric boundary curves at clamped full-domain edges of the surface
+    pub fn boundary_curves(&self) -> Vec<EdgeSpline> {
+        let rows = self.u.control_count();
+        let cols = self.v.control_count();
+        let mut out = Vec::with_capacity(4);
+        let non_pole = |pts: &[V3]| {
+            pts.first()
+                .is_some_and(|&first| pts.iter().any(|p| p.distance_to(first) > SPECK))
+        };
+        // only read outer control rows when `u` is clamped over its full domain and `v` is full
+        if self.u.is_clamped_full() && self.v.is_clamped_full() {
+            for row_idx in [0, rows - 1] {
+                let start = row_idx * cols;
+                let pts = &self.controls[start..start + cols];
+                let wts = &self.weights[start..start + cols];
+                if non_pole(pts)
+                    && let Ok(curve) =
+                        EdgeSpline::weighted(self.v.degree(), pts.to_vec(), self.v.row(), wts)
+                {
+                    out.push(curve);
+                }
+            }
+            for col_idx in [0, cols - 1] {
+                let pts: Vec<V3> = (0..rows)
+                    .map(|r| self.controls[r * cols + col_idx])
+                    .collect();
+                let wts: Vec<f64> = (0..rows)
+                    .map(|r| self.weights[r * cols + col_idx])
+                    .collect();
+                if non_pole(&pts)
+                    && let Ok(curve) =
+                        EdgeSpline::weighted(self.u.degree(), pts, self.u.row(), &wts)
+                {
+                    out.push(curve);
+                }
+            }
+        }
+        out
+    }
+
+    /// Precomputed closest-point and normal evaluator for repeated queries
+    pub fn query(&self, outward: bool) -> SplineQuery {
+        SplineQuery(SplineSheet::new(self, outward, Tolerance::STANDARD))
+    }
+
+    /// Closest point distance and outward normal from `p` to the surface
+    pub fn gap(&self, p: V3, outward: bool) -> Option<RoundGap> {
+        self.query(outward).gap(p)
+    }
+
     /// The same surface, of which only a part of v is there
     pub(super) fn with_v_ends(self, ends: (f64, f64)) -> Self {
         Self {
@@ -227,5 +345,36 @@ impl SurfaceSpline {
             controls: order.clone().map(|k| self.controls[k]).collect(),
             weights: order.map(|k| self.weights[k]).collect(),
         }
+    }
+}
+
+/// Precomputed evaluator for closest-point distance and outward normal on a [`SurfaceSpline`]
+#[derive(Clone, Debug)]
+pub struct SplineQuery(SplineSheet);
+
+impl SplineQuery {
+    /// Closest point on the bounded surface and signed tangent-plane gap along the outward normal
+    pub fn closest(&self, p: V3) -> Option<(V3, RoundGap)> {
+        let uv = self.0.nearest(p, None);
+        let (at, normal) = self.0.faced(uv);
+        let way = normal?;
+        Some((
+            at,
+            RoundGap {
+                off: (p - at).dot(way),
+                way,
+            },
+        ))
+    }
+
+    /// Signed distance along the outward normal and the outward unit normal at the closest point
+    pub fn gap(&self, p: V3) -> Option<RoundGap> {
+        self.closest(p).map(|(_, gap)| gap)
+    }
+
+    /// True Euclidean distance from `p` to the bounded surface
+    pub fn distance(&self, p: V3) -> f64 {
+        let uv = self.0.nearest(p, None);
+        self.0.at(uv).at.distance_to(p)
     }
 }

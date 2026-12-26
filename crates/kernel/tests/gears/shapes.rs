@@ -109,7 +109,12 @@ fn a_bore_and_an_outside_stay_round_and_straight_while_the_teeth_wind() {
             .unwrap()
             .solid;
         for (s, radius, hollow) in [(&gear, 2.5, true), (&ring, 37.0, false)] {
-            let round = cylinders(s);
+            let all_cyls = cylinders(s);
+            let round: Vec<_> = all_cyls
+                .iter()
+                .copied()
+                .filter(|&(_, _, h)| h == hollow)
+                .collect();
             assert_eq!(round.len(), 1);
             assert_eq!((round[0].1, round[0].2), (radius, hollow));
             assert!(is_sound(s) && s.euler() == 0);
@@ -153,7 +158,11 @@ fn a_mate_finds_the_axis_of_a_bore() {
         ..ExternalGearOptions::default()
     };
     let gear = external_gear(spec, 8.0, bore).unwrap().solid;
-    let round = cylinders(&gear)[0].0;
+    let round = cylinders(&gear)
+        .into_iter()
+        .find(|&(_, _, hollow)| hollow)
+        .unwrap()
+        .0;
     let wall: Vec<_> = gear
         .triangles()
         .filter(|&t| gear.face_numbers()[t] == round)

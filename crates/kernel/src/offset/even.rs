@@ -88,8 +88,8 @@ impl Layer<'_> {
         // border between both in place
         let count = s.face_count();
         let mut faces = s.faces().clone();
-        for f in s.faces().surfaces.iter() {
-            faces.add(*f);
+        for g in s.faces().geometries.iter() {
+            faces.add_geometry(g.clone());
         }
         let numbers = faces
             .of
@@ -101,9 +101,9 @@ impl Layer<'_> {
         faces.names.clear();
         // the facets of other faces are no more than samples of them
         let stiff = match stay {
-            Stay::Flat => faces.surfaces.map(|x| {
+            Stay::Flat => faces.geometries.map(|x| {
                 matches!(
-                    x,
+                    x.surface(),
                     Surface::Flat { .. } | Surface::Cylinder { .. } | Surface::Cone { .. }
                 )
             }),

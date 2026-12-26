@@ -221,7 +221,7 @@ impl Ground<'_> {
                 faces.push(f);
             }
         }
-        faces.iter().map(|&f| s.faces().surfaces[f]).collect()
+        faces.iter().map(|&f| s.faces().surface(f)).collect()
     }
 
     /// Whether a ball reaches into a face that lies past the corner

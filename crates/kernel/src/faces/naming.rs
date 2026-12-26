@@ -217,7 +217,7 @@ impl Faces {
     /// Gives the chosen triangles face numbers of their own wherever only a part of a face is
     /// chosen, behind all others and with the same surface, names and error
     pub(crate) fn split(&mut self, chosen: &[Triangle]) -> Vec<SplitFace> {
-        let count = self.surfaces.len();
+        let count = self.face_count();
         let mut left = Table::filled(count, 0usize);
         for &f in &self.of {
             left[f] += 1;
@@ -227,7 +227,7 @@ impl Faces {
             left[self.of[t]] -= 1;
             is_chosen[self.of[t]] = true;
         }
-        let mut now: Table<FaceNumber, FaceNumber> = self.surfaces.ids().collect();
+        let mut now: Table<FaceNumber, FaceNumber> = self.geometries.ids().collect();
         let mut out = Vec::new();
         for was in now.ids().filter(|&f| is_chosen[f]) {
             if left[was] > 0 {
@@ -251,7 +251,7 @@ impl Faces {
 
     /// Adds a row for each face that does not have this name yet
     fn name(&mut self, faces: impl IntoIterator<Item = FaceNumber>, feature: &Arc<str>) {
-        let mut has = Table::filled(self.surfaces.len(), false);
+        let mut has = Table::filled(self.face_count(), false);
         for r in &self.names {
             if let NamePlace::Whole(n) = r.place
                 && r.feature == *feature
@@ -319,11 +319,11 @@ impl Solid {
         let name = self.free_name(name)?;
         let old = before.face_count();
         let begins_alike = self.face_count() >= old
-            && before
-                .faces()
-                .surfaces
-                .numbered()
-                .all(|(f, was)| self.faces().surfaces[f].is_unchanged(*was));
+            && before.faces().geometries.ids().all(|f| {
+                self.faces()
+                    .surface(f)
+                    .is_unchanged(before.faces().surface(f))
+            });
         if !begins_alike || !self.keeps_free_faces(before) {
             return Err(name.fails(FaceNameErrorKind::NotAnEdit));
         }
@@ -344,14 +344,16 @@ impl Solid {
 
     /// Which face numbers behind those of `before` only stand for a piece of one of its faces
     fn split_from(&self, before: &Self) -> Table<FaceNumber, bool> {
-        let known = &before.faces().surfaces;
+        let known = before.faces();
         let mut out: Table<FaceNumber, bool> = self
             .faces()
-            .surfaces
-            .numbered()
-            .map(|(f, &surface)| {
-                f.row() >= known.len()
-                    && (surface.is_free() || known.iter().any(|x| x.is_flush_with(surface)))
+            .geometries
+            .ids()
+            .map(|f| {
+                let surface = self.faces().surface(f);
+                f.row() >= known.face_count()
+                    && (surface.is_free()
+                        || known.surfaces_iter().any(|x| x.is_flush_with(surface)))
             })
             .collect();
         if !out.iter().any(|&is| is) {
@@ -376,7 +378,7 @@ impl Solid {
         let faces = self.faces();
         let is_old_and_free = |t: &Triangle| {
             let f = faces.of[*t];
-            f.row() < before.face_count() && faces.surfaces[f].is_free()
+            f.row() < before.face_count() && faces.surface(f).is_free()
         };
         let free: Vec<Triangle> = self.triangles().filter(is_old_and_free).collect();
         if free.is_empty() {
@@ -566,7 +568,7 @@ impl Solid {
     /// face of both got smaller, since the part with the name may have gone away
     pub fn named_surface(&self, name: &FaceName) -> Result<Surface, FaceNameError> {
         let rows = self.rows_of(name)?;
-        let surface = |r: &PlacedRow| self.faces().surfaces[r.face];
+        let surface = |r: &PlacedRow| self.faces().surface(r.face);
         let mut seen = HashSet::new();
         let mut found: Vec<Surface> = Vec::new();
         for r in rows.iter().filter(|r| r.covers != Covers::Unsure) {
@@ -614,7 +616,7 @@ impl Solid {
             own != across
                 && first[own]
                 && second[across]
-                && !faces.surfaces[own].is_flush_with(faces.surfaces[across])
+                && !faces.surface(own).is_flush_with(faces.surface(across))
         };
         let sides: Vec<Side> = self
             .pair()

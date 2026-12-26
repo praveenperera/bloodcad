@@ -456,7 +456,7 @@ impl<'a> Thinning<'a> {
         let mut faces = s.faces().clone();
         for t in s.triangles().filter(|&t| !self.gone[t]) {
             let number = s.face_numbers()[t];
-            if let Surface::Flat { through, outward } = faces.surfaces[number] {
+            if let Surface::Flat { through, outward } = faces.surface(number) {
                 let height = |p: V3| (p - through).dot(outward.vector()).abs();
                 if self.places(t).into_iter().any(|p| height(p) > SPECK) {
                     faces.set_surface(number, Surface::Free);

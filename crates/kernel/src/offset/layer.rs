@@ -241,7 +241,7 @@ impl Solid {
         let (t, other) = (h.triangle(), self.pair()[h].triangle());
         let own = faces.of[t];
         own == faces.of[other]
-            && faces.surfaces[own].is_round()
+            && faces.surface(own).is_round()
             && self.normal(t).dot(self.normal(other)) > 0.0
     }
 

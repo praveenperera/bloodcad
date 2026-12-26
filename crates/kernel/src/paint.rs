@@ -173,7 +173,7 @@ impl Painted {
         // a face whose triangles have several colors is split. Its first color keeps the number of
         // the face
         let mut faces = p.solid.faces().clone();
-        let mut is_reached = Table::filled(faces.surfaces.len(), false);
+        let mut is_reached = Table::filled(faces.face_count(), false);
         let mut split: HashMap<(FaceNumber, Option<Color>), FaceNumber> = HashMap::new();
         for (t, &color) in own.numbered() {
             let f = faces.of[t];

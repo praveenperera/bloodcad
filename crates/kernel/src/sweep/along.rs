@@ -17,6 +17,7 @@ use super::stations::{
 use super::wall::{SweepWall, WallSide, capped_ends, closing_ring, rough_wall, walled};
 use crate::affine::Affine;
 use crate::budget::{Limit, step};
+use crate::path::Loop;
 use crate::plane::Direction;
 use crate::profile::Profile;
 use crate::solid::Solid;
@@ -87,7 +88,18 @@ pub fn sweep(profile: &Profile, path: &Wire, options: &SweepOptions) -> Result<S
         let reach = SweepOutline::still(&flat).reach;
         flat = profile.region(tolerance.shrunk(laws.most() + outside / reach))?;
     }
-    SweepOutline::still(&flat).swept(path, options)
+    SweepOutline::still(&flat).swept(path, options, None)
+}
+
+/// A constant round wire with its defining radius retained for the smooth tube fit
+pub(crate) fn sweep_round_tube(
+    radius: f64,
+    path: &Wire,
+    options: &SweepOptions,
+) -> Result<Solid, SweepError> {
+    let profile = Profile::new(Loop::circle(radius)?)?;
+    let flat = profile.region(options.tolerance)?;
+    SweepOutline::still(&flat).swept(path, options, Some(radius))
 }
 
 /// A profile at a share of the way along a path, from 0 to 1
@@ -150,7 +162,7 @@ pub fn sweep_between(
             by: past.by,
         });
     }
-    outline.swept(path, options)
+    outline.swept(path, options, None)
 }
 
 /// Rings along a path, how each stands and how much each has changed
@@ -385,7 +397,12 @@ impl SweepOutline {
     }
 
     /// Follows the path and proves the result
-    fn swept(&self, path: &Wire, o: &SweepOptions) -> Result<Solid, SweepError> {
+    fn swept(
+        &self,
+        path: &Wire,
+        o: &SweepOptions,
+        wire_radius: Option<f64>,
+    ) -> Result<Solid, SweepError> {
         let closed = path.is_closed();
         let length = path.length();
         let side = o.wall.side()?;
@@ -459,23 +476,42 @@ impl SweepOutline {
             (stops, rows) = followed.around_corners(&(stops, rows), length)?;
         }
         proven(&stops, &rows)?;
-        let (rings, ends, stops) = match side {
+        let (rings, ends, stops, tube_cardinal) = match side {
             None => {
                 let mut rings = Rings {
                     outline: self.outline.clone(),
                     places: rows,
                 };
-                let ends = match shift {
-                    Some(by) => joined_ends(&mut rings, &by, o.tolerance)?,
+                let (ends, tube_cardinal) = match shift {
+                    Some(by) => (joined_ends(&mut rings, &by, o.tolerance)?, None),
                     None => {
+                        let n0 = rings.outline[0];
                         let pieces = rings.split_sides(o.tolerance)?;
-                        RingEnds::Capped {
-                            first: self.first.triangles_split(&pieces)?,
-                            last: self.last.triangles_split(&pieces)?,
-                        }
+                        let cardinal =
+                            wire_radius
+                                .filter(|_| n0 >= 4 && n0.is_multiple_of(4))
+                                .map(|radius| {
+                                    let q = n0 / 4;
+                                    (
+                                        radius,
+                                        [
+                                            0,
+                                            pieces[..q].iter().sum(),
+                                            pieces[..2 * q].iter().sum(),
+                                            pieces[..3 * q].iter().sum(),
+                                        ],
+                                    )
+                                });
+                        (
+                            RingEnds::Capped {
+                                first: self.first.triangles_split(&pieces)?,
+                                last: self.last.triangles_split(&pieces)?,
+                            },
+                            cardinal,
+                        )
                     }
                 };
-                (rings, ends, stops)
+                (rings, ends, stops, tube_cardinal)
             }
             Some(side) => {
                 let made = walled(rows, stops, seam, side, length, o.tolerance, |stops| {
@@ -486,9 +522,16 @@ impl SweepOutline {
                     Some(by) => joined_ends(&mut rings, &by, o.tolerance)?,
                     None => capped_ends(&mut rings, &made.stops, side, length, o.tolerance)?,
                 };
-                (rings, ends, made.stops)
+                (rings, ends, made.stops, None)
             }
         };
+        if let Some((radius, cardinal)) = tube_cardinal
+            && let Some(solid) = rings
+                .solid_round_tube(&ends, &stops, cardinal, path, radius, o.tolerance)
+                .map_err(|e| refusal(e, &rings, &stops, side, length))?
+        {
+            return Ok(solid);
+        }
         let ways = path.ways(&stops);
         rings
             .solid_along(&ends, |k| ways[k])

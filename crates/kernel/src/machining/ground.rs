@@ -114,8 +114,8 @@ impl Solid {
 
     /// The connected flat face whose middle is highest
     fn highest_face(&self) -> Result<Ground, FeatureError> {
-        let surfaces = &self.faces().surfaces;
-        let is_unknown = |f: FaceNumber| matches!(surfaces[f], Surface::Unknown { .. });
+        let faces = self.faces();
+        let is_unknown = |f: FaceNumber| matches!(faces.surface(f), Surface::Unknown { .. });
         let found = if self.faces().of.iter().any(|&f| is_unknown(f)) {
             Some(self.with_surfaces_found(None)?)
         } else {
@@ -189,12 +189,13 @@ impl Solid {
     /// The plane of each face, by its number, after the search for surfaces. A round face has none,
     /// even if some of its facets could pass for one
     fn flat_planes(&self) -> Table<FaceNumber, Option<FlatPlane>> {
-        let surfaces = &self.faces().surfaces;
+        let faces = self.faces();
         // a sliver knows its own direction badly
-        let mut widest: Table<FaceNumber, Option<Triangle>> = Table::filled(surfaces.len(), None);
+        let mut widest: Table<FaceNumber, Option<Triangle>> =
+            Table::filled(faces.face_count(), None);
         let size = |t: Triangle| self.normal(t).len();
         for (t, &f) in self.faces().of.numbered() {
-            let can_be_flat = match surfaces[f] {
+            let can_be_flat = match faces.surface(f) {
                 Surface::Unknown { flat, .. } => flat,
                 Surface::Free => true,
                 // the corners of a few wide facets can lie in one plane on a low dome
@@ -226,8 +227,8 @@ impl Solid {
                 planes[f] = None;
             }
         }
-        for (f, surface) in surfaces.numbered() {
-            if let Surface::Flat { through, outward } = *surface {
+        for f in faces.geometries.ids() {
+            if let Surface::Flat { through, outward } = faces.surface(f) {
                 planes[f] = Some(FlatPlane {
                     through,
                     normal: outward.vector(),

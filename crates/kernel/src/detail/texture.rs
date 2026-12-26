@@ -583,7 +583,7 @@ impl Solid {
     /// Gives the triangles of the last face to another one
     fn without_last_face(self, to: FaceNumber) -> Self {
         let mut faces = self.faces().clone();
-        let last = faces.surfaces.len() - 1;
+        let last = faces.face_count() - 1;
         let of = faces.of.map(|&f| if f.index() == last { to } else { f });
         faces = faces.with_numbers(of).without_numbers_from(last);
         self.with_faces(faces)

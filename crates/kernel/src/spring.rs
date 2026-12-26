@@ -13,7 +13,7 @@ use crate::plane::Direction;
 use crate::primitive::{BoxPosition, block};
 use crate::profile::Profile;
 use crate::solid::Solid;
-use crate::sweep::{SweepError, SweepFrame, SweepOptions, sweep};
+use crate::sweep::{SweepError, SweepFrame, SweepOptions, sweep, sweep_round_tube};
 use crate::tolerance::{REACH, SPECK, Tolerance};
 use crate::vector::{ORIGIN, v3};
 use crate::wire::{Hand, SpaceCurve, Wire};
@@ -103,14 +103,14 @@ impl SpringWire {
         }
     }
 
-    fn profile(self) -> Result<Profile, SweepError> {
-        let outline = match self {
-            Self::Round(d) => Loop::circle(d / 2.0),
+    fn swept(self, path: &Wire, options: &SweepOptions) -> Result<Solid, SweepError> {
+        match self {
+            Self::Round(d) => sweep_round_tube(d / 2.0, path, options),
             Self::Flat { width, height } => {
-                Loop::rectangle(width, height, RectanglePosition::default())
+                let outline = Loop::rectangle(width, height, RectanglePosition::default())?;
+                sweep(&Profile::new(outline)?, path, options)
             }
-        };
-        Ok(Profile::new(outline?)?)
+        }
     }
 }
 
@@ -255,7 +255,6 @@ impl Spring {
 
     fn built(&self, tolerance: Tolerance) -> Result<Solid, SweepError> {
         let WireSize { width, height } = self.wire.size()?;
-        let profile = self.wire.profile()?;
         // round wire need not stand upright, and a hook has no way that is up
         let is_free = self.cuts.len() == 2 && matches!(self.wire, SpringWire::Round(_));
         let options = SweepOptions {
@@ -272,7 +271,7 @@ impl Spring {
             .windows(2)
             .map(|w| {
                 let piece = self.path.curves()[w[0]..w[1]].to_vec();
-                sweep(&profile, &Wire::chained(piece)?, &options)
+                self.wire.swept(&Wire::chained(piece)?, &options)
             })
             .collect::<Result<Vec<Solid>, _>>()?;
         let mut whole = Solid::join_all(&parts.iter().collect::<Vec<_>>())?;

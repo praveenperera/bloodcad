@@ -280,7 +280,7 @@ impl<'a> Fall<'a> {
             points: Table::new(),
             ways: Table::new(),
             triangles: Vec::new(),
-            surface: below.faces().surfaces[of[seed]],
+            surface: below.faces().surface(of[seed]),
         };
         let mut is_landed = Table::filled(below.triangle_count(), false);
         let mut fresh: HashMap<PointId, PointId> = HashMap::new();

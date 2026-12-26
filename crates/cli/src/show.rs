@@ -729,7 +729,11 @@ fn step_text(out: &mut String, step: &StepWritten) {
             counted(facets, "face is", "faces are"),
         );
     }
-    if own.is_short() {
+    if own.is_mixed() {
+        out.push_str(
+            ". Flat-only parts list only corners to stay within 45 MB, while parts with exact curves keep full B-Rep",
+        );
+    } else if own.is_short() {
         out.push_str(
             ". It lists only corners, as it is above 45 MB, and not every CAD program reads that",
         );
