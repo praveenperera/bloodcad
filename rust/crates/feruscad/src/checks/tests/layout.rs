@@ -21,7 +21,12 @@ fn on_plate(all: Vec<(Part, f64)>) -> Vec<Answer> {
 
 /// The answers about parts on one plate, each this far along x
 fn on_one_plate(parts: Vec<Part>, along: &[f64]) -> Vec<Answer> {
-    let design = Design::new(&Printer::unmeasured(), parts, vec![], vec![]);
+    on_a_plate_of(&Printer::unmeasured(), parts, along)
+}
+
+/// The same for a printer
+fn on_a_plate_of(printer: &Printer, parts: Vec<Part>, along: &[f64]) -> Vec<Answer> {
+    let design = Design::new(printer, parts, vec![], vec![]);
     let design = design.unwrap();
     let set = design.piece_set();
     let filed = set.filed();
@@ -34,8 +39,7 @@ fn on_one_plate(parts: Vec<Part>, along: &[f64]) -> Vec<Answer> {
         },
     };
     let plate: Vec<Laid> = along.iter().enumerate().map(|(i, &x)| at(i, x)).collect();
-    let area = Printer::unmeasured().area();
-    check_layout(&filed, [plate.as_slice()].into_iter(), area)
+    check_layout(&filed, [plate.as_slice()].into_iter(), printer.area())
 }
 
 fn cube_named(name: &str) -> Part {
@@ -271,4 +275,91 @@ fn parts_that_meet_are_told_in_every_order() {
     let first = told(touch.iter().chain(&met).cloned().collect());
     assert_eq!(first, ["plate-gap:c+d"]);
     assert_eq!(told(met.iter().chain(&touch).cloned().collect()), first);
+}
+
+/// A printer that keeps so much free on the left, right, front and back
+fn with_margins(margins: [f64; 4]) -> Printer {
+    let [left, right, front, back] = margins.map(mm);
+    let edges = crate::BedEdges {
+        left,
+        right,
+        front,
+        back,
+    };
+    let margin = crate::BedMargin::edges(edges).unwrap();
+    Printer::unmeasured().with_bed_margin(margin).unwrap()
+}
+
+/// The answer about the bed for a part with its left side at `low` and its front at -5 mm
+fn bed_of(printer: &Printer, wide: f64, low: f64) -> Answer {
+    let part = part("a", &cube(wide, 10.0, 10.0, ORIGIN));
+    let mut all = of(
+        Subject::Bed,
+        on_a_plate_of(printer, vec![part], &[low + wide / 2.0]),
+    );
+    assert_eq!(all.len(), 1);
+    all.remove(0)
+}
+
+#[test]
+fn a_part_in_the_margin_is_told_apart_from_one_that_hangs_over_the_bed() {
+    let p = with_margins([15.0; 4]);
+    let told = bed_of(&p, 20.0, -120.0);
+    // the margin ends at -113
+    assert_is(&told, Subject::Bed, Failed, 7.0);
+    assert_says(
+        &told,
+        "into the margin of 15 mm along the left edge of the bed. The part is 20 x 10 x 10 mm on plate 1, and the bed 256 x 256 mm, which keeps 15 mm along each edge free",
+    );
+    assert!(!told.text.contains("over the edge"), "{}", told.text);
+    assert_is(&bed_of(&p, 20.0, -113.0), Subject::Bed, Passed, 0.0);
+    let told = bed_of(&p, 20.0, 100.0);
+    assert_is(&told, Subject::Bed, Failed, 7.0);
+    assert_says(&told, "along the right edge");
+    // the edge of the bed comes before its margin
+    let told = bed_of(&p, 20.0, -130.0);
+    assert_is(&told, Subject::Bed, Failed, 2.0);
+    assert_says(&told, "over the edge");
+    // it fits on the bed and between no margins, so only another way up helps
+    let told = bed_of(&p, 230.0, -115.0);
+    assert_is(&told, Subject::Bed, Failed, 2.0);
+    assert_says(&told, "It has room another way up");
+    // without a margin nothing of it is told
+    let told = bed_of(&Printer::unmeasured(), 20.0, -120.0);
+    assert_is(&told, Subject::Bed, Passed, 0.0);
+    assert!(!told.text.contains("free"), "{}", told.text);
+}
+
+#[test]
+fn each_edge_has_its_own_margin() {
+    let p = with_margins([20.0, 10.0, 25.0, 10.0]);
+    for (low, came, by) in [
+        (-108.0, Passed, 0.0),
+        (-110.0, Failed, 2.0),
+        (98.0, Passed, 0.0),
+        (101.0, Failed, 3.0),
+    ] {
+        let told = bed_of(&p, 20.0, low);
+        assert_is(&told, Subject::Bed, came, by);
+        assert_says(
+            &told,
+            "20 mm on the left, 10 mm on the right, 25 mm in front and 10 mm behind",
+        );
+    }
+}
+
+#[test]
+fn a_brim_that_reaches_into_the_margin_warns() {
+    let brim = |printer: &Printer, x: f64| {
+        let part = cube_named("a").with_brim(Brim::Width(mm(5.0))).unwrap();
+        let all = on_a_plate_of(printer, vec![part], &[x]);
+        of(Subject::Bed, all).remove(0)
+    };
+    let p = with_margins([15.0; 4]);
+    assert_is(&brim(&p, -103.0), Subject::Bed, Passed, 0.0);
+    let told = brim(&p, -106.0);
+    assert_is(&told, Subject::Bed, Warned, 3.0);
+    assert_says(&told, "with the brim that the part asks for");
+    let told = brim(&Printer::unmeasured(), -122.0);
+    assert_is(&told, Subject::Bed, Passed, 0.0);
 }

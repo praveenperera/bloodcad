@@ -218,8 +218,8 @@ impl Filed<'_> {
         );
         let into_text = |edge: BedEdge| {
             format!(
-                "into the margin of {} along the {} edge of the bed. The part is {size}{on_plate}, and the bed {width} x {depth} mm{free}{help}",
-                edge.margin(margin),
+                "into the margin of {} mm along the {} edge of the bed. The part is {size}{on_plate}, and the bed {width} x {depth} mm{free}{help}",
+                plain(edge.margin(margin).in_mm()),
                 edge.as_str()
             )
         };

@@ -26,7 +26,8 @@ use std::fmt::Write as _;
 
 use feruscad_kernel::{
     Affine, Bounds, ChamferSize, Curve, Drawing, EdgeError, EdgeTrouble, Growth, Id, LargestEdge,
-    LayerHeight, NoEdgeRoom, OverhangAngle, OverhangHold, OverhangPlace, ShapeError, Solid, V3, v3,
+    LayerHeight, LongestBridge, NoEdgeRoom, OverhangAngle, OverhangHold, OverhangPlace, ShapeError,
+    Solid, V3, v3,
 };
 
 use crate::answer::Answer;

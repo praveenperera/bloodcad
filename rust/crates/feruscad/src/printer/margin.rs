@@ -8,6 +8,7 @@ use feruscad_units::Length;
 use super::Bed;
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::text::plain;
 
 /// How much room each edge of a bed keeps free, for [`BedMargin::edges`]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +57,7 @@ impl BedMargin {
         for (name, by) in made.named_mut() {
             // also refuses what is no number
             if !(by.in_mm() >= 0.0 && by.in_mm().is_finite()) {
-                let reason = format!("the margin along the {name} edge cannot be {by}");
+                let reason = format!("the margin along the {name} edge cannot be {}", told(*by));
                 let fault = Fault::new(FaultCode::OutOfRange, "bed margin", reason);
                 return Err(fault.measured(*by, Length::ZERO));
             }
@@ -141,7 +142,9 @@ impl BedMargin {
         for (edges, taken, along, size) in pairs {
             if taken >= size {
                 let reason = format!(
-                    "the margins {edges} take {taken} of a bed that is {size} {along}, so no part has room"
+                    "the margins {edges} take {} of a bed that is {} {along}, so no part has room",
+                    told(taken),
+                    told(size)
                 );
                 let fault = Fault::new(FaultCode::OutOfRange, "bed margin", reason);
                 return Err(fault.measured(taken, size));
@@ -160,7 +163,9 @@ impl fmt::Display for BedMargin {
             front,
             back,
         } = self.0;
-        if [right, front, back].iter().all(|&by| by == left) {
+        let is_uniform = [right, front, back].iter().all(|&by| by == left);
+        let [left, right, front, back] = [left, right, front, back].map(told);
+        if is_uniform {
             write!(f, "{left} along each edge")
         } else {
             write!(
@@ -169,6 +174,11 @@ impl fmt::Display for BedMargin {
             )
         }
     }
+}
+
+/// A length for a person, such as `15 mm`
+fn told(length: Length) -> String {
+    format!("{} mm", plain(length.in_mm()))
 }
 
 impl Default for BedMargin {
