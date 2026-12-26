@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub use folder::PartsError;
 pub(crate) use folder::{
-    Corner, Files, PartFile, PartList, Told, digest, listed_bytes, listed_corners, rigid,
+    Corner, Files, PartFile, PartList, Role, Told, digest, listed_bytes, listed_corners, rigid,
 };
 pub(crate) use listed::{Listed, alone, load};
 pub use listed::{Part, read_parts};

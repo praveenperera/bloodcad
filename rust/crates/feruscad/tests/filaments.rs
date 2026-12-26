@@ -43,12 +43,12 @@ fn the_last_filament_counts_for_a_part_of_one_body_and_for_a_split_one() {
     let whole = Part::new("bar", &block(0.0)).unwrap();
     let split = Part::split("bar", &block(0.0), seams).unwrap();
     for part in [whole, split] {
-        let twice = part.with_filament(&a).with_filament(&b);
+        let twice = part.with_filament(&a).unwrap().with_filament(&b).unwrap();
         assert_eq!(slots(&part), [None]);
         assert_eq!(slots(&twice), [Some(2)]);
         let twice = printed(twice);
-        assert!(twice == printed(part.with_filament(&b)));
-        let other = printed(part.with_filament(&a));
+        assert!(twice == printed(part.with_filament(&b).unwrap()));
+        let other = printed(part.with_filament(&a).unwrap());
         assert!(twice.0 != other.0 && twice.1 != other.1);
     }
 }
@@ -59,7 +59,7 @@ fn a_body_keeps_the_filament_of_its_own() {
     let bodies = [("left", 0.0, &a), ("right", 40.0, &b)]
         .map(|(name, x, ink)| Body::new(name, &block(x), ink).unwrap());
     let sign = Part::of_bodies("sign", bodies.to_vec()).unwrap();
-    let chosen = sign.with_filament(&ink(3, "Green"));
+    let chosen = sign.with_filament(&ink(3, "Green")).unwrap();
     assert_eq!(slots(&chosen), [Some(1), Some(2)]);
     // a filament that nothing prints with is not in the design
     assert!(printed(chosen) == printed(sign));
@@ -82,7 +82,7 @@ fn a_body_without_a_filament_takes_the_one_of_its_part() {
     let right = Body::new("right", &block(40.0), &blue).unwrap();
     let sign = Part::of_bodies("sign", vec![left, right.clone()]).unwrap();
     assert_eq!(slots(&sign), [None, Some(2)]);
-    let chosen = sign.with_filament(&red);
+    let chosen = sign.with_filament(&red).unwrap();
     assert_eq!(slots(&chosen), [Some(1), Some(2)]);
     // it is the same as if the body had said so
     let own = Body::new("left", &block(0.0), &red).unwrap();
@@ -126,7 +126,7 @@ fn the_filament_of_a_part_needs_a_slot_that_its_bodies_leave_free() {
     let left = Body::new("left", &block(0.0), None).unwrap();
     let right = Body::new("right", &block(40.0), &ink(2, "Blue")).unwrap();
     let sign = Part::of_bodies("sign", vec![left, right]).unwrap();
-    let clash = sign.with_filament(&ink(2, "Red"));
+    let clash = sign.with_filament(&ink(2, "Red")).unwrap();
     let refused = Design::new(&Printer::unmeasured(), vec![clash], vec![], vec![]).unwrap_err();
     assert_eq!(refused.code, FaultCode::BadSlot);
     assert_eq!(refused.subject, "part sign");

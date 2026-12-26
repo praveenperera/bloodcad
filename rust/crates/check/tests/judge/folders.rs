@@ -210,9 +210,59 @@ fn a_list_cannot_reach_out_of_its_folder_or_leave_out_what_places_a_part() {
         ReadError::Io { .. }
     ));
     assert!(matches!(
-        error("/parts/0/print_transform", Value::Null),
+        error("/parts/0/assembly_transform", Value::Null),
         ReadError::Parts(PartsError::Unfit { .. })
     ));
+    let mut list = two(8.0, 10.0);
+    list["parts"][0]["role"] = json!("bought");
+    assert!(matches!(
+        try_check(&list, &files).unwrap_err(),
+        ReadError::Parts(PartsError::Unfit { .. })
+    ));
+    // a part that prints lies somewhere on its plate
+    let list = {
+        let mut list = two(8.0, 10.0);
+        list["parts"][0]["print_transform"] = Value::Null;
+        list
+    };
+    let faults = try_check(&list, &files).unwrap().faults;
+    assert_eq!(faults[0], "a prints, and it has no print_transform");
+}
+
+#[test]
+fn a_reference_part_is_only_judged_in_the_finished_object() {
+    let files = [("a.stl", file(&wedge(0.0, 6.0)))];
+    // the second part is bought, and hangs in the air above the first one
+    let list = |lift: f64| {
+        let mut list = two(8.0, lift);
+        let own = list["parts"][1].as_object_mut().unwrap();
+        own.insert("role".into(), json!("reference"));
+        own.insert("color".into(), json!("#7E8EA0"));
+        own.remove("print_transform");
+        list["plates"][0]["parts"] = json!(["a"]);
+        list["plates"][0]["smallest_margin_mm"] = Value::Null;
+        list
+    };
+    let good = check(&list(10.0), &files);
+    assert!(good.is_sound(), "{good:?}");
+    assert_eq!(good.notes[1], "assembly: 6.00 x 6.00 x 16.00 mm");
+    assert_eq!(
+        check(&list(1.0), &files).faults,
+        ["parts overlap in the assembly"]
+    );
+
+    let mut on_plate = list(10.0);
+    on_plate["plates"][0]["parts"] = json!(["a", "b"]);
+    assert_eq!(
+        check(&on_plate, &files).faults,
+        ["plate 1 has b, which is a reference part and not printed"]
+    );
+    let mut turned = list(10.0);
+    turned["parts"][1]["print_transform"] = json!(STILL);
+    assert_eq!(
+        check(&turned, &files).faults,
+        ["b is a reference part, which has no print_transform"]
+    );
 }
 
 /// One part with these bodies and all their measures, and their files

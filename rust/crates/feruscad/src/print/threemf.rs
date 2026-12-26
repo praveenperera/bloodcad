@@ -11,8 +11,9 @@ use super::file::File;
 use super::material::Material;
 use super::mesh::box_of;
 use super::pose::Pose;
-use super::project::{Body, Part, Plate, Project};
+use super::project::{Body, Part, PartId, Plate, Project, Reference};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::filament::Color;
 use crate::text::trimmed;
 
 /// Materials and objects share their numbers, so the list of materials takes the first one if it is
@@ -73,7 +74,8 @@ impl Project {
     /// `<name>.3mf` is for OrcaSlicer, which opens it as a new project with all plates.
     /// `plate-1.3mf` and so on have one plate each for any slicer. `assembly.3mf` is for looking at
     /// the fit. Each part is an object named by its id, and the middle of a plate is the middle of
-    /// the bed. The same project gives the same bytes
+    /// the bed. The same project gives the same bytes. Parts that nobody prints are only in the
+    /// assembly
     ///
     /// Filament slots go where OrcaSlicer reads them, for each body. Colors and names go into the
     /// list of materials that the 3MF standard gives, for other programs. Faces with a filament of
@@ -90,7 +92,7 @@ impl Project {
         in_parallel(&all, |which| match *which {
             Package3mf::Project => self.project_file(),
             Package3mf::Plate(i) => {
-                let mut package = Package::new(self, "");
+                let mut package = Package::new(self, "", &[]);
                 package.push_plate(&self.plates()[i], self.middle(0, 0)?, Reader::Any)?;
                 package.finish(&format!("plate-{}.3mf", i + 1))
             }
@@ -134,7 +136,7 @@ impl Project {
     }
 
     fn project_file(&self) -> Result<File> {
-        let mut package = Package::new(self, &self.marks());
+        let mut package = Package::new(self, &self.marks(), &[]);
         let mut plates = String::new();
         let count = self.plates().len();
         let columns = (1..=count).find(|c| c * c >= count).unwrap_or(1);
@@ -160,22 +162,37 @@ impl Project {
 
     /// One object made of all parts, since a slicer drops separate objects onto the bed one by one
     fn assembly_file(&self) -> Result<File> {
-        let mut package = Package::new(self, "");
+        let mut looks: Vec<Color> = Vec::new();
+        for part in self.references() {
+            if !looks.contains(&part.color) {
+                looks.push(part.color);
+            }
+        }
+        let mut package = Package::new(self, "", &looks);
         let (mut components, mut part_names) = (String::new(), String::new());
         for part in self.parts() {
             for body in part.bodies() {
-                // no id has a dot, so this is never the name of another part
-                let name = match part.bodies() {
-                    [_] => part.id.as_str().into(),
-                    _ => format!("{}.{}", part.id.as_str(), body.id.as_str()),
-                };
+                let name = name_in_assembly(&part.id, part.bodies(), body);
                 let number = package.push_mesh(&name, body, None, Reader::Any);
                 push_component(&mut components, number, part.in_assembly);
                 push_body_name(&mut part_names, number, &name, &slot_mark("   ", body));
             }
         }
+        for part in self.references() {
+            // their colors follow those of the filaments
+            let place = looks.iter().position(|c| *c == part.color);
+            let mark = palette_mark(place.map(|i| self.colored().count() + i));
+            for body in part.bodies() {
+                let name = name_in_assembly(&part.id, part.bodies(), body);
+                let number = package.push_marked(&name, body, &mark, None, Reader::Any);
+                push_component(&mut components, number, Pose::STILL);
+                push_body_name(&mut part_names, number, &name, "");
+            }
+        }
         let whole = package.push_group("assembly", &components);
-        let there = box_of(self.parts().flat_map(|p| p.placed_corners(p.in_assembly)));
+        let printed = self.parts().flat_map(|p| p.placed_corners(p.in_assembly));
+        let bought = self.references().iter().flat_map(Reference::corners);
+        let there = box_of(printed.chain(bought));
         let middle = (there.low + there.high) * 0.5;
         let to_bed = Pose::moved(
             self.bed.width / 2.0 - middle.x,
@@ -201,10 +218,7 @@ impl Project {
 
     /// Names the material of a body in the list, if it is there
     fn material_mark(&self, body: &Body) -> String {
-        let place = body.material.as_ref().and_then(|m| self.palette_place(m));
-        place.map_or_else(String::new, |i| {
-            format!(" pid=\"{PALETTE}\" pindex=\"{i}\"")
-        })
+        palette_mark(body.material.as_ref().and_then(|m| self.palette_place(m)))
     }
 
     /// What marks a triangle whose filament is not that of its body
@@ -221,6 +235,22 @@ impl Project {
     }
 }
 
+/// Names the material at a place in the list, if there is one
+fn palette_mark(place: Option<usize>) -> String {
+    place.map_or_else(String::new, |i| {
+        format!(" pid=\"{PALETTE}\" pindex=\"{i}\"")
+    })
+}
+
+/// What a body of a part is called in the finished object. No id has a dot, so this is never the name
+/// of another part
+fn name_in_assembly(part: &PartId, bodies: &[Body], body: &Body) -> String {
+    match bodies {
+        [_] => part.as_str().into(),
+        _ => format!("{}.{}", part.as_str(), body.id.as_str()),
+    }
+}
+
 /// A 3MF file that is being written: the objects, where they go and what they are called
 struct Package<'a> {
     project: &'a Project,
@@ -233,8 +263,9 @@ struct Package<'a> {
 }
 
 impl<'a> Package<'a> {
-    /// Opens a file with marks for a reader, and the list of materials
-    fn new(project: &'a Project, marks: &str) -> Self {
+    /// Opens a file with marks for a reader, and the list of materials: the filaments, and then the
+    /// looks of parts that nobody prints
+    fn new(project: &'a Project, marks: &str, looks: &[Color]) -> Self {
         let mut model = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n",
         );
@@ -250,6 +281,12 @@ impl<'a> Package<'a> {
             push!(
                 colors,
                 "   <base name=\"{name}\" displaycolor=\"{color}\"/>\n"
+            );
+        }
+        for color in looks {
+            push!(
+                colors,
+                "   <base name=\"reference {color}\" displaycolor=\"{color}\"/>\n"
             );
         }
         let has_colors = !colors.is_empty();
@@ -321,8 +358,20 @@ impl<'a> Package<'a> {
     /// is the box of all bodies of the part. Its corners go in as points without a triangle, so
     /// that the bodies have one middle and stay together
     fn push_mesh(&mut self, id: &str, body: &Body, around: Option<Bounds>, reader: Reader) -> u32 {
-        let number = self.next_number();
         let mark = self.project.material_mark(body);
+        self.push_marked(id, body, &mark, around, reader)
+    }
+
+    /// The same with the mark for its material
+    fn push_marked(
+        &mut self,
+        id: &str,
+        body: &Body,
+        mark: &str,
+        around: Option<Bounds>,
+        reader: Reader,
+    ) -> u32 {
+        let number = self.next_number();
         let out = &mut self.model;
         // ids have no characters that XML would need to escape
         push!(

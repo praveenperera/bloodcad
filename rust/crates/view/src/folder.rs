@@ -32,6 +32,10 @@ pub(crate) enum FolderError {
     MissingPart(String),
     #[error("{0} has a transform that is not a plain move and turn")]
     BadPlace(String),
+    #[error("{0} prints, and it has no print_transform in parts.json")]
+    NoPrint(String),
+    #[error("{0} is on a plate, and a reference part is not printed")]
+    OnPlate(String),
     #[error("the faces that parts.json lists for {0} are not in its mesh")]
     BadFaces(String),
 }
@@ -54,17 +58,30 @@ struct BedFile {
     depth: f64,
 }
 
-/// A part has either a mesh of its own, or bodies
+/// A list that says nothing about it only has parts that print
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    #[default]
+    Printed,
+    Reference,
+}
+
+/// A part has either a mesh of its own, or bodies. One that nobody prints has no `print_transform`, and a
+/// color for all of it
 #[derive(Deserialize)]
 struct PartFile {
     id: String,
+    #[serde(default)]
+    role: Role,
+    color: Option<String>,
     mesh: Option<String>,
     sha256: Option<String>,
     material: Option<MaterialFile>,
     #[serde(default)]
     faces: Vec<FacesFile>,
     bodies: Option<Vec<BodyFile>>,
-    print_transform: Vec<f64>,
+    print_transform: Option<Vec<f64>>,
     assembly_transform: Vec<f64>,
 }
 
@@ -139,13 +156,15 @@ pub(crate) struct Placed {
     pub loaded: Loaded,
     pub assembled: Affine,
     pub plate: Option<PlateSpot>,
+    pub is_reference: bool,
 }
 
 /// A part of a folder with its two places
 struct Item {
     id: String,
     bodies: Vec<Loaded>,
-    on_bed: Place,
+    /// None for a part that nobody prints
+    on_bed: Option<Place>,
     assembled: Place,
 }
 
@@ -188,7 +207,11 @@ impl PartSet {
             let place = |numbers: &[f64]| {
                 Place::new(numbers).ok_or_else(|| FolderError::BadPlace(part.id.clone()))
             };
-            let on_bed = place(&part.print_transform)?;
+            let on_bed = match (part.role, &part.print_transform) {
+                (Role::Reference, _) => None,
+                (Role::Printed, Some(numbers)) => Some(place(numbers)?),
+                (Role::Printed, None) => return Err(FolderError::NoPrint(part.id).into()),
+            };
             let assembled = place(&part.assembly_transform)?;
             items.push(Item {
                 id: part.id.clone(),
@@ -232,9 +255,10 @@ impl PartSet {
                 .iter()
                 .find(|p| p.parts.iter().any(|id| id == &item.id))
                 .and_then(|p| usize::try_from(p.number).ok());
-            let plate = plate_num.map(|plate| PlateSpot {
+            let spot = plate_num.zip(item.on_bed);
+            let plate = spot.map(|(plate, on_bed)| PlateSpot {
                 plate,
-                place: item.on_bed.to_affine(),
+                place: on_bed.to_affine(),
             });
             let assembled = item.assembled.to_affine();
             for body in &item.bodies {
@@ -242,6 +266,7 @@ impl PartSet {
                     loaded: body.clone(),
                     assembled,
                     plate,
+                    is_reference: item.on_bed.is_none(),
                 });
             }
         }
@@ -254,8 +279,11 @@ impl PartSet {
         for plate in self.plates.iter().filter(|p| p.number == number) {
             for id in &plate.parts {
                 let before = list.len();
-                let items = self.items.iter().filter(|i| i.id == *id);
-                list.extend(items.flat_map(|i| i.placed(i.on_bed)));
+                for item in self.items.iter().filter(|i| i.id == *id) {
+                    let on_bed = item.on_bed;
+                    let on_bed = on_bed.ok_or_else(|| FolderError::OnPlate(id.clone()))?;
+                    list.extend(item.placed(on_bed));
+                }
                 if list.len() == before {
                     return Err(FolderError::MissingPart(id.clone()));
                 }
@@ -272,8 +300,21 @@ fn read(path: &Path) -> Result<Vec<u8>, ProgramError> {
     fs::read(path).map_err(|e| ProgramError::file(path, e))
 }
 
+/// The bodies of a part. One that nobody prints has the color of the part
 fn read_bodies(folder: &Path, part: PartFile) -> Result<Vec<Loaded>, ProgramError> {
-    let id = part.id;
+    let id = part.id.clone();
+    let look = match part.color.as_deref().map(str::parse).transpose() {
+        Ok(look) => look.filter(|_| part.role == Role::Reference),
+        Err(_) => return Err(FolderError::BadColor(id).into()),
+    };
+    let mut bodies = read_meshes(folder, id, part)?;
+    for body in &mut bodies {
+        body.color = body.color.or(look);
+    }
+    Ok(bodies)
+}
+
+fn read_meshes(folder: &Path, id: String, part: PartFile) -> Result<Vec<Loaded>, ProgramError> {
     match (part.mesh, part.sha256, part.bodies) {
         (Some(mesh), Some(sha256), None) => {
             let body = BodyFile {

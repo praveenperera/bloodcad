@@ -343,7 +343,10 @@ fn a_part_that_starts_in_the_air_is_told_how_it_does_not() {
     let mut starts = report.answers.iter();
     assert!(!starts.any(|a| a.subject == Subject::MidAir && a.is_warning));
     // a model that allows the place needs no tip
-    assert_eq!(told(&printer, part(&bar).with_most_mid_air(1)), None);
+    assert_eq!(
+        told(&printer, part(&bar).with_most_mid_air(1).unwrap()),
+        None
+    );
 }
 
 #[test]

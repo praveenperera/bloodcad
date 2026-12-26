@@ -396,7 +396,11 @@ describe! {
     Color: own => format!("rgb({}, {}, {})", own.0[0], own.0[1], own.0[2]);
     Filament: own => format!("Filament(slot: {}, name: {:?}, color: {})", own.slot(), own.name(), own.color());
     Body: own => format!("Body({}, {})", own.name(), own.solid().describe());
-    Part: own => format!("Part({}, {} bodies, {} seams)", own.name(), own.bodies().len(), own.seams().len());
+    Part: own => if own.is_reference() {
+        format!("Reference({}, {} bodies)", own.name(), own.bodies().len())
+    } else {
+        format!("Part({}, {} bodies, {} seams)", own.name(), own.bodies().len(), own.seams().len())
+    };
     Asked<PartFit>: own => { let [first, second] = own.ask.sides().map(FitSide::item); format!("PartFit({first}, {second})") };
     Asked<Requirement>: own => format!("{:?}", own.ask);
     Printer: own => format!("Printer({})", own.name().unwrap_or("not measured"));
@@ -473,11 +477,11 @@ impl Wishes {
         let part = also(part, self.most_overhang, Part::with_most_overhang)?;
         let part = also(part, self.most_reach, Part::with_most_reach)?;
         let part = also(part, self.most_mid_air, |part, count| {
-            Ok(part.with_most_mid_air(counted("points in the air", count)?))
+            part.with_most_mid_air(counted("points in the air", count)?)
         })?;
         let part = also(part, self.least_width, Part::with_least_width)?;
         let part = also(part, self.supports, |part, supports| {
-            Ok(part.with_supports(supports))
+            part.with_supports(supports)
         })?;
         let part = also(part, self.brim, |part, brim| part.with_brim(brim))?;
         let part = also(part, self.body_gap, |part, gap| {
@@ -485,7 +489,7 @@ impl Wishes {
         })?;
         let part = also(part, self.relief, Part::with_relief)?;
         also(part, self.filament, |part, filament| {
-            Ok(part.with_filament(&filament))
+            part.with_filament(&filament)
         })
     }
 }
@@ -1882,6 +1886,17 @@ fn designs(all: &mut Registry) {
                 None => part,
             }
         }
+    );
+
+    all.function(
+        "reference",
+        "a part that nobody prints, such as a motor, a bearing or a screw. It is in the finished object for all fits and overlaps, and on no plate and in no file to print. It takes nothing about printing",
+        ["name", "solid", "place", "color"],
+        |name: String, solid: Solid, place: Option<Move>, color: Option<Color>| {
+            let part = Part::reference(&name, &solid)?;
+            let part = place.map_or(Ok(part.clone()), |by| part.with_place(by))?;
+            color.map_or(Ok(part.clone()), |color| part.with_color(color.parse()?))
+        },
     );
 
     fits::register(all);

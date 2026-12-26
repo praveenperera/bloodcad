@@ -88,8 +88,8 @@ fn supports_and_brims_need_more_room() {
         (Supports::FromBed, Warned, 6.0),
         (Supports::Off, Passed, 1.0),
     ] {
-        let first = a.with_supports(Supports::Everywhere);
-        let told = gap(first, b.with_supports(second), 15.0);
+        let first = a.with_supports(Supports::Everywhere).unwrap();
+        let told = gap(first, b.with_supports(second).unwrap(), 15.0);
         assert_is(&told, Subject::PlateGap, came, 5.0);
         assert_eq!(least(&told), Some(wanted));
     }

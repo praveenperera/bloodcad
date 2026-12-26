@@ -499,6 +499,8 @@ A design also has to name how its parts meet, and `check` measures that in the f
 - `block.press(pin)?` is for parts that go together with force. They overlap by what the printer needs, or by what `overlap: 0.05mm` says, and may
   be off by `within`, 0.02 mm unless you say otherwise. In a `round_hole: true`, it is the overlap after the hole has printed too small,
   so the model may have a gap there. The report says how large that is
+- `let motor = reference("motor", solid)?` is a part that nobody prints. It goes into `parts:` and into every fit, and `motor.seats(bracket)?` asks
+  that it meets what it stands on. See [reference-parts.md](reference-parts.md)
 - A part that prints in place, such as a hinge, has several bodies. `hinge.body_at((-20mm, 0mm, 2mm))?` names the one that has this point in it, and
   goes where a part goes: `left.clearance(right, gap: 0.3mm)?`. Its answer ID carries the body points for `--except`, as in
   `clearance:hinge+hinge/-20,0,2+20,0,2`
