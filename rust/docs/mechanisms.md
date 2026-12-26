@@ -5,6 +5,7 @@ Parts that go together, with proof that they fit.
 ## Assemblies
 
 An `Assembly` holds parts and groups of parts. Mates put them in their places, so nobody has to work out where a lid goes.
+Parts that screws or glue hold together move as one in a [rigid group](assemblies.md).
 
 ```rust
 use feruscad::{Assembly, Direction, Mate, Part, Plane, Point3, Seat, Solid, faces, mm};

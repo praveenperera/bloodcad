@@ -5,9 +5,12 @@ use std::collections::{BTreeMap, HashSet};
 use crate::digest::{Digest, Digester, MARK};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::filament::Filament;
+use crate::group::RigidGroup;
 use crate::input::Input;
+use crate::motion::rule::is_equal;
 use crate::name::Name;
 use crate::part::{Body, Part};
+use crate::place::Move;
 use crate::print::is_free_name;
 use crate::printer::Printer;
 use crate::require::{FitSide, PartFit, Requirement};
@@ -24,6 +27,7 @@ pub struct Design {
     pub(crate) fits: Vec<PartFit>,
     pub(crate) requirements: Vec<Requirement>,
     inputs: Vec<Input>,
+    rigid_groups: Vec<RigidGroup>,
 }
 
 impl Design {
@@ -100,6 +104,7 @@ impl Design {
             fits,
             requirements,
             inputs: Vec::new(),
+            rigid_groups: Vec::new(),
         })
     }
 
@@ -121,6 +126,75 @@ impl Design {
     #[must_use]
     pub fn with_inputs(self, inputs: Vec<Input>) -> Self {
         Self { inputs, ..self }
+    }
+
+    /// The same with parts that something binds together, for whoever reads the design
+    ///
+    /// All parts of the group are parts of the design, with the same shape in the same place, so take
+    /// them from [`RigidGroup::parts`] or [`Assembly::parts`](crate::Assembly::parts). No part is in two
+    /// groups. A requirement about how parts move takes all of a group or nothing of it, or it would be
+    /// about something that never happens. A motion then has the parts of the group as one, as if they
+    /// were joined with [`Motion::with_joined`](crate::Motion::with_joined)
+    pub fn with_rigid_group(mut self, group: &RigidGroup) -> Result<Self> {
+        let placed = group.placed()?;
+        for own in self.rigid_groups.iter().flat_map(RigidGroup::walk) {
+            if placed.iter().any(|new| new.name == own.name) {
+                return Err(Fault::new(
+                    FaultCode::NameTaken,
+                    own.subject(),
+                    "another rigid group of the design has this name in it",
+                )
+                .hint("put one of the groups into the other, so that all of it is one"));
+            }
+        }
+        for own in &placed {
+            let part = self.parts.iter().find(|p| p.name() == own.name);
+            match (own.part, part) {
+                (None, None) => {}
+                (None, Some(_)) => {
+                    return Err(Fault::new(
+                        FaultCode::NameTaken,
+                        own.subject(),
+                        "a part of the design has this name",
+                    ));
+                }
+                (Some(_), None) => {
+                    let fault = Fault::new(
+                        FaultCode::UnknownPart,
+                        own.subject(),
+                        "a rigid group has it, and the design has no such part",
+                    );
+                    return Err(fault.hint(format!("the parts are {}", listed(&self.parts))));
+                }
+                (Some(bound), Some(part)) => {
+                    let bound = bound.with_place(Move(own.place.map()))?;
+                    if !is_equal(&*bound.placed_whole()?, &*part.placed_whole()?) {
+                        let fault = Fault::new(
+                            FaultCode::WrongSolid,
+                            own.subject(),
+                            "a rigid group has it in another shape or place than the design",
+                        );
+                        return Err(fault.hint(
+                            "give the design the parts of the group, or take the group from the assembly after its mates",
+                        ));
+                    }
+                }
+            }
+        }
+        for rule in &self.requirements {
+            rule.check_bound(group)?;
+        }
+        self.rigid_groups.push(group.clone());
+        for motion in self.requirements.iter().filter_map(Requirement::motion) {
+            motion.check_loose(&self.parts, &self.fits, &self.rigid_groups)?;
+        }
+        Ok(self)
+    }
+
+    /// The parts that something binds together, as far as somebody has said so.
+    /// [`RigidGroup::member_names`] lists those of each
+    pub fn rigid_groups(&self) -> &[RigidGroup] {
+        &self.rigid_groups
     }
 
     /// Its name, which its file with all plates has too
@@ -163,10 +237,15 @@ impl Design {
             fits,
             requirements,
             inputs,
+            rigid_groups,
         } = self;
         let mut d = Digester::default();
         d.text(MARK);
         d.all(&[name, inputs, printer, parts, fits, requirements]);
+        d.added(
+            "rigid groups",
+            (!rigid_groups.is_empty()).then_some(rigid_groups),
+        );
         d.end()
     }
 }

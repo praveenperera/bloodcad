@@ -1,7 +1,8 @@
 //! Parts that go together, placed against each other by mates
 
 use feruscad::{
-    Angle, Assembly, Axis, Edge, Face, Length, Mate, Mated, Move, Part, Plane, Point3, Seat,
+    Angle, Assembly, Axis, Design, Edge, Face, Length, Mate, Mated, Move, Part, Plane, Point3,
+    RigidGroup, Seat,
 };
 
 use super::Describe;
@@ -15,6 +16,13 @@ pub struct Member(String);
 #[derive(Clone, Debug)]
 pub struct MemberPair([Member; 2]);
 
+/// What goes into an assembly as one: another assembly, or a rigid group that mates cannot take apart
+#[derive(Clone, Debug)]
+pub enum Subassembly {
+    Loose(Assembly),
+    Rigid(RigidGroup),
+}
+
 impl Member {
     pub(super) fn name(&self) -> &str {
         &self.0
@@ -27,6 +35,11 @@ impl MemberPair {
     }
 }
 
+/// The names of the pairs that may touch
+fn names_of(touching: &Option<List<MemberPair>>) -> Vec<[&str; 2]> {
+    let pairs = touching.iter().flat_map(|pairs| &pairs.0);
+    pairs.map(MemberPair::names).collect()
+}
 impl Describe for Member {
     fn describe(&self) -> String {
         format!("Member({:?})", self.0)
@@ -48,6 +61,25 @@ impl Describe for Assembly {
                 format!("Assembly({})", names.join(", "))
             }
             Err(_) => "Assembly".into(),
+        }
+    }
+}
+
+impl Describe for RigidGroup {
+    fn describe(&self) -> String {
+        format!(
+            "RigidGroup({}: {})",
+            self.name(),
+            self.member_names().join(", ")
+        )
+    }
+}
+
+impl Describe for Subassembly {
+    fn describe(&self) -> String {
+        match self {
+            Self::Loose(assembly) => assembly.describe(),
+            Self::Rigid(group) => group.describe(),
         }
     }
 }
@@ -76,6 +108,7 @@ impl Describe for Mate {
 
 pub(super) fn register(all: &mut Registry) {
     groups(all);
+    rigid_groups(all);
     seats(all);
     mates(all);
 }
@@ -83,15 +116,18 @@ pub(super) fn register(all: &mut Registry) {
 fn groups(all: &mut Registry) {
     all.function(
         "assembly",
-        "parts in their places in the finished object, and `groups` of others that move as one. `place` moves all of it. Mates find places with `mated`, and `parts` gives the parts for a design",
+        "parts in their places in the finished object, and `groups` with others: assemblies, and what `rigid_group` binds together. `place` moves all of it. Mates find places with `mated`, and `parts` gives the parts for a design",
         ["name", "parts", "groups", "place"],
-        |name: String, parts: List<Part>, groups: Option<List<Assembly>>, place: Option<Move>| {
+        |name: String, parts: List<Part>, groups: Option<List<Subassembly>>, place: Option<Move>| {
             let mut whole = Assembly::group(&name)?;
             for part in &parts.0 {
                 whole = whole.with(Assembly::of(part)?)?;
             }
             for group in groups.into_iter().flat_map(|groups| groups.0) {
-                whole = whole.with(group)?;
+                whole = match group {
+                    Subassembly::Loose(assembly) => whole.with(assembly)?,
+                    Subassembly::Rigid(group) => whole.with_rigid_group(&group)?,
+                };
             }
             match place {
                 Some(place) => whole.with_place(place),
@@ -113,7 +149,7 @@ fn groups(all: &mut Registry) {
     );
     all.function(
         "mated",
-        "puts every part where the mates want it. What is in `held` stays, and so does all that no mate moves. Where several places are right, a part ends near the `place` that it has",
+        "puts every part where the mates want it, and a rigid group as a whole. What is in `held` stays, and so does all that no mate moves. Where several places are right, a part ends near the `place` that it has",
         ["assembly", "mates", "held"],
         |assembly: Assembly, mates: List<Mate>, held: Option<List<Member>>| {
             let held = held.map_or(Vec::new(), |held| held.0);
@@ -123,15 +159,18 @@ fn groups(all: &mut Registry) {
     );
     all.function(
         "check_clearance",
-        "refuses parts that overlap or come closer to each other than `least`. The pairs in `touching` may meet, as in `touching: [pair(lid, box)]`. `clearance` asks for one gap and shows it in the report",
+        "refuses parts that overlap or come closer to each other than `least`. The pairs in `touching` may meet, as in `touching: [pair(lid, box)]`, and so may the parts of one rigid group. `clearance` asks for one gap and shows it in the report",
         ["assembly", "!least", "touching"],
         |assembly: Assembly, least: Length, touching: Option<List<MemberPair>>| {
-            let touching = touching.map_or(Vec::new(), |pairs| pairs.0);
-            let pairs: Vec<[&str; 2]> = touching
-                .iter()
-                .map(MemberPair::names)
-                .collect();
-            assembly.check_clearance(least, &pairs)
+            assembly.check_clearance(least, &names_of(&touching))
+        },
+    );
+    all.function(
+        "check_inter_group_clearance",
+        "the same without a look at two parts of one rigid group, such as a pin that is pressed into its plate and overlaps it on purpose",
+        ["assembly", "!least", "touching"],
+        |assembly: Assembly, least: Length, touching: Option<List<MemberPair>>| {
+            assembly.check_inter_group_clearance(least, &names_of(&touching))
         },
     );
     all.function(
@@ -143,6 +182,9 @@ fn groups(all: &mut Registry) {
     .in_order();
     all.widening(|part: Part| Member(part.name().to_string()));
     all.widening(|name: String| Member(name));
+    all.widening(|group: RigidGroup| Member(group.name().to_string()));
+    all.widening(Subassembly::Loose);
+    all.widening(Subassembly::Rigid);
 
     all.function(
         "assembly",
@@ -167,6 +209,75 @@ fn groups(all: &mut Registry) {
         "the same for one part, while the others follow it",
         ["mated", "of"],
         |mated: Mated, of: Member| mated.freedom_of(&of.0).map(|ways| ways as i64),
+    );
+}
+
+fn rigid_groups(all: &mut Registry) {
+    all.function(
+        "rigid_group",
+        "parts that screws, glue or a press fit hold together, each bound where its `place` has it, with other rigid `groups` in it. Whatever moves one of them moves all. `place` is that of the whole group. It goes into the `groups` of an `assembly`",
+        ["name", "parts", "groups", "place"],
+        |name: String,
+         parts: List<Part>,
+         groups: Option<List<RigidGroup>>,
+         place: Option<Move>| {
+            let groups = groups.map_or_else(Vec::new, |groups| groups.0);
+            let whole = RigidGroup::of(&name, &parts.0, &groups)?;
+            match place {
+                Some(place) => whole.with_place(place),
+                None => Ok(whole),
+            }
+        },
+    );
+    all.function(
+        "rigid_group",
+        "a rigid group of the assembly where it is now",
+        ["assembly", "of"],
+        |assembly: Assembly, of: Member| assembly.rigid_group(&of.0),
+    );
+    all.function(
+        "rigid_group",
+        "a rigid group where the mates have put it",
+        ["mated", "of"],
+        |mated: Mated, of: Member| mated.assembly().rigid_group(&of.0),
+    );
+    all.function(
+        "move_group",
+        "the rigid group with all of its parts, moved and turned from where it is",
+        ["group", "by"],
+        |group: RigidGroup, by: Move| group.moved(by),
+    );
+    all.function(
+        "parts",
+        "all parts of the rigid group, also of the groups in it, each in its place in the finished object",
+        ["group"],
+        |group: RigidGroup| group.parts().map(List),
+    );
+    all.function(
+        "place_of",
+        "where a part of the rigid group, a group in it or the group itself is in the finished object",
+        ["group", "of"],
+        |group: RigidGroup, of: Member| group.place_of(&of.0),
+    );
+    all.function(
+        "assembly",
+        "an assembly of nothing but the rigid group",
+        ["group"],
+        |group: RigidGroup| group.to_assembly(),
+    );
+    all.function(
+        "check_clearance",
+        "refuses parts of one rigid group that overlap or come closer to each other than `least`, but for the pairs in `touching`. This is how they go together, which an assembly does not ask",
+        ["group", "!least", "touching"],
+        |group: RigidGroup, least: Length, touching: Option<List<MemberPair>>| {
+            group.check_clearance(least, &names_of(&touching))
+        },
+    );
+    all.function(
+        "with_rigid_group",
+        "the design with a note that something binds these parts of it together. They have to be its own parts, in the same places",
+        ["design", "group"],
+        |design: Design, group: RigidGroup| design.with_rigid_group(&group),
     );
 }
 

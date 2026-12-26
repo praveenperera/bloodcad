@@ -182,6 +182,8 @@ frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option
 frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option<FrameBodies>) -> Result<Solid> :: 2 trim
 frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option<FrameBodies>) -> Result<Solid> :: 3 bodies
 check_clearance(assembly: Assembly, least: Length, touching: Option<List<MemberPair>>) -> Result<()> :: 1 least
+check_inter_group_clearance(assembly: Assembly, least: Length, touching: Option<List<MemberPair>>) -> Result<()> :: 1 least
+check_clearance(group: RigidGroup, least: Length, touching: Option<List<MemberPair>>) -> Result<()> :: 1 least
 seat(face: Face, of: Part) -> Result<Seat> :: 1 of
 seat(edge: Edge, of: Part) -> Result<Seat> :: 1 of
 seat(plane: Plane, of: Member) -> Seat :: 1 of

@@ -8,6 +8,7 @@ use feruscad_units::{Angle, Length};
 
 use crate::face::{Edge, Face};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
+use crate::group::RigidGroup;
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::{Axis, Move, Plane};
@@ -19,10 +20,29 @@ use crate::solid::Solid;
 /// Every name in it is unique. A part of a group moves along with the group. Mates give places that
 /// nobody has to work out, [`Assembly::check_clearance`] proves that the parts fit together, and
 /// [`Assembly::parts`] hands them to a [`Design`](crate::Design)
+///
+/// Mates can move the parts of a group against each other. Those of a [`RigidGroup`] stay together
 #[derive(Clone, Debug)]
 pub struct Assembly {
     tree: kernel::Assembly,
     parts: Vec<Part>,
+    /// As they were put in, without those inside of others
+    rigid: Vec<RigidGroup>,
+}
+
+/// A part or a group of an [`Assembly`], with what takes it along
+pub(crate) struct Carried<'a> {
+    pub(crate) name: &'a str,
+    /// From the nearest one up: the topmost rigid group that it is in, or else itself, and then every
+    /// group around that
+    pub(crate) by: Vec<&'a str>,
+}
+
+impl<'a> Carried<'a> {
+    /// What moves as one with it
+    pub(crate) fn body(&self) -> &'a str {
+        self.by[0]
+    }
 }
 
 impl Assembly {
@@ -32,6 +52,7 @@ impl Assembly {
         Ok(Self {
             tree: kernel::Assembly::new(name.as_str()).map_err(Fault::of_tree)?,
             parts: Vec::new(),
+            rigid: Vec::new(),
         })
     }
 
@@ -50,25 +71,65 @@ impl Assembly {
         Ok(Self {
             tree: placed.tree.with_shape(solid.0),
             parts: vec![part.clone()],
+            rigid: Vec::new(),
         })
     }
 
     /// The same with a part, or a group with everything in it, that moves along with this one
     pub fn with(mut self, child: Self) -> Result<Self> {
+        if self.tree.is_rigid() {
+            let reason = "a rigid group is closed, so nothing gets bound to it by the way";
+            let fault = Fault::new(
+                FaultCode::BadOptions,
+                format!("rigid group {}", self.tree.name()),
+                reason,
+            );
+            return Err(fault.hint(
+                "put both into an assembly of their own, or the part into the group before it becomes an assembly",
+            ));
+        }
         self.tree = self.tree.with_child(child.tree).map_err(Fault::of_tree)?;
         self.parts.extend(child.parts);
+        self.rigid.extend(child.rigid);
         Ok(self)
+    }
+
+    /// The same with a rigid group where it is
+    ///
+    /// A mate of any part in it, or of the group by its name, moves all of it, and to hold one part
+    /// holds the rest
+    pub fn with_rigid_group(self, group: &RigidGroup) -> Result<Self> {
+        self.with(group.to_assembly()?)
+    }
+
+    /// This tree as that of a rigid group
+    pub(crate) fn bound_as(self, group: &RigidGroup, place: Placement) -> Self {
+        Self {
+            tree: self.tree.with_placement(place).with_rigid(),
+            parts: self.parts,
+            rigid: vec![group.clone()],
+        }
+    }
+
+    /// A rigid group at its place in the finished object, such as for a [`Motion`](crate::Motion) after
+    /// mates have moved it. One inside of another is found too
+    pub fn rigid_group(&self, name: &str) -> Result<RigidGroup> {
+        let found = self.rigid.iter().find_map(|own| own.find(name));
+        let Some(group) = found else {
+            self.place_of(name)?;
+            let fault = Fault::new(
+                FaultCode::UnknownPart,
+                format!("rigid group {name}"),
+                "it is in the assembly, and no rigid group",
+            );
+            return Err(fault.hint("add it with `with_rigid_group` to bind its parts together"));
+        };
+        group.clone().with_place(self.place_of(name)?)
     }
 
     /// The same at another place in the group that it goes into
     pub fn with_place(self, by: impl Into<Move>) -> Result<Self> {
-        let place = Placement::new(by.into().0).map_err(|e| {
-            let code = match e {
-                PlacementError::OutOfReach => FaultCode::OutOfReach,
-                PlacementError::NotRigid => FaultCode::BadPlace,
-            };
-            Fault::new(code, self.tree.name(), e.to_string())
-        })?;
+        let place = placement_of(by.into(), self.tree.name())?;
         Ok(Self {
             tree: self.tree.with_placement(place),
             ..self
@@ -100,6 +161,9 @@ impl Assembly {
     /// more than one place is right, a part ends near where it was, so a rough place can choose
     /// between them. Mates that contradict each other are refused, and so are parts that hang
     /// together with nothing that stands still
+    ///
+    /// A [`RigidGroup`] goes as a whole. Mates that only hold with its parts in other places against
+    /// each other are refused with [`FaultCode::Torn`]
     pub fn mated(&self, held: &[&str], mates: &[Mate]) -> Result<Mated> {
         let known = |e: MateError| match e {
             MateError::NoSuchNode { node } => self.unknown(&node),
@@ -118,6 +182,7 @@ impl Assembly {
             assembly: Self {
                 tree,
                 parts: self.parts.clone(),
+                rigid: self.rigid.clone(),
             },
             solution,
         })
@@ -128,8 +193,26 @@ impl Assembly {
     /// The pairs in `touching` may come closer or meet, such as a lid on its rim, but not overlap.
     /// Parts that slide on each other need 0.2 to 0.4 mm when they are printed. The parts are
     /// measured as they print, with the facets of their curves
+    ///
+    /// The parts of one [`RigidGroup`] may touch each other as if every pair of them were named, and
+    /// must not overlap. [`RigidGroup::check_clearance`] asks for gaps between them
     pub fn check_clearance(&self, clearance: Length, touching: &[[&str; 2]]) -> Result<()> {
         let checked = self.tree.check_clearance(clearance.in_mm(), touching);
+        checked.map_err(|e| self.clash(e, clearance))
+    }
+
+    /// The same, but it does not look at two parts of one [`RigidGroup`] at all
+    ///
+    /// It is for groups with a part that is pressed into another one and overlaps it on purpose. Every
+    /// part is still compared with all that is not in its own group
+    pub fn check_inter_group_clearance(
+        &self,
+        clearance: Length,
+        touching: &[[&str; 2]],
+    ) -> Result<()> {
+        let checked = self
+            .tree
+            .check_clearance_between_groups(clearance.in_mm(), touching);
         checked.map_err(|e| self.clash(e, clearance))
     }
 
@@ -182,6 +265,28 @@ impl Assembly {
             .collect())
     }
 
+    /// All parts and groups with what takes them along, parents first
+    pub(crate) fn carried(&self) -> Vec<Carried<'_>> {
+        let mut above: Vec<&str> = Vec::new();
+        let carried = self.tree.walk().map(|v| {
+            let name = v.node.name();
+            above.truncate(v.depth);
+            above.push(name);
+            let body = v.rigid.unwrap_or(name);
+            let by = above.iter().rev().copied().skip_while(|own| *own != body);
+            Carried {
+                name,
+                by: by.collect(),
+            }
+        });
+        carried.collect()
+    }
+
+    /// The names of the parts of each rigid group
+    pub(crate) fn bound(&self) -> impl Iterator<Item = Vec<&str>> {
+        self.rigid.iter().map(RigidGroup::member_names)
+    }
+
     /// Where two parts come closest, on the first one
     fn nearest(&self, first: &str, second: &str) -> Option<Point3> {
         let parts = self.tree.placed_parts().ok()?;
@@ -193,12 +298,23 @@ impl Assembly {
         Some(closest.first.into())
     }
 
-    fn unknown(&self, name: &str) -> Fault {
+    pub(crate) fn unknown(&self, name: &str) -> Fault {
         let reason = "the assembly has no part or group with this name";
         let names: Vec<&str> = self.tree.walk().map(|v| v.node.name()).collect();
         Fault::new(FaultCode::UnknownPart, format!("part {name}"), reason)
             .hint(format!("the names are {}", names.join(", ")))
     }
+}
+
+/// A move as the place of a part or a group, which has to keep its shape
+pub(crate) fn placement_of(by: Move, name: &str) -> Result<Placement> {
+    Placement::new(by.0).map_err(|e| {
+        let code = match e {
+            PlacementError::OutOfReach => FaultCode::OutOfReach,
+            PlacementError::NotRigid => FaultCode::BadPlace,
+        };
+        Fault::new(code, name, e.to_string())
+    })
 }
 
 /// An assembly with every part where the mates put it
@@ -408,6 +524,10 @@ impl Fault {
                 Self::new(FaultCode::Conflict, format!("{stays}, {moves}"), reason)
                     .hint("take one of the mates of these parts out, or change its distance")
                     .hint("if all of them can hold, place the parts nearer to where they belong")
+            }
+            MateFailure::Torn { nodes, .. } => {
+                Self::new(FaultCode::Torn, nodes.join(", "), reason)
+                    .hint("take out the mates of all but one of them, or let the mates agree with their places in the group")
             }
             MateFailure::TooFar { node } => Self::new(FaultCode::OutOfReach, node, reason)
                 .hint("turn faces that are nearly parallel so that they cross closer by"),

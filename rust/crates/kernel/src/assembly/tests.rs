@@ -313,3 +313,48 @@ fn a_thin_pin_is_found_in_the_wall_that_it_passes_through() {
     let found = shared(&tree);
     assert!(found < disk && found > 0.95 * disk);
 }
+
+#[test]
+fn parts_of_a_rigid_node_may_touch_and_are_compared_with_all_others() {
+    let cube = |name: &str, x: f64| {
+        node(name)
+            .with_shape(centered(2.0))
+            .with_placement(shift(x, 0.0, 0.0))
+    };
+    let tree = |pin: f64, wall: f64| {
+        let bound = node("bound").with_child(cube("plate", 0.0)).unwrap();
+        let bound = bound.with_child(cube("pin", pin)).unwrap().with_rigid();
+        let all = node("all").with_child(bound).unwrap();
+        all.with_child(cube("wall", wall)).unwrap()
+    };
+    // the pin touches its plate, and only the wall needs room
+    let touching = tree(2.0, 4.5);
+    assert_eq!(touching.check_clearance(0.4, &[]), Ok(()));
+    assert_eq!(touching.check_clearance_between_groups(0.4, &[]), Ok(()));
+    // too close to the wall, which neither of the two passes
+    let near = tree(2.0, 4.1);
+    for found in [
+        near.check_clearance(0.4, &[]),
+        near.check_clearance_between_groups(0.4, &[]),
+    ] {
+        let Err(ClearanceError::TooClose { first, second, .. }) = found else {
+            panic!("{found:?}");
+        };
+        assert_eq!([first, second], ["pin", "wall"]);
+    }
+    // an overlap in the group is told unless somebody leaves it out
+    let pressed = tree(1.9, 4.5);
+    let Err(ClearanceError::Collision { first, second, .. }) = pressed.check_clearance(0.4, &[])
+    else {
+        panic!("the overlap stays unseen");
+    };
+    assert_eq!([first, second], ["plate", "pin"]);
+    assert_eq!(pressed.check_clearance_between_groups(0.4, &[]), Ok(()));
+    // two groups do not excuse each other, and one in another one counts with that
+    let two = node("all").with_child(node("one").with_child(cube("a", 0.0)).unwrap().with_rigid());
+    let two = two
+        .and_then(|t| t.with_child(node("two").with_child(cube("b", 2.0)).unwrap().with_rigid()));
+    let two = two.unwrap();
+    assert!(two.check_clearance_between_groups(0.1, &[]).is_err());
+    assert_eq!(two.with_rigid().check_clearance(0.1, &[]), Ok(()));
+}

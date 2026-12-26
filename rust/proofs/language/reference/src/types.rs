@@ -46,7 +46,7 @@ pub enum Ty {
 pub const PLAIN: Ty = Ty::Size(NUMBER);
 
 /// Shapes that stand for another one, as the documentation tells them
-const STANDS_FOR: [(&str, &str); 17] = [
+const STANDS_FOR: [(&str, &str); 20] = [
     ("Loop", "Drawing"),
     ("Direction", "Axis"),
     ("Fit", "Gap"),
@@ -64,6 +64,9 @@ const STANDS_FOR: [(&str, &str); 17] = [
     ("Length", "Graded"),
     ("Font", "File"),
     ("Assembly", "Member"),
+    ("RigidGroup", "Member"),
+    ("Assembly", "Subassembly"),
+    ("RigidGroup", "Subassembly"),
 ];
 
 impl Ty {

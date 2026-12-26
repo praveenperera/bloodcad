@@ -506,16 +506,26 @@ bar(from: Point3, to: Point3, radius: Length) -> Bar
 solid(bar: Bar) -> Result<Solid>
 lean(bar: Bar) -> Result<Angle>
 frame(bars: List<Bar>, ball: Option<Length>, trim: Option<Solid>, bodies: Option<FrameBodies>) -> Result<Solid>
-assembly(name: Text, parts: List<Part>, groups: Option<List<Assembly>>, place: Option<Move>) -> Result<Assembly>
+assembly(name: Text, parts: List<Part>, groups: Option<List<Subassembly>>, place: Option<Move>) -> Result<Assembly>
 parts(assembly: Assembly) -> Result<List<Part>>
 place_of(assembly: Assembly, of: Member) -> Result<Move>
 mated(assembly: Assembly, mates: List<Mate>, held: Option<List<Member>>) -> Result<Mated>
 check_clearance(assembly: Assembly, least: Length, touching: Option<List<MemberPair>>) -> Result<()>
+check_inter_group_clearance(assembly: Assembly, least: Length, touching: Option<List<MemberPair>>) -> Result<()>
 pair(first: Member, second: Member) -> MemberPair
 assembly(mated: Mated) -> Assembly
 parts(mated: Mated) -> Result<List<Part>>
 freedom(mated: Mated) -> Int
 freedom_of(mated: Mated, of: Member) -> Result<Int>
+rigid_group(name: Text, parts: List<Part>, groups: Option<List<RigidGroup>>, place: Option<Move>) -> Result<RigidGroup>
+rigid_group(assembly: Assembly, of: Member) -> Result<RigidGroup>
+rigid_group(mated: Mated, of: Member) -> Result<RigidGroup>
+move_group(group: RigidGroup, by: Move) -> Result<RigidGroup>
+parts(group: RigidGroup) -> Result<List<Part>>
+place_of(group: RigidGroup, of: Member) -> Result<Move>
+assembly(group: RigidGroup) -> Result<Assembly>
+check_clearance(group: RigidGroup, least: Length, touching: Option<List<MemberPair>>) -> Result<()>
+with_rigid_group(design: Design, group: RigidGroup) -> Result<Design>
 seat(face: Face, of: Part) -> Result<Seat>
 seat(edge: Edge, of: Part) -> Result<Seat>
 seat(plane: Plane, of: Member) -> Seat

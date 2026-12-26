@@ -13,6 +13,7 @@ use super::{Drive, Motion, rough};
 use crate::digest::{Digest, Digested, Digester};
 use crate::displacement::{PlayEnvelope, answer_moving, check_joined, refused_moving};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
+use crate::group::{RigidGroup, pairs_of};
 use crate::name::Name;
 use crate::part::Part;
 use crate::place::Direction;
@@ -195,10 +196,16 @@ impl<D: Drive> Motion<D> {
     }
 
     /// The answers for one motion, whose parts are known to be those of the design
-    fn answers(&self, asked: &Asked, cast: &Cast<'_>, fits: &[PartFit]) -> Vec<Answer> {
-        let pressed = self.pressed(cast, fits);
-        // parts that a press fit holds together move alike, or nothing else can be told
-        let found: Vec<(String, Answer)> = match (asked, &pressed) {
+    fn answers(
+        &self,
+        asked: &Asked,
+        cast: &Cast<'_>,
+        fits: &[PartFit],
+        groups: &[RigidGroup],
+    ) -> Vec<Answer> {
+        let bound = self.bound(asked, cast, fits, groups);
+        // parts that something holds together move alike, or nothing else can be told
+        let found: Vec<(String, Answer)> = match (asked, &bound) {
             (Asked::KeepsClear { gap }, Ok(m)) => {
                 let found = m.clear(*gap);
                 let refused = |(e, limit)| Self::refused(Subject::Motion, e, limit);
@@ -240,7 +247,7 @@ impl<D: Drive> Motion<D> {
             }
         };
         let [from, to] = self.range;
-        let told = pressed.as_ref().unwrap_or(self);
+        let told = bound.as_ref().unwrap_or(self);
         let complete = |(way, mut answer): (String, Answer)| {
             answer.text = format!("from {from} to {to}, {way}{}", answer.text);
             answer.parts = cast.ours.iter().map(|p| p.name().clone()).collect();
@@ -258,20 +265,39 @@ impl<D: Drive> Motion<D> {
         found.into_iter().map(complete).collect()
     }
 
-    /// The same with parts as one that a press fit of the design holds together, unless the motion
-    /// says itself what the two do
-    fn pressed(&self, cast: &Cast<'_>, fits: &[PartFit]) -> std::result::Result<Self, MotionError> {
-        let ours: Vec<&Name> = cast.ours.iter().map(|p| p.name()).collect();
+    /// The same with parts as one that a press fit or a rigid group of the design holds together, unless
+    /// the motion says itself what the two do
+    ///
+    /// Where the motion says how deep two parts of a group may be in each other, that is still proven when
+    /// it is about gaps. When it is about rest, they are one in any case, as neither sinks alone
+    fn bound(
+        &self,
+        asked: &Asked,
+        cast: &Cast<'_>,
+        fits: &[PartFit],
+        groups: &[RigidGroup],
+    ) -> std::result::Result<Self, MotionError> {
+        let is_ours = |name: &&Name| cast.ours.iter().any(|p| p.name() == *name);
+        let is_named = |[a, b]: [&str; 2]| {
+            let mut named = self.made.touching();
+            named.any(|(names, _)| names == [a, b] || names == [b, a])
+        };
         let mut made = self.made.clone();
         for fit in fits.iter().filter(|fit| fit.is_press()) {
             let pair = fit.parts();
-            let is_named = self.made.touching().any(|(names, _)| {
-                let [a, b] = pair.map(Name::as_str);
-                names == [a, b] || names == [b, a]
-            });
-            if !is_named && pair.iter().all(|name| ours.contains(name)) {
-                let [a, b] = pair.map(Name::as_str);
+            let [a, b] = pair.map(Name::as_str);
+            if !is_named([a, b]) && pair.iter().all(is_ours) {
                 made = made.with_joined(a, b)?;
+            }
+        }
+        let rests = matches!(asked, Asked::StaysDown { .. });
+        for group in groups {
+            let names: Vec<&Name> = group.part_names().filter(is_ours).collect();
+            for [a, b] in pairs_of(&names) {
+                let [a, b] = [a, b].map(|name| name.as_str());
+                if rests || !is_named([a, b]) {
+                    made = made.with_joined(a, b)?;
+                }
             }
         }
         Ok(Self {
@@ -470,15 +496,25 @@ impl MotionRule {
             return Err(Fault::new(FaultCode::UnknownPart, names.join(", "), reason)
                 .hint("give the parts the same names in both"));
         }
+        self.check_loose(parts, fits, &[])
+    }
+
+    /// Refuses a motion whose press fits and rigid groups conflict with play or leave no part loose
+    pub(crate) fn check_loose(
+        &self,
+        parts: &[Part],
+        fits: &[PartFit],
+        groups: &[RigidGroup],
+    ) -> Result<()> {
         if let Asked::KeepsClearWithPlay { play, .. } = &self.asked
-            && let Ok(made) = self.pressed(parts, fits)
+            && let Ok(made) = self.bound(parts, fits, groups)
         {
             check_joined(&made, play)?;
         }
         if let Asked::StaysDown { held, .. } = &self.asked {
-            let pressed = self.pressed(parts, fits);
+            let bound = self.bound(parts, fits, groups);
             let held: Vec<&str> = held.iter().map(String::as_str).collect();
-            if let Ok(made) = pressed
+            if let Ok(made) = bound
                 && all_held(&made, &held)
             {
                 let reason = "something holds every part, so none can sink or climb";
@@ -488,25 +524,54 @@ impl MotionRule {
         Ok(())
     }
 
-    /// The motion with the press fits of a design
-    fn pressed(
+    /// The motion with the press fits and rigid groups of a design
+    fn bound(
         &self,
         parts: &[Part],
         fits: &[PartFit],
+        groups: &[RigidGroup],
     ) -> std::result::Result<kernel::Motion, MotionError> {
         let cast = Cast::new(self.motion.made(), parts);
         match &self.motion {
-            AnyMotion::Turns(m) => m.pressed(&cast, fits).map(|m| m.made),
-            AnyMotion::Slides(m) => m.pressed(&cast, fits).map(|m| m.made),
+            AnyMotion::Turns(m) => m.bound(&self.asked, &cast, fits, groups).map(|m| m.made),
+            AnyMotion::Slides(m) => m.bound(&self.asked, &cast, fits, groups).map(|m| m.made),
         }
     }
 
-    /// Proves it for the parts of a design, which passed [`MotionRule::check_parts`]
-    pub(crate) fn answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
+    /// Fails unless it has all parts of a rigid group or none, and moves none of them against another
+    pub(crate) fn check_bound(&self, group: &RigidGroup) -> Result<()> {
+        let is_in = |name: &&str| self.motion.made().parts().any(|p| p.name == *name);
+        let (names, missing): (Vec<&str>, Vec<&str>) =
+            group.member_names().into_iter().partition(is_in);
+        if let ([own, ..], [other, ..]) = (&names[..], &missing[..]) {
+            return Err(Fault::new(
+                FaultCode::Torn,
+                format!("{own}, {other}"),
+                format!(
+                    "a motion has {own} and not {other}, which the rigid group {} binds together, so nobody would look at what is in the way of {other}",
+                    group.name()
+                ),
+            )
+            .hint("add all of the group to the motion, such as with `with_group`"));
+        }
+        match self.motion.clone() {
+            AnyMotion::Turns(m) => m.with_all_joined(&names).map(drop),
+            AnyMotion::Slides(m) => m.with_all_joined(&names).map(drop),
+        }
+    }
+
+    /// Proves it for the parts of a design, which passed [`MotionRule::check_parts`], and
+    /// [`MotionRule::check_bound`] for each group
+    pub(crate) fn answers(
+        &self,
+        parts: &[Part],
+        fits: &[PartFit],
+        groups: &[RigidGroup],
+    ) -> Vec<Answer> {
         let cast = Cast::new(self.motion.made(), parts);
         match &self.motion {
-            AnyMotion::Turns(m) => m.answers(&self.asked, &cast, fits),
-            AnyMotion::Slides(m) => m.answers(&self.asked, &cast, fits),
+            AnyMotion::Turns(m) => m.answers(&self.asked, &cast, fits, groups),
+            AnyMotion::Slides(m) => m.answers(&self.asked, &cast, fits, groups),
         }
     }
 
@@ -722,11 +787,10 @@ fn all_held(made: &kernel::Motion, held: &[&str]) -> bool {
     bodies.iter().all(|b| fixed.contains(b))
 }
 
-/// Whether two solids have the same triangles to the last digit
-fn is_equal(a: &kernel::Solid, b: &kernel::Solid) -> bool {
-    let bits = |p: &kernel::V3| [p.x, p.y, p.z].map(f64::to_bits);
-    std::ptr::eq(a, b)
-        || a.corners() == b.corners() && a.points().iter().map(bits).eq(b.points().iter().map(bits))
+/// Whether two solids have the same triangles to the last digit. A zero has no sign here, as it is one
+/// place either way
+pub(crate) fn is_equal(a: &kernel::Solid, b: &kernel::Solid) -> bool {
+    std::ptr::eq(a, b) || a.corners() == b.corners() && a.points() == b.points()
 }
 
 impl<'a> Cast<'a> {
