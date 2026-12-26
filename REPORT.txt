@@ -1,0 +1,40 @@
+Evidence kinds review follow-up
+
+Base commit 534e0a9e0c77b6f3be1d70d800dbb85de2aa032a
+Code commit 4bac49f92ff92e67864299985c4018e7437bd35b
+
+Fixes and regression coverage
+
+- Torn joins carry bounded evidence. A motion built with Motion::with_path
+  lowers that evidence to sampled. The press-fit tests cover both verdicts.
+- A NoRoom fault from joint placement carries sampled evidence. The split
+  tests exercise pin and dovetail placement failures. Deterministic
+  structural and count faults still carry exhaustive evidence.
+- A skipped check takes precedence over a hold when Answers::gather merges
+  the same ID. A failure still takes precedence and includes the skipped
+  check's reason. The regression covers both input orders and proof gates.
+
+Verification
+
+Commands ran from rust/ with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only, using Rust 1.101.0.
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+
+FAIL  cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli \
+        --no-fail-fast -- --test-threads=2
+      1,202 passed, 1 failed, 2 ignored. All review regressions passed.
+      The sole failure was feruscad-lang's agreement::on_models_and_docs.
+      Three of 68 programs differed. The first reported difference was
+      a model build exceeding the 20-second budget in a blend operation.
+      An isolated retry also failed, with two differences and a blend
+      timeout in a different model as the first reported difference.
+
+FAIL  (cd proofs/language/semantics && cargo run --locked --bin semantics -- stamps)
+      Two of 55 stamps were stale, for report.rs open and checks/fits.rs
+      check. Recomputing the stamps from the exact base commit reproduced
+      the same two mismatches with identical values.
+
+PASS  (cd proofs/language/units && cargo test --locked --no-fail-fast)
+      16 passed, 0 failed.
