@@ -1,0 +1,166 @@
+NON-PRINTED REFERENCE PARTS
+
+Merge SHA:  4a07e500f53569a3867317f6ebe99946f677b60e (cloud/reference-parts, the commit below this one)
+Base:       76c4bb30e005fcffd06706a98150f26024da132e (origin/master, which had not moved, so nothing was merged)
+
+
+WHAT IT DOES
+
+A part is printed or a reference, such as a motor, a bearing, a screw or a rail. A reference counts for
+overlaps, fits, motions, play and the files of the finished object. No check about printing, no plate and
+no file to print ever sees it.
+
+
+API
+
+Rust
+- PartRole::Printed (default) and PartRole::Reference. Part::role(), Part::is_reference()
+- Part::reference(name, &solid)? and part.as_reference()?, the second one also for a part of several bodies
+- part.with_color(color)? and part.color(), for references only. Without one it looks like bare metal
+- PartFit::seats(&a, &b)? asks that two parts touch, within 0.02 mm. At least one has to be a reference
+- BREAKING: with_supports, with_most_mid_air and with_filament return a Result, as the other setters do
+
+.fcad
+- reference(name, solid, place?, color?)?, given to design(parts: [..]) beside printed parts
+- a.seats(b)?, beside clearance, press and rests_on, which take references too
+
+Viewer
+- "role" on each part, a section of its own in the legend with a badge, a round swatch and fine slanted lines
+- The button Hardware, a Hide link in the legend and the key H hide or show all of it
+
+
+DESIGN
+
+- Every option about printing is refused on a reference when it is set, with a hint. as_reference() refuses a
+  part that has one already, or that has seams or a filament
+- PieceSet keeps references in a list of their own. Plates, part order, tips, pictures of single parts and all
+  checks about printing only read the printed list. plates.rs and plates/pack.rs were not changed
+- The digest has the role only for a reference, so designs with printed parts alone keep theirs. The frozen
+  digests in the tests are unchanged
+- Contact without seats still passes the overlap check when flat faces only meet. Round walls of one size are a
+  little in each other, by their facets: that is an overlap, unless seats asks for the contact. Anything
+  deeper than 0.02 mm fails with or without it
+- A design with no printed part is refused by Design::new: "all of its parts are reference parts, so there is
+  nothing to print". Assembly::check_clearance compares hardware without a design
+- parts.json: "role" on each part, "part_counts" with printed and reference, and for a reference a color, the
+  mesh in assembled/ and no print_transform. report.json has the same role and counts, and "plate": null
+- feruscad-check and feruscad-view read both forms of the list. A reference on a plate is a fault, and so is a
+  printed part without a print_transform
+- STEP files and pictures/assembled.png have references too. overview.png shows them in its view of the
+  finished object, and only printed parts count for its limit of twelve
+- The files are still those of the reference in Blood entry by entry, apart from role and part_counts, which
+  the test takes out before it compares the hash
+
+
+TESTS
+
+From rust/, in this order. Counts are sums over all test binaries and doc tests.
+
+1. cargo fmt --check
+   clean
+2. cargo clippy --locked --workspace --all-targets -- -D warnings
+   clean
+3. cargo test --locked --no-fail-fast --workspace --exclude feruscad-stress --exclude feruscad-lang --exclude feruscad-cli
+   3380 passed, 0 failed, 0 ignored
+4. CARGO_BUILD_JOBS=2 cargo test --locked --no-fail-fast -p feruscad-lang -p feruscad-cli
+   497 passed, 1 FAILED, 2 ignored
+
+The failure in 4 is broken::every_text_gets_an_answer in feruscad-lang, and master has it too:
+- Random text 425 is a whole valid calibration model with changes in comments and spacing. The test builds it
+  twice, with 5 s of wall-clock time for each, and wants the same answer. Beside the other tests on 4 cores one
+  of the two builds runs out of its limits
+- The language test binary of unchanged master (76c4bb3) failed on the same text in 2 of 2 runs
+- On this branch the test passes by itself (all 3000 texts), and the whole binary passes with one test thread:
+  306 passed, 0 failed, 1 ignored. With 2 threads it still failed
+- The test was not changed
+
+The 2 ignored tests were ignored before: one needs Docker for OrcaSlicer, and one is about dbg(0).
+
+Command 3 ran without the right of root to write into read-only folders (CAP_DAC_OVERRIDE), as for a usual
+user. With that right print::tests::save::a_failed_or_interrupted_save_loses_nothing fails, since its read-only
+folder can then be written. That test is not part of this change.
+
+feruscad-stress was compiled and linted, and its tests were not run.
+
+New tests
+- feruscad/tests/references.rs: a motor with thin fins, overhangs and loose pieces that fails or warns as a printed
+  part and passes as a reference, overlaps, gaps, press fits, seats, motions, play, refused options, all files,
+  unchanged files of printed parts, and the limit of the overview (10, 12 and 13 printed parts with 5 references)
+- cli/tests/references.rs: the model of the guide through feruscad check, check --ends and export, and three
+  changed ones that stop the export
+- lang/tests/language/references.rs, and cases in digests.rs, check/tests/judge/folders.rs, view/tests/program.rs
+  and view/src/viewer.rs
+
+
+KNOWN LIMITS
+
+- A reference has one color, also with several bodies
+- Its files still have to be sound. A solid with open or crossing triangles fails "closed" or "crossing", and
+  one that cannot be moved to its place fails "pieces"
+- seats says nothing about force, so a motion does not take the other part along. Name both in it
+- Motion and PartPlay are not in .fcad yet, for any part, so moving hardware is checked from Rust only
+- An older program that needs print_transform on every part cannot read a parts.json with references in it
+- The viewer was looked at in Chromium only
+
+
+FILES (59)
+
+M rust/DESIGN.md
+M rust/crates/check/src/parts.rs
+M rust/crates/check/src/read.rs
+M rust/crates/check/src/read/folder.rs
+M rust/crates/check/tests/judge/folders.rs
+M rust/crates/cli/src/ready/tests.rs
+M rust/crates/cli/src/show.rs
+A rust/crates/cli/tests/references.rs
+M rust/crates/feruscad/src/checks.rs
+M rust/crates/feruscad/src/checks/file.rs
+M rust/crates/feruscad/src/checks/fits.rs
+M rust/crates/feruscad/src/checks/fits/pressed.rs
+M rust/crates/feruscad/src/checks/tests/balance.rs
+M rust/crates/feruscad/src/checks/tests/foot.rs
+M rust/crates/feruscad/src/checks/tests/layout.rs
+M rust/crates/feruscad/src/checks/tests/part.rs
+M rust/crates/feruscad/src/checks/tests/reach.rs
+M rust/crates/feruscad/src/checks/tests/relief.rs
+M rust/crates/feruscad/src/design.rs
+M rust/crates/feruscad/src/export.rs
+M rust/crates/feruscad/src/export/report.rs
+M rust/crates/feruscad/src/export/step.rs
+M rust/crates/feruscad/src/lib.rs
+M rust/crates/feruscad/src/part.rs
+M rust/crates/feruscad/src/part/bed.rs
+A rust/crates/feruscad/src/part/role.rs
+M rust/crates/feruscad/src/pictures.rs
+M rust/crates/feruscad/src/piece.rs
+M rust/crates/feruscad/src/plates/tests.rs
+M rust/crates/feruscad/src/print.rs
+M rust/crates/feruscad/src/print/manifest.rs
+M rust/crates/feruscad/src/print/project.rs
+M rust/crates/feruscad/src/print/tests/reference.rs
+M rust/crates/feruscad/src/print/threemf.rs
+M rust/crates/feruscad/src/require.rs
+M rust/crates/feruscad/src/split/tests.rs
+M rust/crates/feruscad/src/split/tests/whole.rs
+M rust/crates/feruscad/tests/digests.rs
+M rust/crates/feruscad/tests/export.rs
+M rust/crates/feruscad/tests/filaments.rs
+M rust/crates/feruscad/tests/models.rs
+M rust/crates/feruscad/tests/painted_bodies.rs
+A rust/crates/feruscad/tests/references.rs
+M rust/crates/feruscad/tests/tips.rs
+M rust/crates/lang/src/asks.rs
+M rust/crates/lang/src/sdk.rs
+M rust/crates/lang/src/sdk/fits.rs
+M rust/crates/lang/tests/language/main.rs
+A rust/crates/lang/tests/language/references.rs
+M rust/crates/view/src/folder.rs
+M rust/crates/view/src/program.rs
+M rust/crates/view/src/viewer.rs
+M rust/crates/view/src/viewer/template.html
+M rust/crates/view/tests/program.rs
+M rust/docs/language.md
+M rust/docs/limits.md
+M rust/docs/pictures.md
+A rust/docs/reference-parts.md
+M rust/docs/roadmap.md
