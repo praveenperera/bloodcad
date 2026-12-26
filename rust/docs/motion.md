@@ -1,9 +1,9 @@
-# Motion
+# Motion and assembly
 
 Parts that turn, slide and go together, with proof in the model and playback in `viewer.html`. In Rust the same checks are those of
 [mechanisms.md](mechanisms.md).
 
-## A motion
+## Parts that one drive moves
 
 A motion moves parts with one drive over a range that you name. The proof covers the whole way and not a few places of it, so nothing slips
 through a thin wall between two of them.
