@@ -213,44 +213,63 @@ fn build() -> Result<Design> {
     );
 }
 
-/// A step from the tray to the lid is not one from the lid to the tray
-#[test]
-fn a_stack_the_other_way_around_does_not_stand_for_the_first() {
-    let source = model(
-        "fn ask(first: Part, second: Part) -> Result<Requirement> {
-    let off = part_tolerance(\"off\", first, 0.1mm)
-    tolerance_stack(step_stack(\"top\", first, second, .AtLeast(-20mm), along: Z, tolerances: [off])?)
-}
-fn build() -> Result<Design> {
-    let all = [ask(first: tray()?, second: lid()?)?, ask(first: lid()?, second: tray()?)?]
-    design(parts: [tray()?, lid()?], requirements: [all[1]])
-}",
-    );
-    let outcome = run_with(&source, &[]);
+/// The design of a model, or the problems that it was refused for
+fn designed(source: &Source) -> std::result::Result<Vec<Answer>, String> {
+    let outcome = run_with(source, &[]);
     let texts: Vec<String> = errors(&outcome)
         .iter()
-        .map(|own| own.render(&source))
+        .map(|own| own.render(source))
         .collect();
-    let text = texts.join("\n");
-    assert!(outcome.design.is_none(), "{text}");
-    assert!(
-        text.contains("lacks the tolerance stack top, so nothing would check it"),
-        "{text}"
-    );
+    let Some(design) = outcome.design else {
+        return Err(texts.join("\n"));
+    };
+    let verified = design.verify(&Exceptions::none()).expect("it holds");
+    let answers = verified.report().answers.iter();
+    let is_stack = |own: &&Answer| own.subject == Subject::ToleranceStack;
+    Ok(answers.filter(is_stack).cloned().collect())
 }
 
-/// Several lengths can be about one part, which the chain then names once
+/// A step from the tray to the lid is not one from the lid to the tray, so the one does not answer for
+/// the other after the lid got another shape
+#[test]
+fn a_stack_the_other_way_around_does_not_stand_for_the_first() {
+    let of = |last: &str| {
+        model(&format!(
+            "fn ask(first: Part, second: Part) -> Result<Requirement> {{
+    let off = part_tolerance(\"off\", first, 0.1mm)
+    tolerance_stack(step_stack(\"top\", first, second, .AtLeast(-20mm), along: Z, tolerances: [off])?)
+}}
+fn build() -> Result<Design> {{
+    let early = part(\"lid\", box(width: 20mm, depth: 20mm, height: 8mm, center: (0mm, 0mm, 15mm))?)?
+    let all = [ask(first: tray()?, second: early)?, ask({last})?]
+    design(parts: [tray()?, lid()?], requirements: [all[1]])
+}}"
+        ))
+    };
+    let same = designed(&of("first: tray()?, second: lid()?"));
+    assert_eq!(same.expect("a design").len(), 1);
+    let text = designed(&of("first: lid()?, second: tray()?")).expect_err("one is lost");
+    let words = "lacks the tolerance stack top, which was made for an earlier shape";
+    assert!(text.contains(words), "{text}");
+}
+
+/// Several lengths can be about one part, which the chain then names once. So a chain with fewer of them
+/// still answers for it after the part got another shape
 #[test]
 fn a_chain_with_two_lengths_of_one_part_is_about_it_once() {
-    let found = answers(
-        "let chain = tolerance_chain(\"sum\", [
-    tolerance_contributor(\"low\", 5mm, 0.1mm, of: tray)?,
-    tolerance_contributor(\"lid\", 5mm, 0.1mm, of: lid)?,
-    tolerance_contributor(\"high\", 5mm, 0.1mm, of: tray)?,
-])?
-design(parts: [tray, lid], requirements: [tolerance_stack(chain, .AtMost(16mm))?])",
+    let source = model(
+        "fn sum(tray: Part, links: List<ToleranceContributor>) -> Result<Requirement> {
+    let low = tolerance_contributor(\"low\", 5mm, 0.1mm, of: tray)?
+    tolerance_stack(tolerance_chain(\"sum\", [low].concat(links))?, .AtMost(16mm))
+}
+fn build() -> Result<Design> {
+    let early = part(\"tray\", box(width: 20mm, depth: 20mm, height: 8mm, center: (0mm, 0mm, 4mm))?)?
+    let high = tolerance_contributor(\"high\", 5mm, 0.1mm, of: early)?
+    let all = [sum(early, [high])?, sum(tray()?, [])?]
+    design(parts: [tray()?], requirements: [all[1]])
+}",
     );
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].id(), "tolerance-stack:tray+lid/sum");
-    assert_eq!(found[0].verdict, Verdict::Holds);
+    let found = designed(&source).unwrap_or_else(|text| panic!("{text}"));
+    let ids: Vec<String> = found.iter().map(Answer::id).collect();
+    assert_eq!(ids, ["tolerance-stack:tray/sum"]);
 }
