@@ -1,0 +1,71 @@
+Geometry certificate review, round 2
+
+Review base da4e4e0f6be76904fc40852202ed5cbaf22520e3
+Code branch tip 1f854d44caffd587599e06b6bac0468faad4d054
+Review fixes 0d605366a23752e2145de173e8e67e3c0f69f1d6
+
+M1. Preserve unknown bounds in non-finite multiplication and division.
+    rust/crates/check/src/certificate/interval.rs:46
+    rust/crates/check/src/certificate/interval.rs:88
+    rust/crates/check/src/certificate/interval.rs:126
+    Regression rust/crates/check/src/certificate/interval.rs:263
+
+M2. Use each body's exported name in the certificate manifest.
+    rust/crates/feruscad/src/certificate.rs:461
+    Regression rust/crates/feruscad/tests/certificates.rs:119
+
+M3. Downgrade outcomes when the checker reports a certificate fault.
+    rust/crates/feruscad/src/certificate.rs:693
+    Regression rust/crates/feruscad/src/certificate.rs:750
+
+M4. Exit 2 when creating or writing the requested certificate fails on
+    a refused design.
+    rust/crates/cli/src/model.rs:850
+    Regression rust/crates/cli/tests/certificates.rs:213
+
+L1. A refuted clearance after moving a part leaves the assembled pair
+    uncovered.
+    rust/crates/check/src/certificate.rs:389
+    Regression rust/crates/check/tests/certificates.rs:572
+
+L2. Stream corners into each plane check. Each separation witness can
+    visit at most three times Limits::triangles corners, with repeat
+    visits charged to the same limit.
+    rust/crates/check/src/certificate/separation.rs:113
+    rust/crates/check/src/certificate/separation.rs:161
+    rust/crates/check/src/read.rs:30
+    Regression rust/crates/check/tests/certificates.rs:374
+
+L3. Explain that directional support along down is beyond the contact
+    certificate's gap and overlap guarantees.
+    rust/docs/certificates.md:100
+    Regression rust/crates/check/tests/certificates.rs:453
+
+Verification
+
+cargo fmt --check passed.
+cargo clippy --locked --workspace --all-targets -- -D warnings passed.
+
+cargo test --locked -p feruscad-check -p feruscad -p feruscad-cli --no-fail-fast
+
+feruscad  729 passed, 0 failed, 0 ignored, 0 measured.
+feruscad-check  243 passed, 0 failed, 0 ignored, 0 measured.
+feruscad-cli  177 passed, 0 failed, 1 ignored, 0 measured.
+Total  1,149 passed, 0 failed, 1 ignored, 0 measured.
+The CLI's 40 unit and 9 certificate tests also passed after the
+shared build script change.
+
+(cd proofs/language/semantics && cargo test --locked --no-fail-fast)
+
+22 passed, 3 failed, 5 ignored, 0 measured.
+The semantics workspace now builds its CLI with the production build
+script and the required dependencies. Its real CLI integration test
+also passed on the final build script in a focused rerun.
+
+The failing fixtures exercise existing language behavior.
+- a_lost_requirement_is_told expects the previous Requirement debug
+  representation.
+- copies_of_a_large_value_are_paid_for gets asked_twice for repeated
+  requirements before it can exercise the large value copies.
+- many_requirements_take_no_longer_than_the_limit gets asked_twice
+  for repeated requirements before it creates a design.
