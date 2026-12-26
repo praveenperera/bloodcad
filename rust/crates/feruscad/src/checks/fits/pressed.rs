@@ -4,7 +4,7 @@ use feruscad_kernel::{Bounds, ORIGIN, ShapeError, Solid, V3};
 
 use super::super::{Outcome, inside, mm, unclear};
 use super::Wanted;
-use crate::checks::relation::{Depth, Relation};
+use crate::checks::relation::{Corner, Depth, Relation};
 use crate::name::Name;
 use crate::report::{Answer, Limits, Subject};
 use crate::require::GapLimits;
@@ -20,7 +20,27 @@ pub(in crate::checks) enum Sunk {
     Unknown(String),
 }
 
+impl Sunk {
+    /// The corner in which they are deeper in each other than on the walls beside it
+    fn corner(&self) -> Option<&Corner> {
+        match self {
+            Self::In {
+                depth: Depth::Within { corner, .. },
+                ..
+            } => corner.as_ref(),
+            Self::In { .. } | Self::Not { .. } | Self::Unknown(_) => None,
+        }
+    }
+}
+
 impl Wanted {
+    /// How deep the two may be in each other anywhere, in mm, once `sunk` was judged. A corner counts with
+    /// what was proven about it
+    pub(super) fn deepest(&self, sunk: Option<&Sunk>) -> f64 {
+        let corner = sunk.and_then(Sunk::corner).map_or(0.0, Corner::most);
+        tidy(-self.least).max(corner)
+    }
+
     pub(super) fn overlap(limits: GapLimits) -> Self {
         Self {
             gap: limits.gap,
@@ -28,6 +48,7 @@ impl Wanted {
             least: limits.least(),
             most: limits.most(),
             is_press: true,
+            is_seat: false,
             class: None,
             pull: ORIGIN,
         }
@@ -39,14 +60,20 @@ impl Wanted {
         self.is_press && self.least < 0.0
     }
 
+    /// The minimum and maximum depth of the press fit in mm
+    pub(super) fn depth_limits(&self) -> [f64; 2] {
+        [tidy(-self.most), tidy(-self.least)]
+    }
+
     /// How deep pressed parts are in each other
     pub(super) fn sunk(&self, relation: &Relation) -> Result<Sunk, ShapeError> {
+        let [least, most] = self.depth_limits();
         Ok(match relation {
             Relation::Apart { gap } => Sunk::Not { gap: *gap },
             Relation::Touch => Sunk::Not { gap: 0.0 },
             Relation::Share(shared) => Sunk::In {
                 space: shared.bounds(),
-                depth: shared.depth(tidy(-self.most), tidy(-self.least))?,
+                depth: shared.depth(least, most)?,
             },
             Relation::Unknown(e) => Sunk::Unknown(super::no_overlap(e)),
         })
@@ -73,7 +100,12 @@ impl Wanted {
             Depth::Within { found, corner } => (found, corner.as_ref()),
         };
         let gap = tidy(-found);
-        let more = corner.map_or(String::new(), |c| c.told());
+        let walls = if self.is_seat {
+            "the walls of the seat"
+        } else {
+            "pressed walls"
+        };
+        let more = corner.map_or(String::new(), |c| c.told(walls));
         if (self.least..=self.most).contains(&gap) {
             return Ok(self.answer(Outcome::Passed, parts, gap, &more));
         }
@@ -98,7 +130,12 @@ pub(super) fn too_deep(sunk: &Sunk, wanted: &Wanted, parts: [&Name; 2]) -> Optio
     let most = tidy(-wanted.least);
     let limits = Some(Limits::AtMost(mm(most)));
     let unknown = |why: &str, place: Option<V3>| {
-        let text = format!("in the finished object, {why}. Pressed parts may overlap by so much");
+        let who = if wanted.is_seat {
+            "A part in its seat"
+        } else {
+            "Pressed parts"
+        };
+        let text = format!("in the finished object, {why}. {who} may overlap by so much");
         Some(Answer {
             limits,
             place: place.map(Into::into),
@@ -114,7 +151,11 @@ pub(super) fn too_deep(sunk: &Sunk, wanted: &Wanted, parts: [&Name; 2]) -> Optio
             Depth::Unclear { place } => return unknown(&no_depth(*place), Some(*place)),
         },
     };
-    let text = "deep in the finished object, more than these pressed parts may overlap";
+    let text = if wanted.is_seat {
+        "deep in the finished object, more than a part in a seat of its size may be"
+    } else {
+        "deep in the finished object, more than these pressed parts may overlap"
+    };
     Some(Answer {
         measured: Some(mm(deep)),
         limits,

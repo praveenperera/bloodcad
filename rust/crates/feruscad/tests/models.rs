@@ -245,7 +245,7 @@ fn taken_slot() -> feruscad::Fault {
     let body = |name, ink| Body::new(name, &block(4.0, 10.0, 0.4), ink).unwrap();
     let sign = Part::of_bodies("sign", vec![body("plate", &white), body("letters", &red)]);
     let stand = Part::new("stand", &block(20.0, 20.0, 5.0)).unwrap();
-    let parts = vec![sign.unwrap(), stand.with_filament(&blue)];
+    let parts = vec![sign.unwrap(), stand.with_filament(&blue).unwrap()];
     Design::new(&Printer::unmeasured(), parts, vec![], vec![]).unwrap_err()
 }
 

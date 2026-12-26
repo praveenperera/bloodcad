@@ -267,6 +267,71 @@ fn build() -> Result<Design> {{\n    let early = [volume_at_most(block(8mm)?, 9c
 }
 
 #[test]
+fn design_role_faults_agree_with_the_product() {
+    // The product agreement suite also runs these same edge cases through both evaluators.
+    let cases = edges::all();
+    for (name, code, call) in [
+        (
+            "all-reference design",
+            "bad_count",
+            "design(parts: [bought])",
+        ),
+        (
+            "seat between printed parts",
+            "bad_options",
+            "design(parts: [base, top], fits: [seats(base, top)?])",
+        ),
+    ] {
+        let case = &cases.iter().find(|own| own.name == name).unwrap().case;
+        let told = on_large_stack(|| ask(case, &Host::new()));
+        let start = case.text.find(call).unwrap();
+        let error = Problem {
+            error: true,
+            code: code.into(),
+            start,
+            end: start + call.len(),
+            size: None,
+            message: String::new(),
+        };
+        let product = Answer {
+            problems: vec![error],
+            ..Answer::default()
+        };
+        assert_eq!(compare(case, &told, &product), None, "{name}");
+        assert_eq!(
+            told.answer.first_error().map(|e| e.code.as_str()),
+            Some(code)
+        );
+    }
+}
+
+#[test]
+fn a_seat_for_a_reference_part_is_tracked_as_a_requirement() {
+    let program = |selected: usize| {
+        format!(
+            r#"//! Seat
+fn build() -> Result<Design> {{
+    let solid = box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 0mm))?
+    let base = part("base", solid)?
+    let bearing = reference("bearing", solid.moved((0mm, 0mm, 10mm))?)?
+    let seat = seats(bearing, base)?
+    let options = [[seat], []]
+    design(parts: [base, bearing], fits: options[{selected}])
+}}
+"#
+        )
+    };
+    let kept = run(&program(0));
+    assert!(kept.answer.made, "{:?}", kept.answer.problems);
+    assert_eq!(kept.answer.parts.len(), 2);
+    let omitted = program(1);
+    let told = run(&omitted);
+    let error = told.answer.first_error().expect("a lost seat");
+    assert_eq!(error.code, "lost_requirement");
+    assert_eq!(&omitted[error.start..error.end], "seats(bearing, base)");
+}
+
+#[test]
 fn a_design_judges_the_part_that_it_has() {
     let verdict = |last: u32, early: u32| {
         let part = |name: &str, size: u32| {

@@ -20,6 +20,7 @@ use feruscad_units::{Length, Quantity};
 
 use file::Filed;
 pub(crate) use file::FiledSet;
+pub(crate) use fits::MayOverlap;
 pub(crate) use layout::{check_layout, check_without_layout};
 
 use crate::name::Name;
@@ -120,6 +121,15 @@ fn unless_limited<T, E>(made: Result<T, E>) -> Result<Result<T, E>, Limit> {
 /// A check of one piece, which adds its answers. Fails only when the budget is used up
 type Check = fn(&Filed<'_>, &Printer, &mut Vec<Answer>) -> Result<(), Limit>;
 
+/// What every check that does not depend on the plates found
+pub(crate) struct Judged<'a> {
+    /// The pieces that print as files hold them, for the check of the plates
+    pub(crate) filed: FiledSet<'a>,
+    pub(crate) answers: Vec<Answer>,
+    /// What the fits let into each other
+    pub(crate) overlaps: Vec<MayOverlap>,
+}
+
 impl PieceSet {
     /// The pieces as files hold them, without any answers
     pub(crate) fn filed(&self) -> FiledSet<'_> {
@@ -129,20 +139,22 @@ impl PieceSet {
     /// Every check that does not depend on the place of the pieces on the plates. `fits` are those
     /// of the design, and the joints of split parts have more
     ///
-    /// Gives the pieces as files hold them too, for the check of the plates. When the budget ends it,
-    /// there is neither, so no plate can name a piece that nobody looked at
-    pub(crate) fn judge(
-        &self,
-        fits: &[PartFit],
-        printer: &Printer,
-    ) -> Result<(FiledSet<'_>, Vec<Answer>), Limit> {
+    /// The parts that nobody prints have to be sound in the files of the finished object, and nothing asks
+    /// how they would print. All parts count for overlaps and fits
+    ///
+    /// When the budget ends it, there is nothing, so no plate can name a piece that nobody looked at
+    pub(crate) fn judge(&self, fits: &[PartFit], printer: &Printer) -> Result<Judged<'_>, Limit> {
         let made = in_parallel(&self.pieces, |p| {
             let mut own = Vec::new();
             Filed::checked(p, &mut own).map(|filed| (filed, own))
         });
         let made: Result<Vec<_>, Limit> = made.into_iter().collect();
-        let (filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
+        let (mut filed, found): (Vec<Filed<'_>>, Vec<Vec<Answer>>) = made?.into_iter().unzip();
         let mut answers = found.concat();
+        let bought = in_parallel(&self.references, |one| {
+            let mut own = Vec::new();
+            Filed::checked_reference(&one.piece, &mut own).map(|filed| (filed, own))
+        });
         let checks: [Check; 3] = [
             |f, printer, answers| f.check_lying(printer, answers),
             |f, printer, answers| f.check_body_gaps(printer, answers),
@@ -162,8 +174,21 @@ impl PieceSet {
         for own in found {
             answers.extend(own?);
         }
-        fits::check(&filed, fits.iter().chain(&self.fits), printer, &mut answers);
-        Ok((FiledSet::new(filed), answers))
+        // behind all that prints, so that the numbers of the pieces stay as they are
+        let count = filed.len();
+        for made in bought {
+            let (one, own) = made?;
+            filed.push(one);
+            answers.extend(own);
+        }
+        let fits = fits.iter().chain(&self.fits);
+        let overlaps = fits::check(&filed, fits, printer, &mut answers);
+        filed.truncate(count);
+        Ok(Judged {
+            filed: FiledSet::new(filed),
+            answers,
+            overlaps,
+        })
     }
 }
 

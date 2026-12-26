@@ -5,11 +5,11 @@ use std::path::Path;
 use rustc_hash::FxHashSet;
 
 use crate::mesh::{Mesh, STEPS};
-use crate::overlap::{Owner, ROUNDING, SHARED, Solid, clashes, touching};
+use crate::overlap::{Owner, ROUNDING, SHARED, Solid, clashes, clashes_beyond, touching};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::read::{
-    Corner, Files, Limits, PartFile, PartList, ReadError, Told, digest, listed_bytes,
+    Corner, Files, Limits, PartFile, PartList, ReadError, Role, Told, digest, listed_bytes,
     listed_corners, rigid,
 };
 use crate::report::{Fault, InsideOut, Verdict};
@@ -96,8 +96,15 @@ fn is_within(off: f64, slack: f64) -> bool {
 struct Placed<'a> {
     part: &'a PartFile,
     bodies: Vec<Mesh>,
-    on_plate: Place,
+    /// None for a part that nobody prints
+    on_plate: Option<Place>,
     in_place: Place,
+}
+
+/// How deep two parts may be in each other in the finished object, by their places in the list
+struct MayOverlap {
+    parts: [usize; 2],
+    most: f64,
 }
 
 /// Checks the meshes of a folder with a `parts.json`, what the list says about them, the plates and the assembly
@@ -133,7 +140,8 @@ pub fn check_parts(folder: &Path, limits: &Limits) -> Result<PartsReport, ReadEr
     }
     // the plates show the same parts again, so they have as much for themselves
     out.plates(folder, &list, &placed, *limits)?;
-    out.assembly(&placed);
+    let overlaps = out.overlaps(&list, &placed);
+    out.assembly(&placed, &overlaps);
     Ok(out)
 }
 
@@ -146,16 +154,25 @@ impl PartsReport {
         left: &mut Limits,
     ) -> Result<Option<Placed<'a>>, ReadError> {
         let id = &part.id;
-        let [on_plate, in_place] =
-            [&part.print_transform, &part.assembly_transform].map(|numbers| {
-                let place = rigid(numbers);
-                if place.is_none() {
-                    self.faults.push(format!(
-                        "{id} has a transform that is not a plain move and turn"
-                    ));
-                }
-                place
+        let is_printed = part.role == Role::Printed;
+        let mut plain_place = |numbers: &[f64]| {
+            let place = rigid(numbers);
+            if place.is_none() {
+                self.faults.push(format!(
+                    "{id} has a transform that is not a plain move and turn"
+                ));
+            }
+            place
+        };
+        let on_plate = part.print_transform.as_deref().map(&mut plain_place);
+        let in_place = plain_place(&part.assembly_transform);
+        if on_plate.is_some() != is_printed {
+            self.faults.push(if is_printed {
+                format!("{id} prints, and it has no print_transform")
+            } else {
+                format!("{id} is a reference part, which has no print_transform")
             });
+        }
         let Some(files) = part.files() else {
             self.faults.push(format!(
                 "{id} has neither one mesh with its sha256 nor bodies"
@@ -249,7 +266,7 @@ impl PartsReport {
             bodies.push(mesh);
         }
         if let Some(size) = whole {
-            if size.bounds.low.z.abs() > ROUNDING {
+            if is_printed && size.bounds.low.z.abs() > ROUNDING {
                 self.faults.push(format!("{id} does not lie at z = 0"));
             }
             if is_several {
@@ -265,7 +282,13 @@ impl PartsReport {
             .map(|m| Solid::new(m.clone(), Owner::Nobody))
             .collect();
         let files = files.all();
-        for (i, j) in clashes(&solids, SHARED) {
+        // the bodies of a bought part may be in each other, as no slicer has to tell them apart
+        let shared = if is_printed {
+            clashes(&solids, SHARED)
+        } else {
+            Vec::new()
+        };
+        for (i, j) in shared {
             self.faults.push(format!(
                 "{id}.{} and {id}.{} share material",
                 files[i].id, files[j].id
@@ -281,10 +304,14 @@ impl PartsReport {
             self.notes
                 .push(format!("{id}: {} bodies{names}", bodies.len()));
         }
-        Ok(on_plate.zip(in_place).map(|(on_plate, in_place)| Placed {
+        let on_plate = on_plate.flatten();
+        if is_printed && on_plate.is_none() {
+            return Ok(None);
+        }
+        Ok(in_place.map(|in_place| Placed {
             part,
             bodies,
-            on_plate,
+            on_plate: on_plate.filter(|_| is_printed),
             in_place,
         }))
     }
@@ -303,8 +330,21 @@ impl PartsReport {
             let mut together: Vec<Solid> = Vec::new();
             for (owner, id) in plate.parts.iter().enumerate() {
                 match parts.iter().find(|p| p.part.id == *id) {
-                    Some(p) => {
-                        let place = |q| p.on_plate.point(q);
+                    Some(Placed {
+                        part,
+                        on_plate: None,
+                        ..
+                    }) => self.faults.push(format!(
+                        "plate {number} has {}, which is a reference part and not printed",
+                        part.id
+                    )),
+                    Some(
+                        p @ Placed {
+                            on_plate: Some(on_plate),
+                            ..
+                        },
+                    ) => {
+                        let place = |q| on_plate.point(q);
                         let here = p.bodies.iter();
                         let here: Vec<Solid> = here
                             .map(|m| Solid::moved(m, place, Owner::Part(owner)))
@@ -364,7 +404,8 @@ impl PartsReport {
                 fixed(margin, 4)
             ));
         }
-        for p in parts.iter().filter(|p| !seen.contains(p.part.id.as_str())) {
+        let printed = parts.iter().filter(|p| p.on_plate.is_some());
+        for p in printed.filter(|p| !seen.contains(p.part.id.as_str())) {
             self.faults.push(format!("{} is on no plate", p.part.id));
         }
         Ok(())
@@ -407,7 +448,42 @@ impl PartsReport {
         Ok(())
     }
 
-    fn assembly(&mut self, parts: &[Placed]) {
+    /// The overlaps that the list allows, each between two parts of it and said once
+    fn overlaps(&mut self, list: &PartList, parts: &[Placed]) -> Vec<MayOverlap> {
+        let mut out: Vec<MayOverlap> = Vec::new();
+        for own in &list.overlaps {
+            let [one, two] = &own.parts;
+            let pair = format!("{one} and {two}");
+            let place = |id: &String| parts.iter().position(|p| p.part.id == *id);
+            let (Some(a), Some(b)) = (place(one), place(two)) else {
+                self.faults
+                    .push(format!("the overlap of {pair} names what is not a part"));
+                continue;
+            };
+            let is_same = |other: &MayOverlap| other.parts == [a, b] || other.parts == [b, a];
+            if a == b {
+                self.faults
+                    .push(format!("the overlap of {pair} is about one part"));
+            } else if out.iter().any(is_same) {
+                self.faults
+                    .push(format!("the overlap of {pair} is listed twice"));
+            } else if own.at_most_mm > 0.0 && own.at_most_mm.is_finite() {
+                out.push(MayOverlap {
+                    parts: [a, b],
+                    most: own.at_most_mm,
+                });
+            } else {
+                self.faults.push(format!(
+                    "the overlap of {pair} is {} mm, which is no depth",
+                    plain(own.at_most_mm)
+                ));
+            }
+        }
+        out
+    }
+
+    /// No two parts share material, but for those that may, and those not more than they may
+    fn assembly(&mut self, parts: &[Placed], overlaps: &[MayOverlap]) {
         let together: Vec<Solid> = parts
             .iter()
             .enumerate()
@@ -421,8 +497,35 @@ impl PartsReport {
             .iter()
             .fold(Bounds::NOTHING, |all, s| all.join(s.bounds()))
             .size();
-        if !clashes(&together, 0.0).is_empty() {
-            self.faults.push("parts overlap in the assembly".to_owned());
+        let of = |a: Owner, b: Owner| {
+            let mut all = overlaps.iter();
+            all.find(|own| {
+                let [one, two] = own.parts.map(Owner::Part);
+                (one, two) == (a, b) || (one, two) == (b, a)
+            })
+        };
+        let found = clashes_beyond(&together, |a, b| of(a, b).map_or(0.0, |own| own.most));
+        let pairs = found.iter().map(|&(i, j)| {
+            of(together[i].owner, together[j].owner).map(|own| {
+                let [one, two] = own.parts.map(|i| &parts[i].part.id);
+                let most = plain(own.most);
+                format!(
+                    "{one} and {two} are in each other by more than the {most} mm that they may"
+                )
+            })
+        });
+        for fault in pairs {
+            let fault = fault.unwrap_or_else(|| "parts overlap in the assembly".to_owned());
+            // parts of several bodies meet in several places
+            if !self.faults.contains(&fault) {
+                self.faults.push(fault);
+            }
+        }
+        for own in overlaps {
+            let [one, two] = own.parts.map(|i| &parts[i].part.id);
+            let most = plain(own.most);
+            self.notes
+                .push(format!("{one} and {two} may be {most} mm in each other"));
         }
         self.notes.push(format!(
             "assembly: {} x {} x {} mm",

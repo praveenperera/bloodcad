@@ -15,8 +15,15 @@ pub enum Thing {
     Flat(Extent<2>),
     /// A solid
     Solid(Extent<3>),
-    /// A solid with a name
-    Part(String, Extent<3>),
+    /// A printed or reference solid with a name
+    Part {
+        /// The part's name
+        name: String,
+        /// Its bounds and volume
+        size: Extent<3>,
+        /// Whether it belongs to the assembly without being printed
+        is_reference: bool,
+    },
     /// A gap or a touch between two parts, which a design has to hold too
     Fit(Ask),
     /// Something that a design has to hold: the start of its name in a report, and the values of the call
@@ -43,7 +50,7 @@ impl Ask {
     pub fn is_same_sort(&self, other: &Self) -> bool {
         let names = |own: &Self| {
             let names = own.parts.iter().filter_map(|part| match &**part {
-                Thing::Part(name, _) => Some(name.clone()),
+                Thing::Part { name, .. } => Some(name.clone()),
                 _ => None,
             });
             let mut names: Vec<String> = names.collect();
@@ -431,8 +438,10 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 _ => return None,
             },
             "named" => Made::Value(values.first().filter(|_| thing(0).is_some())?.clone()),
-            "part" => {
-                let (Value::Text(name, _), Thing::Solid(own)) = (values.first()?, thing(1)?) else {
+            "part" | "reference" => {
+                let is_reference = name == "reference";
+                let (Value::Text(name, _), Thing::Solid(size)) = (values.first()?, thing(1)?)
+                else {
                     return None;
                 };
                 let is_plain = name.starts_with(|own: char| own.is_ascii_lowercase())
@@ -443,14 +452,18 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 if !is_plain {
                     return None;
                 }
-                Made::Value(Value::Thing(Rc::new(Thing::Part(name.to_string(), *own))))
+                Made::Value(Value::Thing(Rc::new(Thing::Part {
+                    name: name.to_string(),
+                    size: *size,
+                    is_reference,
+                })))
             }
-            "clearance" | "fit_of" | "press" | "rests_on" => {
+            "clearance" | "fit_of" | "press" | "seats" | "rests_on" => {
                 let ask = ask(name, values, 2)?;
                 Made::Hoped(Value::Thing(Rc::new(Thing::Fit(ask))))
             }
             "volume_at_most" | "volume_at_least" | "mass_at_most" | "fits_in" => {
-                let Thing::Part(part, _) = thing(0)? else {
+                let Thing::Part { name: part, .. } = thing(0)? else {
                     return None;
                 };
                 let what = match name {
@@ -470,6 +483,7 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 let mut parts = Vec::new();
                 let mut asked = Vec::new();
                 let mut things = Vec::new();
+                let mut reference_names = Vec::new();
                 let mut asks = Some(Vec::new());
                 if let Value::Option(Some(all)) = values.get(1)? {
                     let all = match &**all {
@@ -493,18 +507,29 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 for own in all.iter() {
                     let Value::Thing(own) = own else { return None };
                     things.push(Rc::clone(own));
-                    let Thing::Part(name, own) = &**own else {
+                    let Thing::Part {
+                        name,
+                        size,
+                        is_reference,
+                    } = &**own
+                    else {
                         return None;
                     };
-                    let [a, b, c] = own.low;
-                    let [d, e, f] = own.high;
+                    if *is_reference {
+                        reference_names.push(name.as_str());
+                    }
+                    let [a, b, c] = size.low;
+                    let [d, e, f] = size.high;
                     let bounds = [a, b, c, d, e, f];
                     parts.push(Part {
                         name: name.clone(),
-                        bounds: bounds.map(|at| if own.sure { at } else { f64::NAN }),
-                        volume: own.amount,
-                        room: own.room,
+                        bounds: bounds.map(|at| if size.sure { at } else { f64::NAN }),
+                        volume: size.amount,
+                        room: size.room,
                     });
+                }
+                if reference_names.len() == parts.len() {
+                    return Some(Made::Fault("BadCount"));
                 }
                 if let Value::Option(Some(all)) = values.get(2)?
                     && let Value::List(all) = &**all
@@ -518,11 +543,10 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                         let same = things
                             .iter()
                             .find_map(|part| match (&**part, &*ask.parts[0]) {
-                                (Thing::Part(name, own), Thing::Part(other, _))
-                                    if name == other =>
-                                {
-                                    Some(own)
-                                }
+                                (
+                                    Thing::Part { name, size, .. },
+                                    Thing::Part { name: other, .. },
+                                ) if name == other => Some(size),
                                 _ => None,
                             });
                         let holds = same.and_then(|own| verdict(&ask.call, own, asked_for));
@@ -534,16 +558,22 @@ pub fn call(name: &str, values: &[Value]) -> Made {
                 }
                 let mut names: Vec<&str> = parts.iter().map(|own| own.name.as_str()).collect();
                 names.sort_unstable();
-                if names.is_empty() {
-                    return Some(Made::Fault("BadCount"));
-                }
                 if names.windows(2).any(|own| own[0] == own[1]) {
                     return Some(Made::Fault("NameTaken"));
                 }
-                let is_there = |own: &Rc<Thing>| matches!(&**own, Thing::Part(name, _) if names.contains(&name.as_str()));
+                let is_there = |own: &Rc<Thing>| matches!(&**own, Thing::Part { name, .. } if names.contains(&name.as_str()));
                 let mut about = asks.iter().flatten().flat_map(|own| &own.parts);
                 if !about.all(is_there) {
                     return Some(Made::Fault("UnknownPart"));
+                }
+                let is_reference = |side: &Rc<Thing>| matches!(&**side, Thing::Part { name, .. } if reference_names.contains(&name.as_str()));
+                // The call name identifies a seat, and the design supplies the roles by name.
+                if asks
+                    .iter()
+                    .flatten()
+                    .any(|ask| ask.call == "seats" && !ask.parts.iter().any(is_reference))
+                {
+                    return Some(Made::Fault("BadOptions"));
                 }
                 let mut ids: Vec<&str> = asked.iter().map(|(id, _)| id.as_str()).collect();
                 ids.sort_unstable();
@@ -610,13 +640,13 @@ fn verdict(name: &str, own: &Extent<3>, values: &[Value]) -> Option<Verdict> {
 /// What a call asks of the parts that stand in front of its other values
 fn ask(name: &str, values: &[Value], parts: usize) -> Option<Ask> {
     let own = values.get(..parts)?.iter().map(|own| match own {
-        Value::Thing(own) if matches!(&**own, Thing::Part(..)) => Some(Rc::clone(own)),
+        Value::Thing(own) if matches!(&**own, Thing::Part { .. }) => Some(Rc::clone(own)),
         _ => None,
     });
     let own: Vec<Rc<Thing>> = own.collect::<Option<_>>()?;
     // a design knows its parts by their names
     let named = own.iter().map(|own| match &**own {
-        Thing::Part(name, _) => name.as_str(),
+        Thing::Part { name, .. } => name.as_str(),
         _ => "",
     });
     let named: Vec<&str> = named.collect();

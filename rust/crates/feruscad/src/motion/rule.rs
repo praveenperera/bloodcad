@@ -860,7 +860,7 @@ impl<D: Drive> Motion<D> {
         let modeled = part.whole()?;
         check_bent(part, &modeled, shape.kernel())?;
         let placed_modeled = part.placed_whole()?;
-        let placed = shape.kernel().moved(part.options().place.0);
+        let placed = shape.kernel().moved(part.place().0);
         let placed = placed.map_err(|e| Fault::of_shape("place", e))?;
         let name = part.name().as_str();
         let mut all = self.with_moving(name, &Solid(Arc::new(placed)), moves)?;

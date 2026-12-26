@@ -11,7 +11,7 @@ use crate::mesh::{Mesh, Triangle};
 use crate::place::Place;
 use crate::point::{Bounds, Point};
 use crate::read::NamedMesh;
-use crate::shared::{Both, Contact, IN, ON, Placed, SPOTS, Search, Shared, is_clear, near};
+use crate::shared::{Both, Contact, IN, ON, Placed, SNUG, SPOTS, Search, Shared, is_clear, near};
 use crate::tree::Tree;
 
 /// How far rounding to 32 bits may move a finished measure
@@ -121,9 +121,31 @@ fn radius_of(least: f64) -> f64 {
     BELOW.max(least / 2.0)
 }
 
+/// How thick material has to be that two parts share and that is surely more than the `most` that they may, in mm. The search
+/// takes a ball that is a little too wide for its place, and rounding adds to the depth
+fn deeper_than(most: f64) -> f64 {
+    if most > 0.0 {
+        (most + 2.0 * BELOW) / SNUG
+    } else {
+        0.0
+    }
+}
+
 /// The pairs of solids that share material at least `least` mm thick, except two of one part. A `least` of zero stands for
 /// as little as can be told from rounding
 pub(crate) fn clashes(all: &[Solid], least: f64) -> Vec<(usize, usize)> {
+    clashes_from(all, |_, _| least)
+}
+
+/// The pairs of solids that share material thicker than the `most` that their owners may, in mm, except two of one part
+pub(crate) fn clashes_beyond(
+    all: &[Solid],
+    most: impl Fn(Owner, Owner) -> f64 + Sync,
+) -> Vec<(usize, usize)> {
+    clashes_from(all, |a, b| deeper_than(most(a, b)))
+}
+
+fn clashes_from(all: &[Solid], least: impl Fn(Owner, Owner) -> f64 + Sync) -> Vec<(usize, usize)> {
     let mut near = Vec::new();
     for (i, a) in all.iter().enumerate() {
         for (j, b) in all.iter().enumerate().skip(i + 1) {
@@ -134,7 +156,10 @@ pub(crate) fn clashes(all: &[Solid], least: f64) -> Vec<(usize, usize)> {
         }
     }
     near.into_par_iter()
-        .filter(|&(i, j)| all[i].clashes(Place::AS_IT_IS, &all[j], least))
+        .filter(|&(i, j)| {
+            let (a, b) = (&all[i], &all[j]);
+            a.clashes(Place::AS_IT_IS, b, least(a.owner, b.owner))
+        })
         .collect()
 }
 

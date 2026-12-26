@@ -161,6 +161,16 @@ pub(super) fn register(all: &mut Registry) {
     )
     .in_order();
     all.function(
+        "seats",
+        "two parts whose faces meet, where at least one is a `reference`, such as a motor on the face that it is screwed to. They may be 0.02mm apart or that deep in each other, and nothing more passes",
+        ["first", "second"],
+        |first: Item, second: Item| {
+            let fit = PartFit::seats(&first.item, &second.item)?;
+            Ok(About::new(fit, Sort::Seats, [&first.part, &second.part]))
+        },
+    )
+    .in_order();
+    all.function(
         "rests_on",
         "the first part lies on the second one. Its weight pulls it `down`, which is -Z unless you say otherwise, and it may go that way by `within`, 0.05mm unless you say otherwise, before the two meet",
         ["upper", "lower", "!down", "!within"],

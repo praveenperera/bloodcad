@@ -279,6 +279,19 @@ fn compared() -> Result<Project> {
     project("compare", (256.0, 210.5), plates)
 }
 
+/// The list without what only FerusCAD says: the role of each part, and how many there are of each
+fn without_roles(list: &[u8]) -> Vec<u8> {
+    let text = str::from_utf8(list).unwrap();
+    let counts = "  \"part_counts\": {\n    \"printed\": 5,\n    \"reference\": 0\n  },\n";
+    let role = "      \"role\": \"printed\",\n";
+    assert_eq!(
+        (text.matches(counts).count(), text.matches(role).count()),
+        (1, 5),
+        "{text}"
+    );
+    text.replace(counts, "").replace(role, "").into_bytes()
+}
+
 #[test]
 fn every_file_is_the_one_of_the_reference() {
     let project = compared().unwrap();
@@ -302,7 +315,12 @@ fn every_file_is_the_one_of_the_reference() {
         }
     }
     for file in project.parts_files().unwrap() {
-        found.push((file.path().into(), String::new(), hash(file.bytes())));
+        let bytes = if file.path() == "parts.json" {
+            without_roles(file.bytes())
+        } else {
+            file.bytes().to_vec()
+        };
+        found.push((file.path().into(), String::new(), hash(&bytes)));
     }
     let known = KNOWN
         .iter()

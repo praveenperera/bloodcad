@@ -137,7 +137,8 @@ fn mixed() -> Design {
     let base = base
         .with_brim(Brim::Width(mm(4.0)))
         .unwrap()
-        .with_supports(Supports::Off);
+        .with_supports(Supports::Off)
+        .unwrap();
     design(vec![base, peg, sign]).with_name("holder").unwrap()
 }
 
@@ -584,11 +585,12 @@ fn the_report_says_how_each_part_prints_and_how_thin_it_is() {
     let sign = Part::of_bodies("sign", sign.bodies()).unwrap();
     let sign = sign
         .with_supports(Supports::FromBed)
+        .unwrap()
         .with_brim(Brim::Width(mm(4.0)))
         .unwrap()
         .with_relief(Relief::By(mm(0.25)))
         .unwrap();
-    let auto = cube("two", 10.0).with_supports(Supports::Off);
+    let auto = cube("two", 10.0).with_supports(Supports::Off).unwrap();
     let auto = auto.with_brim(Brim::Auto).unwrap();
     let made = verified(design(vec![sign, cube("one", 10.0), auto]));
     made.export(base.path()).unwrap();
@@ -779,7 +781,10 @@ fn a_cad_program_gets_every_part_in_its_place_and_copies_once() {
         turned.then(shift(20.0, 0.0, -30.0)),
     ];
     let legs = ["left-leg", "right-leg"].iter().zip(to).map(|(name, to)| {
-        let part = Part::new(name, &leg()).unwrap().with_filament(&paint);
+        let part = Part::new(name, &leg())
+            .unwrap()
+            .with_filament(&paint)
+            .unwrap();
         let part = part.with_print(Move::turn(degrees(90.0), Direction::Y));
         part.unwrap().with_place(to).unwrap()
     });
@@ -863,15 +868,15 @@ fn a_cad_program_gets_every_part_in_its_place_and_copies_once() {
 #[test]
 fn supports_that_are_only_switched_off_settle_nothing() {
     let part = on_second("two");
-    let off = part.with_supports(Supports::Off);
+    let off = part.with_supports(Supports::Off).unwrap();
     for (part, settles) in [
         (part.clone(), false),
         (part.with_most_reach(mm(2.0)).unwrap(), false),
         (off.clone(), false),
         (off.with_most_reach(mm(2.0)).unwrap(), true),
         (off.with_most_overhang(Area::mm2(5.0)).unwrap(), true),
-        (part.with_supports(Supports::Everywhere), true),
-        (part.with_supports(Supports::FromBed), true),
+        (part.with_supports(Supports::Everywhere).unwrap(), true),
+        (part.with_supports(Supports::FromBed).unwrap(), true),
     ] {
         let made = verified(design(vec![part.clone()]));
         let pieces = made.pieces();
@@ -942,13 +947,13 @@ fn the_files_carry_the_supports_and_the_brim_that_the_parts_ask_for() {
         .and_then(|s| s.join(&block([60.0, 20.0, 5.0], [-40.0, -10.0, 30.0])))
         .unwrap();
     let table = Part::new("table", &top).unwrap();
-    let table = table.with_supports(Supports::Everywhere);
+    let table = table.with_supports(Supports::Everywhere).unwrap();
     let table = table.with_brim(Brim::Width(mm(3.0))).unwrap();
     let plain = Part::new("plain", &block([20.0, 20.0, 5.0], [100.0, 0.0, 0.0])).unwrap();
     let ink = Filament::new(1, "white", Color::rgb(255, 255, 255)).unwrap();
     let half = |name, z| Body::new(name, &block([20.0, 20.0, 5.0], [200.0, 0.0, z]), &ink).unwrap();
     let pair = Part::of_bodies("pair", vec![half("low", 0.0), half("high", 5.0)]).unwrap();
-    let pair = pair.with_supports(Supports::Off);
+    let pair = pair.with_supports(Supports::Off).unwrap();
     let folder = TempDir::new().unwrap();
     export(vec![table, plain, pair], folder.path()).unwrap();
 

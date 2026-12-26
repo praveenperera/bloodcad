@@ -57,6 +57,17 @@ pub(crate) struct PartList {
     pub bed_mm: Bed,
     pub parts: Vec<PartFile>,
     pub plates: Vec<PlateFile>,
+    /// Parts that are not here may only touch
+    #[serde(default)]
+    pub overlaps: Vec<OverlapFile>,
+}
+
+/// Two parts that may be in each other in the finished object, such as a bearing and the bore that it is pressed into
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct OverlapFile {
+    pub parts: [String; 2],
+    /// The width of the widest ball that may fit into what the two share
+    pub at_most_mm: f64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -65,17 +76,30 @@ pub(crate) struct Bed {
     pub depth: f64,
 }
 
+/// Whether a part prints. A list that says nothing about it only has parts that do
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Role {
+    #[default]
+    Printed,
+    /// Bought or there already, so it is on no plate and only in the assembly
+    Reference,
+}
+
 /// A part with what `parts.json` says about it. It has either a mesh of its own, or `bodies`
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct PartFile {
     pub id: String,
+    #[serde(default)]
+    pub role: Role,
     pub mesh: Option<String>,
     pub sha256: Option<String>,
     pub pieces: Option<u64>,
     #[serde(flatten)]
     pub told: Told,
     pub bodies: Option<Vec<BodyFile>>,
-    pub print_transform: Vec<f64>,
+    /// Only a part that prints has one
+    pub print_transform: Option<Vec<f64>>,
     pub assembly_transform: Vec<f64>,
 }
 
@@ -146,7 +170,11 @@ impl PartFile {
                 id: self.id.clone(),
                 mesh: mesh.clone(),
                 sha256: sha256.clone(),
-                pieces: Some(self.pieces.unwrap_or(1)),
+                // nobody has to say how many pieces a bought part has
+                pieces: match self.role {
+                    Role::Printed => Some(self.pieces.unwrap_or(1)),
+                    Role::Reference => self.pieces,
+                },
                 told: self.told,
             })),
             (None, None, Some(list)) if !list.is_empty() => Some(Files::Several(list.clone())),

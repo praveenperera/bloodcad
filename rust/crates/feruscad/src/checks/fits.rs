@@ -6,7 +6,7 @@ mod rest;
 mod sides;
 
 use feruscad_kernel::{Affine, ORIGIN, ShapeError, Solid, V3, in_parallel};
-use feruscad_units::Volume;
+use feruscad_units::{Length, Volume};
 
 use self::bodies::Both;
 use self::pressed::{Sunk, too_deep};
@@ -14,10 +14,11 @@ use super::file::Filed;
 use super::relation::Relation;
 use super::{Outcome, box_gap, inside, mm, unclear};
 use crate::fault::Result;
+use crate::item::PartItem;
 use crate::name::Name;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Limits, Subject, Verdict};
-use crate::require::{FitRule, PartFit, SLIDE_ERROR};
+use crate::require::{FitRule, FitSide, PartFit, SLIDE_ERROR};
 use crate::text::{plain, point_text, tidy};
 
 /// A gap that the design asked for, for a printer
@@ -29,8 +30,11 @@ pub(super) struct Wanted {
     /// The least and the most that may be measured, in mm
     least: f64,
     most: f64,
-    /// Whether the parts go together with force
+    /// Whether the parts may be in each other, down to the least gap
     is_press: bool,
+    /// Whether they are in each other by no more than what a measure may be off, as one has the size of
+    /// its seat
+    is_seat: bool,
     /// The class of the fit, unless the design asked for a number
     class: Option<Fit>,
     /// Moves the second part before the gap is measured
@@ -48,6 +52,7 @@ impl Wanted {
                 least: limits.least(),
                 most: limits.most(),
                 is_press: false,
+                is_seat: false,
                 class: match gap {
                     Gap::Fit(fit) => Some(fit),
                     Gap::Exact(_) => None,
@@ -60,11 +65,16 @@ impl Wanted {
                 ..Self::overlap(limits)
             }),
             (FitRule::PressBy { .. }, Some(limits)) => Some(Self::overlap(limits)),
+            (FitRule::Seats, Some(limits)) => Some(Self {
+                is_seat: true,
+                ..Self::overlap(limits)
+            }),
             (
                 FitRule::Clearance { .. }
                 | FitRule::Press { .. }
                 | FitRule::PressBy { .. }
-                | FitRule::RestsOn(_),
+                | FitRule::RestsOn(_)
+                | FitRule::Seats,
                 _,
             ) => None,
         })
@@ -72,6 +82,9 @@ impl Wanted {
 
     /// The wanted gap and where it comes from
     fn told(&self) -> String {
+        if self.is_seat {
+            return "wanted a part in a seat of its size, so that the two touch".into();
+        }
         let gap = self.gap - self.allowance;
         let size = if gap < 0.0 {
             format!("an overlap of {} mm", plain(-gap))
@@ -190,16 +203,25 @@ impl Wanted {
     }
 }
 
-/// Checks that no two parts share material, and then each fit
+/// Two parts of the finished object that a fit lets into each other, and how deep. Whoever reads the files
+/// cannot tell it from a mistake without that
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MayOverlap {
+    pub(crate) parts: [Name; 2],
+    /// The width of the widest ball that may fit into what the two share
+    pub(crate) most: Length,
+}
+
+/// Checks that no two parts share material, and then each fit. Gives the overlaps that the fits allow
 pub(super) fn check<'a>(
     filed: &[Filed<'_>],
     fits: impl Iterator<Item = &'a PartFit> + Clone,
     printer: &Printer,
     answers: &mut Vec<Answer>,
-) {
+) -> Vec<MayOverlap> {
     let pressed: Vec<Press<'_>> = fits
         .clone()
-        .filter(|f| matches!(f.rule, FitRule::Press { .. } | FitRule::PressBy { .. }))
+        .filter(|f| f.is_press() || f.rule == FitRule::Seats)
         .filter_map(|fit| {
             let wanted = Wanted::of(fit, printer).ok()??;
             Some(Press { fit, wanted })
@@ -208,6 +230,25 @@ pub(super) fn check<'a>(
         .filter(|press| press.wanted.may_overlap())
         .collect();
     let sunk = check_overlaps(filed, &pressed, answers);
+    let mut allowed: Vec<MayOverlap> = Vec::new();
+    for press in &pressed {
+        let items = press.fit.sides().map(FitSide::item);
+        let is_there = |item: &PartItem| filed.iter().any(|f| f.piece.item == *item);
+        if !items.into_iter().all(is_there) {
+            continue;
+        }
+        let own = sunk.iter().find(|(pair, _, _)| same_pair(*pair, items));
+        let parts = items.map(PartItem::name);
+        let most = Length::mm(press.wanted.deepest(own.map(|(_, _, depth)| depth)));
+        if let Some(overlap) = allowed
+            .iter_mut()
+            .find(|overlap| same_pair(overlap.parts.each_ref(), parts.each_ref()))
+        {
+            overlap.most = overlap.most.min(most);
+        } else {
+            allowed.push(MayOverlap { parts, most });
+        }
+    }
     let fits: Vec<&PartFit> = fits.collect();
     let told = in_parallel(&fits, |fit| {
         let subject = fit.subject();
@@ -221,10 +262,18 @@ pub(super) fn check<'a>(
             return both.told(rests.unwrap_or_else(|e| cannot_compare(subject, parts, e)));
         }
         let found = match Wanted::of(fit, printer) {
-            Ok(Some(wanted)) => match sunk.iter().find(|(f, _)| std::ptr::eq(*f, *fit)) {
-                Some((_, sunk)) if wanted.pull == ORIGIN => wanted.judge_press(parts, a, b, sunk),
-                _ => wanted.measure(parts, a, b),
-            },
+            Ok(Some(wanted)) => {
+                let items = fit.sides().map(FitSide::item);
+                let measured = sunk.iter().find(|(pair, limits, _)| {
+                    same_pair(*pair, items) && *limits == wanted.depth_limits()
+                });
+                match measured {
+                    Some((_, _, depth)) if wanted.is_press && wanted.pull == ORIGIN => {
+                        wanted.judge_press(parts, a, b, depth)
+                    }
+                    _ => wanted.measure(parts, a, b),
+                }
+            }
             Ok(None) => Ok(unclear(subject, &parts, "it asks for no gap".into())),
             Err(fault) => {
                 return super::about(
@@ -240,6 +289,7 @@ pub(super) fn check<'a>(
         ..answer
     }));
     sides::check(filed, &fits, printer, answers);
+    allowed
 }
 
 fn cannot_compare(subject: Subject, parts: [&Name; 2], e: ShapeError) -> Answer {
@@ -253,13 +303,20 @@ struct Press<'f> {
     wanted: Wanted,
 }
 
+fn same_pair<T: Eq>(one: [&T; 2], [a, b]: [&T; 2]) -> bool {
+    one == [a, b] || one == [b, a]
+}
+
+/// A depth proof for the two items, made against these limits in mm
+type PairDepth<'a> = ([&'a PartItem; 2], [f64; 2], Sunk);
+
 /// Requires that no two parts of the finished object share material. Gives how deep pressed ones are
 /// in each other, as their fits ask for the same and it takes the most time
 fn check_overlaps<'f>(
-    filed: &[Filed<'_>],
-    pressed: &[Press<'f>],
+    filed: &[Filed<'f>],
+    pressed: &[Press<'_>],
     answers: &mut Vec<Answer>,
-) -> Vec<(&'f PartFit, Sunk)> {
+) -> Vec<PairDepth<'f>> {
     let boxes: Vec<_> = filed.iter().map(|f| f.placed.bounds()).collect();
     let pairs = (0..filed.len()).flat_map(|i| (i + 1..filed.len()).map(move |j| (i, j)));
     let close: Vec<(usize, usize)> = pairs
@@ -268,19 +325,25 @@ fn check_overlaps<'f>(
     let found = in_parallel(&close, |&(i, j)| {
         let (mut a, mut b) = (&filed[i], &filed[j]);
         let items = [&a.piece.item, &b.piece.item];
-        let turned = [items[1], items[0]];
         let parts = [&a.piece.name, &b.piece.name];
-        let press = pressed.iter().find(|p| {
-            let sides = p.fit.sides().map(crate::require::FitSide::item);
-            sides == items || sides == turned
-        });
+        let press = pressed
+            .iter()
+            .filter(|p| same_pair(p.fit.sides().map(FitSide::item), items))
+            // Use the smallest allowed depth for the assembled pair.
+            .min_by(|a, b| b.wanted.least.total_cmp(&a.wanted.least));
         // in the order of the fit, so that both measure the same
-        if press.is_some_and(|p| p.fit.sides().map(crate::require::FitSide::item) != items) {
+        if press.is_some_and(|p| p.fit.sides().map(FitSide::item) != items) {
             (a, b) = (b, a);
         }
+        let wanted = press.map(|p| &p.wanted);
         Relation::of(&a.placed, &b.placed)
-            .and_then(|r| judge_overlap(&r, press.map(|p| &p.wanted), parts))
-            .map(|(fault, sunk)| (fault, press.map(|p| p.fit).zip(sunk)))
+            .and_then(|r| judge_overlap(&r, wanted, parts))
+            .map(|(fault, sunk)| {
+                let measured = wanted
+                    .zip(sunk)
+                    .map(|(w, depth)| (items, w.depth_limits(), depth));
+                (fault, measured)
+            })
             .unwrap_or_else(|e| (Some(cannot_compare(Subject::Overlap, parts, e)), None))
     });
     let (faults, sunk): (Vec<_>, Vec<_>) = found.into_iter().unzip();
@@ -289,12 +352,15 @@ fn check_overlaps<'f>(
     answers.extend(faults);
     if is_good && filed.len() > 1 {
         let parts: Vec<&Name> = filed.iter().map(|f| &f.piece.name).collect();
-        let text =
-            "no two parts share material in the finished object, except for pressed ones".into();
+        let text = if pressed.iter().any(|p| p.wanted.is_seat) {
+            "no two parts share material in the finished object, except for pressed ones and what facets take up in a seat"
+        } else {
+            "no two parts share material in the finished object, except for pressed ones"
+        };
         answers.push(Answer {
             measured: Some(Volume::ZERO.into()),
             limits: Some(Limits::AtMost(Volume::ZERO.into())),
-            ..Outcome::Passed.answer(Subject::Overlap, &parts, text)
+            ..Outcome::Passed.answer(Subject::Overlap, &parts, text.into())
         });
     }
     sunk.into_iter().flatten().collect()

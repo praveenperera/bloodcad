@@ -2,6 +2,7 @@
 
 mod bed;
 mod paint;
+mod role;
 
 use std::sync::Arc;
 
@@ -24,6 +25,8 @@ use crate::solid::Solid;
 use crate::split::Whole;
 
 pub(crate) use bed::check_bed;
+pub use role::PartRole;
+pub(crate) use role::{Hardware, Printing, Stock};
 
 /// A piece of a part, such as the letters on a sign in a filament of their own
 #[derive(Clone, Debug)]
@@ -315,16 +318,14 @@ impl Digested for PartOptions {
 #[derive(Clone, Debug)]
 struct PartData {
     name: Name,
-    make: Make,
-    /// What the bodies without a filament of their own print with
-    filament: Option<Filament>,
-    options: PartOptions,
+    stock: Stock,
 }
 
 /// A named part of a design, with the way it prints and what its checks allow
 ///
 /// Model it where it goes in the finished object. The functions that start with `with_` give the
-/// same part with one more wish
+/// same part with one more wish. A [`reference`](Self::reference) part is one that nobody prints, such
+/// as a motor, and takes only the wishes that say where it goes and what it looks like
 #[derive(Clone, Debug)]
 pub struct Part(Arc<PartData>);
 
@@ -335,10 +336,20 @@ impl Part {
     fn made(name: &str, make: Make) -> Result<Self> {
         Ok(Self(Arc::new(PartData {
             name: Name::new(name)?,
-            make,
-            filament: None,
-            options: PartOptions::default(),
+            stock: Stock::printed(Printing {
+                make,
+                filament: None,
+                options: PartOptions::default(),
+            }),
         })))
+    }
+
+    /// A part of the same name
+    fn of(&self, stock: Stock) -> Self {
+        Self(Arc::new(PartData {
+            name: self.0.name.clone(),
+            stock,
+        }))
     }
 
     /// A part of one body
@@ -404,10 +415,11 @@ impl Part {
         )
     }
 
-    fn with(&self, change: impl FnOnce(&mut PartOptions)) -> Self {
-        let mut data = (*self.0).clone();
-        change(&mut data.options);
-        Self(Arc::new(data))
+    /// The same with another way to print or to be checked. `own` is what [`printed`](Self::printed) gave
+    fn with(&self, own: &Printing, change: impl FnOnce(&mut PartOptions)) -> Self {
+        let mut own = own.clone();
+        change(&mut own.options);
+        self.of(Stock::printed(own))
     }
 
     fn refused(&self, code: FaultCode, reason: impl Into<String>) -> Fault {
@@ -442,8 +454,9 @@ impl Part {
     /// the lowest point always goes to the bed. [`with_bed`](Self::with_bed) names the face that lies
     /// there instead
     pub fn with_print(&self, turn: impl Into<Move>) -> Result<Self> {
+        let own = self.printed("print")?;
         let turn = self.rigid(turn.into())?;
-        if self.0.options.bed.is_some() {
+        if own.options.bed.is_some() {
             // one that leaves the part as it was modeled asks for nothing
             return if turn == Move::NONE {
                 Ok(self.clone())
@@ -451,7 +464,7 @@ impl Part {
                 Err(self.two_ways())
             };
         }
-        Ok(self.with(|o| o.print = turn))
+        Ok(self.with(own, |o| o.print = turn))
     }
 
     /// Turns for the pieces of a split part, in the order of their numbers. Each counts in place of the
@@ -460,10 +473,11 @@ impl Part {
     /// Loose pins always print upright. Only the design knows how many pieces there are, so its report
     /// says when there are more turns than that
     pub fn with_prints(&self, turns: Vec<Move>) -> Result<Self> {
+        let own = self.printed("prints")?;
         let turns = turns.into_iter().map(|turn| self.rigid(turn));
         let turns: Vec<Move> = turns.collect::<Result<_>>()?;
-        let mut data = (*self.0).clone();
-        match &mut data.make {
+        let mut own = own.clone();
+        match &mut own.make {
             Make::Split { prints, .. } => *prints = turns,
             Make::Bodies(_) if turns.is_empty() => {}
             Make::Bodies(_) => {
@@ -472,13 +486,19 @@ impl Part {
                 return Err(fault.hint("turn the whole part with `print`"));
             }
         }
-        Ok(Self(Arc::new(data)))
+        Ok(self.of(Stock::printed(own)))
     }
 
     /// Moves it from where it was modeled to its place in the finished object
     pub fn with_place(&self, by: impl Into<Move>) -> Result<Self> {
         let by = self.rigid(by.into())?;
-        Ok(self.with(|o| o.place = by))
+        Ok(match self.stock() {
+            Stock::Printed(own) => self.with(own, |o| o.place = by),
+            Stock::Reference(own) => self.of(Stock::Reference(Hardware {
+                place: by,
+                ..own.clone()
+            })),
+        })
     }
 
     fn plate(&self, number: usize) -> Result<usize> {
@@ -491,8 +511,9 @@ impl Part {
 
     /// Puts it on a plate, counting from 1, where there is room. Without this, parts go to any plate
     pub fn with_plate(&self, number: usize) -> Result<Self> {
+        let own = self.printed("plate")?;
         let berth = Berth::On(self.plate(number)?);
-        Ok(self.with(|o| o.berth = berth))
+        Ok(self.with(own, |o| o.berth = berth))
     }
 
     /// Puts it on a plate with its origin at `spot`, counted from the middle of the bed
@@ -502,8 +523,9 @@ impl Part {
     /// or turns it, and other parts go around the box of it. The report tells when it hangs over the
     /// bed or comes too close to another part. The pieces of a split part have no common spot
     pub fn with_spot(&self, plate: usize, spot: impl Into<Point2>) -> Result<Self> {
+        let own = self.printed("spot")?;
         let spot = spot.into();
-        if matches!(self.0.make, Make::Split { .. }) {
+        if matches!(own.make, Make::Split { .. }) {
             let reason = "the pieces of a split part have no common spot";
             let fault = self.refused(FaultCode::BadOptions, reason);
             return Err(fault.hint("give it a plate, or none"));
@@ -512,16 +534,17 @@ impl Part {
             return Err(self.refused(FaultCode::OutOfRange, "its spot is out of reach"));
         }
         let plate = self.plate(plate)?;
-        Ok(self.with(|o| o.berth = Berth::At { plate, spot }))
+        Ok(self.with(own, |o| o.berth = Berth::At { plate, spot }))
     }
 
     /// Allows more than one separate piece, as in a chain that prints in place. Bodies that lie on
     /// each other are one piece
     pub fn with_pieces(&self, count: usize) -> Result<Self> {
+        let own = self.printed("pieces")?;
         if count == 0 {
             return Err(self.refused(FaultCode::BadCount, "a part has at least one piece"));
         }
-        Ok(self.with(|o| o.pieces = count))
+        Ok(self.with(own, |o| o.pieces = count))
     }
 
     /// The least gap between those pieces, as a class or a [`Clearance`](crate::Clearance). Without
@@ -530,6 +553,7 @@ impl Part {
     /// Pieces that print together have to come apart, so `Press` is refused, and so is a length that
     /// pieces which touch would pass
     pub fn with_body_gap(&self, gap: impl Into<Gap>) -> Result<Self> {
+        let own = self.printed("body_gap")?;
         let gap = gap.into();
         match gap {
             Gap::Fit(Fit::Press) => {
@@ -544,52 +568,57 @@ impl Part {
                     .map_err(|e| e.about(format!("part {}, body gap", self.name())))?;
             }
         }
-        Ok(self.with(|o| o.body_gap = gap))
+        Ok(self.with(own, |o| o.body_gap = gap))
     }
 
     /// The least area on the bed, in place of 10 mm²
     pub fn with_least_contact(&self, area: Area) -> Result<Self> {
+        let own = self.printed("least_contact")?;
         let area = self.limit(area)?;
-        Ok(self.with(|o| o.least_contact = area))
+        Ok(self.with(own, |o| o.least_contact = area))
     }
 
     /// The largest area that may hang over
     pub fn with_most_overhang(&self, area: Area) -> Result<Self> {
+        let own = self.printed("most_overhang")?;
         let area = self.limit(area)?;
-        Ok(self.with(|o| o.most_overhang = Some(area)))
+        Ok(self.with(own, |o| o.most_overhang = Some(area)))
     }
 
     /// The farthest that anything may hang out from the walls that carry it. A ledge counts its
     /// width and a bridge half its length
     pub fn with_most_reach(&self, far: Length) -> Result<Self> {
+        let own = self.printed("most_reach")?;
         let far = self.limit(far)?;
-        Ok(self.with(|o| o.most_reach = Some(far)))
+        Ok(self.with(own, |o| o.most_reach = Some(far)))
     }
 
     /// How many points and edges may start in the air between steep sides
-    #[must_use]
-    pub fn with_most_mid_air(&self, count: usize) -> Self {
-        self.with(|o| o.most_mid_air = Some(count))
+    pub fn with_most_mid_air(&self, count: usize) -> Result<Self> {
+        let own = self.printed("most_mid_air")?;
+        Ok(self.with(own, |o| o.most_mid_air = Some(count)))
     }
 
     /// The least width of a wall, rib or stroke, seen from above
     pub fn with_least_width(&self, width: Length) -> Result<Self> {
+        let own = self.printed("least_width")?;
         let width = self.limit(width)?;
-        Ok(self.with(|o| o.least_width = Some(width)))
+        Ok(self.with(own, |o| o.least_width = Some(width)))
     }
 
     /// Where the slicer puts supports. Without this, the settings of the slicer decide
-    #[must_use]
-    pub fn with_supports(&self, supports: Supports) -> Self {
-        self.with(|o| o.supports = Some(supports))
+    pub fn with_supports(&self, supports: Supports) -> Result<Self> {
+        let own = self.printed("supports")?;
+        Ok(self.with(own, |o| o.supports = Some(supports)))
     }
 
     /// The ring around its first layer. Without this, the settings of the slicer decide
     ///
     /// Refuses a width that no slicer prints
     pub fn with_brim(&self, brim: Brim) -> Result<Self> {
+        let own = self.printed("brim")?;
         check_brim(brim).map_err(|e| e.about(format!("part {}, brim", self.name())))?;
-        Ok(self.with(|o| o.brim = Some(brim)))
+        Ok(self.with(own, |o| o.brim = Some(brim)))
     }
 
     /// Narrows its first layer, which a printer squeezes wider than the rest. Without this it prints as
@@ -599,18 +628,20 @@ impl Part {
     /// Of a split part it narrows the pieces, and not the loose pins. A part with a place that is too
     /// narrow for it does not hold, and the report says where. `By` zero is the same as none
     pub fn with_relief(&self, relief: Relief) -> Result<Self> {
+        let own = self.printed("relief")?;
         check_relief(relief).map_err(|e| e.about(format!("part {}, relief", self.name())))?;
         // nothing to take is no relief, so the design and its files stay the same
         let is_none = matches!(relief, Relief::By(width) if width == Length::ZERO);
-        Ok(self.with(|o| o.relief = (!is_none).then_some(relief)))
+        Ok(self.with(own, |o| o.relief = (!is_none).then_some(relief)))
     }
 
     /// The filament of the bodies that have none of their own. The last call counts
-    #[must_use]
-    pub fn with_filament(&self, filament: &Filament) -> Self {
-        let mut data = (*self.0).clone();
-        data.filament = Some(filament.clone());
-        Self(Arc::new(data))
+    pub fn with_filament(&self, filament: &Filament) -> Result<Self> {
+        let own = self.printed("filament")?;
+        Ok(self.of(Stock::printed(Printing {
+            filament: Some(filament.clone()),
+            ..own.clone()
+        })))
     }
 
     /// Its name
@@ -621,8 +652,12 @@ impl Part {
     /// Its bodies as modeled, with the filaments that they print with. A part with seams is one body
     /// here
     pub fn bodies(&self) -> Vec<Body> {
-        let filament = &self.0.filament;
-        match &self.0.make {
+        let own = match self.stock() {
+            Stock::Printed(own) => own,
+            Stock::Reference(own) => return own.bodies.clone(),
+        };
+        let filament = &own.filament;
+        match &own.make {
             Make::Bodies(bodies) => {
                 let chosen = |b: &Body| Body {
                     filament: b.filament.as_ref().or(filament.as_ref()).cloned(),
@@ -640,45 +675,63 @@ impl Part {
 
     /// The cuts through it, if it is split
     pub fn seams(&self) -> &[Seam] {
-        match &self.0.make {
-            Make::Bodies(_) => &[],
-            Make::Split { seams, .. } => seams,
-        }
+        self.cut().map_or(&[], |whole| whole.seams)
     }
 
     /// What there is to cut, or None for a part that stays whole
     pub(crate) fn cut(&self) -> Option<Whole<'_>> {
-        match &self.0.make {
-            Make::Bodies(_) => None,
-            Make::Split {
-                whole,
-                seams,
-                prints,
-            } => Some(Whole {
-                name: self.name(),
-                solid: &whole.0,
-                filament: self.0.filament.as_ref(),
-                seams,
-                options: self.options(),
-                prints,
-            }),
+        let Stock::Printed(own) = self.stock() else {
+            return None;
+        };
+        let Printing {
+            make:
+                Make::Split {
+                    whole,
+                    seams,
+                    prints,
+                },
+            filament,
+            options,
+        } = &**own
+        else {
+            return None;
+        };
+        Some(Whole {
+            name: self.name(),
+            solid: &whole.0,
+            filament: filament.as_ref(),
+            seams,
+            options,
+            prints,
+        })
+    }
+
+    /// The way from where it was modeled to its place in the finished object
+    pub(crate) fn place(&self) -> Move {
+        match self.stock() {
+            Stock::Printed(own) => own.options.place,
+            Stock::Reference(own) => own.place,
         }
     }
 
-    pub(crate) fn options(&self) -> &PartOptions {
-        &self.0.options
+    /// What it is, with all that only a part of its role has
+    pub(crate) fn stock(&self) -> &Stock {
+        &self.0.stock
     }
 }
 
 impl Digested for Part {
     fn digest_into(&self, d: &mut Digester) {
-        let PartData {
-            name,
+        let PartData { name, stock } = &*self.0;
+        name.digest_into(d);
+        let Printing {
             make,
             filament,
             options,
-        } = &*self.0;
-        name.digest_into(d);
+        } = match stock {
+            Stock::Printed(own) => &**own,
+            Stock::Reference(own) => return own.digest_into(d),
+        };
         match make {
             // with the filaments that they print with, as it says nothing more who chose them
             Make::Bodies(_) => {

@@ -43,6 +43,43 @@ pub struct PlateSpot {
     pub place: Affine,
 }
 
+/// Whether a part prints, with the place that only one that does can have
+#[derive(Clone, Copy, Debug)]
+pub enum ViewerRole {
+    /// It prints, on this build plate if it is laid out on one
+    Printed(Option<PlateSpot>),
+    /// It is bought or existing hardware that nobody prints. The viewer tags it, can hide it, and shows it
+    /// on no plate
+    Reference,
+}
+
+impl ViewerRole {
+    /// The name of the role in the data of the page
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Printed(_) => "printed",
+            Self::Reference => "reference",
+        }
+    }
+
+    fn plate(self) -> Option<PlateSpot> {
+        match self {
+            Self::Printed(plate) => plate,
+            Self::Reference => None,
+        }
+    }
+
+    fn is_same_as(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Reference, Self::Reference) | (Self::Printed(None), Self::Printed(None)) => true,
+            (Self::Printed(Some(a)), Self::Printed(Some(b))) => {
+                a.plate == b.plate && same_affine(a.place, b.place)
+            }
+            _ => false,
+        }
+    }
+}
+
 /// One part in the interactive 3D viewer, with its mesh and placements
 #[derive(Clone, Debug)]
 pub struct ViewerPart {
@@ -50,8 +87,8 @@ pub struct ViewerPart {
     pub part: Part,
     /// Rigid transform placing the mesh into the assembled view
     pub assembled: Affine,
-    /// Build-plate placement, if laid out on a print bed
-    pub plate: Option<PlateSpot>,
+    /// Whether it prints, and where
+    pub role: ViewerRole,
 }
 
 impl ViewerPart {
@@ -60,8 +97,15 @@ impl ViewerPart {
         Self {
             part,
             assembled: Affine::IDENTITY,
-            plate: None,
+            role: ViewerRole::Printed(None),
         }
+    }
+
+    /// The same part as hardware that nobody prints, such as a motor. It leaves its build plate
+    #[must_use]
+    pub fn as_reference(mut self) -> Self {
+        self.role = ViewerRole::Reference;
+        self
     }
 
     /// The same part with a transform into the assembled view
@@ -71,10 +115,10 @@ impl ViewerPart {
         self
     }
 
-    /// The same part with a build-plate placement
+    /// The same part as one that prints, with a build-plate placement
     #[must_use]
     pub fn with_plate(mut self, plate: usize, place: Affine) -> Self {
-        self.plate = Some(PlateSpot { plate, place });
+        self.role = ViewerRole::Printed(Some(PlateSpot { plate, place }));
         self
     }
 }
@@ -161,11 +205,11 @@ impl Viewer {
             let size = a_bounds.size();
             let way = ways[index];
 
-            let (plate_num, plate_mat) = match first.plate {
+            let (plate_num, plate_mat) = match first.role.plate() {
                 Some(spot) if spot.plate > 0 => {
                     let mut p_bounds = Bounds::NONE;
                     for member in &group.members {
-                        if let Some(m_spot) = member.plate {
+                        if let Some(m_spot) = member.role.plate() {
                             p_bounds = p_bounds
                                 .join(transformed_bounds(&member.part.mesh.points, m_spot.place));
                         }
@@ -193,6 +237,7 @@ impl Viewer {
 
             raw_parts.push(RawPart {
                 name: group.name.clone(),
+                role: first.role.as_str(),
                 color: hex_color(base_color),
                 size: [round4(size.x), round4(size.y), round4(size.z)],
                 assembled_bounds: bounds_array(a_bounds),
@@ -327,12 +372,7 @@ fn group_parts(parts: &[ViewerPart]) -> Vec<PartGroup<'_>> {
 }
 
 fn same_placement(a: &ViewerPart, b: &ViewerPart) -> bool {
-    same_affine(a.assembled, b.assembled)
-        && match (a.plate, b.plate) {
-            (None, None) => true,
-            (Some(pa), Some(pb)) => pa.plate == pb.plate && same_affine(pa.place, pb.place),
-            _ => false,
-        }
+    a.role.is_same_as(b.role) && same_affine(a.assembled, b.assembled)
 }
 
 fn same_affine(a: Affine, b: Affine) -> bool {
@@ -395,6 +435,8 @@ struct RawPlate {
 #[serde(rename_all = "camelCase")]
 struct RawPart {
     name: String,
+    /// Either `printed` or `reference`
+    role: &'static str,
     color: String,
     size: [f64; 3],
     assembled_bounds: [f64; 6],
@@ -867,6 +909,48 @@ mod tests {
                 assert!(no + vc * 3 <= decoded_len);
             }
         }
+    }
+
+    #[test]
+    fn reference_hardware_is_tagged_and_has_a_switch_of_its_own() {
+        let housing = cube_part("housing", 20.0, v3(0.0, 0.0, 0.0));
+        let motor = cube_part("motor", 10.0, v3(0.0, 0.0, 20.0));
+        let parts = vec![
+            ViewerPart::assembled(housing).with_plate(1, Affine::IDENTITY),
+            ViewerPart::assembled(motor).as_reference(),
+        ];
+        let html = Viewer::new("drive", parts).render().unwrap();
+        let (scene, _) = extract_scene_json(&html);
+        let told = |i: usize| (&scene["parts"][i]["role"], &scene["parts"][i]["plate"]);
+        let (role, plate) = told(0);
+        assert_eq!((role.as_str(), plate.as_u64()), (Some("printed"), Some(1)));
+        let (role, plate) = told(1);
+        assert_eq!((role.as_str(), plate.is_null()), (Some("reference"), true));
+        assert!(html.contains("id=\"btnHardware\""));
+        assert!(html.contains("Reference hardware"));
+    }
+
+    #[test]
+    fn reference_hardware_is_on_no_plate_whatever_came_before() {
+        let motor = || ViewerPart::assembled(cube_part("motor", 5.0, v3(0.0, 0.0, 0.0)));
+        let base = || ViewerPart::assembled(cube_part("base", 5.0, v3(0.0, 0.0, 0.0)));
+        let parts = vec![
+            base().with_plate(1, Affine::IDENTITY),
+            motor().with_plate(2, Affine::IDENTITY).as_reference(),
+        ];
+        let (scene, _) = extract_scene_json(&Viewer::new("rig", parts).render().unwrap());
+        let own = &scene["parts"][1];
+        assert_eq!(own["role"], "reference");
+        assert!(own["plate"].is_null() && own["plateMat"].is_null(), "{own}");
+        assert_eq!(scene["plates"].as_array().unwrap().len(), 1);
+        // one that is laid on a plate prints
+        let parts = vec![motor().as_reference().with_plate(2, Affine::IDENTITY)];
+        let (scene, _) = extract_scene_json(&Viewer::new("rig", parts).render().unwrap());
+        let own = &scene["parts"][0];
+        assert_eq!(
+            (&own["role"], &own["plate"]),
+            (&"printed".into(), &2.into())
+        );
     }
 
     #[test]

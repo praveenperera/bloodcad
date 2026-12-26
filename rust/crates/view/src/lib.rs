@@ -51,6 +51,7 @@ pub use scene::Bed;
 pub use sheet::{Drawing, MOST_VIEWS, NARROWEST, Sheet, WIDEST};
 pub use viewer::{
     DriveUnit, Insertion, MOST_VIEWER_TRIANGLES, Mover, PlateSpot, Track, Viewer, ViewerPart,
+    ViewerRole,
 };
 
 #[cfg(test)]

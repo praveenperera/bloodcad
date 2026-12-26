@@ -1,6 +1,6 @@
 //# case many-limits ms=2000
-//# expect design
-//! A model
+//# expect error asked_twice 6:5
+//! A long list of limits on the same part is refused within the time limit
 
 fn build() -> Result<Design> {
     let shape = box(width: 20mm, depth: 20mm, height: 10mm, center: (0mm, 0mm, 5mm))?

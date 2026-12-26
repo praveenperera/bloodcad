@@ -21,9 +21,6 @@ What the [language](language.md) may get after the first release. The order of f
 - **Print plate layout and margins.** Configurable minimum bed-edge margins and explicit options to preserve or regenerate plate layout while
   retaining part identity and slicer settings, alongside extended `printer.json` profiles for nozzle diameter (minimum wall), max overhang
   angle, max bridge length and material clearance bias (PLA, PETG, ABS, ASA)
-- **Non-printed reference parts.** First-class purchased or existing hardware (motors, bearings, springs, fasteners, rails) declared separately
-  from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
-  staying excluded from printability checks, plate layout, printable files and the printed overview limit
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
 - **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a
@@ -43,7 +40,6 @@ What the [language](language.md) may get after the first release. The order of f
   coverage limits showing which motions and claims are covered and which are not
 - **All sizes at once.** `check --ends` tries both ends of each range. A check over whole ranges would go through all cases of whole numbers,
   and use bounds and proofs for lengths. It has to say which part of the range is proven, which is only sampled, and which is open
-- **Language ergonomics.** Nominal press-fit exemptions for touching reference hardware
 - **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both
   and have the name of only one, up to some millimeters away from it. The shape is right. The old border would have to be drawn into
   the face when it is filled again
@@ -63,6 +59,6 @@ is worth its price only if models are to call checks or tools by themselves.
 - **Built-in AI reviewers or arbitrary JavaScript plugins in `viewer.html`.** The viewer stays declarative and driven by model data (axes,
   ghost/x-ray, sections and motion tracks), not embedded user scripts
 - **Weaker overlap, clearance or export-order checks.** Real clash refusals catch real physical interference; false noise from non-printed
-  hardware is solved by first-class reference parts, not by loosening geometric checks
+  hardware is solved by [reference parts](reference-parts.md), not by loosening geometric checks
 - **Uncalibrated strength promises.** Strength checks stay honest about what the evidence covers and report `NotClear` rather than handing out
   synthetic passes

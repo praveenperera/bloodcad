@@ -231,4 +231,38 @@ fn the_command_writes_an_offline_html_viewer_from_stls_and_folders() {
     assert!(!folder_html.contains("\"name\":\"sign.plate\""));
     assert!(folder_html.contains("#1478dc"));
     assert!(folder_html.contains("\"c\":[200,0,0]"));
+
+    // hardware that nobody prints is tagged, and on no plate
+    let list = fs::read_to_string(exported.join("parts.json")).unwrap();
+    let motor = format!(
+        r##""parts": [{{ "id": "motor", "role": "reference", "color": "#d4af37",
+            "mesh": "parts/sign.bar.stl", "sha256": "{}",
+            "assembly_transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 40] }}, {{"##,
+        sha(&bar_bytes),
+    );
+    let with_motor = list.replacen("\"parts\": [{", &motor, 1);
+    fs::write(exported.join("parts.json"), &with_motor).unwrap();
+    drawn(folder, "exported -o hardware.html");
+    let html = fs::read_to_string(folder.join("hardware.html")).unwrap();
+    assert!(html.contains("\"name\":\"motor\",\"role\":\"reference\",\"color\":\"#d4af37\""));
+    assert!(html.contains("\"name\":\"sign\",\"role\":\"printed\""));
+    drawn(folder, "exported -o plate.png --plate 1000000000");
+    let on_plate = with_motor.replace("[\"sign\"]", "[\"sign\", \"motor\"]");
+    fs::write(exported.join("parts.json"), on_plate).unwrap();
+    for args in ["bad.png --plate 1000000000", "bad.html"] {
+        let err = refused(folder, &format!("exported -o {args}"), 1);
+        assert!(err.contains("a reference part is not printed"), "{err}");
+    }
+    let turned = with_motor.replacen(
+        "\"color\"",
+        "\"print_transform\": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], \"color\"",
+        1,
+    );
+    fs::write(exported.join("parts.json"), turned).unwrap();
+    let err = refused(folder, "exported -o bad.html", 1);
+    assert!(err.contains("which has no print_transform"), "{err}");
+    let unplaced = list.replace("\"print_transform\"", "\"was_transform\"");
+    fs::write(exported.join("parts.json"), unplaced).unwrap();
+    let err = refused(folder, "exported -o bad.html", 1);
+    assert!(err.contains("no print_transform"), "{err}");
 }

@@ -6,11 +6,11 @@ use feruscad_kernel::Limit;
 use feruscad_units::{Length, Positive, Quantity, Volume};
 
 use crate::answers::Answers;
-use crate::checks::{check_layout, check_without_layout};
+use crate::checks::{Judged, MayOverlap, check_layout, check_without_layout};
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::inexact::{SizeRange, volume_error};
-use crate::part::{Part, bounds_of};
+use crate::part::{Part, PartRole, bounds_of};
 use crate::piece::{PieceSet, PrintedPiece};
 use crate::place::Move;
 use crate::plates::{Order, Plates};
@@ -68,6 +68,8 @@ pub struct Verified {
     pub(crate) plates: Result<Plates>,
     pieces: Vec<PrintedPiece>,
     report: Report,
+    /// Which parts the fits let into each other, for whoever checks the files
+    pub(crate) overlaps: Vec<MayOverlap>,
 }
 
 impl Verified {
@@ -146,7 +148,7 @@ impl Design {
     pub fn verify(self, exceptions: &Exceptions) -> std::result::Result<Verified, Box<Refused>> {
         let set = self.piece_set();
         let plates = set.plates(self.printer.bed(), &Order::default());
-        let mut report = self.report(&set, &plates, exceptions);
+        let (mut report, overlaps) = self.report(&set, &plates, exceptions);
         let is_known = |id: &String| report.answers.iter().any(|a| a.id() == *id);
         let strange = exceptions.ids().iter().filter(|id| !is_known(id));
         let strange: Vec<String> = strange.cloned().collect();
@@ -176,15 +178,28 @@ impl Design {
                 plates,
                 pieces,
                 report,
+                overlaps,
             })
         }
     }
 
-    fn report(&self, set: &PieceSet, plates: &Result<Plates>, exceptions: &Exceptions) -> Report {
+    /// The report, and which parts the fits let into each other
+    fn report(
+        &self,
+        set: &PieceSet,
+        plates: &Result<Plates>,
+        exceptions: &Exceptions,
+    ) -> (Report, Vec<MayOverlap>) {
         let mut answers: Vec<Answer> = set.answers.clone();
+        let mut overlaps = Vec::new();
         match set.judge(&self.fits, &self.printer) {
-            Ok((filed, found)) => {
+            Ok(Judged {
+                filed,
+                answers: found,
+                overlaps: allowed,
+            }) => {
                 answers.extend(found);
+                overlaps = allowed;
                 let bed = self.printer.bed();
                 answers.extend(match plates {
                     Ok(plates) => check_layout(&filed, plates.iter(), bed),
@@ -197,7 +212,7 @@ impl Design {
             answers.extend(r.moving_answers(&self.parts, &self.fits, self.rigid_groups()));
             answers.extend(r.rule().and_then(|rule| {
                 let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
-                Some(meets(part, rule, set.taken_by_relief(part)))
+                Some(meets(part, rule, set))
             }));
         }
         let missing = self.printer.defaults();
@@ -210,12 +225,13 @@ impl Design {
             notes.push(Note { part: None, text });
         }
         notes.extend(self.tips(set, &answers));
-        Report {
+        let report = Report {
             answers: Answers::gather(answers),
             exceptions: exceptions.ids().to_vec(),
             notes,
             digest: self.digest(),
-        }
+        };
+        (report, overlaps)
     }
 }
 
@@ -224,21 +240,63 @@ impl Design {
 fn not_judged(set: &PieceSet, limit: Limit) -> Answer {
     let text = format!("the checks ended before they knew: {limit}");
     Answer {
-        parts: set.pieces.iter().map(|p| p.name.clone()).collect(),
+        parts: set.finished().map(|p| p.name.clone()).collect(),
         ..Answer::new(Subject::Bodies, Verdict::NotClear, text)
     }
 }
 
-/// Whether a part meets a requirement. `taken` is what the relief of its first layer takes away, if
-/// somebody knows
-fn meets(part: &Part, r: &PartRule, taken: Option<Volume>) -> Answer {
+/// The volume of the facets of a part as modeled. The bodies of one that nobody prints may be in each
+/// other, and what they share counts once
+fn volume_of(part: &Part, set: &PieceSet) -> Result<Volume> {
+    Ok(match part.role() {
+        PartRole::Printed => part.bodies().iter().map(|b| b.solid().volume()).sum(),
+        PartRole::Reference => {
+            let placed = set
+                .references
+                .iter()
+                .find(|one| &one.piece.name == part.name());
+            let volume = match placed {
+                Some(one) => one.piece.placed.volume(),
+                None => part.whole()?.volume(),
+            };
+            Volume::mm3(volume)
+        }
+    })
+}
+
+/// Whether a part meets a requirement
+fn meets(part: &Part, r: &PartRule, set: &PieceSet) -> Answer {
     let bodies = part.bodies();
-    let modeled = bodies.iter().map(|b| b.solid().volume()).sum::<Volume>();
+    let untold = |fault: Fault| Answer {
+        parts: vec![part.name().clone()],
+        ..Answer::new(r.subject(), Verdict::NotClear, fault.to_string())
+    };
+    if let Rule::FitsIn(room) = r.rule {
+        let made = bounds_of(&bodies, Move::NONE).map(|b| {
+            let range = SizeRange::of(&bodies, Move::NONE);
+            fits_in(part, b.size(), range, room.map(Positive::get))
+        });
+        return made.unwrap_or_else(untold);
+    }
+    let modeled = match volume_of(part, set) {
+        Ok(volume) => volume,
+        Err(fault) => return untold(fault),
+    };
+    let taken = set.taken_by_relief(part);
     let volume = modeled - taken.unwrap_or(Volume::ZERO);
     let error = volume_error(&bodies);
-    // facets can hold less than a round shape or, around a hole, more, so the answer is about what
-    // prints and not about the shape behind it
-    let facets = "it is about the facets that print, and round shapes have a little more or less";
+    // facets can hold less than a round shape or, around a hole, more, so the answer is about the
+    // facets and not about the shape behind them
+    let (facets, filled) = match part.role() {
+        PartRole::Printed => (
+            "it is about the facets that print, and round shapes have a little more or less",
+            "it prints without hollows",
+        ),
+        PartRole::Reference => (
+            "it is about the facets of the model, and round shapes have a little more or less",
+            "it is as solid as its model",
+        ),
+    };
     let (verdict, measured, limits, mut assumptions) = match r.rule {
         Rule::VolumeAtMost(limit) => {
             let limit = limit.get();
@@ -265,10 +323,7 @@ fn meets(part: &Part, r: &PartRule, taken: Option<Volume>) -> Answer {
             let mass = volume * density;
             let error = error * density;
             let verdict = judge(mass.in_grams(), error.in_grams(), limit.in_grams(), true);
-            let assumptions = vec![
-                facets.into(),
-                format!("it prints without hollows, at {density}"),
-            ];
+            let assumptions = vec![facets.into(), format!("{filled}, at {density}")];
             (
                 verdict,
                 Quantity::from(mass),
@@ -276,16 +331,7 @@ fn meets(part: &Part, r: &PartRule, taken: Option<Volume>) -> Answer {
                 assumptions,
             )
         }
-        Rule::FitsIn(room) => {
-            let made = bounds_of(&bodies, Move::NONE).map(|b| {
-                let range = SizeRange::of(&bodies, Move::NONE);
-                fits_in(part, b.size(), range, room.map(Positive::get))
-            });
-            return made.unwrap_or_else(|fault| Answer {
-                parts: vec![part.name().clone()],
-                ..Answer::new(r.subject(), Verdict::NotClear, fault.to_string())
-            });
-        }
+        Rule::FitsIn(_) => unreachable!("size is checked before measuring volume"),
     };
     let verdict = match taken {
         Some(taken) => {

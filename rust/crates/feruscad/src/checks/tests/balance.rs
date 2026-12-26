@@ -61,14 +61,14 @@ fn a_part_whose_weight_is_beside_its_foot_gets_one_warning_that_says_so() {
     assert_says(&automatic, "An automatic brim does not count");
     // supports hold the arm, and upside down the part stands on it
     for supports in [Supports::Everywhere, Supports::FromBed] {
-        let held = foot(part.with_supports(supports));
+        let held = foot(part.with_supports(supports).unwrap());
         assert_eq!(outcome(&held), Some(Passed));
         assert!(!is_about_weight(&held));
         assert!(held.text.ends_with(
             "Its weight is beside the foot, and the supports that it asks for hold that"
         ));
     }
-    let off = foot(part.with_supports(Supports::Off));
+    let off = foot(part.with_supports(Supports::Off).unwrap());
     assert_eq!(outcome(&off), Some(Warned));
     let upside_down = foot(turned(&part, Affine::turn_x(180.0)));
     assert_eq!(outcome(&upside_down), Some(Passed));
@@ -181,7 +181,7 @@ fn supports_count_only_where_they_stand_on_the_bed() {
         &span((5.0, 7.0), (5.0, 7.0), (20.0, 22.0)),
     );
     for supports in [Supports::Everywhere, Supports::FromBed] {
-        let told = foot(thing(&hollow).with_supports(supports));
+        let told = foot(thing(&hollow).with_supports(supports).unwrap());
         assert_eq!(outcome(&told), Some(Passed));
     }
     // a leaning post whose only overhang is the ceiling of a pocket, over the part itself
@@ -194,8 +194,8 @@ fn supports_count_only_where_they_stand_on_the_bed() {
     let pocket = thing(&pocket);
     for p in [
         pocket.clone(),
-        pocket.with_supports(Supports::Everywhere),
-        pocket.with_supports(Supports::FromBed),
+        pocket.with_supports(Supports::Everywhere).unwrap(),
+        pocket.with_supports(Supports::FromBed).unwrap(),
     ] {
         let told = foot(p);
         assert_eq!(outcome(&told), Some(Warned));

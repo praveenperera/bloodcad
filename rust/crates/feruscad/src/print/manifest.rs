@@ -17,7 +17,9 @@ use super::file::{File, is_plain_path};
 use super::material::Material;
 use super::mesh::{MOST_TRIANGLES, Traced};
 use super::pose::Pose;
-use super::project::{Bed, Body, Faces, MOST_BODIES, MOST_PARTS, Part, PartId, Plate, Project};
+use super::project::{
+    Bed, Body, Faces, MOST_BODIES, MOST_PARTS, Overlap, Part, PartId, Plate, Project, Reference,
+};
 use super::stl::{HEAD, TRIANGLE};
 use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
@@ -112,10 +114,34 @@ impl RawMesh {
     }
 }
 
+/// Whether a part prints. A list that says nothing about it only has parts that do
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RawRole {
+    #[default]
+    Printed,
+    Reference,
+}
+
+/// How many parts of each role the design has, or the project if no design is known
+#[derive(Serialize, Deserialize)]
+struct RawCounts {
+    printed: usize,
+    reference: usize,
+}
+
 /// A part has either a mesh of its own, or bodies
+///
+/// One that nobody prints is on no plate and has no `print_transform`. Its mesh is the one in the
+/// finished object, so its `assembly_transform` moves nothing
 #[derive(Serialize, Deserialize)]
 struct RawPart {
     id: String,
+    #[serde(default)]
+    role: RawRole,
+    /// What a part that nobody prints looks like. The others have the colors of their materials
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
     #[serde(flatten)]
     mesh: RawMesh,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -126,7 +152,8 @@ struct RawPart {
     brim: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     brim_mm: Option<f64>,
-    print_transform: Vec<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    print_transform: Option<Vec<f64>>,
     assembly_transform: Vec<f64>,
 }
 
@@ -137,6 +164,15 @@ struct RawPlate {
     parts: Vec<String>,
 }
 
+/// Two parts that may be in each other in the finished object, as a fit asks for it. Any other two may only
+/// touch, so whoever checks the files needs this to tell a press fit from a mistake
+#[derive(Serialize, Deserialize)]
+struct RawOverlap {
+    parts: [String; 2],
+    /// The width of the widest ball that may fit into what the two share
+    at_most_mm: f64,
+}
+
 /// The fields of the list that count. A reader skips all others
 #[derive(Serialize, Deserialize)]
 struct RawProject {
@@ -145,8 +181,13 @@ struct RawProject {
     model: Option<String>,
     unit: String,
     bed_mm: RawBed,
+    /// For people and their tools, as a reader counts the parts itself
+    #[serde(skip_serializing_if = "Option::is_none")]
+    part_counts: Option<RawCounts>,
     parts: Vec<RawPart>,
     plates: Vec<RawPlate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    overlaps: Vec<RawOverlap>,
 }
 
 /// How many triangles the meshes of a list may still have
@@ -166,11 +207,16 @@ impl Room {
 impl Project {
     /// Writes `parts.json` and `parts/<part>.stl`, which [`Project::read`] reads back as the same
     /// project, and `assembled/<part>.stl`, which has the same part where it goes in the finished
-    /// object
+    /// object. Parts that nobody prints are only in `assembled/`
     ///
     /// The bodies of a part with several ones are in `parts/<part>.<body>.stl`. Fails with
     /// [`FaultCode::TooLarge`] when [`Project::read`] would refuse the files for their size
     pub fn parts_files(&self) -> Result<Vec<File>> {
+        self.parts_files_with_printed_count(self.parts().count())
+    }
+
+    /// Writes a design's manifest with one count per printed part, including split parts
+    pub(crate) fn parts_files_with_printed_count(&self, printed: usize) -> Result<Vec<File>> {
         let subject = format!("project \"{}\"", self.name());
         let mut room = Room(MOST_ALL_TRIANGLES);
         let (mut files, mut finished) = (Vec::new(), Vec::new());
@@ -179,10 +225,7 @@ impl Project {
             let mut bodies = Vec::new();
             for body in part.bodies() {
                 room.take(body.mesh.triangles.len(), &subject)?;
-                let name = match part.bodies() {
-                    [_] => format!("{}.stl", part.id.as_str()),
-                    _ => format!("{}.{}.stl", part.id.as_str(), body.id.as_str()),
-                };
+                let name = file_name(&part.id, part.bodies(), body);
                 let (mesh, assembled) = (format!("parts/{name}"), format!("assembled/{name}"));
                 let there = body.mesh.placed(part.in_assembly).map_err(|e| {
                     let reason = format!("in its place in the finished object, {}", e.reason);
@@ -195,6 +238,17 @@ impl Project {
             }
             parts.push(RawPart::new(part, bodies));
         }
+        for part in self.references() {
+            let mut bodies = Vec::new();
+            for body in part.bodies() {
+                room.take(body.mesh.triangles.len(), &subject)?;
+                let path = format!("assembled/{}", file_name(&part.id, part.bodies(), body));
+                let stl = body.mesh.to_stl();
+                bodies.push(RawBody::new(body, &path, hash(&stl), path.clone()));
+                finished.push(File::new(path, stl)?);
+            }
+            parts.push(RawPart::reference(part, bodies));
+        }
         let plates = self.plates().iter().enumerate();
         let raw = RawProject {
             format: FORMAT.into(),
@@ -205,8 +259,13 @@ impl Project {
                 width: self.bed.width,
                 depth: self.bed.depth,
             },
+            part_counts: Some(RawCounts {
+                printed,
+                reference: self.references().len(),
+            }),
             parts,
             plates: plates.map(|(i, plate)| RawPlate::new(i, plate)).collect(),
+            overlaps: self.overlaps().iter().map(RawOverlap::of).collect(),
         };
         let text = pretty(&raw).map_err(|e| {
             Fault::new(
@@ -265,14 +324,20 @@ impl Project {
         let order: Vec<String> = raw.parts.iter().map(|p| p.id.clone()).collect();
         let mut left: HashMap<String, Part> = HashMap::new();
         let mut room = Room(MOST_ALL_TRIANGLES);
+        let mut references: Vec<Reference> = Vec::new();
         for r in raw.parts {
             let name = r.id.clone();
             let id = PartId::new("part", &name)?;
-            if left.contains_key(&name) {
+            if left.contains_key(&name) || references.iter().any(|p| p.id == id) {
                 let reason = "the id is used twice";
                 return Err(Fault::new(FaultCode::NameTaken, named(&name), reason));
             }
-            left.insert(name, read_part(folder, id, r, &mut room)?);
+            match r.role {
+                RawRole::Printed => {
+                    left.insert(name, read_part(folder, id, r, &mut room)?);
+                }
+                RawRole::Reference => references.push(read_reference(folder, id, r, &mut room)?),
+            }
         }
         let mut plates = Vec::new();
         for (i, r) in raw.plates.into_iter().enumerate() {
@@ -285,7 +350,9 @@ impl Project {
             let mut parts = Vec::new();
             for id in &r.parts {
                 let Some(part) = left.remove(id) else {
-                    let reason = if order.contains(id) {
+                    let reason = if references.iter().any(|p| p.id() == id) {
+                        "it is on a plate, and a reference part is not printed".into()
+                    } else if order.contains(id) {
                         "it is on two plates".into()
                     } else {
                         format!("plate {number} names it, but it is not in the list of parts")
@@ -302,7 +369,19 @@ impl Project {
         }
         let name = raw.model.as_deref().unwrap_or("project");
         let id = PartId::new("project", name)?;
-        Self::new(id, Bed::new(raw.bed_mm.width, raw.bed_mm.depth)?, plates)
+        let bed = Bed::new(raw.bed_mm.width, raw.bed_mm.depth)?;
+        let overlaps = raw.overlaps.into_iter().map(RawOverlap::checked);
+        Self::new(id, bed, plates)?
+            .with_references(references)?
+            .with_overlaps(overlaps.collect::<Result<_>>()?)
+    }
+}
+
+/// The name of the STL file of a body
+fn file_name(part: &PartId, bodies: &[Body], body: &Body) -> String {
+    match bodies {
+        [_] => format!("{}.stl", part.as_str()),
+        _ => format!("{}.{}.stl", part.as_str(), body.id.as_str()),
     }
 }
 
@@ -353,26 +432,64 @@ impl RawBody {
 }
 
 impl RawPart {
-    fn new(part: &Part, mut bodies: Vec<RawBody>) -> Self {
-        let supports = part.extras.supports().map(Supports::as_str);
-        let (brim, brim_mm) = part.extras.brim().map(Brim::told).unzip();
-        // a body with a name of its own needs a list, even alone
-        let is_plain = matches!(&bodies[..], [b] if b.id == part.id.as_str());
-        let mut mesh = RawMesh::default();
-        if is_plain {
-            mesh = bodies.remove(0).mesh;
-            mesh.pieces = mesh.pieces.filter(|&n| n != 1);
+    /// The mesh of a part with one body, or the list of its bodies. One with a name of its own needs a
+    /// list, even alone
+    fn meshes(id: &PartId, mut bodies: Vec<RawBody>) -> (RawMesh, Option<Vec<RawBody>>) {
+        if !matches!(&bodies[..], [b] if b.id == id.as_str()) {
+            return (RawMesh::default(), Some(bodies));
         }
+        let mut mesh = bodies.remove(0).mesh;
+        mesh.pieces = mesh.pieces.filter(|&n| n != 1);
+        (mesh, None)
+    }
+
+    fn reference(part: &Reference, bodies: Vec<RawBody>) -> Self {
+        let (mesh, bodies) = Self::meshes(&part.id, bodies);
         Self {
             id: part.id.as_str().into(),
+            role: RawRole::Reference,
+            color: Some(part.color.to_string()),
             mesh,
-            bodies: (!is_plain).then_some(bodies),
+            bodies,
+            supports: None,
+            brim: None,
+            brim_mm: None,
+            print_transform: None,
+            assembly_transform: Pose::STILL.numbers().into(),
+        }
+    }
+
+    fn new(part: &Part, bodies: Vec<RawBody>) -> Self {
+        let supports = part.extras.supports().map(Supports::as_str);
+        let (brim, brim_mm) = part.extras.brim().map(Brim::told).unzip();
+        let (mesh, bodies) = Self::meshes(&part.id, bodies);
+        Self {
+            id: part.id.as_str().into(),
+            role: RawRole::Printed,
+            color: None,
+            mesh,
+            bodies,
             supports: supports.map(Into::into),
             brim: brim.map(Into::into),
             brim_mm: brim_mm.flatten(),
-            print_transform: part.on_plate.numbers().into(),
+            print_transform: Some(part.on_plate.numbers().into()),
             assembly_transform: part.in_assembly.numbers().into(),
         }
+    }
+}
+
+impl RawOverlap {
+    fn of(own: &Overlap) -> Self {
+        Self {
+            parts: own.parts.each_ref().map(|id| id.as_str().into()),
+            at_most_mm: own.most,
+        }
+    }
+
+    fn checked(self) -> Result<Overlap> {
+        let [one, two] = self.parts;
+        let parts = [PartId::new("part", &one)?, PartId::new("part", &two)?];
+        Overlap::new(parts, self.at_most_mm)
     }
 }
 
@@ -387,21 +504,73 @@ impl RawPlate {
     }
 }
 
-fn read_part(folder: &Path, id: PartId, r: RawPart, room: &mut Room) -> Result<Part> {
+fn read_part(folder: &Path, id: PartId, mut r: RawPart, room: &mut Room) -> Result<Part> {
+    let name = named(id.as_str());
+    let refused = |reason: &str| Err(Fault::new(FaultCode::BadFile, &name, reason));
+    let extras = read_extras(&name, &r);
+    if r.color.is_some() {
+        return refused("it prints, so its color belongs to its material");
+    }
+    let Some(print_transform) = r.print_transform.take() else {
+        return refused("it prints, and it has no print_transform");
+    };
+    let bodies = read_bodies(folder, &id, r.mesh, r.bodies, Some(1), room)?;
+    let on_plate = read_pose(&name, "print_transform", &print_transform)?;
+    let in_assembly = read_pose(&name, "assembly_transform", &r.assembly_transform)?;
+    Part::new(id, bodies, on_plate, in_assembly, extras?)
+}
+
+/// Reads a part that nobody prints. What only a part that prints has is refused, as it would be lost
+fn read_reference(folder: &Path, id: PartId, r: RawPart, room: &mut Room) -> Result<Reference> {
+    let name = named(id.as_str());
+    let refused = |reason: &str| Err(Fault::new(FaultCode::BadFile, &name, reason));
+    let is_printed = r.print_transform.is_some() || r.supports.is_some() || r.brim.is_some();
+    if is_printed || r.brim_mm.is_some() {
+        return refused("it is a reference part, which has no print_transform, supports or brim");
+    }
+    let Some(color) = r.color else {
+        return refused("it is a reference part, and it has no color");
+    };
+    let color = color.parse().map_err(|e: Fault| e.about(&name))?;
+    let place = read_pose(&name, "assembly_transform", &r.assembly_transform)?;
+    let mut meshes = Vec::new();
+    for body in read_bodies(folder, &id, r.mesh, r.bodies, None, room)? {
+        if body.pieces.is_some() {
+            return refused("it is a reference part, and nobody says how many pieces that has");
+        }
+        if body.material.is_some() || !body.faces.is_empty() {
+            return refused("it is a reference part, which has no filament");
+        }
+        let there = body.mesh.placed(place).map_err(|e| e.about(&name))?;
+        meshes.push((body.id, there));
+    }
+    Reference::new(id, meshes, color)
+}
+
+/// Reads the mesh of a part, or those of its bodies. `pieces` is how many a mesh alone has when the list
+/// does not say it
+fn read_bodies(
+    folder: &Path,
+    id: &PartId,
+    mut mesh: RawMesh,
+    bodies: Option<Vec<RawBody>>,
+    pieces: Option<u64>,
+    room: &mut Room,
+) -> Result<Vec<Body>> {
     let name = named(id.as_str());
     let refused = |code, reason: &str| Err(Fault::new(code, &name, reason));
-    let extras = read_extras(&name, &r);
-    let bodies = match r.bodies {
+    match bodies {
         None => {
-            let mut mesh = r.mesh;
-            mesh.pieces.get_or_insert(1);
+            mesh.pieces = mesh.pieces.or(pieces);
             let alone = RawBody {
                 id: id.as_str().into(),
                 mesh,
             };
-            vec![read_body(folder, &name, alone, room).map_err(|e| e.about(&name))?]
+            Ok(vec![
+                read_body(folder, &name, alone, room).map_err(|e| e.about(&name))?,
+            ])
         }
-        Some(list) if r.mesh.is_unsaid() => {
+        Some(list) if mesh.is_unsaid() => {
             if list.len() > MOST_BODIES {
                 let reason = format!("there are more than {MOST_BODIES} bodies");
                 return refused(FaultCode::TooLarge, &reason);
@@ -410,13 +579,10 @@ fn read_part(folder: &Path, id: PartId, r: RawPart, room: &mut Room) -> Result<P
                 let subject = format!("{name}, body \"{}\"", cut(&body.id));
                 read_body(folder, &name, body, room).map_err(|e| e.about(subject))
             };
-            list.into_iter().map(read).collect::<Result<_>>()?
+            list.into_iter().map(read).collect()
         }
-        Some(_) => return refused(FaultCode::BadFile, MESH_RULE),
-    };
-    let on_plate = read_pose(&name, "print_transform", &r.print_transform)?;
-    let in_assembly = read_pose(&name, "assembly_transform", &r.assembly_transform)?;
-    Part::new(id, bodies, on_plate, in_assembly, extras?)
+        Some(_) => refused(FaultCode::BadFile, MESH_RULE),
+    }
 }
 
 const MESH_RULE: &str = "a part has either mesh and sha256, or bodies that have them";

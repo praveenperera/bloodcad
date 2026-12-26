@@ -25,7 +25,7 @@ use crate::text::point_text;
 pub(crate) struct FiledSet<'a>(Vec<Filed<'a>>);
 
 impl<'a> FiledSet<'a> {
-    /// Only [`PieceSet`](crate::piece::PieceSet) makes one, from all of its pieces
+    /// Only [`PieceSet`](crate::piece::PieceSet) makes one, from all of its pieces that print
     pub(super) fn new(all: Vec<Filed<'a>>) -> Self {
         Self(all)
     }
@@ -99,6 +99,28 @@ impl<'a> Filed<'a> {
         check_overlap(piece, bodies, &sharing_bodies(&meshes)?, answers)?;
         Ok(filed)
     }
+
+    /// The same for a part that nobody prints, whose bodies may be in each other. No slicer has to tell
+    /// them apart
+    pub(super) fn checked_reference(
+        piece: &'a Piece,
+        answers: &mut Vec<Answer>,
+    ) -> Result<Self, Limit> {
+        for b in &piece.bodies {
+            if check_body(piece, b, OfFile::of_reference(piece, b), answers)?.is_none() {
+                return Ok(Self::unrounded(piece));
+            }
+        }
+        match (unless_limited(Self::rounded(piece))?, &piece.bodies[..]) {
+            (Ok(filed), _) => Ok(filed),
+            (Err(e), [only]) => {
+                OfFile::of_reference(piece, only).refute(no_solid(&e), answers);
+                Ok(Self::unrounded(piece))
+            }
+            // each body has answered for its own file
+            (Err(_), _) => Ok(Self::unrounded(piece)),
+        }
+    }
 }
 
 fn no_solid(e: &ShapeError) -> String {
@@ -111,6 +133,8 @@ pub(super) struct OfFile<'a> {
     part: &'a Name,
     /// A part of one body needs no name for it
     body: Option<&'a Name>,
+    /// How the part lies in the coordinates of the answer
+    lies: &'static str,
 }
 
 impl<'a> OfFile<'a> {
@@ -125,6 +149,15 @@ impl<'a> OfFile<'a> {
         Self {
             part: &piece.name,
             body: None,
+            lies: "as it prints",
+        }
+    }
+
+    /// The same for a part that nobody prints, whose file has it where it goes
+    fn of_reference(piece: &'a Piece, body: &'a Body) -> Self {
+        Self {
+            lies: "in the finished object",
+            ..Self::new(piece, body)
         }
     }
 
@@ -305,12 +338,13 @@ pub(super) fn crossed(
     let mut text =
         String::from("pairs of triangles that pass through each other or lie folded together");
     if let Some(at) = at(crossing) {
-        text += &format!(", as at {} as it prints", point_text(at));
+        text += &format!(", as at {} {}", point_text(at), of.lies);
     }
     if let Some(at) = at(skins) {
         text += &format!(
-            ". A wall has no thickness at {} as it prints",
-            point_text(at)
+            ". A wall has no thickness at {} {}",
+            point_text(at),
+            of.lies
         );
     }
     let outcome = if sum == 0 {
@@ -340,8 +374,9 @@ pub(super) fn sharing(
         }),
         Ok(Some(at)) => {
             let text = format!(
-                "two pieces share material in the file, as at {} as it prints",
-                point_text(at)
+                "two pieces share material in the file, as at {} {}",
+                point_text(at),
+                of.lies
             );
             Some(Answer {
                 place: Some(at.into()),

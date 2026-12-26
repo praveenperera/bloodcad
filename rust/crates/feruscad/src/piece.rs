@@ -13,7 +13,7 @@ use crate::fault::{Fault, FaultCode, FaultPlace, InStep, Result};
 use crate::filament::{Color, Filament};
 use crate::item::PartItem;
 use crate::name::Name;
-use crate::part::{Body, Brim, Part, PartOptions, Supports, check_bed};
+use crate::part::{Body, Brim, Part, PartOptions, Stock, Supports, check_bed};
 use crate::plates::Plates;
 use crate::point::Point3;
 use crate::printer::Printer;
@@ -200,11 +200,23 @@ impl fmt::Display for PrintedPiece {
     }
 }
 
-/// Everything of a design that prints, with what the seams of split parts add to its checks
+/// A part that nobody prints. It never lies on a bed, so `lying` of its piece is where it goes in the
+/// finished object
+#[derive(Clone, Debug)]
+pub(crate) struct Bought {
+    pub(crate) piece: Piece,
+    /// What all of it looks like
+    pub(crate) color: Color,
+}
+
+/// Everything of a design, with what the seams of split parts add to its checks
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PieceSet {
-    /// In the order of the parts
+    /// What prints, in the order of the parts
     pub(crate) pieces: Vec<Piece>,
+    /// The parts that nobody prints, in their order. They are apart from the pieces, so nothing about
+    /// plates or printing ever sees them
+    pub(crate) references: Vec<Bought>,
     /// The gaps in the joints between pieces
     pub(crate) fits: Vec<PartFit>,
     /// What only the maker of the joints can tell, such as whether material got lost
@@ -212,6 +224,14 @@ pub(crate) struct PieceSet {
 }
 
 impl PieceSet {
+    /// Everything in the finished object: what prints, and then the parts that nobody prints. So the
+    /// number of a piece on a plate finds the same one here
+    pub(crate) fn finished(&self) -> impl Iterator<Item = &Piece> + Clone {
+        self.pieces
+            .iter()
+            .chain(self.references.iter().map(|one| &one.piece))
+    }
+
     /// The pieces with their plates and what else a person wants to know, in the order of the parts
     ///
     /// Does not search walls here; each piece measures its walls once on demand
@@ -327,6 +347,43 @@ impl Piece {
         })
     }
 
+    /// A part that nobody prints, which has one color
+    fn of_reference(part: &Part, color: Color) -> Result<Self> {
+        let (item, modeled) = (PartItem::from(part), part.bodies());
+        let name = item.name();
+        let (model, _) = joined(&name, &modeled)?;
+        let (place, step) = (part.place().0, "place");
+        let placed = Arc::new(model.moved(place).step(step)?);
+        Ok(Self {
+            bodies: modeled
+                .iter()
+                .map(|b| b.moved(place).step(step))
+                .collect::<Result<_>>()?,
+            modeled,
+            lying: Arc::clone(&placed),
+            placed,
+            colors: Colors::One(Some(color)),
+            drop: Affine::IDENTITY,
+            assemble: Affine::IDENTITY,
+            options: PartOptions {
+                place: part.place(),
+                ..PartOptions::default()
+            },
+            before: None,
+            item,
+            name,
+        })
+    }
+
+    /// How much more its bodies have one by one than together, in mm³, as those of a part that nobody
+    /// prints may be in each other
+    pub(crate) fn shared_volume(&self) -> f64 {
+        match &self.bodies[..] {
+            [_] => 0.0,
+            all => all.iter().map(|b| b.solid().0.volume()).sum::<f64>() - self.placed.volume(),
+        }
+    }
+
     /// The filament slots of its bodies, each once and in order
     fn slots(&self) -> Vec<u32> {
         let mut slots = BTreeSet::new();
@@ -439,7 +496,11 @@ impl PieceSet {
     /// How much material the reliefs of a part take away. None while nobody knows, since the part could
     /// not be laid on the bed or narrowed
     pub(crate) fn taken_by_relief(&self, part: &Part) -> Option<Volume> {
-        if part.options().relief.is_none() {
+        let has_relief = match part.stock() {
+            Stock::Printed(own) => own.options.relief.is_some(),
+            Stock::Reference(_) => false,
+        };
+        if !has_relief {
             return Some(Volume::ZERO);
         }
         let own: Vec<&Piece> = self
@@ -469,7 +530,7 @@ impl Part {
             return Err(Fault::new(FaultCode::BadOptions, subject, reason));
         }
         let (whole, _) = joined(self.name(), &self.bodies())?;
-        let placed = whole.moved(self.options().place.0).step(&subject)?;
+        let placed = whole.moved(self.place().0).step(&subject)?;
         placed.bodies().step(&subject)
     }
 
@@ -487,27 +548,34 @@ impl Part {
 
     /// The same where it goes in the finished object
     pub(crate) fn placed_whole(&self) -> Result<Arc<kernel::Solid>> {
-        let placed = self.whole()?.moved(self.options().place.0);
+        let placed = self.whole()?.moved(self.place().0);
         Ok(Arc::new(placed.step("place")?))
     }
 
     /// The pieces of the part, for the printer of the design
     pub(crate) fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
-        if let Some(whole) = self.cut() {
-            whole.split_into(printer, &mut out)?;
-        } else {
-            let piece = Piece::new(self.into(), &self.bodies(), self.options(), printer)?;
-            out.pieces.push(piece);
+        match (self.stock(), self.cut()) {
+            (Stock::Reference(own), _) => {
+                let color = own.color();
+                let piece = Piece::of_reference(self, color)?;
+                out.references.push(Bought { piece, color });
+            }
+            (Stock::Printed(_), Some(whole)) => whole.split_into(printer, &mut out)?,
+            (Stock::Printed(own), None) => {
+                let piece = Piece::new(self.into(), &self.bodies(), &own.options, printer)?;
+                out.pieces.push(piece);
+            }
         }
         Ok(out)
     }
 }
 
 impl Design {
-    /// Lays every part on the bed, and cuts the split ones into their pieces
+    /// Lays every part that prints on the bed, and cuts the split ones into their pieces. The others go
+    /// to their places in the finished object
     ///
-    /// A part that cannot be laid or cut is missing among the pieces, and an answer says why
+    /// A part that cannot be laid, cut or placed is missing in it, and an answer says why
     pub(crate) fn piece_set(&self) -> PieceSet {
         let made = in_parallel(&self.parts, |part| {
             part.pieces(&self.printer).unwrap_or_else(|fault| PieceSet {
@@ -525,6 +593,7 @@ impl Design {
         let mut all = PieceSet::default();
         for one in made {
             all.pieces.extend(one.pieces);
+            all.references.extend(one.references);
             all.fits.extend(one.fits);
             all.answers.extend(one.answers);
         }

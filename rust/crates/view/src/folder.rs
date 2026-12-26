@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Component, Path};
 
 use feruscad_kernel::{Affine, Color, V3, v3};
-use feruscad_view::{Bed, PlateSpot};
+use feruscad_view::{Bed, PlateSpot, ViewerRole};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -32,6 +32,16 @@ pub(crate) enum FolderError {
     MissingPart(String),
     #[error("{0} has a transform that is not a plain move and turn")]
     BadPlace(String),
+    #[error("{0} prints, and it has no print_transform in parts.json")]
+    NoPrint(String),
+    #[error("{0} is a reference part, which has no print_transform")]
+    NeverPrints(String),
+    #[error("{0} is a reference part, which has a color of its own and no filament")]
+    HasFilament(String),
+    #[error("{0} prints, so its color belongs to its material")]
+    HasColor(String),
+    #[error("{0} is on a plate, and a reference part is not printed")]
+    OnPlate(String),
     #[error("the faces that parts.json lists for {0} are not in its mesh")]
     BadFaces(String),
 }
@@ -54,18 +64,42 @@ struct BedFile {
     depth: f64,
 }
 
-/// A part has either a mesh of its own, or bodies
+/// A list that says nothing about it only has parts that print
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    #[default]
+    Printed,
+    Reference,
+}
+
+/// A part has either a mesh of its own, or bodies. One that nobody prints has no `print_transform`, and a
+/// color for all of it
 #[derive(Deserialize)]
 struct PartFile {
     id: String,
+    #[serde(default)]
+    role: Role,
+    color: Option<String>,
     mesh: Option<String>,
     sha256: Option<String>,
     material: Option<MaterialFile>,
     #[serde(default)]
     faces: Vec<FacesFile>,
     bodies: Option<Vec<BodyFile>>,
-    print_transform: Vec<f64>,
+    print_transform: Option<Vec<f64>>,
     assembly_transform: Vec<f64>,
+}
+
+impl PartFile {
+    fn has_filament(&self) -> bool {
+        let bodies = self.bodies.iter().flatten();
+        self.material.is_some()
+            || !self.faces.is_empty()
+            || bodies
+                .into_iter()
+                .any(|b| b.material.is_some() || !b.faces.is_empty())
+    }
 }
 
 #[derive(Deserialize)]
@@ -138,14 +172,15 @@ impl Place {
 pub(crate) struct Placed {
     pub loaded: Loaded,
     pub assembled: Affine,
-    pub plate: Option<PlateSpot>,
+    pub role: ViewerRole,
 }
 
 /// A part of a folder with its two places
 struct Item {
     id: String,
     bodies: Vec<Loaded>,
-    on_bed: Place,
+    /// None for a part that nobody prints
+    on_bed: Option<Place>,
     assembled: Place,
 }
 
@@ -170,7 +205,8 @@ pub(crate) struct PartSet {
 }
 
 impl PartSet {
-    /// Reads `parts.json` and the meshes that it names
+    /// Reads `parts.json` and the meshes that it names. What a part that nobody prints has of a print is
+    /// refused, whatever is to be shown
     pub fn read(folder: &Path) -> Result<Self, ProgramError> {
         let text = read(&folder.join("parts.json"))?;
         let list: PartList =
@@ -188,7 +224,12 @@ impl PartSet {
             let place = |numbers: &[f64]| {
                 Place::new(numbers).ok_or_else(|| FolderError::BadPlace(part.id.clone()))
             };
-            let on_bed = place(&part.print_transform)?;
+            let on_bed = match (part.role, &part.print_transform) {
+                (Role::Reference, None) => None,
+                (Role::Reference, Some(_)) => return Err(FolderError::NeverPrints(part.id).into()),
+                (Role::Printed, Some(numbers)) => Some(place(numbers)?),
+                (Role::Printed, None) => return Err(FolderError::NoPrint(part.id).into()),
+            };
             let assembled = place(&part.assembly_transform)?;
             items.push(Item {
                 id: part.id.clone(),
@@ -196,6 +237,11 @@ impl PartSet {
                 on_bed,
                 assembled,
             });
+        }
+        let is_bought = |id: &&String| items.iter().any(|i| i.id == **id && i.on_bed.is_none());
+        let mut laid = list.plates.iter().flat_map(|p| &p.parts);
+        if let Some(id) = laid.find(is_bought) {
+            return Err(FolderError::OnPlate(id.clone()).into());
         }
         Ok(Self {
             model: list.model.unwrap_or_else(|| "project".to_owned()),
@@ -227,21 +273,21 @@ impl PartSet {
     pub fn placed(&self) -> Vec<Placed> {
         let mut list = Vec::new();
         for item in &self.items {
-            let plate_num = self
-                .plates
-                .iter()
-                .find(|p| p.parts.iter().any(|id| id == &item.id))
-                .and_then(|p| usize::try_from(p.number).ok());
-            let plate = plate_num.map(|plate| PlateSpot {
-                plate,
-                place: item.on_bed.to_affine(),
+            let role = item.on_bed.map_or(ViewerRole::Reference, |on_bed| {
+                let mut plates = self.plates.iter();
+                let own = plates.find(|p| p.parts.contains(&item.id));
+                let number = own.and_then(|p| usize::try_from(p.number).ok());
+                ViewerRole::Printed(number.map(|plate| PlateSpot {
+                    plate,
+                    place: on_bed.to_affine(),
+                }))
             });
             let assembled = item.assembled.to_affine();
             for body in &item.bodies {
                 list.push(Placed {
                     loaded: body.clone(),
                     assembled,
-                    plate,
+                    role,
                 });
             }
         }
@@ -254,8 +300,11 @@ impl PartSet {
         for plate in self.plates.iter().filter(|p| p.number == number) {
             for id in &plate.parts {
                 let before = list.len();
-                let items = self.items.iter().filter(|i| i.id == *id);
-                list.extend(items.flat_map(|i| i.placed(i.on_bed)));
+                for item in self.items.iter().filter(|i| i.id == *id) {
+                    let on_bed = item.on_bed;
+                    let on_bed = on_bed.ok_or_else(|| FolderError::OnPlate(id.clone()))?;
+                    list.extend(item.placed(on_bed));
+                }
                 if list.len() == before {
                     return Err(FolderError::MissingPart(id.clone()));
                 }
@@ -272,8 +321,24 @@ fn read(path: &Path) -> Result<Vec<u8>, ProgramError> {
     fs::read(path).map_err(|e| ProgramError::file(path, e))
 }
 
+/// The bodies of a part. One that prints has the colors of its materials, and any other one the color of the
+/// part
 fn read_bodies(folder: &Path, part: PartFile) -> Result<Vec<Loaded>, ProgramError> {
-    let id = part.id;
+    let id = part.id.clone();
+    let look = match (part.role, part.color.as_deref()) {
+        (Role::Printed, Some(_)) => return Err(FolderError::HasColor(id).into()),
+        (Role::Printed, None) => return read_meshes(folder, id, part),
+        (Role::Reference, _) if part.has_filament() => {
+            return Err(FolderError::HasFilament(id).into());
+        }
+        (Role::Reference, look) => look.map(str::parse).transpose(),
+    };
+    let look: Option<Color> = look.map_err(|_| FolderError::BadColor(id.clone()))?;
+    let bodies = read_meshes(folder, id, part)?.into_iter();
+    Ok(bodies.map(|b| Loaded { color: look, ..b }).collect())
+}
+
+fn read_meshes(folder: &Path, id: String, part: PartFile) -> Result<Vec<Loaded>, ProgramError> {
     match (part.mesh, part.sha256, part.bodies) {
         (Some(mesh), Some(sha256), None) => {
             let body = BodyFile {
@@ -560,6 +625,66 @@ mod tests {
         assert_eq!(named, FolderError::BadColor(left()));
         let none = pair().with_bodies().refused("/parts/0/bodies", json!([]));
         assert_eq!(none, FolderError::NoBodies("one".to_owned()));
+    }
+
+    /// The pair, whose second part is bought
+    fn with_motor() -> Set {
+        let mut set = pair();
+        let part = set.list["parts"][1].as_object_mut().unwrap();
+        part.insert("role".to_owned(), json!("reference"));
+        part.insert("color".to_owned(), json!("#D4AF37"));
+        part.remove("print_transform");
+        set.list["plates"].as_array_mut().unwrap().pop();
+        set
+    }
+
+    #[test]
+    fn a_reference_part_has_its_color_and_nothing_of_a_print() {
+        let two = || "two".to_owned();
+        let read = with_motor().read().unwrap();
+        assert_eq!(read.assembled()[1].color, "#D4AF37".parse().ok());
+        let roles: Vec<ViewerRole> = read.placed().iter().map(|p| p.role).collect();
+        assert!(
+            matches!(
+                roles[..],
+                [ViewerRole::Printed(Some(_)), ViewerRole::Reference]
+            ),
+            "{roles:?}"
+        );
+
+        // also one that bends the part
+        for numbers in [json!(STILL), json!([1.0])] {
+            let mut turned = with_motor();
+            turned.list["parts"][1]["print_transform"] = numbers;
+            assert_eq!(turned.reason(), FolderError::NeverPrints(two()));
+        }
+        // whoever reads the list hears of it, and not only who asks for that plate
+        let mut laid = with_motor();
+        laid.list["plates"][0]["parts"] = json!(["one", "two"]);
+        assert_eq!(laid.reason(), FolderError::OnPlate(two()));
+
+        let blue = json!({ "slot": 2, "color": "#1E90FF" });
+        let mut inked = with_motor();
+        inked.list["parts"][1]["material"] = blue.clone();
+        assert_eq!(inked.reason(), FolderError::HasFilament(two()));
+        let mut striped = with_motor();
+        striped.list["parts"][1]["faces"] = json!([{ "material": blue, "first": 0, "count": 2 }]);
+        assert_eq!(striped.reason(), FolderError::HasFilament(two()));
+        let mut body = with_motor();
+        let part = body.list["parts"][1].as_object_mut().unwrap();
+        let (mesh, sum) = (part.remove("mesh"), part.remove("sha256"));
+        let rotor = json!({ "id": "rotor", "mesh": mesh, "sha256": sum, "material": blue });
+        part.insert("bodies".to_owned(), json!([rotor]));
+        assert_eq!(body.reason(), FolderError::HasFilament(two()));
+
+        // the color of a part that prints is in its material, whether it is one or not
+        for color in ["#1E90FF", "blue"] {
+            let mut painted = pair();
+            painted.list["parts"][0]["color"] = json!(color);
+            assert_eq!(painted.reason(), FolderError::HasColor("one".to_owned()));
+        }
+        let bad = with_motor().refused("/parts/1/color", json!("gold"));
+        assert_eq!(bad, FolderError::BadColor(two()));
     }
 
     #[test]

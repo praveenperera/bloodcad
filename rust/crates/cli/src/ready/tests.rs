@@ -132,7 +132,7 @@ fn only_a_piece_that_settles_its_supports_may_hang_in_the_air() {
                 .expect("a block");
                 let part = Part::new(name, &solid).expect("a part");
                 if settles {
-                    part.with_supports(Supports::Everywhere)
+                    part.with_supports(Supports::Everywhere).unwrap()
                 } else {
                     part
                 }

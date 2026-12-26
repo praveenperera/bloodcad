@@ -17,11 +17,12 @@ use crate::checks::check_layout;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::part::Body;
 use crate::pictures::Pictures;
-use crate::piece::{Piece, PieceSet};
+use crate::piece::{Bought, Piece, PieceSet};
 use crate::plates::{Laid, Order, Plates, Spot};
 use crate::print::{self, Extras, File, Leftovers, Lock, Mesh, PartId, Pose, Project, Saved};
 use crate::printer::Bed;
 use crate::report::{Report, Subject, Verdict};
+use crate::text::tidy;
 use crate::verify::Verified;
 
 /// An export whose files are all made, for a folder that they may go into
@@ -153,7 +154,7 @@ impl Verified {
     /// - `plate-1.3mf` and so on have one plate each, for any slicer
     /// - `assembly.3mf` has the finished object, to look at
     /// - `parts/` has the bodies the way they print, and `assembled/` where they go in the finished
-    ///   object
+    ///   object. A [reference](crate::Part::reference) part is only in `assembled/` and `assembly.3mf`
     /// - `parts.json` says which file is which part and where it goes, `report.json` what the
     ///   checks found, and `part-order.json` which parts the folder ever had
     /// - `pictures/` has what [`pictures`](Self::pictures) draws
@@ -301,11 +302,12 @@ impl Verified {
     fn files_on(&self, plates: &Plates, order: &Order, report: &Report) -> Result<Vec<File>> {
         let project = self.project(plates)?;
         let mut files = project.threemf_files()?;
-        files.extend(project.parts_files()?);
+        let counts = report::counts(self.design().parts());
+        files.extend(project.parts_files_with_printed_count(counts.printed)?);
         files.push(order.file()?);
         // it lists all others, so it comes last. Pictures follow it, since one that is not written
         // would make it wrong
-        files.push(report::file(self, report, &project, &files)?);
+        files.push(report::file(self, report, &project, &files, counts)?);
         Ok(files)
     }
 
@@ -318,7 +320,15 @@ impl Verified {
         let bed = self.design().printer().bed();
         let bed = print::Bed::new(bed.width.in_mm(), bed.depth.in_mm())?;
         let id = PartId::from(self.design().name());
-        Project::new(id, bed, plates.collect::<Result<_>>()?)
+        let bought = self.set.references.iter().map(Bought::for_file);
+        let project = Project::new(id, bed, plates.collect::<Result<_>>()?)?;
+        let overlaps = self.overlaps.iter().map(|own| {
+            let [one, two] = &own.parts;
+            print::Overlap::new([one.into(), two.into()], tidy(own.most.in_mm()))
+        });
+        project
+            .with_references(bought.collect::<Result<_>>()?)?
+            .with_overlaps(overlaps.collect::<Result<_>>()?)
     }
 }
 
@@ -344,17 +354,20 @@ impl Piece {
                 print::Body::new(b.name().into(), mesh, material, pieces)
             }),
         };
-        made.map_err(|e| {
-            if e.code == FaultCode::OverBudget {
-                return e;
-            }
-            let reason = format!(
-                "in a file, {}. A wall or gap may be too thin, or two surfaces touch along an edge",
-                e.reason
-            );
-            let subject = format!("part {}, body {}", self.name, b.name());
-            Fault::new(e.code, subject, reason)
-        })
+        made.map_err(|e| self.not_in_file(b, e))
+    }
+
+    /// Why no file can hold one of its bodies
+    fn not_in_file(&self, b: &Body, e: Fault) -> Fault {
+        if e.code == FaultCode::OverBudget {
+            return e;
+        }
+        let reason = format!(
+            "in a file, {}. A wall or gap may be too thin, or two surfaces touch along an edge",
+            e.reason
+        );
+        let subject = format!("part {}, body {}", self.name, b.name());
+        Fault::new(e.code, subject, reason)
     }
 
     /// Its bodies as one part of a project
@@ -371,6 +384,19 @@ impl Piece {
             pose(self.assemble)?,
             Extras::new(self.options.supports, self.options.brim)?,
         )
+    }
+}
+
+impl Bought {
+    /// The part for files, where it goes in the finished object
+    fn for_file(&self) -> Result<print::Reference> {
+        let Self { piece, color } = self;
+        let mesh = |b: &Body| {
+            let mesh = Mesh::of(b.solid().kernel()).map_err(|e| piece.not_in_file(b, e))?;
+            Ok((b.name().into(), mesh))
+        };
+        let meshes = piece.bodies.iter().map(mesh).collect::<Result<_>>()?;
+        print::Reference::new(PartId::from(&piece.name), meshes, *color)
     }
 }
 

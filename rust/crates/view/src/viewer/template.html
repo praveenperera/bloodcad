@@ -127,6 +127,21 @@ button:disabled:hover { background: transparent; }
   width: 13px; height: 13px; border-radius: 4px; flex: 0 0 13px;
   border: 1px solid rgba(128, 128, 128, 0.35);
 }
+.swatch.reference {
+  border-radius: 50%; border: 2px solid var(--muted);
+}
+.legend-section {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 4px; padding: 7px 4px 5px 8px; border-top: 1px solid var(--border);
+  font-size: 11.5px; font-weight: 600; color: var(--muted);
+}
+.legend-section button {
+  padding: 2px 7px; font-size: 11px; color: var(--accent);
+}
+.role-badge {
+  flex: 0 0 auto; padding: 1px 6px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 10px; color: var(--muted);
+}
 .part-info { flex: 1; min-width: 0; }
 .part-name {
   font-weight: 500; font-size: 12.5px;
@@ -266,6 +281,7 @@ select {
     <div class="panel">
       <button id="btnUp" type="button" aria-label="Which axis points up" title="Which axis points up: Z for a part on the bed, Y for one on a wall">Z up</button>
       <button id="btnReset" type="button" title="Reset view (R)">Reset</button>
+      <button id="btnHardware" type="button" title="Hide or show reference hardware, which is not printed (H)" style="display:none">Hardware</button>
       <button id="btnLegend" type="button" title="Toggle parts list">Parts</button>
     </div>
   </div>
@@ -345,6 +361,7 @@ __FCAD_STATE__
   var btnPlate = document.getElementById("btnPlate");
   var btnUp = document.getElementById("btnUp");
   var btnReset = document.getElementById("btnReset");
+  var btnHardware = document.getElementById("btnHardware");
   var btnLegend = document.getElementById("btnLegend");
   var legend = document.getElementById("legend");
   var legendTitle = document.getElementById("legendTitle");
@@ -383,10 +400,11 @@ __FCAD_STATE__
       var p = DATA.parts[i];
       var li = document.createElement("li");
       var sw = document.createElement("span");
-      sw.className = "swatch";
+      sw.className = p.role === "reference" ? "swatch reference" : "swatch";
       sw.style.background = p.color;
       var txt = document.createElement("span");
-      txt.textContent = p.name + " — " + fmt(p.size[0]) + " × " + fmt(p.size[1]) + " × " + fmt(p.size[2]) + " mm";
+      txt.textContent = p.name + " — " + fmt(p.size[0]) + " × " + fmt(p.size[1]) + " × " + fmt(p.size[2]) + " mm" +
+        (p.role === "reference" ? " (reference, not printed)" : "");
       li.appendChild(sw);
       li.appendChild(txt);
       fallbackList.appendChild(li);
@@ -464,6 +482,7 @@ __FCAD_STATE__
     "uniform float uDark;",
     "uniform vec3 uUp;",
     "uniform float uAlpha;",
+    "uniform float uHatch;",
     "varying vec3 vWorldPos;",
     "varying vec3 vWorldNorm;",
     "void main() {",
@@ -488,6 +507,8 @@ __FCAD_STATE__
     "  float spec = pow(max(dot(N, H), 0.0), 42.0) * 0.18;",
     "  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.08;",
     "  vec3 col = uColor * (amb + key * 0.62 + fill * 0.22) + vec3(spec + rim);",
+    // fine slanted lines mark reference hardware, whatever its color is
+    "  if (uHatch > 0.0 && mod(gl_FragCoord.x + gl_FragCoord.y, uHatch) < uHatch * 0.2) col *= 0.8;",
     "  gl_FragColor = vec4(min(col, vec3(1.0)), uAlpha);",
     "}"
   ].join("\n");
@@ -521,6 +542,7 @@ __FCAD_STATE__
     return {
       index: idx,
       name: p.name,
+      isReference: p.role === "reference",
       color: p.color,
       size: p.size,
       assembledBounds: p.assembledBounds || DATA.assembledBounds,
@@ -562,7 +584,8 @@ __FCAD_STATE__
       uClipPlane: gl.getUniformLocation(meshProg, "uClipPlane"),
       uDark: gl.getUniformLocation(meshProg, "uDark"),
       uUp: gl.getUniformLocation(meshProg, "uUp"),
-      uAlpha: gl.getUniformLocation(meshProg, "uAlpha")
+      uAlpha: gl.getUniformLocation(meshProg, "uAlpha"),
+      uHatch: gl.getUniformLocation(meshProg, "uHatch")
     };
 
     lLoc = {
@@ -925,6 +948,36 @@ __FCAD_STATE__
     renderLegend();
   }
 
+  var hardware = gpuParts.filter(function (p) { return p.isReference; });
+
+  function isHardwareShown() {
+    return hardware.some(function (p) { return p.visible; });
+  }
+
+  // Hide all reference hardware while any of it shows, and show all of it otherwise
+  function toggleHardware() {
+    if (hardware.length === 0 || state.mode !== "assembled") return;
+    var show = !isHardwareShown();
+    hardware.forEach(function (p) { p.visible = show; });
+    renderLegend();
+    state.dirty = true;
+  }
+
+  function hardwareSection() {
+    var head = document.createElement("div");
+    head.className = "legend-section";
+    var title = document.createElement("span");
+    title.textContent = "Reference hardware (" + hardware.length + ")";
+    var flip = document.createElement("button");
+    flip.type = "button";
+    flip.textContent = isHardwareShown() ? "Hide" : "Show";
+    flip.title = "Hide or show all parts that are not printed";
+    flip.addEventListener("click", toggleHardware);
+    head.appendChild(title);
+    head.appendChild(flip);
+    return head;
+  }
+
   function renderLegend() {
     legendList.textContent = "";
     var visibleCount = 0;
@@ -932,14 +985,21 @@ __FCAD_STATE__
     var activeParts = gpuParts.filter(function (p) {
       return state.mode === "assembled" || p.plate === state.plate;
     });
+    // printed parts come first, and reference hardware has a section of its own below them
+    var printed = activeParts.filter(function (p) { return !p.isReference; });
+    activeParts = printed.concat(activeParts.filter(function (p) { return p.isReference; }));
+    var hasHardware = activeParts.length > printed.length;
+    btnHardware.style.display = hasHardware ? "inline-block" : "none";
+    btnHardware.classList.toggle("active", isHardwareShown());
     for (var i = 0; i < activeParts.length; i++) {
       if (activeParts[i].visible) visibleCount++;
       if (!activeParts[i].visible || activeParts[i].ghost) anyHidden = true;
     }
-    legendTitle.textContent = activeParts.length === 1 ? "1 Part" : activeParts.length + " Parts";
+    legendTitle.textContent = printed.length === 1 ? "1 Part" : printed.length + " Parts";
     btnShowAll.style.display = anyHidden ? "inline-block" : "none";
 
     for (var j = 0; j < activeParts.length; j++) {
+      if (hasHardware && j === printed.length) legendList.appendChild(hardwareSection());
       (function (part) {
         var row = document.createElement("div");
         row.className = "part-row" + (part.visible ? "" : " hidden") + (part.ghost ? " ghost" : "");
@@ -948,7 +1008,7 @@ __FCAD_STATE__
         row.title = "Click to hide or show " + part.name;
 
         var sw = document.createElement("span");
-        sw.className = "swatch";
+        sw.className = part.isReference ? "swatch reference" : "swatch";
         sw.style.background = part.color;
 
         var info = document.createElement("div");
@@ -964,6 +1024,13 @@ __FCAD_STATE__
 
         row.appendChild(sw);
         row.appendChild(info);
+        if (part.isReference) {
+          var badge = document.createElement("span");
+          badge.className = "role-badge";
+          badge.textContent = "Ref";
+          badge.title = "Reference hardware, which is bought or there already and not printed";
+          row.appendChild(badge);
+        }
 
         var ghost = document.createElement("button");
         ghost.type = "button";
@@ -1068,6 +1135,7 @@ __FCAD_STATE__
     var collapsed = legend.classList.toggle("collapsed");
     btnLegend.classList.toggle("active", !collapsed);
   });
+  btnHardware.addEventListener("click", toggleHardware);
   btnShowAll.addEventListener("click", function () {
     for (var i = 0; i < gpuParts.length; i++) {
       gpuParts[i].visible = true;
@@ -1127,6 +1195,8 @@ __FCAD_STATE__
       if (isIn(ev.target, ".part-row")) return;
       ev.preventDefault();
       togglePlay();
+    } else if (ev.key === "h" || ev.key === "H") {
+      toggleHardware();
     }
   });
 
@@ -1773,6 +1843,7 @@ __FCAD_STATE__
       var model = modelMatrix(i, places);
       if (!model) continue;
       gl.uniformMatrix4fv(mLoc.uModel, false, model);
+      gl.uniform1f(mLoc.uHatch, gpuParts[i].isReference ? 7 * w / Math.max(1, canvas.clientWidth) : 0);
       drawChunks(gpuParts[i]);
     }
 
@@ -1786,6 +1857,7 @@ __FCAD_STATE__
         var model = modelMatrix(i, places);
         if (!model) return;
         gl.uniformMatrix4fv(mLoc.uModel, false, model);
+        gl.uniform1f(mLoc.uHatch, gpuParts[i].isReference ? 7 * w / Math.max(1, canvas.clientWidth) : 0);
         drawChunks(gpuParts[i]);
       });
       var edgeColor = state.dark ? [0.82, 0.88, 0.96, 0.42] : [0.16, 0.22, 0.32, 0.42];

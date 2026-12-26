@@ -67,7 +67,7 @@ impl Assembly {
             }
         };
         let group = Self::group(part.name().as_str())?;
-        let placed = group.with_place(part.options().place)?;
+        let placed = group.with_place(part.place())?;
         Ok(Self {
             tree: placed.tree.with_shape(solid.0),
             parts: vec![part.clone()],

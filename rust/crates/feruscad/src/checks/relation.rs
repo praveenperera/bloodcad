@@ -99,7 +99,7 @@ pub(super) enum Depth {
     Unclear { place: V3 },
 }
 
-/// A corner where pressed walls meet, each of them within the limit
+/// A corner where walls meet that are in the other part, each of them within the limit
 pub(super) struct Corner {
     /// The parts are no deeper in each other there, in mm
     most: f64,
@@ -107,12 +107,17 @@ pub(super) struct Corner {
 }
 
 impl Corner {
-    pub(super) fn told(&self) -> String {
-        let up = (self.most * 1e4).ceil() / 1e4;
+    /// How deep the parts are in each other there at most, in mm, rounded up as a report has it
+    pub(super) fn most(&self) -> f64 {
+        (self.most * 1e4).ceil() / 1e4
+    }
+
+    /// `walls` is what to call those that meet there
+    pub(super) fn told(&self, walls: &str) -> String {
         format!(
-            ". In a corner where pressed walls meet, near {}, they may be up to {} mm deep in each other",
+            ". In a corner where {walls} meet, near {}, they may be up to {} mm deep in each other",
             point_text(self.place),
-            plain(up)
+            plain(self.most())
         )
     }
 }

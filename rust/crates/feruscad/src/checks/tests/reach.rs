@@ -75,7 +75,7 @@ fn an_overhang_that_prints_without_help_warns_only_with_a_limit() {
     // supports from the bed cannot stand on the foot of the shelf, and here none is needed
     for (shelf, came) in [(&narrow, Passed), (&wide, Warned)] {
         let both = joined(shelf, &span((0.0, 30.0), (0.0, 60.0), (0.0, 5.0)));
-        let told = hanging(thing(&both).with_supports(Supports::FromBed));
+        let told = hanging(thing(&both).with_supports(Supports::FromBed).unwrap());
         assert_eq!(outcome(&told[0]), Some(came));
     }
     // beside another one the measured area is still all of it, as a limit would count it, and the
