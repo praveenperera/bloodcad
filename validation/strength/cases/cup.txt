@@ -1,0 +1,7 @@
+part cup.stl
+stiffness 1900 ratio 0.38
+allowed along 0.015 across 0.008
+solid
+up 0 0 1
+hold face 25 20 0 facing 0 0 -1 size 50 40 along 1 0 0
+load face 25 1.6 25 facing 0 1 0 size 12 8 along 1 0 0 force 0 -15 0

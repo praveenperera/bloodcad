@@ -44,7 +44,7 @@ anything but the three axioms of Lean, and `sorry` is an error.
 | With the limit of 12, the checker agrees with the plain powers where it takes an expression, and refuses just when a step leaves the limit | `checked_iff`, `taken_alike`, `cube_is` |
 | Brackets can decide whether an expression is taken: `a * b / b` with `a: Length^12` is refused, `a * (b / b)` is not | `brackets_can_decide` |
 | With `*` and `/` alone that takes five values or more, as up to four with named types are always taken. A power such as `volume.squared()` counts as its factors | `four_fit`, `five_need_not_fit` |
-| **A literal has no step of error, for every unit but the radian**: it is the nearest number to exactly what it says, rounded once. The digits that the code writes are those of the exact product. Zeros in front go, and a power of ten beyond 1000, either way, is cut to that | `literal_is_nearest`, `text_is_exact`, `value_product`, `product_digits`, `trim_counts`, `says_between` |
+| **A literal has no step of error, for every unit with a finite decimal factor**: it is the nearest number to exactly what it says, rounded once. The digits that the code writes are those of the exact product. Zeros in front go, and a power of ten beyond 1000, either way, is cut to that | `literal_is_nearest`, `text_is_exact`, `value_product`, `product_digits`, `trim_counts`, `says_between` |
 | The same size in two units is the same number, as `3in` and `76.2mm` | `same_size_same_number` |
 | From an `f64`, one bit for the rest of a quotient decides every half as the exact fraction does | `rest_decides` |
 
@@ -114,7 +114,7 @@ None is open. Five are mended, and their tests keep it so:
 | `no_order_of_values_gives_another_call_without_a_word` | 3,000 made-up calls of functions, records and cases, with 22 types and 42 values, in every order. No two orders that the checker takes give a parameter another value, and it takes just those that the rule in `src/orders.rs` takes. The checker of before the cure swaps values in 14 of them |
 | `a_bare_zero_…`, `no_step_gives_…`, `the_ends_of_a_clamp_…`, `whole_numbers_…`, `brackets_decide_…` | the real interpreter with values that somebody wrote down |
 | `the_compiler_takes_right_pairs_and_no_others` in `crates/units/tests/pairs.rs` | every sign between all 121 pairs of types of Rust, as the compiler sees it. It takes no wrong one, and lacks none whose result has a type |
-| `every_unit_has_the_size_…`, `a_literal_is_the_nearest_…` in `crates/units/tests/sizes.rs` | all 33 units with their definitions, and 20,000 literals of each but the radian with the nearest number |
+| `every_unit_has_the_size_…`, `a_literal_is_the_nearest_…` in `crates/units/tests/sizes.rs` | all 35 units with their definitions, and 20,000 literals of each with a finite decimal factor. The psi and ksi tests check 80,000 whole and fractional values each |
 | `a_count_is_scaled_…`, `the_ends_of_the_numbers_…` there | 50,000 inches and feet from an `f64` between 2^-7 and 2^9 and back, ties, the largest and the smallest numbers, and texts with 700,000 places and more |
 | `printing_gives_a_literal_that_reads_back` in `crates/units/tests/quantities.rs` | random numbers of the whole range of `f64` in all units, bit for bit |
 

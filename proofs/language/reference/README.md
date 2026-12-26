@@ -15,7 +15,7 @@ a wrong type shows in a run too. It has no dependencies, and nothing of the prod
 | Text | numbers, units, texts with values inside, comments, which signs end a line, order of the signs |
 | `Int` | exact up to 2^53 on both sides, and the error beyond that. `/`, `%`, `div`, rounding |
 | `Number` and quantities | every bit of the result, as `+ - * /` and `sqrt` have one right answer in IEEE 754, and the documentation says the units. Results of `sin`, `pow` and others are compared to 1e-9 of their size |
-| Units | the 35 that `feruscad explain unknown_unit` lists, powers of a type up to 12 |
+| Units | 35 units and two other spellings of `um`, with powers of a type up to 12. The reference converts `psi` and `ksi` from pounds, standard gravity and inches |
 | `Bool`, `Text`, `Point2`, `Point3` | all signs and calls |
 | `List`, `Option`, `Result`, tuples | all calls of the language, what an empty one holds, which conversions go without a word |
 | Records and enums | fields, cases with values, defaults for an `Option`, `==` |

@@ -1,0 +1,14 @@
+case peg-pulled
+may holds
+because the part prints as slowly as the bars that held enough
+filament Acme | PLA Pro | - | red
+safety 2
+at 23
+stays 1000
+speed 60
+strength along mean 60 weakest 54 bars 5 printed at 23 of Acme | PLA Pro | - | -
+strength across mean 45 weakest 38 bars 5 printed at 23 of Acme | PLA Pro | - | -
+creep along 45 survived 2000 printed at 23 speed 60 of Acme | PLA Pro | - | -
+creep across 30 survived 2000 printed at 23 speed 60 of Acme | PLA Pro | - | -
+creep across 6 survived 2000 printed at 23 speed 300 of Acme | PLA Pro | - | -
+creep across 5 broke 10 printed at 23 speed 300 of Acme | PLA Pro | - | -

@@ -197,7 +197,7 @@ declarations and run only their own variant. The formatter also checks files tha
 ## Values and types
 
 - `2.5mm`, `30deg`, `2kg`, `1.24g/cm3`. A unit stands right behind its number. Plain numbers are `Int` (`3`) or `Number` (`0.5`).
-  A literal and a size of the caller are the nearest number to what they say, so `3in == 76.2mm`. Only `rad` can be off in its last digits
+  A literal and a size of the caller are the nearest number to what they say, so `3in == 76.2mm`. For `rad`, `psi` and `ksi` the conversion can affect the last digits. Pressure accepts `kPa`, `MPa`, `GPa`, `psi` and `ksi`. One `ksi` is 1,000 `psi`
 - Quantities: `Length`, `Area`, `Volume`, `Angle`, `Mass`, `Time`, `Temperature`, `Force`, `Pressure`, `Density`, `Torque`. A product or
   a power of them is a type too, as in `Length^4`. Arithmetic keeps track: `2mm * 3mm` is an `Area`, `6mm / 3mm` a `Number`.
   No power goes past 12, up or down, and no step on the way to a result may either. So with `a: Length^12`, `a * 1mm / 1mm` is refused

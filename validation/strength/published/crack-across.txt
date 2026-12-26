@@ -1,0 +1,8 @@
+part crack-across.stl
+stiffness 2800 ratio 0.35
+allowed along 0.012 across 0.006
+solid
+up 1 0 0
+hold face 37.5 16 4 facing 0 1 0 size 2 8 along 1 0 0
+load face 5.5 0 4 facing 0 -1 0 size 2 8 along 1 0 0 force 0 65.5 0
+load face 69.5 0 4 facing 0 -1 0 size 2 8 along 1 0 0 force 0 65.5 0

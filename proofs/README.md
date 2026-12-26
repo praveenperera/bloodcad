@@ -21,6 +21,7 @@ the two it is, what it takes for granted, and what stays open.
 | [language/units](language/units/README.md) | Arithmetic with units, from the digits of a literal to the type of a result | Kani, Lean |
 | [lean](lean/README.md) | The signs that decide where solids cross, with their rounding, and which pieces are kept. Also gaps, movements and patterns | Lean, Kani |
 | [models](models/README.md) | Every order in which the steps of an export can happen, also when two programs run at once or one is killed, and what becomes of threads when a limit is reached | WarpSpec, with TLA+ |
+| [strength](strength/README.md) | Decisions from measured strength, loads and supports, and checks against the solver | Lean, Kani, Verus |
 
 ## Running the checks
 
@@ -34,6 +35,8 @@ cargo test --release --manifest-path proofs/geometry/certificates/Cargo.toml
 cargo test --release --manifest-path proofs/language/reference/Cargo.toml
 cargo test --manifest-path proofs/language/semantics/Cargo.toml
 cargo test --manifest-path proofs/language/units/Cargo.toml
+cargo run --locked --manifest-path proofs/strength/tie/Cargo.toml --bin stamps -- check
+cargo test --locked --manifest-path proofs/strength/tie/Cargo.toml
 ```
 
 `stamps` tells which functions have changed since somebody last compared them with their models. The tests of `semantics` and `units` build the

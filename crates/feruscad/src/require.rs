@@ -12,6 +12,7 @@ use crate::displacement::StillRule;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::group::RigidGroup;
 use crate::hardware::{FastenerInstall, SpringInstall};
+use crate::holding::{Holding, StrengthRule};
 use crate::item::PartItem;
 use crate::joints::latch::LatchRule;
 use crate::measure::MaterialDensity;
@@ -830,7 +831,7 @@ pub(crate) struct PartRule {
 }
 
 /// What a requirement asks for
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Rule {
     VolumeAtMost(Positive<Volume>),
     VolumeAtLeast(Positive<Volume>),
@@ -840,6 +841,7 @@ pub(crate) enum Rule {
     },
     /// Along x, y and z
     FitsIn([Positive<Length>; 3]),
+    Holds(Box<StrengthRule>),
 }
 
 impl Digested for Requirement {
@@ -903,6 +905,10 @@ impl Digested for Rule {
                 d.text("fits in");
                 room.digest_into(d);
             }
+            Self::Holds(holding) => {
+                d.text("holds");
+                holding.digest_into(d);
+            }
         }
     }
 }
@@ -929,6 +935,7 @@ impl PartRule {
             Rule::VolumeAtLeast(_) => Subject::VolumeAtLeast,
             Rule::MassAtMost { .. } => Subject::MassAtMost,
             Rule::FitsIn(_) => Subject::Size,
+            Rule::Holds(_) => Subject::Strength,
         }
     }
 }
@@ -1059,6 +1066,16 @@ impl Requirement {
             limit(part, "room along z", z)?,
         ];
         Ok(Self::of(part, Rule::FitsIn(room)))
+    }
+
+    /// The part holds a load, in the filament that it prints with. That needs a profile, which
+    /// [`Filament::with_profile`](crate::Filament::with_profile) gives it
+    ///
+    /// The answer comes from a model that nobody has compared with broken parts yet. It takes from
+    /// seconds to minutes
+    pub fn holds(part: &Part, what: Holding) -> Result<Self> {
+        let what = what.bind(part)?;
+        Ok(Self::of(part, Rule::Holds(Box::new(what))))
     }
 
     /// The name of the part, or none for a motion, an assembly order, a screw, a tolerance stack, or a clearance with play, which are about several

@@ -8,4 +8,4 @@ packages="$program-cli $program-check $program-compare $program-view"
 # the archives of a release have the names of the systems, and the first one makes the files that all others have to make too
 systems="linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"
 # what goes to crates.io, each after those that it needs. All other packages are for this workspace alone
-crates="$program-trig $program-units $program-kernel $program-files $program-check $program-view $program $program-lang $program-cli"
+crates="$program-trig $program-units $program-kernel $program-files $program-check $program-view $program-strength $program $program-lang $program-cli"

@@ -1,0 +1,7 @@
+part rib-bracket.stl
+stiffness 2000 ratio 0.36
+allowed along 0.012 across 0.005
+solid
+up 0 1 0
+hold face 0 15 25 facing -1 0 0 size 30 50 along 0 1 0
+load face 40 15 50 facing 0 0 1 size 10 30 along 1 0 0 force 0 0 -440

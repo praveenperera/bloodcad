@@ -1,0 +1,164 @@
+{
+  "source": {
+    "kind": "data sheet",
+    "title": "Polymaker PLA Pro Technical Data Sheet",
+    "by": "Polymaker",
+    "address": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/TDS_Polymaker_PLA_Pro_v6.0_2026-01-26_EN.pdf",
+    "published": "2026-01-26, by its address",
+    "revision": "V6.0",
+    "licence": "not said",
+    "read_on": "2026-12-24",
+    "note": "Of all of its values the sheet says that they are typical ones for comparison, and not for design. It tells how its bars were printed, and nothing about the time between the print and the test"
+  },
+  "replaces": [
+    {
+      "old": "polylite/PLA/pla_pro",
+      "new": "polymaker/PLA/polymaker_pla_pro",
+      "address": "https://wiki.polymaker.com/polymaker-products/polymaker-filaments/prime-materials/functional-pla/polymaker-tm-pla-pro-new",
+      "read_on": "2026-12-24",
+      "found": "It calls this a new formula that replaces PolyLite PLA Pro, which goes out of sale by the end of 2026"
+    },
+    {
+      "old": "polysonic/PLA/pla_pro",
+      "new": "polymaker/PLA/polymaker_pla_pro",
+      "address": "https://wiki.polymaker.com/polymaker-products/polymaker-filaments/prime-materials/functional-pla/polysonic-tm-pla-pro",
+      "read_on": "2026-12-24",
+      "found": "It says that PolySonic PLA Pro is no longer made, and that Polymaker PLA Pro is sold in its place"
+    }
+  ],
+  "shared": {
+    "product": {
+      "catalog": "polymaker/PLA/polymaker_pla_pro",
+      "variant": "not said"
+    },
+    "made": "printed",
+    "print": {
+      "printer": "Bambu Lab P1S",
+      "nozzle_mm": "not said",
+      "layer_mm": "not said",
+      "walls": 2,
+      "infill_percent": 100,
+      "pattern": "not said",
+      "raster": "not said",
+      "nozzle_celsius": 230,
+      "bed_celsius": 60,
+      "speed_mm_s": "not said"
+    },
+    "conditioning": "not said",
+    "treated": "not said",
+    "water": "not said",
+    "bars": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed",
+    "found": "Mechanical properties, and how to make specimens",
+    "note": "3 layers at the top and the bottom, the fan at 100 % and air of 24 °C. The drawings show a flat and an upright bar, and no pattern of lines"
+  },
+  "records": [
+    {
+      "id": "flat-strength",
+      "direction": "in the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 39.93,
+        "plus_minus": 0.44,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "upright-strength",
+      "direction": "across the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 25.39,
+        "plus_minus": 0.45,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "flat-stiffness",
+      "direction": "in the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 2531.08,
+        "plus_minus": 25.16,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "upright-stiffness",
+      "direction": "across the layers",
+      "standard": "ISO 527, GB/T 1040",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 2265.58,
+        "plus_minus": 48.68,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "flat-bending-strength",
+      "direction": "in the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 62.12,
+        "plus_minus": 0.78,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "upright-bending-strength",
+      "direction": "across the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending strength",
+        "unit": "MPa",
+        "average": 49.96,
+        "plus_minus": 1.06,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "flat-bending-stiffness",
+      "direction": "in the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending stiffness",
+        "unit": "MPa",
+        "average": 2438.41,
+        "plus_minus": 78.2,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    },
+    {
+      "id": "upright-bending-stiffness",
+      "direction": "across the layers",
+      "standard": "ISO 178, GB/T 9341",
+      "measured": {
+        "kind": "bending stiffness",
+        "unit": "MPa",
+        "average": 2368.62,
+        "plus_minus": 61.58,
+        "means": "not said",
+        "weakest": "not said"
+      }
+    }
+  ],
+  "catalog_bars": []
+}

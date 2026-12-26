@@ -1,0 +1,8 @@
+case peg-pulled
+may not-clear not-supported
+because bars that broke at 60 degrees may be stronger in a room, so they break no part there
+filament Acme | PLA Pro | - | red
+safety 2
+at 23
+strength along mean 60 weakest 54 bars 5 printed at 23 of Acme | PLA Pro | - | -
+strength across mean 3 weakest 2.8 bars 5 printed at 60 of Acme | PLA Pro | - | -

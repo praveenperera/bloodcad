@@ -333,6 +333,7 @@ fn meets(part: &Part, r: &PartRule, set: &PieceSet) -> Answer {
                 assumptions,
             )
         }
+        Rule::Holds(ref what) => return what.judge(part, set),
         Rule::FitsIn(_) => unreachable!("size is checked before measuring volume"),
     };
     let verdict = match taken {

@@ -1,0 +1,2 @@
+# the independent judge uses standard math for reference formulas so it cannot repeat an error in the engine's trigonometry
+disallowed-methods = []

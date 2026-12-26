@@ -1,0 +1,954 @@
+{
+  "source": {
+    "kind": "paper",
+    "title": "Mechanical Properties of Additively Manufactured Polymeric Materials—PLA and PETG—For Biomechanical Applications",
+    "by": "R. F. Martins, R. Branco, M. Martins, W. Macek, Z. Marciniak, R. Silva, D. Trindade, C. Moura, M. Franco, C. Malça",
+    "address": "https://doi.org/10.3390/polym16131868",
+    "published": "2024, Polymers 16, 1868",
+    "revision": "not said",
+    "licence": "CC BY 4.0",
+    "read_on": "2026-12-24",
+    "note": "The filaments are only called commercial PLA and PETG from Stratasys. The bars for the pull and those for fatigue have lines of different angles. The bars of the orientation YZ are called vertical, and the sketch does not settle whether the pull ran along or across the layers, so their direction counts as not said"
+  },
+  "shared": {
+    "made": "printed",
+    "conditioning": "not said",
+    "treated": "not said",
+    "water": "not said",
+    "test_celsius": "not said",
+    "humidity_percent": "not said",
+    "reading": "printed"
+  },
+  "records": [
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "in the layers",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "pla-xy-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 54.9,
+        "plus_minus": 1.73,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "in the layers",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "pla-xy-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 2451.4,
+        "plus_minus": 81.12,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "in the layers",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "petg-xy-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 32.9,
+        "plus_minus": 1.77,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "in the layers",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "petg-xy-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1109.6,
+        "plus_minus": 36.27,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "not said",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "pla-yz-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 54.9,
+        "plus_minus": 4.82,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "not said",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "pla-yz-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 2245.7,
+        "plus_minus": 114.80,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "not said",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "petg-yz-strength",
+      "measured": {
+        "kind": "strength",
+        "unit": "MPa",
+        "average": 40.9,
+        "plus_minus": 1.64,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "alternating, 0°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "bars": 6,
+      "standard": "ASTM D638, 1 mm/min",
+      "direction": "not said",
+      "found": "Table 1",
+      "note": "Nozzle at 215 to 220 °C, and a shell of 2 mm",
+      "id": "petg-yz-stiffness",
+      "measured": {
+        "kind": "stiffness",
+        "unit": "MPa",
+        "average": 1290.7,
+        "plus_minus": 36.02,
+        "means": "standard deviation",
+        "weakest": "not said"
+      }
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-1",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 20.4,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 12132,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-2",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 20.4,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 12496,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-3",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 20.4,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 15483,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-4",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 15.3,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 17040,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-5",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 15.3,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 41250,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-6",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 15.3,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 35140,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-7",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 10.2,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 79271,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-8",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 10.2,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 124889,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PETG",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "petg-bar-9",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 10.2,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 193323,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 2",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-10",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 32.4,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 2040,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-11",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 32.4,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 1331,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-12",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 32.4,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 972,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-13",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 24.3,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 6880,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-14",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 24.3,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 5900,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-15",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 24.3,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 5380,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-16",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 16.2,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 43600,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-17",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 16.2,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 48893,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-18",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 16.2,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 37970,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    },
+    {
+      "product": {
+        "maker": "Stratasys",
+        "line": "PLA",
+        "variant": "not said"
+      },
+      "print": {
+        "printer": "Anycubic Kobra",
+        "nozzle_mm": 0.4,
+        "layer_mm": 0.25,
+        "walls": "not said",
+        "infill_percent": 100,
+        "pattern": "not said",
+        "raster": "45°/-45°",
+        "nozzle_celsius": "not said",
+        "bed_celsius": 70,
+        "speed_mm_s": 50
+      },
+      "id": "pla-bar-19",
+      "measured": {
+        "kind": "fatigue",
+        "loading": "pull",
+        "highest": 10.8,
+        "unit": "MPa",
+        "ratio": 0.2,
+        "hertz": 7,
+        "cycles": 525170,
+        "outcome": "broke"
+      },
+      "bars": 1,
+      "standard": "after ASTM E466-96",
+      "direction": "crossed lines",
+      "found": "Table 3",
+      "note": "At room temperature. The table gives cycles, and does not say for any bar that it held to the end"
+    }
+  ],
+  "catalog_bars": []
+}

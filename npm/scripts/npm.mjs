@@ -102,7 +102,7 @@ async function readCrates(root) {
   return { names, others }
 }
 
-/** The lock file of the workspace, and those of the proofs, which use its crates */
+/** The lock file of the workspace, and those of the proofs and validation programs, which use its crates */
 async function lockFiles(root) {
   const found = [join(root, 'Cargo.lock')]
   const look = async (folder) => {
@@ -111,7 +111,9 @@ async function lockFiles(root) {
       else if (own.name === 'Cargo.lock') found.push(join(folder, own.name))
     }
   }
-  if (await exists(join(root, 'proofs'))) await look(join(root, 'proofs'))
+  for (const folder of ['proofs', 'validation']) {
+    if (await exists(join(root, folder))) await look(join(root, folder))
+  }
   return found
 }
 

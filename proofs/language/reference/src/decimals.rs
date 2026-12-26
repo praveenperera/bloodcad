@@ -73,8 +73,8 @@ impl Exact {
 fn factor(unit: Option<&Unit>) -> (u128, i32) {
     match unit.map(|own| &own.factor) {
         Some(Factor::Exact(times, tens)) => (u128::from(*times), *tens),
-        // it has no exact size, so nothing here is written in it
-        Some(Factor::Radians) => unreachable!("radians are left out"),
+        // these units have no finite decimal expansion
+        Some(Factor::Radians | Factor::Pounds(_)) => unreachable!("only decimal factors"),
         None => (1, 0),
     }
 }
@@ -114,7 +114,9 @@ impl Input {
         let units = UNITS
             .iter()
             .filter(|own| own.powers == powers && powers != NUMBER);
-        let units: Vec<&Unit> = units.filter(|own| own.factor != Factor::Radians).collect();
+        let units: Vec<&Unit> = units
+            .filter(|own| matches!(own.factor, Factor::Exact(..)))
+            .collect();
         let unit = |chance: &mut Chance| units.first().map(|_| *chance.one(&units));
         let mut ends = [0; 2].map(|_| {
             let (digits, tens) = digits(chance);

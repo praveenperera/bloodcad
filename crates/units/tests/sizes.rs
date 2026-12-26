@@ -32,7 +32,7 @@ const DENSITY: [i8; 5] = [-3, 1, 0, 0, 0];
 const TORQUE: [i8; 5] = [2, 1, -2, 0, 0];
 
 /// From the definitions of the units, with mm, t, s, K and deg as the base. So a newton is `kg m / s^2 = 0.001 t * 1000 mm / s^2`,
-/// which is 1. Only a radian has no exact decimal, and stands here with 33 digits of `180 / pi`
+/// which is 1. A radian of `180 / pi` and the pounds per square inch have no exact decimal, and stand here with 33 digits
 const SIZES: &[Size] = &[
     size("mm", 1, 0, LENGTH),
     size("um", 1, -3, LENGTH),
@@ -68,6 +68,19 @@ const SIZES: &[Size] = &[
     size("MPa", 1, 0, PRESSURE),
     size("kPa", 1, -3, PRESSURE),
     size("GPa", 1, 3, PRESSURE),
+    // 4.4482216152605 / 645.16
+    size(
+        "psi",
+        689_475_729_316_836_133_672_267_344_534_689,
+        -35,
+        PRESSURE,
+    ),
+    size(
+        "ksi",
+        689_475_729_316_836_133_672_267_344_534_689,
+        -32,
+        PRESSURE,
+    ),
     size("g/cm3", 1, -9, DENSITY),
     size("kg/m3", 1, -12, DENSITY),
     size("Nmm", 1, 0, TORQUE),
@@ -132,11 +145,12 @@ fn every_unit_has_the_size_of_its_definition() {
     }
 }
 
-/// Whole numbers of up to 30 bits with up to 6 places, in every unit but the radian
+/// Whole numbers of up to 30 bits with up to 6 places, in every unit whose size is a decimal
 #[test]
 fn a_literal_is_the_nearest_number_to_what_it_says() {
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
-    for size in SIZES.iter().filter(|size| size.symbol != "rad") {
+    let endless = ["rad", "psi", "ksi"];
+    for size in SIZES.iter().filter(|size| !endless.contains(&size.symbol)) {
         let mut looked = 0;
         for at in 0..20_000 {
             // first those that people write, and then any
@@ -320,7 +334,29 @@ fn the_ends_of_the_numbers_are_read_as_they_stand() {
     }
 }
 
-/// The bound that `Scanned::of` names for the only unit without an exact size
+/// A whole number of them is rounded once, and one with a fraction twice
+#[test]
+fn a_pound_per_square_inch_is_a_step_off_at_most() {
+    for size in SIZES.iter().filter(|size| size.symbol.ends_with("si")) {
+        let steps = |count: u128, tens: i32| {
+            let text = format!("{count}e{tens}{}", size.symbol);
+            let value = Quantity::parse(&text).unwrap().value;
+            let exact = format!("{}e{}", count * size.digits, size.tens + tens);
+            value
+                .to_bits()
+                .abs_diff(exact.parse::<f64>().unwrap().to_bits())
+        };
+        assert_eq!((1..=80_000).map(|count| steps(count, 0)).max(), Some(0));
+        assert_eq!((1..=80_000).map(|count| steps(count, -3)).max(), Some(1));
+        let unit = Unit::find(size.symbol).unwrap();
+        let is_same = |count: f64| unit.count(unit.store(count)).round() == count;
+        assert!((1..=80_000).map(f64::from).all(is_same));
+    }
+    let [one, thousand] = ["12_000psi", "12ksi"].map(|text| Quantity::parse(text).unwrap());
+    assert_eq!(one, thousand);
+}
+
+/// The bound that `Scanned::of` names for the only unit whose size is no fraction
 #[test]
 fn a_radian_is_a_few_steps_off_at_most() {
     let size = SIZES.iter().find(|size| size.symbol == "rad").unwrap();

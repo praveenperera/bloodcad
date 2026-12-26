@@ -268,7 +268,7 @@ fn only_crates_that_are_not_out_are_published() {
     };
     let own = [("CARGO_REGISTRY_TOKEN", "mine")];
     let all = "publish --locked --package feruscad-trig --package feruscad-units --package feruscad-kernel --package feruscad-files \
-        --package feruscad-check --package feruscad-view --package feruscad --package feruscad-lang --package feruscad-cli";
+        --package feruscad-check --package feruscad-view --package feruscad-strength --package feruscad --package feruscad-lang --package feruscad-cli";
 
     // nobody has them yet
     let (passed, said, cargo, asked) = publish(&own);

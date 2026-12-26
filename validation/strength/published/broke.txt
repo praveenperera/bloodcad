@@ -1,0 +1,157 @@
+# What printed bars of others broke at. `case` is the file of this folder with the shape, the holds and the load, or - for a plain bar
+#   from SOURCE chose|seen|tests printed|plotted|worked-out PLACE
+#        chose: the rule for limits comes from these rows, so they cannot prove it. seen: known before the rule, without a part in it
+#        tests: looked at only after the rule was written down
+#        PLACE: where the loads below stand, and whether they were read off a plot or worked out
+#   case MATERIAL pulled AREA|bent real R lines crossed|one-way|unsaid own MEAN weakest ONE across ACROSS [borrowed] loads N N ...
+#   case MATERIAL ...   mean N of COUNT      where the source gives only that
+# AREA: what is left beside the notch or hole as drawn, in mm2. real: how much stronger the measured section is than the drawn one: width
+# times thickness of a pulled bar, width times width times thickness of a bent one, as a mean of the row. A - means it is not said
+# plus-minus: the scatter that the source gives beside its mean, where it lists no single bars
+# own: the tensile strength in MPa that the same source measured on its own plain bars along the layers: the mean, the weakest single bar,
+# and the mean across the layers, borrowed if another source measured it. A - means it is not said
+# lines: whether they cross from layer to layer, or all run one way. Then the part is judged in every direction by the limit across the layers
+# borrowed: PLA 26.1 MPa from Caminero and others 2019, Table 3. PETG 15.0 MPa from El Mehtedi and others 2024, Table 3
+# from: the source, as listed in README.md of this folder
+
+from ahmed-2018 seen printed Table 5
+bend-sharp PLA bent real 1.098 lines crossed own 42.9 weakest 37.7 across - loads 1009 1049 1063 810 847 879 884 862
+bend-u1 PLA bent real 1.072 lines crossed own 42.9 weakest 37.7 across - loads 1096 1050 1054 813 865 803 895 926 850
+bend-u3 PLA bent real 1.063 lines crossed own 42.9 weakest 37.7 across - loads 1144 1131 1134 875 873 874 923 930
+from ahmed-2018 seen printed Table 6
+bend-open-04 PLA bent real 1.044 lines crossed own 42.9 weakest 37.7 across - loads 990 1015 996 701 786 776 660 640 647
+bend-open-1 PLA bent real 1.063 lines crossed own 42.9 weakest 37.7 across - loads 919 939 924 696 690 693 649 636 641
+bend-open-3 PLA bent real 1.023 lines crossed own 42.9 weakest 37.7 across - loads 887 902 907 773 692 701 753 744 734
+from ahmed-2018 chose printed Table 3
+pull-u05 PLA pulled 60 real 1.080 lines crossed own 42.9 weakest 37.7 across - loads 3234 3212 3218 2861 2815 2824 2777 2861 2713
+pull-u1 PLA pulled 60 real 1.063 lines crossed own 42.9 weakest 37.7 across - loads 3355 3311 3327 3274 3262 3260 3206 3182 3174
+pull-u3 PLA pulled 60 real 1.083 lines crossed own 42.9 weakest 37.7 across - loads 3330 3307 3294 2986 2706 3099 3179 3230 3163
+from ahmed-2018 chose printed Table 4
+pull-open-05 PLA pulled 60 real 1.080 lines crossed own 42.9 weakest 37.7 across - loads 3302 3329 3325 3057 3108 3068 2858 3015 2960
+pull-open-1 PLA pulled 60 real 1.080 lines crossed own 42.9 weakest 37.7 across - loads 2670 3031 2669 2543 2889 2472 2939 2893 2825
+pull-open-3 PLA pulled 60 real 1.048 lines crossed own 42.9 weakest 37.7 across - loads 3195 3297 3216 3142 3195 3069 2826 2872 2997
+
+from ng-2020 seen printed Table 4
+bend-sharp ABS bent real 1.020 lines crossed own 23.0 weakest 19.9 across - loads 500 519 552 394 395 411 397 406 470
+bend-u1 ABS bent real 0.997 lines crossed own 23.0 weakest 19.9 across - loads 556 620 542 488 491 438 460 450 434
+bend-u3 ABS bent real 0.987 lines crossed own 23.0 weakest 19.9 across - loads 594 442 550 442 454 444 455 435 433
+from ng-2020 seen printed Table 5
+bend-open-04 ABS bent real 1.002 lines crossed own 23.0 weakest 19.9 across - loads 463 419 488 385 401 368 329 345 359
+bend-open-1 ABS bent real 1.006 lines crossed own 23.0 weakest 19.9 across - loads 462 454 420 336 394 385 399 387 398
+bend-open-3 ABS bent real 0.999 lines crossed own 23.0 weakest 19.9 across - loads 452 451 486 368 392 352 366 372 379
+from ng-2020 chose printed Table 2
+pull-u05 ABS pulled 60 real 1.001 lines crossed own 23.0 weakest 19.9 across - loads 902 1106 1588 1191 1297 1176 1122 1182 1353
+pull-u1 ABS pulled 60 real 1.001 lines crossed own 23.0 weakest 19.9 across - loads 1758 1839 1781 1474 1290 1440 1468 1101 1410
+pull-u3 ABS pulled 60 real 0.993 lines crossed own 23.0 weakest 19.9 across - loads 1670 1679 1214 1309 1474 1352 1397 1495 1211
+from ng-2020 chose printed Table 3
+pull-open-05 ABS pulled 60 real 0.996 lines crossed own 23.0 weakest 19.9 across - loads 1366 1373 1261 1223 1358 1220 1285 1225 1174
+pull-open-1 ABS pulled 60 real 0.997 lines crossed own 23.0 weakest 19.9 across - loads 1529 1415 1532 1397 1455 1379 1237 1361 1161
+pull-open-3 ABS pulled 60 real 0.995 lines crossed own 23.0 weakest 19.9 across - loads 1262 963 1404 1193 1359 1302 1491 1301 1444
+
+from cicero-2020 seen printed Table 2
+small-u025 ABS bent real 1 lines crossed own 51.7 weakest 48.7 across - loads 89.93 89.48
+small-u025 ABS bent real 1 lines crossed own 60.8 weakest 60.2 across - loads 103.18 106.52
+small-u1 ABS bent real 1 lines crossed own 51.7 weakest 48.7 across - loads 85.95 90.52
+small-u1 ABS bent real 1 lines crossed own 60.8 weakest 60.2 across - loads 108.77 107.56
+small-u2 ABS bent real 1 lines crossed own 51.7 weakest 48.7 across - loads 101.33 102.97
+small-u2 ABS bent real 1 lines crossed own 60.8 weakest 60.2 across - loads 112.9 114.77
+
+from jmmp-2025 seen printed page 11
+slot-u05 PETG bent real - lines crossed own 33.1 weakest - across - mean 417 of 5
+slot-u05 PETG bent real - lines crossed own 29.9 weakest - across - mean 440 of 5
+
+from azcaray-2026 seen printed Table 4
+crack-along PETG bent real - lines one-way own 41.68 weakest 39.89 across 15.0 borrowed loads 292.1 282.5 262.6
+# the source measured across the lines of a layer, 12.26 MPa, but not across layers
+crack-across PETG bent real - lines one-way own - weakest - across 15.0 borrowed loads 140.3 119.4 133.7
+
+# the source gives the stress on what is left beside the hole, 34.35 and 34.28 MPa, here times 9 x 3.2 mm
+from seifollahi-2025 chose worked-out Table 5
+pull-hole PLA pulled 28.8 real 1 lines one-way own 37.23 weakest 37.134 across 26.1 borrowed loads 989 987
+
+# layers of 0.2 mm from a nozzle of 0.4 mm
+from kuznetsov-2018 seen printed Table 1
+tube-across PLA bent real - lines one-way own - weakest - across - mean 576 of 3
+
+# its strength is that of the maker of the plastic, 61 MPa, so it is not said here
+from bojan-2024 seen printed slide 9
+hook-16 PLA bent real - lines one-way own - weakest - across - loads 1441
+hook-24 PLA bent real - lines one-way own - weakest - across - loads 1370
+hook-32 PLA bent real - lines one-way own - weakest - across - loads 985
+
+# Rows with "pulled 1 real 1" give stresses in MPa, each as the load of 1 mm2
+
+# bars with a cut from both sides, without a wall around them and with walls of 0.4 and 0.8 mm. The load over width and thickness of what is left
+from ahmed-2018 chose worked-out Table 2
+- PLA pulled 1 real 1 lines crossed own 42.9 weakest 37.7 across - loads 42.8 41.8 42.5 31.7 28.4 31.9 34.5 32.9 32.2 31.1 29.6 30.6 38.1 37.6 42.3
+- PLA pulled 1 real 1 lines crossed own 42.9 weakest 37.7 across - loads 43.6 42.6 43.6 41.1 40.7 37.8 34.4 34.9 34.2 37.1 36.5 36.4 42.7 43.0 42.2
+- PLA pulled 1 real 1 lines crossed own 42.9 weakest 37.7 across - loads 44.6 45.3 45.1 42.8 42.6 44.0 45.4 45.8 45.7 43.6 42.3 42.0 48.6 48.3 47.7
+# plain bars whose lines all run across the pull, in every layer
+from azcaray-2026 chose printed Table 3
+- PETG pulled 1 real 1 lines one-way own 41.68 weakest 39.89 across 15.0 borrowed loads 12.26 12.11 12.40
+
+# lines of all layers in one direction: along the pull, then at 45 and at 90 degrees to it, always with three walls along the pull
+from kalyoncu-2026 tests printed Table 3
+- PLA pulled 1 real 1 lines one-way own 39.05 weakest - across 26.1 borrowed loads 38.587 39.439 39.125 39.417 38.683
+from kalyoncu-2026 chose printed Table 3
+- PLA pulled 1 real 1 lines one-way own 39.05 weakest 38.587 across 26.1 borrowed loads 30.164 30.502 29.313 30.828 30.001
+- PLA pulled 1 real 1 lines one-way own 39.05 weakest 38.587 across 26.1 borrowed loads 17.046 18.674 18.833 17.359 18.146
+# a hole that was drilled, by the stress on what is left beside it, and one that was printed, apparently by the stress on the whole width
+from kalyoncu-2026 chose printed Figure 8, as numbers
+- PLA pulled 1 real 1 lines one-way own 39.05 weakest 38.587 across 26.1 borrowed loads 52.349 52.242 52.792 54.217 52.420
+- PLA pulled 1 real 1 lines one-way own 39.05 weakest 38.587 across 26.1 borrowed loads 41.569 41.462 40.524 40.954 41.433
+# its own strength is that of the nine bars that lay flat. First these, then nine on edge
+from megersa-2024 tests printed Table A1
+- PLA pulled 1 real 1 lines crossed own 52.25 weakest - across - loads 52.94 53.42 53.38 51.12 52.87 51.22 50.65 53.23 51.42
+from megersa-2024 chose printed Table A1
+- PLA pulled 1 real 1 lines crossed own 52.25 weakest 50.65 across - loads 45.50 45.42 42.79 43.12 44.95 43.82 41.01 41.19 39.74
+# nine standing bars, pulled across their layers, beside their own mean
+from megersa-2024 tests printed Table A1
+- PLA-standing pulled 1 real 1 lines crossed own 19.33 weakest - across - loads 21.17 18.90 19.31 17.02 15.80 16.40 20.13 23.06 22.21
+# plain bars, then with a hole and with two notches, apparently by the stress on what is left
+from boztepe-2026 tests printed Table 4
+- PLA+ pulled 1 real 1 lines crossed own 42.23 weakest - across - loads 41.13 42.75 42.80
+from boztepe-2026 chose printed Table 4
+- PLA+ pulled 1 real 1 lines crossed own 42.23 weakest 41.13 across - loads 41.56 38.50 40.02
+- PLA+ pulled 1 real 1 lines crossed own 42.23 weakest 41.13 across - loads 47.15 48.49 46.92
+from zaborniak-2026 tests printed Table 3
+- ABS pulled 1 real 1 lines unsaid own 37.2 weakest - across - loads 38.3 32.8 32.8 37.4 39.1 38.2 38.9 38.4 38.6 37.5
+- PETG pulled 1 real 1 lines unsaid own 41.1 weakest - across - loads 39.3 41.3 41.6 39.7 42.0 41.6 41.2 41.1 41.8 41.7
+- PETG-HT100 pulled 1 real 1 lines unsaid own 39.4 weakest - across - loads 34.7 40.1 38.4 40.0 40.5 40.0 39.9 40.1 40.1 39.7
+from brischetto-2020 tests printed Table 3
+- PLA pulled 1 real 1 lines crossed own 61.49 weakest - across - loads 63.9 63.3 61.7 61.6 59.3 62.8 58.2 61.0 62.8 59.9 62.0 61.4
+from ferro-2016 tests printed Table 1
+- ABS pulled 1 real 1 lines crossed own 35.47 weakest - across - loads 36.46 36.97 37.22 34.51 34.87 36.10 34.20 33.40
+# 3.51 3.38 3.46 3.49 ksi, printed on the ground. The other four were printed in orbit, with another gap to the bed
+from prater-2016 tests worked-out Table 9
+- ABS pulled 1 real 1 lines crossed own 23.86 weakest - across - loads 24.20 23.30 23.86 24.06
+
+# notched bars, 8 mm thick, found after the rule was written down. The first number of a notch is its shape, the last its radius
+from torabi-2026 tests printed Table 4
+deep-u1 ABS bent real - lines crossed own 36.6 weakest - plus-minus 0.5 across - loads 689 674 693
+deep-u2 ABS bent real - lines crossed own 36.6 weakest - plus-minus 0.5 across - loads 630 634 607
+deep-u4 ABS bent real - lines crossed own 36.6 weakest - plus-minus 0.5 across - loads 573 520 600
+deep-v1 ABS bent real - lines crossed own 36.6 weakest - plus-minus 0.5 across - loads 504 541 516
+deep-v2 ABS bent real - lines crossed own 36.6 weakest - plus-minus 0.5 across - loads 504 521 554
+deep-v4 ABS bent real - lines crossed own 36.6 weakest - plus-minus 0.5 across - loads 567 590 589
+
+# lines one way, looked for after the clause about them was written down. An ABS bar pulled across its layers was not found, so ABS has no limit here
+from dandrea-2022 tests plotted Figure 4. Its 0 degrees are lines across the pull. One of three bars across is hidden for ABS and for PETG
+- PLA pulled 1 real - lines one-way own 55.2 weakest 54.2 across 26.1 borrowed loads 41.8 41.3 42.9
+- PLA pulled 1 real - lines one-way own 55.2 weakest 54.2 across 26.1 borrowed loads 38.5 49.5 48.3
+- PETG pulled 1 real - lines one-way own 45.2 weakest 43.9 across 15.0 borrowed loads 24.4 26.3
+- PETG pulled 1 real - lines one-way own 45.2 weakest 43.9 across 15.0 borrowed loads 33.6 28.0 29.3
+- ABS pulled 1 real - lines one-way own 38.7 weakest 37.9 across - loads 26.9 24.8
+- ABS pulled 1 real - lines one-way own 38.7 weakest 37.9 across - loads 32.9 30.8 31.2
+from hernandez-2026 tests printed Tables 4 and 5
+- PETG pulled 1 real 1 lines one-way own 36.19 weakest 35.380 across 15.0 borrowed loads 27.204 30.166
+- PETG pulled 1 real 1 lines one-way own 32.66 weakest 30.259 across 15.0 borrowed loads 20.853 21.113
+from stanciu-2026 tests plotted Figure S2. Two walls run along the pull and help
+- PLA-Hyper pulled 1 real - lines one-way own 43.64 weakest 39.8 across 26.1 borrowed loads 29.3 28.2 28.1 27.8 27.1
+- PLA-Hyper pulled 1 real - lines one-way own 43.64 weakest 39.8 across 26.1 borrowed loads 36.0 34.5 33.7 33.4 33.3
+from molazadeh-2023 tests printed Table 4.1, without walls
+- PETG pulled 1 real - lines one-way own 42.8 weakest - across 15.0 borrowed mean 5.6 of 3
+from molazadeh-2023 tests plotted Figures 5.4 and 5.5, without walls
+- PETG pulled 1 real - lines one-way own 42.8 weakest - across 15.0 borrowed mean 11.3 of 3
+from verbeeten-2025 tests printed Table A.1, the slowest of 13 speeds, without walls
+- ABS pulled 1 real - lines one-way own 31.89 weakest - across - mean 19.42 of 3

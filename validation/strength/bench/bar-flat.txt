@@ -1,0 +1,8 @@
+part bar-flat.stl
+stiffness 2700 ratio 0.36
+allowed along 0.0123 across 0.009
+solid
+up 0 0 1
+hold face 5 45 4 facing 0 0 1 size 10 2 along 1 0 0
+load face 5 10 0 facing 0 0 -1 size 10 2 along 1 0 0 force 0 0 5
+load face 5 80 0 facing 0 0 -1 size 10 2 along 1 0 0 force 0 0 5

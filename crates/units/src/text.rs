@@ -92,7 +92,8 @@ impl<'a> Scanned<'a> {
     /// So many of a unit, unless that is too large for a number
     ///
     /// It is the `f64` nearest to exactly what the text says, in the stored system. So `3in` is `76.2mm`. A radian has no exact size, and
-    /// is up to 4 steps of `f64` off, or more below 1e-300
+    /// is up to 4 steps of `f64` off, or more below 1e-300. The size of a psi or ksi has no end as a decimal, and a count of them with a
+    /// fraction is up to one step off
     pub fn of(&self, unit: &Unit) -> Option<Quantity> {
         let value = unit.read(&self.decimal());
         value

@@ -14,6 +14,7 @@ publish = true
 feruscad-check = { workspace = true }
 feruscad-files = { workspace = true }
 feruscad-kernel = { workspace = true }
+feruscad-strength = { workspace = true }
 feruscad-units = { workspace = true }
 feruscad-view = { workspace = true }
 serde = { version = "1", features = ["derive"] }

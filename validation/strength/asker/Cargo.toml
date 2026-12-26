@@ -1,0 +1,24 @@
+[package]
+name = "strength-asker"
+description = "Asks FerusCAD the questions of strength-judge, as a user would"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+feruscad-filaments = { path = "../../../crates/filaments" }
+feruscad-files = { path = "../../../crates/files" }
+feruscad-kernel = { path = "../../../crates/kernel" }
+feruscad-strength = { path = "../../../crates/strength" }
+feruscad-units = { path = "../../../crates/units" }
+clap = { version = "4.5.51", features = ["derive"] }
+mimalloc = "0.1.48"
+strength-judge = { path = ".." }
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+debug = 1
+
+[workspace]

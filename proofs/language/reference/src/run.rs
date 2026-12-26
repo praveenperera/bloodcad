@@ -414,7 +414,11 @@ pub fn number(text: &str, ty: &Ty) -> Result<Value, &'static str> {
             (*own as f64, NUMBER, false)
         }
         [Word::Number(own)] => (*own, NUMBER, false),
-        [Word::Size(own, unit)] => (*own, unit.powers, unit.factor == units::Factor::Radians),
+        [Word::Size(own, unit)] => (
+            *own,
+            unit.powers,
+            !matches!(unit.factor, units::Factor::Exact(..)),
+        ),
         _ => return Err(UNREADABLE),
     };
     let own = match ty {

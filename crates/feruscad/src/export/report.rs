@@ -237,6 +237,8 @@ struct RawAnswer<'a> {
     is_warning: bool,
     is_excepted: bool,
     measured: Option<RawQuantity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strength: Option<&'a crate::StrengthReport>,
     at_least: Option<RawQuantity>,
     at_most: Option<RawQuantity>,
     /// In the coordinates that its text speaks of
@@ -591,6 +593,7 @@ fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
         evidence: a.evidence().as_str(),
         is_warning: a.is_warning,
         measured: a.measured.map(Into::into),
+        strength: a.strength.as_deref(),
         at_least: at_least.map(Into::into),
         at_most: at_most.map(Into::into),
         place_mm: a.place.map(|p| [p.x, p.y, p.z].map(|x| tidy(x.in_mm()))),

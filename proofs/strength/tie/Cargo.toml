@@ -1,0 +1,23 @@
+[package]
+name = "feruscad-strength-ties"
+description = "Compares the strength crate with what the proofs say"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# its own workspace, so that the proofs never slow down or break a build of the engine
+[workspace]
+
+[dependencies]
+feruscad-kernel = { path = "../../../crates/kernel" }
+feruscad-strength = { path = "../../../crates/strength" }
+feruscad-units = { path = "../../../crates/units" }
+
+# the solver takes minutes without it
+[profile.dev]
+opt-level = 2
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"

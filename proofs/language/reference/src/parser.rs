@@ -624,7 +624,7 @@ impl Parser {
                 Kind::Size(
                     own,
                     unit.powers,
-                    unit.factor == crate::units::Factor::Radians,
+                    !matches!(unit.factor, crate::units::Factor::Exact(..)),
                 )
             }
             Word::Text(pieces) => {

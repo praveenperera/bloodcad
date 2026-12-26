@@ -1,0 +1,9 @@
+part deep-u4.stl
+sharp deep-u4-sharp
+stiffness 1160 ratio 0.34
+allowed along 0.021 across 0.0105
+solid
+up 0 0 1
+hold face 60 32 4 facing 0 1 0 size 2 8 along 1 0 0
+load face 12 0 4 facing 0 -1 0 size 2 8 along 1 0 0 force 0 300 0
+load face 108 0 4 facing 0 -1 0 size 2 8 along 1 0 0 force 0 300 0

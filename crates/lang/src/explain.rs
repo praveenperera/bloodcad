@@ -65,7 +65,7 @@ fn about(code: Code) -> (&'static str, &'static str, &'static str) {
             "let label = \"100% \\{\"",
         ),
         Code::UnknownUnit => (
-            "A unit stands right behind its number. Lengths: um, mm, cm, m, in, ft. Angles: deg, rad, turn. Areas and volumes: mm2, cm2, m2, mm3, cm3, ml, l. Others: g, kg, t, ms, s, min, h, K, N, kN, kPa, MPa, GPa, Nmm, Nm, g/cm3, kg/m3.",
+            "A unit stands right behind its number. Lengths: um, mm, cm, m, in, ft. Angles: deg, rad, turn. Areas and volumes: mm2, cm2, m2, mm3, cm3, ml, l. Others: g, kg, t, ms, s, min, h, K, N, kN, kPa, MPa, GPa, psi, ksi, Nmm, Nm, g/cm3, kg/m3.",
             "let length = 5milli",
             "let length = 5mm",
         ),

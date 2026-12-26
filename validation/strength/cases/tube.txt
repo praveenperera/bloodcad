@@ -1,0 +1,7 @@
+part tube.stl
+stiffness 2000 ratio 0.36
+allowed along 0.012 across 0.005
+solid
+up 0 0 1
+hold face 0 0 0 facing 0 0 -1 size 24 24 along 1 0 0
+load face 0 0 80 facing 0 0 1 size 24 24 along 1 0 0 force 30 0 0

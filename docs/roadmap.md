@@ -4,6 +4,8 @@ What the [language](language.md) may get after the first release. The order of f
 
 ## Available
 
+- **[Strength checks in the Rust SDK](strength.md).** Supply the print settings, load and material measurements. The result includes the estimated stress range and gaps in the data. The language accepts pressure in `psi` and `ksi`.
+
 - **Bounded design optimization.** [`feruscad optimize`](command.md#optimize-a-design) searches explicit
   input ranges and print orientations with strict design verification, recorded uncertainty and
   explicit stopping reasons. The SDK accepts a slicer hook. CLI integration with user slicer

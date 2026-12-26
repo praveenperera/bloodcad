@@ -146,6 +146,7 @@ Print checks and inspection test bed contact, first-layer stability, overhangs, 
 | make parts as a coding assistant | [docs/agents.md](docs/agents.md) |
 | look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |
 | set up a printer | [docs/printers.md](docs/printers.md) |
+| check a load in the Rust SDK and select a material | [docs/strength.md](docs/strength.md), [docs/filaments.md](docs/filaments.md) |
 | check parts that move or go together, and play them in the viewer | [docs/motion.md](docs/motion.md) |
 | add up tolerances, and tell a proof from a try | [docs/tolerance.md](docs/tolerance.md) |
 | look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
@@ -165,6 +166,7 @@ Print checks and inspection test bed contact, first-layer stability, overhangs, 
 | [docs/](docs/) | Guides for the CLI, the language, and the SDK |
 | [models/](models/) | The models that the tests build, with the [ladder](models/ladder/) |
 | [proofs/](proofs/README.md) | Proofs about the code, the geometry, the language, and how files are written |
+| [validation/strength/](validation/strength/README.md) | Independent checks against formulas, simulations and published tests |
 | [reference/](reference/) | Kept results of the older engine, which [feruscad-compare](crates/compare/README.md) reads |
 | [release/](release/) | Scripts that pack, try, and draft a release |
 | [npm/](npm/README.md) | npm packages for the `feruscad` command and the script that stages and publishes them |

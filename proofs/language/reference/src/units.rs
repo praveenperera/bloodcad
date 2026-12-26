@@ -72,6 +72,8 @@ pub struct Unit {
 pub enum Factor {
     /// So many times as large as what is kept, with a power of ten
     Exact(u32, i32),
+    /// Pounds per square inch, in multiples of one pound
+    Pounds(u32),
     /// Half a turn has pi of them
     Radians,
 }
@@ -87,7 +89,7 @@ const fn kept(name: &'static str, powers: [i32; 5], factor: Factor) -> Unit {
 use Factor::{Exact, Radians};
 
 /// All units that `feruscad explain unknown_unit` lists
-pub static UNITS: [Unit; 35] = [
+pub static UNITS: [Unit; 37] = [
     kept("um", [1, 0, 0, 0, 0], Exact(1, -3)),
     kept("µm", [1, 0, 0, 0, 0], Exact(1, -3)),
     kept("μm", [1, 0, 0, 0, 0], Exact(1, -3)),
@@ -119,6 +121,8 @@ pub static UNITS: [Unit; 35] = [
     kept("kPa", [-1, 1, -2, 0, 0], Exact(1, -3)),
     kept("MPa", [-1, 1, -2, 0, 0], Exact(1, 0)),
     kept("GPa", [-1, 1, -2, 0, 0], Exact(1, 3)),
+    kept("psi", [-1, 1, -2, 0, 0], Factor::Pounds(1)),
+    kept("ksi", [-1, 1, -2, 0, 0], Factor::Pounds(1000)),
     kept("Nmm", [2, 1, -2, 0, 0], Exact(1, 0)),
     kept("Nm", [2, 1, -2, 0, 0], Exact(1, 3)),
     kept("g/cm3", [-3, 1, 0, 0, 0], Exact(1, -9)),
@@ -132,10 +136,14 @@ pub fn unit(name: &str) -> Option<&'static Unit> {
 
 impl Unit {
     /// So many of this unit, as they are kept. The letters are those of the number in the text. It is rounded once, from the
-    /// exact product, so `0.3m` is the same as `300mm`
+    /// exact product for decimal factors, so `0.3m` is the same as `300mm`
     pub fn size_of(&self, letters: &str) -> f64 {
         let Exact(times, tens) = self.factor else {
             let count: f64 = letters.parse().unwrap_or(f64::INFINITY);
+            if let Factor::Pounds(scale) = self.factor {
+                // international pound, standard gravity and inches in millimeters
+                return count * (f64::from(scale) * 0.453_592_37 * 9.806_65 / 25.4_f64.powi(2));
+            }
             return count * 180.0 / std::f64::consts::PI;
         };
         let (number, power) = letters.split_once(['e', 'E']).unwrap_or((letters, "0"));

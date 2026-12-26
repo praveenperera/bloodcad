@@ -1,0 +1,18 @@
+[package]
+name = "feruscad-strength"
+description = "Whether a printed part holds a load, in this filament, printed this way, for this long"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = true
+
+[dependencies]
+feruscad-kernel = { workspace = true }
+feruscad-trig = { workspace = true }
+feruscad-units = { workspace = true }
+# solves large sparse equations by elimination. MIT
+faer = { version = "0.24", default-features = false, features = ["std", "rayon", "sparse-linalg"] }
+
+[lints]
+workspace = true
