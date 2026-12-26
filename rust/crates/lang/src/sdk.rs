@@ -14,6 +14,7 @@ mod fits;
 mod frames;
 mod gears;
 mod grids;
+mod hardware;
 mod hulls;
 mod imports;
 mod inlays;
@@ -543,6 +544,7 @@ pub fn registry() -> Registry {
     sweeps::register(&mut all);
     hulls::register(&mut all);
     springs::register(&mut all);
+    hardware::register(&mut all);
     walls::register(&mut all);
     imports::register(&mut all);
     directions::register(&mut all);

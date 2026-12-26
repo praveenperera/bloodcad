@@ -7,6 +7,7 @@ mod certificate;
 mod crash;
 mod demo;
 mod ends;
+mod features;
 mod file;
 mod growth;
 mod guide;

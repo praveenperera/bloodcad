@@ -58,6 +58,18 @@ pub struct Misnamed {
     pub exceptions: Vec<(String, Option<String>)>,
 }
 
+impl Judged {
+    /// The design, if the model gave one that was judged
+    pub fn design(&self) -> Option<&Design> {
+        match self {
+            Self::NoDesign | Self::ModelRefuses(_) | Self::Stopped(_) => None,
+            Self::Refused(own) => Some(&own.design),
+            Self::Misnamed(own) => Some(&own.design),
+            Self::Verified(own) => Some(own.design()),
+        }
+    }
+}
+
 impl Misnamed {
     fn of(refused: Refused) -> Self {
         let Refused {
@@ -886,14 +898,18 @@ impl Session {
     }
 
     pub fn answer(&self, results: Results<'_>, command: Command, json: bool, end: End) -> Answer {
-        let shown = Shown {
+        self.shown(results, command, false).answer(json, end)
+    }
+
+    fn shown<'a>(&'a self, results: Results<'a>, command: Command, features: bool) -> Shown<'a> {
+        Shown {
             source: &self.source,
             printer: &self.printer,
             values: self.values.as_ref(),
             results,
             command,
-        };
-        shown.answer(json, end)
+            features,
+        }
     }
 
     fn check<'a>(&'a self, run: &'a Run, args: &CheckArgs) -> Done<'a> {
@@ -949,7 +965,8 @@ fn check_all(args: &CheckArgs) -> Result<Answer, Answer> {
     } else {
         End::Refused
     };
-    Ok(session.answer(session.results(all), Command::Check, json, end))
+    let shown = session.shown(session.results(all), Command::Check, args.features);
+    Ok(shown.answer(json, end))
 }
 
 pub fn export(args: &ExportArgs) -> Answer {

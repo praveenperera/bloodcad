@@ -117,6 +117,9 @@ fn main() -> feruscad::Result<()> {
 - `BevelOptions` is for axes that meet, and `WormOptions` for a worm and its wheel. Both give a `GearDrive`: two parts, the place of the
   second one and how it follows. `StepDrive` holds its wheel still between the steps. Its pin ends
   one `gap` below the far side of the wheel, to clear a plate there, and a wheel that the pin would hold by less than 0.8 mm is refused
+- `throated: true` in `WormOptions` lets the teeth of the wheel grow toward its faces, where they wrap around the worm in a round
+  throat. At half its thickness the wheel stays the same, and the usual one has straight tips. The flanks are those of a helical gear
+  in both, so the teeth still touch in points, and such a wheel goes in from the side of the worm and not along its own axis
 - `PlanetarySetOptions` makes a planetary gear that prints in one go, with a gap that all gears keep. `part` gives it as one part with
   the number of pieces that it falls into
 - `Torque` on a sun tells how much the teeth bend, to compare sizes. It is no promise that a printed tooth holds

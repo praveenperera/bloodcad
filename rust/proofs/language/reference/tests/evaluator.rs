@@ -592,6 +592,11 @@ fn minimum_and_maximum_volume_have_distinct_answer_ids() {
     };
     let told = on_large_stack(|| ask(&case, &Host::new()));
     assert_eq!(told.answer.first_error(), None);
+    let ids: Vec<&str> = told.asked.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["volume-at-most:a", "volume-at-least:a", "volume-at-most:b"]
+    );
     let mut other = told.answer.clone();
     other.asked = vec![
         "holds volume-at-most:a".into(),

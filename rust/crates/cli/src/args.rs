@@ -347,6 +347,9 @@ pub struct CheckArgs {
     /// no failure
     #[arg(long)]
     pub ends: bool,
+    /// Also list the holes, slots, pockets and bosses of each part with their sizes, and its thinnest wall
+    #[arg(long)]
+    pub features: bool,
     /// The most builds of sizes that stand at an end together. Without it, 40
     #[arg(long, value_name = "N", requires = "ends")]
     pub builds: Option<usize>,

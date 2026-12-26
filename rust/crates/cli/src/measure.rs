@@ -140,18 +140,24 @@ fn unmeasured(fault: &Fault, path: &Path, json: bool) -> Answer {
     failure_of(fault.code.as_str(), &message, &hint, json)
 }
 
+/// Why nothing is known about the walls of a solid
+pub fn walls_stopped() -> Fault {
+    let reason = "it has so many triangles that measuring its walls took too long";
+    Fault::new(FaultCode::OverBudget, "thinnest wall", reason)
+}
+
 fn measured(path: &Path, bytes: &[u8], args: &MeasureArgs) -> Result<Vec<Measured>, Fault> {
     let measure = |(name, solid): (String, Solid)| {
         let kernel = solid.kernel();
-        let stopped = |_| {
-            let reason = "it has so many triangles that measuring its walls took too long";
-            Fault::new(FaultCode::OverBudget, "thinnest wall", reason)
-        };
         Ok(Measured {
             file: path.into(),
             name,
-            thinnest: kernel.thinnest(Taper::STANDARD).map_err(stopped)?,
-            gap: kernel.narrowest_gap(Taper::STANDARD).map_err(stopped)?,
+            thinnest: kernel
+                .thinnest(Taper::STANDARD)
+                .map_err(|_| walls_stopped())?,
+            gap: kernel
+                .narrowest_gap(Taper::STANDARD)
+                .map_err(|_| walls_stopped())?,
             features: match args.features {
                 true => Some(solid.features()?.iter().map(ToString::to_string).collect()),
                 false => None,
@@ -383,7 +389,7 @@ fn volume(own: Volume) -> String {
 }
 
 /// To four digits, and never the negative zero
-fn rounded(own: f64) -> f64 {
+pub fn rounded(own: f64) -> f64 {
     (own * 1e4).round() / 1e4 + 0.0
 }
 
@@ -392,7 +398,7 @@ fn place(at: Point3) -> String {
     format!("({x}, {y}, {z}) mm")
 }
 
-fn span(own: Option<Span>) -> String {
+pub fn span(own: Option<Span>) -> String {
     match own {
         None => "none, as no two faces lie across from each other".into(),
         Some(own) => format!(
@@ -404,7 +410,7 @@ fn span(own: Option<Span>) -> String {
     }
 }
 
-fn span_json(own: Option<Span>) -> Json {
+pub fn span_json(own: Option<Span>) -> Json {
     own.map_or(Json::Null, |own| {
         Json::Object(vec![
             ("size_mm", Json::Number(own.size)),

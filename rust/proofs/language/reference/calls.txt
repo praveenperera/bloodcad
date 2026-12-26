@@ -563,7 +563,7 @@ bevel_gears(teeth: Int, mate_teeth: Int, module: Length, tooth_length: Length, b
 drive(bevels: BevelGears) -> GearDrive
 cones(bevels: BevelGears) -> List<Angle>
 apex(bevels: BevelGears) -> List<Length>
-worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>) -> Result<WormGears>
+worm_gears(wheel_teeth: Int, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<Int>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, undercut: Option<Undercut>, throated: Option<Bool>) -> Result<WormGears>
 drive(worm: WormGears) -> GearDrive
 reduction(worm: WormGears) -> Number
 lead_angle(worm: WormGears) -> Angle
@@ -641,6 +641,52 @@ solid_length(spring: Spring) -> Length
 pitch(spring: Spring) -> Length
 path(spring: Spring) -> Wire
 solid(spring: Spring) -> Result<Solid>
+screw(kind: FastenerKind, size: MetricSize, length: Length, thread: Option<Length>) -> Result<Fastener>
+bolt(size: MetricSize, length: Length, thread: Option<Length>) -> Result<Fastener>
+head(screw: Fastener) -> Head
+solid(screw: Fastener) -> Result<Solid>
+hole(screw: Fastener, fit: Option<HoleFit>, recessed: Option<Bool>, head_gap: Option<Length>, sink: Option<Length>, grip: Option<Length>, tip: Option<Length>) -> Result<Solid>
+seat_below(screw: Fastener, face: Point3, into: Direction, recessed: Option<Bool>, sink: Option<Length>) -> Point3
+place(screw: Fastener, at: Point3, into: Direction) -> Result<Move>
+tool_room(screw: Fastener, length: Length, tool: Option<DriveTool>) -> Result<Solid>
+clearance_hole(size: MetricSize, fit: Option<HoleFit>) -> Length
+thread_hole(size: MetricSize) -> Length
+nut(size: MetricSize) -> HexNut
+solid(nut: HexNut) -> Result<Solid>
+pocket(nut: HexNut, gap: Length, height: Length) -> Result<Solid>
+across_flats(nut: HexNut) -> Length
+height(nut: HexNut) -> Length
+washer(size: MetricSize) -> Washer
+solid(washer: Washer) -> Result<Solid>
+diameter(washer: Washer) -> Length
+thickness(washer: Washer) -> Length
+heat_set_insert(size: MetricSize) -> Result<HeatSetInsert>
+solid(insert: HeatSetInsert) -> Result<Solid>
+hole(insert: HeatSetInsert, spare: Length) -> Result<Solid>
+diameter(insert: HeatSetInsert) -> Length
+length(insert: HeatSetInsert) -> Length
+hole_diameter(insert: HeatSetInsert) -> Length
+boss_diameter(insert: HeatSetInsert) -> Length
+nema_motor(frame: NemaFrame, body: Option<Length>, shaft: Option<Length>) -> NemaMotor
+solid(motor: NemaMotor) -> Result<Solid>
+mount(motor: NemaMotor, plate: Length, fit: Option<HoleFit>, pilot_gap: Option<Length>) -> Result<Solid>
+screw_places(motor: NemaMotor) -> List<Point2>
+screw_size(motor: NemaMotor) -> MetricSize
+width(motor: NemaMotor) -> Length
+shaft_diameter(motor: NemaMotor) -> Length
+ball_bearing(number: Text) -> Result<BallBearing>
+solid(bearing: BallBearing) -> Result<Solid>
+inner(bearing: BallBearing) -> Length
+outer(bearing: BallBearing) -> Length
+width(bearing: BallBearing) -> Length
+standard_spring(outer: Length, wire: Length, length: Length, turns: Number) -> Result<StandardSpring>
+solid(spring: StandardSpring) -> Result<Solid>
+solid_length(spring: StandardSpring) -> Length
+slenderness(spring: StandardSpring) -> Number
+needs_guide(spring: StandardSpring) -> Bool
+check_fastener(screw: Fastener, at: Point3, into: Direction, under: Part, last: Part, medium: Medium, through: Option<List<Part>>, without: Option<List<Part>>, thread: Option<Length>, wall: Option<Length>, tip_room: Option<Length>, tool: Option<DriveTool>, access: Option<Length>, may_stand_out: Option<Bool>) -> Result<Requirement>
+check_spring(spring: StandardSpring, at: Point3, on: Part, up: Option<Direction>, play: Option<Length>, without: Option<List<Part>>) -> Result<Requirement>
+thread_flank_clearance(gap: Length, half_angle: Option<Angle>) -> Result<Length>
 shell(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid>
 hollow(solid: Solid, wall: Length) -> Result<Solid>
 shell_around(solid: Solid, open: FaceChoice, wall: Length) -> Result<Solid>
@@ -861,6 +907,31 @@ SpringEnds.Closed
 SpringEnds.ClosedGround
 SpringTip.Loop(across: Option<Length>, opening: Option<Length>)
 SpringTip.Plain
+FastenerKind.SocketHeadCap
+FastenerKind.ButtonHead
+FastenerKind.Countersunk
+FastenerKind.HexBolt
+MetricSize.M2
+MetricSize.M2_5
+MetricSize.M3
+MetricSize.M4
+MetricSize.M5
+MetricSize.M6
+MetricSize.M8
+MetricSize.M10
+HoleFit.Fine
+HoleFit.Medium
+HoleFit.Coarse
+NemaFrame.Nema14
+NemaFrame.Nema17
+NemaFrame.Nema23
+DriveTool.HexKey
+DriveTool.Socket
+DriveTool.Round(diameter: Length)
+Medium.Plastic
+Medium.Metal
+Medium.HeatSetInsert(insert: HeatSetInsert, grip: Length)
+Medium.Nut(nut: HexNut, grip: Length)
 FileUnit.Micron
 FileUnit.Millimeter
 FileUnit.Centimeter
@@ -1043,6 +1114,11 @@ FewerTriangles.removed: Int
 FewerTriangles.farthest: Length
 Lapped.back: Solid
 Lapped.front: Solid
+Head.diameter: Length
+Head.height: Length
+Head.across_flats: Length
+Head.across_corners: Option<Length>
+Head.socket_depth: Option<Length>
 Walled.solid: Solid
 Walled.way: WallWay
 WallWay.Exact

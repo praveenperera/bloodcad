@@ -38,6 +38,10 @@ const ASSEMBLIES: Page = Page {
     text: include_str!("../../../docs/assemblies.md"),
 };
 
+const HARDWARE: Page = Page {
+    name: "hardware.md",
+    text: include_str!("../../../docs/hardware.md"),
+};
 /// What a page tells somebody to type that a test cannot run, since it changes the machine or needs a network
 const BY_HAND: [&str; 5] = [
     "git clone https://github.com/praveenperera/feruscad",
@@ -385,6 +389,12 @@ fn recipes_make_their_parts() {
     assert_programs(RECIPES, 35);
     assert_commands(RECIPES);
     assert_links(RECIPES);
+}
+
+#[test]
+fn hardware_makes_its_parts() {
+    assert_programs(HARDWARE, 4);
+    assert_links(HARDWARE);
 }
 
 #[test]

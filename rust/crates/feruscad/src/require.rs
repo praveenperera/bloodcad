@@ -11,6 +11,7 @@ use crate::digest::{Digested, Digester};
 use crate::displacement::StillRule;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::group::RigidGroup;
+use crate::hardware::{FastenerInstall, SpringInstall};
 use crate::item::PartItem;
 use crate::joints::latch::LatchRule;
 use crate::measure::MaterialDensity;
@@ -754,7 +755,9 @@ impl PartFit {
 /// [`Requirement::clearance_with_play`] for parts that are off by play or a load,
 /// [`PartPlay`](crate::PartPlay) for how far a part can go,
 /// [`AssemblyOrder`](crate::AssemblyOrder) for how the parts go together, and
-/// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch
+/// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch.
+/// [`FastenerInstall`](crate::FastenerInstall) is one for a screw and
+/// [`SpringInstall`](crate::SpringInstall) for a spring
 #[derive(Clone, Debug, PartialEq)]
 pub struct Requirement(Asked);
 
@@ -767,6 +770,8 @@ enum Asked {
     Latch(LatchRule),
     /// Parts that stand still, each with its play
     Still(Box<StillRule>),
+    Fastener(Box<FastenerInstall>),
+    Spring(Box<SpringInstall>),
 }
 
 /// What has to hold for one part
@@ -814,6 +819,14 @@ impl Digested for Requirement {
             Asked::Still(rule) => {
                 d.text("clearance with play");
                 rule.digest_into(d);
+            }
+            Asked::Fastener(install) => {
+                d.text("fastener");
+                install.digest_into(d);
+            }
+            Asked::Spring(install) => {
+                d.text("spring");
+                install.digest_into(d);
             }
         }
     }
@@ -889,6 +902,13 @@ impl Requirement {
         Self(Asked::Still(Box::new(rule)))
     }
 
+    pub(crate) fn of_fastener(install: FastenerInstall) -> Self {
+        Self(Asked::Fastener(Box::new(install)))
+    }
+
+    pub(crate) fn of_spring(install: SpringInstall) -> Self {
+        Self(Asked::Spring(Box::new(install)))
+    }
     pub(crate) fn question(&self) -> Option<Question> {
         match &self.0 {
             Asked::Part(rule) => Some(Question {
@@ -906,7 +926,11 @@ impl Requirement {
                 parts: order.names().map(|name| (name.clone(), None)).collect(),
                 detail: String::new(),
             }),
-            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            Asked::Motion(_)
+            | Asked::Play(_)
+            | Asked::Latch(_)
+            | Asked::Fastener(_)
+            | Asked::Spring(_) => None,
         }
     }
 
@@ -959,13 +983,14 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part, or none for a motion, an assembly order, or a clearance with play, which are about several
+    /// The name of the part, or none for a motion, an assembly order, a screw, or a clearance with play, which are about several
     pub fn part(&self) -> Option<&Name> {
         match &self.0 {
             Asked::Part(rule) => Some(&rule.part),
             Asked::Play(play) => Some(play.part()),
             Asked::Latch(rule) => Some(&rule.part),
-            Asked::Motion(_) | Asked::Order(_) | Asked::Still(_) => None,
+            Asked::Spring(install) => Some(install.on()),
+            Asked::Motion(_) | Asked::Order(_) | Asked::Still(_) | Asked::Fastener(_) => None,
         }
     }
 
@@ -975,6 +1000,8 @@ impl Requirement {
             Asked::Play(play) => play.names().collect(),
             Asked::Still(rule) => rule.names().iter().collect(),
             Asked::Order(order) => order.names().collect(),
+            Asked::Fastener(install) => install.names().collect(),
+            Asked::Spring(install) => install.names().collect(),
             _ => self.part().into_iter().collect(),
         }
     }
@@ -985,11 +1012,16 @@ impl Requirement {
         match &self.0 {
             Asked::Motion(motion) => motion.check_bound(group),
             Asked::Play(play) => play.check_bound(group),
-            Asked::Part(_) | Asked::Latch(_) | Asked::Order(_) | Asked::Still(_) => Ok(()),
+            Asked::Part(_)
+            | Asked::Latch(_)
+            | Asked::Order(_)
+            | Asked::Still(_)
+            | Asked::Fastener(_)
+            | Asked::Spring(_) => Ok(()),
         }
     }
 
-    /// The answers about parts that move or have play, which are none for what is about one part at rest
+    /// The answers that need more than one part at rest, such as those about parts that move
     pub(crate) fn moving_answers(
         &self,
         parts: &[Part],
@@ -1003,39 +1035,29 @@ impl Requirement {
             Asked::Order(order) => vec![order.answer(parts, fits)],
             Asked::Latch(rule) => vec![rule.answer()],
             Asked::Still(rule) => vec![rule.answer(parts, fits)],
+            Asked::Fastener(install) => install.answers(parts),
+            Asked::Spring(install) => vec![install.answer(parts)],
         }
     }
 
     pub(crate) fn rule(&self) -> Option<&PartRule> {
         match &self.0 {
             Asked::Part(rule) => Some(rule),
-            Asked::Motion(_)
-            | Asked::Play(_)
-            | Asked::Order(_)
-            | Asked::Latch(_)
-            | Asked::Still(_) => None,
+            _ => None,
         }
     }
 
     pub(crate) fn motion(&self) -> Option<&MotionRule> {
         match &self.0 {
             Asked::Motion(motion) => Some(motion),
-            Asked::Part(_)
-            | Asked::Play(_)
-            | Asked::Order(_)
-            | Asked::Latch(_)
-            | Asked::Still(_) => None,
+            _ => None,
         }
     }
 
     pub(crate) fn order(&self) -> Option<&AssemblyOrder> {
         match &self.0 {
             Asked::Order(order) => Some(order),
-            Asked::Part(_)
-            | Asked::Motion(_)
-            | Asked::Play(_)
-            | Asked::Latch(_)
-            | Asked::Still(_) => None,
+            _ => None,
         }
     }
 }

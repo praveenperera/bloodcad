@@ -321,9 +321,9 @@ fn drives(all: &mut Registry) {
 
     all.function(
         "worm_gears",
-        "a worm and the wheel that it turns, for light loads. `worm_diameter` is that of the middle of its threads. The wheel moves on by `starts` teeth for each turn of the worm, which is one if nothing else is said",
-        ["!wheel_teeth", "!module", "!backlash", "!worm_diameter", "!worm_length", "!wheel_thickness", "!starts", "!hand", "!worm_bore", "!wheel_bore", "!pressure_angle", "!measured", "!root_clearance", "!undercut"],
-        |wheel_teeth: i64, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<i64>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<f64>, undercut: Option<Undercut>| {
+        "a worm and the wheel that it turns, for light loads. `worm_diameter` is that of the middle of its threads. The wheel moves on by `starts` teeth for each turn of the worm, which is one if nothing else is said. With `throated: true` the teeth of the wheel wrap around the worm",
+        ["!wheel_teeth", "!module", "!backlash", "!worm_diameter", "!worm_length", "!wheel_thickness", "!starts", "!hand", "!worm_bore", "!wheel_bore", "!pressure_angle", "!measured", "!root_clearance", "!undercut", "!throated"],
+        |wheel_teeth: i64, module: Length, backlash: Length, worm_diameter: Length, worm_length: Length, wheel_thickness: Length, starts: Option<i64>, hand: Option<GearHand>, worm_bore: Option<Length>, wheel_bore: Option<Length>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<f64>, undercut: Option<Undercut>, throated: Option<bool>| {
             let size = [worm_diameter, worm_length];
             let usual = WormOptions::new(counted("worm", wheel_teeth)?, module, backlash, size, wheel_thickness);
             WormOptions {
@@ -333,6 +333,7 @@ fn drives(all: &mut Registry) {
                 measured: or(measured, usual.measured),
                 root_clearance: or(root_clearance, usual.root_clearance),
                 undercut: or(undercut, usual.undercut),
+                throated: throated == Some(true),
                 worm_bore,
                 wheel_bore,
                 ..usual

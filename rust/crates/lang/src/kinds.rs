@@ -469,6 +469,15 @@ kinds! { $
         SpringRise SpringRises spring_rise all_spring_rise: copied feruscad::SpringRise,
         SpringShape SpringShapes spring_shape all_spring_shape: copied feruscad::SpringShape,
         Spring Springs spring all_spring: shared feruscad::Spring,
+        Fastener Fasteners fastener all_fastener: copied feruscad::Fastener,
+        HexNut HexNuts hex_nut all_hex_nut: copied feruscad::HexNut,
+        Washer Washers washer all_washer: copied feruscad::Washer,
+        HeatSetInsert HeatSetInserts heat_set_insert all_heat_set_insert: copied feruscad::HeatSetInsert,
+        NemaMotor NemaMotors nema_motor all_nema_motor: copied feruscad::NemaMotor,
+        BallBearing BallBearings ball_bearing all_ball_bearing: copied feruscad::BallBearing,
+        StandardSpring StandardSprings standard_spring all_standard_spring: copied feruscad::StandardSpring,
+        Medium Mediums medium all_medium: copied feruscad::Medium,
+        DriveTool DriveTools drive_tool all_drive_tool: copied feruscad::DriveTool,
     }
 }
 

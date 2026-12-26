@@ -313,6 +313,10 @@ pub struct WormOptions {
     pub wheel_bore: Option<Length>,
     /// Whether the feet of the wheel may lose a part of their flanks
     pub undercut: Undercut,
+    /// Whether the teeth of the wheel grow toward its faces and wrap around the worm in a round
+    /// throat. More of each tooth is in reach, but the teeth still touch in points. Such a wheel only
+    /// goes in from the side of the worm
+    pub throated: bool,
 }
 
 /// A worm with its wheel, for light loads, as the teeth touch in points
@@ -358,6 +362,7 @@ impl WormOptions {
             worm_bore: None,
             wheel_bore: None,
             undercut: Undercut::Refused,
+            throated: false,
         }
     }
 
@@ -380,6 +385,7 @@ impl WormOptions {
             flank_thinning: self.backlash.in_mm() / 2.0,
             worm_bore: self.worm_bore.map(Length::in_mm),
             wheel_bore: self.wheel_bore.map(Length::in_mm),
+            throated: self.throated,
             ..WormSpec::new(self.wheel_teeth, self.module.in_mm(), sizes)
         };
         let root = self.worm_diameter - self.module * (2.0 * (1.0 + self.root_clearance));
