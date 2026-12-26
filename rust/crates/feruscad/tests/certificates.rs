@@ -130,6 +130,27 @@ fn a_round_post_beside_a_block() {
     assert_apart(&post, &wall, 0.4, false);
 }
 
+/// Each part turned its own way, so that nothing is in line with anything
+#[test]
+fn boxes_and_posts_at_any_angle() {
+    let cube = block([14.0, 8.0, 5.0], [0.0, 0.0, 0.0]);
+    let post = Solid::cylinder(mm(4.0), mm(18.0), at(0.0, 0.0, -9.0)).unwrap();
+    for step in 0..8 {
+        let turned = |solid: &Solid, start: f64, x: f64| {
+            let angle = |by: f64| degrees(start + by * f64::from(step));
+            let turn =
+                Move::turn(angle(37.0), Direction::X).then(Move::turn(angle(61.0), Direction::Y));
+            solid.moved(turn.then(at(x, 0.0, 0.0))).unwrap()
+        };
+        let first = Part::new("first", &turned(&cube, 11.0, 0.0)).unwrap();
+        let second = Part::new("second", &turned(&post, 73.0, 20.0)).unwrap();
+        let fit = PartFit::clearance(&first, &second, gap(0.2)).unwrap();
+        let design = design(vec![first, second], vec![fit]);
+        // whether so wide a gap is the one that the fit wants is another question
+        assert_certified(&design, 2, false);
+    }
+}
+
 /// No plane parts them, as one goes around the other
 #[test]
 fn a_pin_in_a_hole_takes_many_planes() {

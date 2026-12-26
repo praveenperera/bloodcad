@@ -79,7 +79,7 @@ A design with a single piece has no claims. Its certificate says nothing, and pa
 
 | `reason` | When |
 | --- | --- |
-| `no_straight_way` | No straight way takes one part off the other, or none was found: links of a chain, hooks in each other, a nut on its screw, a hinge with its pin, a ball in a closed hollow |
+| `no_straight_way` | No straight way takes one part off the other, or none was found: links of a chain, hooks in each other, a nut on its screw, a ball in its socket, a snap fit that has snapped |
 | `too_many_pieces` | The proof would need more than 60000 steps |
 | `too_close` | The gap is so close to its limit that rounding decides |
 | `pressed` | A press fit, where parts share material on purpose |
