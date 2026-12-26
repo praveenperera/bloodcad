@@ -192,6 +192,8 @@ is better on purpose, the volume, the bounds, the faces and the judge decide, an
 
 ## Release
 
+FerusCAD releases start at `0.1.0` and continue in the `0.x` series (`0.2.0`, `0.3.0`, and so on).
+
 A tag such as `v0.1.0` makes a draft of a release on GitHub, and a person publishes it. Only then do crates.io and npm get it. `.github/workflows/release.yml` does the work with the
 scripts in `release/`, which also run by hand from `rust/`:
 
@@ -236,7 +238,8 @@ What a release promises, and what sees to it:
 - **One export at a time.** Two into one folder must not mix. Windows locks no folders, so there an empty file in the temporary folder stands for each,
   and the run tests that on Windows itself
 - **Packages that build by themselves.** A crate only has files of its own folder. What `cli` takes from `docs` and `models` is there through links,
-  which `cargo package` turns into files. The checks of every push build each crate from its package
+  which `cargo package` turns into files. Each published crate keeps a copy of the repository `LICENSE`. The checks of every push verify that copy
+  is packaged and build each crate from its package
 - **One version.** `npm.mjs check-versions` looks at all crates, what they ask of each other, the lock files and the packages for npm
 - **Licences.** The crate `release` reads what Cargo knows about each dependency, also those that only build or test. A licence that is not in its list,
   or that it cannot read, fails its test, and so the checks of every push. The list is in `crates/release/src/licence.rs`
@@ -245,7 +248,7 @@ What a release promises, and what sees to it:
   puts it into `release/texts`, where that of the C library for Linux is
 - **Data of others.** `NOTICES.md` beside this file is for what is no package. It may be missing only as long as no package that goes into a program
   has a file with a licence in its folder. The run then says so, and the archive has a page that says so too. With such a file, `NOTICES.md` has to
-  have its whole text
+  have its whole text. Keep the same file in `crates/cli/NOTICES.md` for the published CLI crate
 
 No job has a right that it does not need: all read the repository, only the one that makes the draft may write, and only the two that publish can say to
 npm and crates.io who they are. There are no secrets, no cache that another run could fill, and no actions but those of GitHub, each by its full hash. Nothing is signed, since that needs keys.

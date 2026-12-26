@@ -4,7 +4,7 @@ The typed SDK of [FerusCAD](https://github.com/praveenperera/feruscad) for parts
 a fault, and none returns a damaged shape.
 
 ```rust
-use feruscad::{Length, Point3, Solid, mm};
+use feruscad::{Point3, Solid, mm};
 
 fn main() -> feruscad::Result<()> {
     let post = Solid::cylinder(mm(4.0), mm(10.0), Point3::ORIGIN)?;

@@ -82,7 +82,7 @@ param([string]$Version = '', [string]$To = '')
     } finally {
         # what went wrong before is worth more than a file that does not go away
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
-        if ($made -and @(Get-ChildItem -LiteralPath $folder -Force).Count -eq 0) { Remove-Item -LiteralPath $folder -Force }
+        if ($made -and @(Get-ChildItem -LiteralPath $folder -Force).Count -eq 0) { Remove-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue }
     }
 
     if (($env:Path -split [IO.Path]::PathSeparator) -notcontains $folder) {

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Registry } from './registry.mjs'
 
@@ -28,6 +28,11 @@ export const PLATFORMS = [
 const PAPERS = ['LICENSE', 'NOTICES.md', 'LICENSES.txt', 'RUST-LIBRARY.html']
 
 const isWindows = process.platform === 'win32'
+
+/** Windows ships a tar that reads zip files, even when Git Bash puts its own tar first on PATH */
+export function archiveTar(platform, systemRoot) {
+  return platform === 'win32' ? win32.join(systemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
+}
 
 /** A mistake that a person can put right, which is told without a trace */
 export class Problem extends Error {}
@@ -283,7 +288,7 @@ export async function prepare(root, tag, releases = RELEASES) {
       await writeFile(join(work, archive), bytes)
       // the tar of Linux does not know zip files
       if (platform.format === 'pe' && process.platform === 'linux') await succeed('unzip', ['-q', archive], { cwd: work })
-      else await succeed('tar', ['-xf', archive], { cwd: work })
+      else await succeed(archiveTar(process.platform, process.env.SYSTEMROOT), ['-xf', archive], { cwd: work })
       await stage(root, platform.npm, join(work, name), { needsPapers: true })
       console.log(`staged ${archive}`)
     }

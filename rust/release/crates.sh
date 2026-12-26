@@ -46,9 +46,9 @@ if [ -z "${CARGO_REGISTRY_TOKEN:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}
   said=$(ask --fail --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=crates.io" |
     jq --compact-output --exit-status '{jwt: .value}') || stop "GitHub does not say who this is. The job needs the right id-token: write"
   said=$(printf %s "$said" | ask --header 'Content-Type: application/json' --data @- "$tokens")
-  CARGO_REGISTRY_TOKEN=$(printf %s "$said" | jq --raw-output '.token // empty')
+  CARGO_REGISTRY_TOKEN=$(printf %s "$said" | jq --raw-output '.token // empty' || true)
   [ -n "$CARGO_REGISTRY_TOKEN" ] || stop "crates.io gives no token: $said"
-  echo "::add-mask::$CARGO_REGISTRY_TOKEN"
+  printf '::add-mask::%s\n' "$CARGO_REGISTRY_TOKEN"
   export CARGO_REGISTRY_TOKEN
   trap 'ask --request DELETE --header "Authorization: Bearer $CARGO_REGISTRY_TOKEN" "$tokens" || true' EXIT
 fi

@@ -236,7 +236,12 @@ case $url in
   https://github.test/*) echo "$*" >> asked; echo '{"value":"who this is"}' ;;
   https://crates.io/*)
     echo "$*" >> asked
-    case $* in *DELETE*) ;; *) { cat; echo; } >> asked; echo '{"token":"for a while"}' ;; esac ;;
+    case $* in
+      *DELETE*) ;;
+      *)
+        { cat; echo; } >> asked
+        if [ -n "${TOKEN_ERROR:-}" ]; then echo "$TOKEN_ERROR"; else echo '{"token":"for a while"}'; fi ;;
+    esac ;;
 esac
 "#;
 const CARGO: &str = r#"#!/bin/sh
@@ -297,6 +302,7 @@ fn only_crates_that_are_not_out_are_published() {
     let (passed, said, cargo, asked) = publish(&job);
     assert!(passed, "{said}");
     assert_eq!(cargo, format!("{rest} with for a while\n"));
+    assert!(said.lines().any(|line| line == "::add-mask::for a while"));
     let asked: Vec<&str> = asked.lines().collect();
     assert!(
         asked[0].ends_with("Bearer job https://github.test/id?a=b&audience=crates.io"),
@@ -308,6 +314,14 @@ fn only_crates_that_are_not_out_are_published() {
         last.contains("--request DELETE") && last.contains("Bearer for a while"),
         "{last}"
     );
+
+    let (passed, said, cargo, _) =
+        publish(&[job[0], job[1], ("TOKEN_ERROR", "service unavailable")]);
+    assert!(
+        !passed && said.contains("crates.io gives no token: service unavailable"),
+        "{said}"
+    );
+    assert!(cargo.is_empty());
 
     // an answer that says nothing is no word that a crate is missing
     let (passed, said, cargo, _) = publish(&[own[0], ("DOWN", "1")]);

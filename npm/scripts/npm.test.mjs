@@ -11,7 +11,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
-  PLATFORMS, Problem, checkVersions, distTag, isProgramFor, parseVersion, platformOf, prepare, publish, run, setVersion, stage,
+  PLATFORMS, Problem, archiveTar, checkVersions, distTag, isProgramFor, parseVersion, platformOf, prepare, publish, run, setVersion, stage,
   versionOfTag,
 } from './npm.mjs'
 import { Registry } from './registry.mjs'
@@ -263,6 +263,13 @@ test('a signal goes on to the program, and the program ends first', { skip: isWi
   assert.deepEqual(await killed.ended, { code: null, signal: 'SIGINT', said: 'ready\n' })
 })
 
+test('Windows archives use System32 tar even when another tar is on PATH', () => {
+  assert.equal(archiveTar('win32', 'D:\\Windows'), 'D:\\Windows\\System32\\tar.exe')
+  assert.equal(archiveTar('win32'), 'C:\\Windows\\System32\\tar.exe')
+  assert.equal(archiveTar('linux'), 'tar')
+  assert.equal(archiveTar('darwin'), 'tar')
+})
+
 /** A release with an archive for each system, on a server in this process */
 async function release(t, version) {
   const folder = await temporary(t)
@@ -273,7 +280,9 @@ async function release(t, version) {
     const name = `feruscad-${version}-${platform.system}`
     await unpacked(join(place, name), platform)
     const archive = `${name}${platform.format === 'pe' ? '.zip' : '.tar.gz'}`
-    const [tool, ...args] = platform.format === 'pe' && !isWindows ? ['zip', '-qr', archive, name] : ['tar', '-caf', archive, name]
+    const [tool, ...args] = platform.format === 'pe' && !isWindows
+      ? ['zip', '-qr', archive, name]
+      : [archiveTar(process.platform, process.env.SYSTEMROOT), '-caf', archive, name]
     assert.equal((await run(tool, args, { cwd: place })).code, 0, archive)
     sums += `${createHash('sha256').update(await readFile(join(place, archive))).digest('hex')}  ${archive}\n`
   }
