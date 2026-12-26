@@ -455,6 +455,16 @@ impl MotionRule {
         Ok(())
     }
 
+    /// Fails when two of these parts, which are bound together, move against each other in it
+    pub(crate) fn check_bound(&self, names: &[&str]) -> Result<()> {
+        let is_in = |name: &&str| self.motion.made().parts().any(|p| p.name == *name);
+        let names: Vec<&str> = names.iter().copied().filter(is_in).collect();
+        match self.motion.clone() {
+            AnyMotion::Turns(m) => m.with_all_joined(&names).map(drop),
+            AnyMotion::Slides(m) => m.with_all_joined(&names).map(drop),
+        }
+    }
+
     /// Proves it for the parts of a design, which passed [`MotionRule::check_parts`]
     pub(crate) fn answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
         let cast = Cast::new(self.motion.made(), parts);
@@ -672,7 +682,7 @@ fn all_held(made: &kernel::Motion, held: &[&str]) -> bool {
 }
 
 /// Whether two solids have the same triangles to the last digit
-fn is_equal(a: &kernel::Solid, b: &kernel::Solid) -> bool {
+pub(crate) fn is_equal(a: &kernel::Solid, b: &kernel::Solid) -> bool {
     let bits = |p: &kernel::V3| [p.x, p.y, p.z].map(f64::to_bits);
     std::ptr::eq(a, b)
         || a.corners() == b.corners() && a.points().iter().map(bits).eq(b.points().iter().map(bits))

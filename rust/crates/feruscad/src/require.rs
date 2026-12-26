@@ -9,6 +9,7 @@ use feruscad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
 use crate::fault::{Fault, FaultCode, Result};
+use crate::group::RigidGroup;
 use crate::item::PartItem;
 use crate::joints::latch::LatchRule;
 use crate::measure::MaterialDensity;
@@ -878,6 +879,15 @@ impl Requirement {
         match &self.0 {
             Asked::Play(play) => play.names().collect(),
             _ => self.part().into_iter().collect(),
+        }
+    }
+
+    /// Fails when it moves the parts of a rigid group against each other
+    pub(crate) fn check_bound(&self, group: &RigidGroup) -> Result<()> {
+        match &self.0 {
+            Asked::Motion(motion) => motion.check_bound(&group.member_names()),
+            Asked::Play(play) => play.check_bound(group),
+            Asked::Part(_) | Asked::Latch(_) => Ok(()),
         }
     }
 
