@@ -1,0 +1,130 @@
+Motion and assembly playback in .fcad and viewer.html
+=====================================================
+
+Commit under test:  0996eb6ab0d97828254dba7c01236713921e5da7 (cloud/motion-playback)
+origin/master:      76c4bb30e005fcffd06706a98150f26024da132e (already contained, so no merge commit was needed)
+
+What there is now
+-----------------
+
+1. Motions in .fcad (crates/lang/src/sdk/motion.rs), bound to the engine's Motion<Angle>, Motion<Length> and PartPlay
+   - motion(from, to) for two angles or two lengths
+   - with_part(part, moves?), with_moving, with_fixed, with_touching, with_joined, not_in_design(name, solid)
+   - turn_around(axis, ratio?), slide_along(direction, per_turn), pushed_slide(direction, ratio?), pushed_turn(axis, per_turn)
+   - keeps_clear(gap), stays_down(held, ways, climb), skips_rest(reason), way_up(name, up)
+   - slides_free, stops_at, part_play (at_most, at_least, locked, or free)
+
+2. Assembly order (crates/feruscad/src/motion/order.rs)
+   - AssemblyOrder and InsertStep. Each step is a continuous kernel::Motion sweep against all parts that are there already
+   - The answer names the first step that does not work, the part in the way and the place. Subject::AssemblyOrder,
+     answer id such as assembly-order:base+inner+lid
+   - Part of Requirement, Design::verify and the digest under a tag of its own, so no other digest changes
+   - insert_step(..) and assembly_order(base, steps) in .fcad
+
+3. viewer.html (crates/view/src/viewer/)
+   - track.rs: motion tracks (axes, ways, ratios, or places of a path) and assembly steps as plain data. Requirements on one
+     motion share a track. motion/playback.rs in the SDK reads them from the requirements
+   - state.js: what the page computes without a screen (playback, link state), tested by Node
+   - Track selector, play and pause, slider, speeds, reset; Z up or Y up; Ghost for each part; no viewport units
+   - The camera leaves room for the controls, and low frames get one row of controls
+   - Link state: #view= &cut= &explode= &hide=, and also up, track and ghost. Names split at commas before they are decoded
+
+4. feruscad export --viewer-only
+   - Verified::ready_preview writes viewer.html and report.json (is_preview: true) after the usual checks
+   - No 3MF, STL or PNG files, no search for thin walls, and part-order.json is neither read nor written
+   - Files of an earlier export stay, and are told as stale until the next export
+
+5. Docs: docs/motion.md, with two models that a test builds and verifies
+
+Verification (from rust/)
+-------------------------
+
+1. cargo fmt --check                                    passed
+2. cargo clippy --workspace --all-targets -D warnings   passed
+3. cargo test, workspace without stress, lang and cli   3376 passed, 1 failed, 0 ignored
+4. cargo test, feruscad-lang and feruscad-cli           512 passed, 1 failed, 2 ignored
+
+The two failures:
+   - print::tests::save::a_failed_or_interrupted_save_loses_nothing (feruscad)
+   - the_formatter_replaces_a_file_whole_or_not_at_all (feruscad-cli)
+Both take away the right to write into a folder and expect a refusal. The checks ran as root, which may always write.
+Each of the two passes when the same test program runs as a user without such rights.
+
+Also run
+   - The page in Chromium: play, scrub, speed, reset, Y up, ghosts, links, and frames of 320x240, 900x200 and 260x700
+   - The proof stamps of the language: two functions in asks.rs changed, were looked at again and are recorded
+   - proofs/language/reference tests: 27 passed, 2 failed. The same two fail on origin/master
+   - proofs/language/semantics tests do not compile: its copy of the command lacks dependencies that the command has.
+     This change adds none
+
+Known limits
+------------
+
+- slide_along and pushed_turn need per_turn. It has no default, as no pitch is more usual than another
+- Unevenly moving parts (PartPath) play in the viewer for designs in Rust. .fcad has no call for them yet
+- An insertion step is one straight way. A part that has to tilt or turn into its place has no step that works
+- Parts that the order does not name are listed in the answer, and nobody checks how they get there
+- A design whose checks fail has no preview, as it has no export
+- An export --anew that was cut off still blocks a preview into the same folder, since files of two designs may be there
+- After a preview, files of an earlier export count as stale even if the design is the same
+- The Node tests of the page are skipped with a line of text where there is no Node
+
+Changed outside of the listed modules
+-------------------------------------
+
+- tests/language/broken.rs: the time for one random text went from 5 s to 30 s. A correct text could run out of time while
+  other tests used all threads
+- proofs/language/reference: the list of calls has the 29 new ones, as every new call needs
+
+Files
+-----
+
+M	rust/DESIGN.md
+M	rust/crates/cli/src/args.rs
+M	rust/crates/cli/src/calibrate.rs
+M	rust/crates/cli/src/model.rs
+M	rust/crates/cli/src/ready.rs
+A	rust/crates/cli/tests/playback.rs
+M	rust/crates/feruscad/src/export.rs
+M	rust/crates/feruscad/src/export/files_in.rs
+M	rust/crates/feruscad/src/export/report.rs
+M	rust/crates/feruscad/src/lib.rs
+M	rust/crates/feruscad/src/motion.rs
+A	rust/crates/feruscad/src/motion/order.rs
+A	rust/crates/feruscad/src/motion/playback.rs
+M	rust/crates/feruscad/src/motion/rule.rs
+M	rust/crates/feruscad/src/pictures.rs
+M	rust/crates/feruscad/src/print/listed.rs
+M	rust/crates/feruscad/src/print/save.rs
+M	rust/crates/feruscad/src/report.rs
+M	rust/crates/feruscad/src/require.rs
+A	rust/crates/feruscad/tests/orders.rs
+M	rust/crates/lang/src/asks.rs
+M	rust/crates/lang/src/kinds.rs
+M	rust/crates/lang/src/sdk.rs
+M	rust/crates/lang/src/sdk/assemblies.rs
+A	rust/crates/lang/src/sdk/motion.rs
+M	rust/crates/lang/tests/language/broken.rs
+M	rust/crates/lang/tests/language/docs.rs
+M	rust/crates/lang/tests/language/hints.rs
+M	rust/crates/lang/tests/language/main.rs
+A	rust/crates/lang/tests/language/moving.rs
+M	rust/crates/view/src/lib.rs
+M	rust/crates/view/src/viewer.rs
+A	rust/crates/view/src/viewer/state.js
+M	rust/crates/view/src/viewer/template.html
+A	rust/crates/view/src/viewer/track.rs
+A	rust/crates/view/tests/state.rs
+A	rust/crates/view/tests/state.test.mjs
+M	rust/docs/command.md
+M	rust/docs/language.md
+M	rust/docs/mechanisms.md
+A	rust/docs/motion.md
+M	rust/docs/pictures.md
+M	rust/docs/roadmap.md
+M	rust/proofs/language/reference/README.md
+M	rust/proofs/language/reference/calls.txt
+M	rust/proofs/language/reference/names.txt
+M	rust/proofs/language/reference/src/check/calls.rs
+M	rust/proofs/language/reference/src/types.rs
+M	rust/proofs/language/semantics/stamps.txt
