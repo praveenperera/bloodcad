@@ -1,6 +1,6 @@
-Asked feruscad/src/design.rs new b5695a988b2490a5
+Asked feruscad/src/design.rs new 70bd7f1ba26558ca
 Asked feruscad/src/verify.rs verify 3371cc418206b719
-Asked feruscad/src/verify.rs report 7697c09fcaef9397
+Asked feruscad/src/verify.rs report ad5eb696c32feed7
 Asked feruscad/src/verify.rs not_judged 0558aadaf961144b
 Asked feruscad/src/report.rs id ef2aa39b345af59d
 Asked feruscad/src/report.rs open 4ad8fde4e0a6bff2
@@ -18,7 +18,7 @@ Settled lang/src/asks.rs new 1bac27a6ac63e111
 Settled lang/src/asks.rs has 3fd744a1d798ab02
 Settled lang/src/asks.rs key a810685177560430
 Settled lang/src/asks.rs keep_first 8fe7b2a9d3be3e5d
-Settled lang/src/asks.rs about 5bf7f5efea6572c6
+Settled lang/src/asks.rs about 91ec2a9399344fed
 Settled lang/src/asks.rs of 6f10bc3aee4e565d
 Settled lang/src/asks.rs to_held 97c49d60f5daaad4
 Settled lang/src/asks.rs given_up c936641364cdb4be

@@ -26,6 +26,7 @@ use crate::point::Point3;
 use crate::printer::{Fit, Gap, Printer};
 use crate::report::{Answer, Detail, Subject};
 use crate::text::{point_text, tidy, way_id};
+use crate::tolerance::ToleranceStack;
 
 pub use side::FitSide;
 
@@ -808,6 +809,7 @@ enum Asked {
     Still(Box<StillRule>),
     Fastener(Box<FastenerInstall>),
     Spring(Box<SpringInstall>),
+    Stack(Box<ToleranceStack>),
 }
 
 /// What has to hold for one part
@@ -863,6 +865,10 @@ impl Digested for Requirement {
             Asked::Spring(install) => {
                 d.text("spring");
                 install.digest_into(d);
+            }
+            Asked::Stack(stack) => {
+                d.text("tolerance stack");
+                stack.digest_into(d);
             }
         }
     }
@@ -952,6 +958,15 @@ impl Requirement {
                 parts: vec![(rule.part.clone(), None)],
                 detail: String::new(),
             }),
+            Asked::Stack(stack) => Some(Question {
+                subject: Subject::ToleranceStack,
+                parts: stack
+                    .parts()
+                    .into_iter()
+                    .map(|n| (n.clone(), None))
+                    .collect(),
+                detail: stack.name().to_string(),
+            }),
             Asked::Still(rule) => Some(Question {
                 subject: Subject::PlayClearance,
                 parts: rule.names().iter().map(|n| (n.clone(), None)).collect(),
@@ -976,6 +991,12 @@ impl Requirement {
             Asked::Still(rule) => rule.check_fits(fits),
             _ => Ok(()),
         }
+    }
+
+    /// A length stays within its limits over all of its tolerances. A design has one stack of a name
+    /// about the same parts
+    pub fn tolerance_stack(stack: impl Into<ToleranceStack>) -> Self {
+        Self(Asked::Stack(Box::new(stack.into())))
     }
 
     /// The part has at most this much material
@@ -1019,14 +1040,18 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part, or none for a motion, an assembly order, a screw, or a clearance with play, which are about several
+    /// The name of the part, or none for a motion, an assembly order, a screw, a tolerance stack, or a clearance with play, which are about several
     pub fn part(&self) -> Option<&Name> {
         match &self.0 {
             Asked::Part(rule) => Some(&rule.part),
             Asked::Play(play) => Some(play.part()),
             Asked::Latch(rule) => Some(&rule.part),
             Asked::Spring(install) => Some(install.on()),
-            Asked::Motion(_) | Asked::Order(_) | Asked::Still(_) | Asked::Fastener(_) => None,
+            Asked::Motion(_)
+            | Asked::Stack(_)
+            | Asked::Order(_)
+            | Asked::Still(_)
+            | Asked::Fastener(_) => None,
         }
     }
 
@@ -1038,6 +1063,7 @@ impl Requirement {
             Asked::Order(order) => order.names().collect(),
             Asked::Fastener(install) => install.names().collect(),
             Asked::Spring(install) => install.names().collect(),
+            Asked::Stack(stack) => stack.parts(),
             _ => self.part().into_iter().collect(),
         }
     }
@@ -1049,6 +1075,7 @@ impl Requirement {
             Asked::Motion(motion) => motion.check_bound(group),
             Asked::Play(play) => play.check_bound(group),
             Asked::Part(_)
+            | Asked::Stack(_)
             | Asked::Latch(_)
             | Asked::Order(_)
             | Asked::Still(_)
@@ -1063,6 +1090,7 @@ impl Requirement {
         parts: &[Part],
         fits: &[PartFit],
         groups: &[RigidGroup],
+        printer: &Printer,
     ) -> Vec<Answer> {
         match &self.0 {
             Asked::Part(_) => Vec::new(),
@@ -1073,6 +1101,15 @@ impl Requirement {
             Asked::Still(rule) => vec![rule.answer(parts, fits)],
             Asked::Fastener(install) => install.answers(parts),
             Asked::Spring(install) => vec![install.answer(parts)],
+            Asked::Stack(stack) => vec![stack.report(parts, printer).into_answer()],
+        }
+    }
+
+    /// The tolerance stack that it asks for, if it is one
+    pub fn stack(&self) -> Option<&ToleranceStack> {
+        match &self.0 {
+            Asked::Stack(stack) => Some(stack),
+            _ => None,
         }
     }
 

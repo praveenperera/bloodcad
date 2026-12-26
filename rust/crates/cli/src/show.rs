@@ -1,5 +1,7 @@
 //! Results as text for people and as JSON for programs, with the same content
 
+mod stack;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -880,6 +882,9 @@ fn change(subject: Subject) -> Option<&'static str> {
         Subject::PlateGap => {
             "move one of the two on its plate, or leave its place out, and it gets one with room around it"
         }
+        Subject::ToleranceStack => {
+            "model the length farther from the limit that it breaks, or make the tolerance with the largest part of the range tighter"
+        }
         _ => return None,
     })
 }
@@ -1033,6 +1038,9 @@ pub fn answer_fields(own: &Found) -> Vec<(&'static str, Json)> {
     ];
     if let Some(evidence) = &own.evidence {
         fields.push(("play_evidence", evidence_json(evidence)));
+    }
+    if let Some(stack) = &own.stack {
+        fields.push(("tolerance_stack", stack::json(stack)));
     }
     fields
 }

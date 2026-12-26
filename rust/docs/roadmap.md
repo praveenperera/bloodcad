@@ -11,8 +11,6 @@ What the [language](language.md) may get after the first release. The order of f
 
 ## Next
 
-- **Manufacturing tolerance stack analysis.** Check clearance, alignment and fit across combinations of part and manufacturing tolerances,
-  clearly distinguishing sampled combinations from proven bounds
 - **Rigid assembly groups.** Subassemblies that bind attached pins, screws, brackets and moving components together so transforms, motion
   checks, insertion checks and tests move the whole group as one unit
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates

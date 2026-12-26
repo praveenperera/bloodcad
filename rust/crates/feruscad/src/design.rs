@@ -115,6 +115,9 @@ impl Design {
             motion.check_parts(&parts, &fits)?;
         }
         requirements.iter().try_for_each(|r| r.check_fits(&fits))?;
+        for stack in requirements.iter().filter_map(Requirement::stack) {
+            stack.check()?;
+        }
         check_questions(&fits, &resolved, &requirements)?;
         Ok(Self {
             name: Name::new("design")?,

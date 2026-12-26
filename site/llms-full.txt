@@ -1670,6 +1670,9 @@ and tolerances. A sampled hold applies to the sampled evidence. An explicit waiv
 For clearance with play, `play_evidence` also gives the gap, displacement and pose data for that verdict.
 The notes flag printer defaults that have not been measured.
 
+An answer about a tolerance stack also has `tolerance_stack`, in the JSON as in `report.json`, with the proven range, the share of
+each tolerance and the combination that fails. [Tolerances](https://github.com/praveenperera/feruscad/blob/master/rust/docs/tolerance.md#in-reportjson) lists its fields.
+
 An open answer keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
 yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.
 

@@ -408,7 +408,8 @@ impl Solid {
             .clone()
             .with_surfaces(surfaces)
             .with_names(self.rows_now())
-            .with_blur(self.faces.blur.stretched(m.most_stretch()));
+            .with_blur(self.faces.blur.stretched(m.most_stretch()))
+            .with_chords(self.faces.chords().stretched(m.most_stretch()));
         let weaving = if m.mirrors() {
             self.mirrored()
         } else {

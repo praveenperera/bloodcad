@@ -3,6 +3,7 @@
 mod diff;
 mod files_in;
 mod report;
+mod stack;
 mod step;
 
 pub use diff::{Change, DesignDelta, PartDelta, ReportFile, diff_reports};

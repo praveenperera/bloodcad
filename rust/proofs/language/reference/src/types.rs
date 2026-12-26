@@ -45,6 +45,9 @@ pub enum Ty {
 /// A plain number
 pub const PLAIN: Ty = Ty::Size(NUMBER);
 
+/// Enums that a length can stand for, at the start of the table
+pub const FIRST_ENUMS: [&str; 2] = ["SpringWire", "Tolerance"];
+
 /// Shapes that stand for another one, as the documentation tells them
 const STANDS_FOR: [(&str, &str); 21] = [
     ("Loop", "Drawing"),
@@ -156,12 +159,10 @@ impl Ty {
             (Self::Size(powers), Self::Shape(of)) => {
                 *powers == crate::units::LENGTH && matches!(of.as_str(), "Gap" | "Graded")
             }
-            (Self::Zero, Self::Shape(of)) => {
-                matches!(of.as_str(), "Gap" | "Graded" | "PlayLimit")
-            }
-            // the wire of a spring, for which its diameter goes
-            (Self::Size(powers), Self::Enum(0)) => *powers == crate::units::LENGTH,
-            (Self::Zero, Self::Enum(0)) => true,
+            (Self::Zero, Self::Shape(of)) => matches!(of.as_str(), "Gap" | "Graded" | "PlayLimit"),
+            // the wire of a spring, for which its diameter goes, and a tolerance both ways
+            (Self::Size(powers), Self::Enum(0 | 1)) => *powers == crate::units::LENGTH,
+            (Self::Zero, Self::Enum(0 | 1)) => true,
             (Self::Point(3), Self::Shape(of)) => of == "Move",
             (Self::Tuple(own), Self::Shape(of)) => {
                 of == "Move" && own.len() == 3 && own.iter().all(|own| *own == Self::Zero)

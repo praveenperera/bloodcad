@@ -8,7 +8,7 @@ use crate::calls::by_name;
 use crate::code::{Choice, Fields};
 use crate::parser::{Listed, listed};
 use crate::tree::{TypeKind, TypeName};
-use crate::types::{PLAIN, Ty};
+use crate::types::{FIRST_ENUMS, PLAIN, Ty};
 use crate::units::{self, NUMBER};
 
 /// The output of `feruscad calls` without the explanations
@@ -80,12 +80,16 @@ impl Host {
                 (line, by_name(own, &names))
             })
             .collect();
-        let mut host = Self::default();
-        // always the first, see `Ty::fits`
-        host.enums.push(Choice {
-            name: "SpringWire".into(),
-            cases: Vec::new(),
-        });
+        let mut host = Self {
+            // Ty::fits accepts lengths for these first two enums
+            enums: FIRST_ENUMS
+                .map(|name| Choice {
+                    name: name.into(),
+                    cases: Vec::new(),
+                })
+                .into(),
+            ..Self::default()
+        };
         for (line, _) in &lines {
             if let Listed::Case(of, ..) = line
                 && !host.enums.iter().any(|own| own.name == *of)

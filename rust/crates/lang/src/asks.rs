@@ -9,7 +9,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use feruscad::{Design, Direction, FitSide, Length, Name, Part, PartFit, Point3, Requirement};
+use feruscad::{
+    Design, Direction, FitSide, Length, Name, Part, PartFit, Point3, Requirement, ToleranceStack,
+};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};
@@ -41,6 +43,7 @@ pub enum Sort {
     VolumeAtLeast,
     MassAtMost,
     FitsIn,
+    ToleranceStack,
     PlayClearance,
     KeepsClear,
     StaysDown,
@@ -150,14 +153,15 @@ impl Ask {
                 )
             }
             Self::Requirement(own) => (
-                match own.part() {
-                    Some(part) => format!("the requirement on `{part}`"),
-                    None if sort == Sort::PlayClearance => "the clearance with play".into(),
-                    None if sort == Sort::AssemblyOrder => "the assembly order".into(),
-                    None if matches!(sort, Sort::Placed { .. }) => {
+                match (own.stack(), own.part()) {
+                    (Some(stack), _) => format!("the tolerance stack {}", stack.name()),
+                    (None, Some(part)) => format!("the requirement on `{part}`"),
+                    (None, None) if sort == Sort::PlayClearance => "the clearance with play".into(),
+                    (None, None) if sort == Sort::AssemblyOrder => "the assembly order".into(),
+                    (None, None) if matches!(sort, Sort::Placed { .. }) => {
                         "the requirement on several parts".into()
                     }
-                    None => "the requirement on a motion".into(),
+                    (None, None) => "the requirement on a motion".into(),
                 },
                 "requirements: [..]",
             ),
@@ -246,16 +250,25 @@ struct Made {
 
 impl Made {
     /// What it is about, whatever its limit is and whatever shape the parts had
-    fn about(&self) -> (Sort, Vec<&Name>) {
+    fn about(&self) -> (Sort, Option<&Name>, Vec<&Name>) {
         let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
         // which one lies on the other, goes in first, or moves matters, and a gap is the same from both sides
         if !matches!(
             self.sort,
-            Sort::RestsOn | Sort::AssemblyOrder | Sort::SlideClearance | Sort::TurnClearance
+            Sort::RestsOn
+                | Sort::ToleranceStack
+                | Sort::AssemblyOrder
+                | Sort::SlideClearance
+                | Sort::TurnClearance
         ) {
             names.sort();
         }
-        (self.sort, names)
+        // several stacks can be about the same parts, and their names tell them apart
+        let stack = match &self.ask {
+            Ask::Requirement(own) => own.stack().map(ToleranceStack::name),
+            Ask::Fit(_) => None,
+        };
+        (self.sort, stack, names)
     }
 }
 

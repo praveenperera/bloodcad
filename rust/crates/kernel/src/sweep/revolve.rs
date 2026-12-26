@@ -42,7 +42,7 @@ fn widest(loops: &[Vec<V2>]) -> Result<f64, ShapeError> {
 pub fn revolve(profile: &Profile, degrees: f64, tolerance: Tolerance) -> Result<Solid, ShapeError> {
     let faceted = profile.faceted(tolerance)?;
     let steps = turn_steps(&[&faceted], degrees, tolerance)?;
-    revolve_with(profile, &faceted, degrees, steps)
+    revolve_with(profile, &faceted, degrees, steps, tolerance)
 }
 
 /// How many steps a turn of several profiles together takes
@@ -67,12 +67,14 @@ pub(crate) fn turn_steps(
         .max(least))
 }
 
-/// Turns a profile in so many steps, with the facets that it already has
+/// Turns a profile in so many steps, with the facets that it already has. Both came from the
+/// tolerance
 pub(crate) fn revolve_with(
     profile: &Profile,
     Faceted { shape, facets }: &Faceted,
     degrees: f64,
     steps: usize,
+    tolerance: Tolerance,
 ) -> Result<Solid, ShapeError> {
     let is_full = degrees == 360.0;
     let count = shape.point_count();
@@ -150,5 +152,6 @@ pub(crate) fn revolve_with(
         }
         start += n;
     }
-    soup.into_solid()
+    // the outline is off by a chord, and so is each step around the axis
+    Ok(soup.into_solid()?.with_chords(tolerance.most_off()))
 }

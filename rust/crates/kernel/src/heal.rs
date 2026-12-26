@@ -6,6 +6,7 @@ mod wall;
 
 use crate::error::{ShapeError, ShapeErrorKind::Nothing};
 use crate::faces::FaceNumber;
+use crate::faces::chords::Chords;
 use crate::ids::{Id, PointId, Side, Table, Triangle};
 use crate::level::Level;
 use crate::plane::Axis;
@@ -76,7 +77,9 @@ impl<'s> Patchwork<'s> {
             lost[s.face_numbers()[t]] = true;
         }
         let named = s.faces().clone().with_names(s.rows_without(&lost));
-        let faces = named.with_triangles(self.of);
+        // points may have moved, and what covers an opening goes on from a face beside it, so what a
+        // sweep promised about the facets is over
+        let faces = named.with_chords(Chords::default()).with_triangles(self.of);
         // what does not close had other neighbors than it seemed
         let closed = Solid::from_triangles(tidy, triangles, Some(faces))
             .map_err(|_| RemoveError::NoEdge(s.place_of_gone(gone)))?

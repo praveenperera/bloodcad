@@ -4,6 +4,7 @@ use feruscad_kernel as kernel;
 use feruscad_units::{Length, Quantity};
 use serde::Serialize;
 
+use super::stack::RawStack;
 use crate::displacement::{OffCenterPose, PartOffset, PlayEvidence};
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::input::{Input, InputValue};
@@ -242,6 +243,8 @@ struct RawAnswer<'a> {
     place_mm: Option<[f64; 3]>,
     text: &'a str,
     assumptions: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tolerance_stack: Option<RawStack<'a>>,
     /// Only for a clearance with play
     #[serde(skip_serializing_if = "Option::is_none")]
     play_evidence: Option<RawEvidence<'a>>,
@@ -593,6 +596,7 @@ fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
         place_mm: a.place.map(|p| [p.x, p.y, p.z].map(|x| tidy(x.in_mm()))),
         text: &a.text,
         assumptions: &a.assumptions,
+        tolerance_stack: a.stack.as_deref().map(RawStack::of),
         play_evidence: a.evidence.as_ref().map(evidence),
     }
 }

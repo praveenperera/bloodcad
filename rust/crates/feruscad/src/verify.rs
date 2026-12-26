@@ -209,7 +209,12 @@ impl Design {
             Err(limit) => answers.push(not_judged(set, limit)),
         }
         for r in &self.requirements {
-            answers.extend(r.moving_answers(&self.parts, &self.fits, self.rigid_groups()));
+            answers.extend(r.moving_answers(
+                &self.parts,
+                &self.fits,
+                self.rigid_groups(),
+                &self.printer,
+            ));
             answers.extend(r.rule().and_then(|rule| {
                 let part = self.parts.iter().find(|p| *p.name() == rule.part)?;
                 Some(meets(part, rule, set))

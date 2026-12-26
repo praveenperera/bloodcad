@@ -1,10 +1,11 @@
 //! What the digest of a design covers, and that it stays the same while the design does
 
 use feruscad::{
-    Area, Body, Brim, Clearance, Color, Density, Design, Direction, Dovetails, FaceName, Filament,
-    Fit, Input, InputFile, InputValue, Joint, Length, Mass, Move, Painted, Part, PartFit, PartItem,
-    Pins, Plane, Point2, Point3, Printer, Relief, Requirement, RestOptions, Seam, Sides, Solid,
-    Supports, Volume, degrees, mm,
+    Area, Body, Brim, Clearance, Color, Contributor, Density, Design, Direction, Dovetails,
+    FaceName, Filament, Fit, GeometricStack, Input, InputFile, InputValue, Joint, Length,
+    ManufacturingTolerance, Mass, Move, Painted, Part, PartFit, PartItem, PartTolerance, Pins,
+    Plane, Point2, Point3, PrintEffect, Printer, Relief, Requirement, RestOptions, Result, Seam,
+    Sides, Solid, StackLimits, Supports, ToleranceChain, ToleranceStack, Volume, degrees, mm,
 };
 
 /// An input as a text that somebody typed
@@ -55,6 +56,15 @@ fn with_fit(fit: PartFit) -> Design {
 fn with_rule(rule: Requirement) -> Design {
     let parts = vec![base(), lid()];
     Design::new(&Printer::unmeasured(), parts, vec![], vec![rule]).unwrap()
+}
+
+fn with_stack(
+    name: &str,
+    fit: Fit,
+    change: impl Fn(GeometricStack) -> Result<GeometricStack>,
+) -> Design {
+    let stack = GeometricStack::clearance(name, &base(), &lid(), fit).unwrap();
+    with_rule(change(stack).unwrap().into())
 }
 
 fn with_printer(printer: &Printer) -> Design {
@@ -140,8 +150,49 @@ fn different() -> Vec<Design> {
         let body = Body::painted("base", &shape, inks).unwrap();
         with_base(Part::of_bodies("base", vec![body]).unwrap())
     };
+    let sized = |by| PartTolerance::bilateral(mm(by)).unwrap();
+    let stacked = |by| {
+        with_stack("gap", Fit::Loose, |own| {
+            own.tolerance("size", &base(), sized(by))
+        })
+    };
+    let chained = |times: f64, least: f64| {
+        let own = Contributor::new("wide", mm(3.0), sized(0.1)).unwrap();
+        let chain = ToleranceChain::new("sum", vec![own.times(times).unwrap()]).unwrap();
+        let limits = StackLimits::at_least(mm(least)).unwrap();
+        with_rule(ToleranceStack::of_chain(chain, limits).into())
+    };
+    let printed = |printer: &Printer| {
+        let hole = ManufacturingTolerance::of(PrintEffect::Hole, printer);
+        with_stack("gap", Fit::Loose, |own| {
+            own.tolerance("size", &base(), hole)
+        })
+    };
     vec![
         plain(),
+        chained(1.0, 0.0),
+        chained(-1.0, 0.0),
+        chained(1.0, 0.1),
+        stacked(0.1),
+        stacked(0.2),
+        with_stack("room", Fit::Loose, |own| {
+            own.tolerance("size", &base(), sized(0.1))
+        }),
+        with_stack("gap", Fit::Snug, |own| {
+            own.tolerance("size", &base(), sized(0.1))
+        }),
+        with_stack("gap", Fit::Loose, |own| {
+            own.tolerance("size", &lid(), sized(0.1))
+        }),
+        with_stack("gap", Fit::Loose, |own| {
+            own.tolerance("size", &base(), sized(0.1))?.samples(9, 0)
+        }),
+        with_stack("gap", Fit::Loose, |own| {
+            own.tolerance("size", &base(), sized(0.1))?.samples(64, 1)
+        }),
+        printed(&printer),
+        // the same number, which somebody measured
+        printed(&printer.clone().with_hole_allowance(mm(0.2)).unwrap()),
         plain().with_name("shelf").unwrap(),
         plain().with_inputs(vec![typed("wide", "30mm")]),
         plain().with_inputs(vec![typed("wide", "31mm")]),

@@ -1,6 +1,6 @@
 //! The models of the page about the language and of the repository have no problems, and are formatted
 
-use feruscad::Exceptions;
+use feruscad::{Exceptions, Subject};
 use feruscad_lang::source::Source;
 use feruscad_lang::{check_only, format};
 
@@ -65,6 +65,51 @@ fn the_page_about_play_shows_a_model_that_holds() {
         let design = outcome.design.expect("a design");
         let found = design.verify(&feruscad::Exceptions::none());
         assert_eq!(found.is_ok(), holds, "{worn}");
+    }
+}
+
+#[test]
+fn the_page_about_tolerances_shows_models_that_hold() {
+    let page = include_str!("../../../../docs/tolerance.md");
+    let models: Vec<&str> = page
+        .split("```fcad\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().expect("its end"))
+        .collect();
+    assert_eq!(models.len(), 3);
+    // a minus on a length leaves its tolerance as it is, which is seldom what a drawing means
+    let lines = page.lines();
+    let is_minus = |line: &&str| {
+        let own = line.split_once("tolerance_contributor(\"");
+        let own = own.or_else(|| line.split_once("Contributor::new(\""));
+        own.is_some_and(|(_, rest)| rest.contains("\", -") || rest.contains("mm(-"))
+    };
+    assert_eq!(lines.filter(is_minus).collect::<Vec<_>>(), [""; 0]);
+    for model in models {
+        let source = Source::new("tolerance.md", model);
+        assert_eq!(format(&source).as_deref(), Ok(model));
+        let outcome = run_with(&source, &[]);
+        let told: Vec<String> = outcome
+            .checked
+            .problems
+            .iter()
+            .map(|own| own.render(&source))
+            .collect();
+        assert!(told.is_empty(), "{}", told.join("\n"));
+        let design = outcome.design.expect("a design");
+        let verified = design
+            .verify(&Exceptions::none())
+            .unwrap_or_else(|refused| panic!("{refused}"));
+        let mut stacks = verified
+            .report()
+            .answers
+            .iter()
+            .filter(|own| own.subject == Subject::ToleranceStack);
+        assert!(
+            stacks
+                .next()
+                .is_some_and(|own| own.text.starts_with("[PROVEN]"))
+        );
     }
 }
 

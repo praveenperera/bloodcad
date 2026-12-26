@@ -187,7 +187,7 @@ impl Painted {
             let own = *split.entry((f, color)).or_insert_with(|| {
                 p.colors.push(color);
                 faces.sides = None;
-                faces.add(faces.surfaces[f])
+                faces.add_part_of(f)
             });
             faces.give(t, own);
         }

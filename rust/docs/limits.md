@@ -43,6 +43,7 @@ These stop the export:
 | `contact` | Less than 10 mm2 of the part lies on the bed. Turn it onto a flat side |
 | `overlap` | Two parts are in the same place |
 | `clearance` | The gap between two parts is more than 0.02 mm away from what you asked for |
+| `tolerance-stack` | A gap, an axis or a step may leave its limits over [the tolerances that you gave](tolerance.md), or nothing proves that it stays |
 | `bed` | The part is larger than the bed. It has to lie along the sides of the bed, so a long bar that would fit from corner to corner is refused too. [Cut it into pieces](recipes.md#longer-than-the-bed) |
 
 ## What the evidence covers

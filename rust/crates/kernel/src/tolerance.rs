@@ -87,6 +87,11 @@ impl Tolerance {
         }
     }
 
+    /// The farthest that a surface which curves both ways lies from its facets
+    pub(crate) fn most_off(self) -> f64 {
+        2.0 * self.chord
+    }
+
     /// The tolerance to use before a stretch, so that it holds afterwards
     pub(crate) fn shrunk(self, stretch: f64) -> Self {
         Self {

@@ -11,6 +11,7 @@ use crate::name::Name;
 use crate::place::{Axis, Direction};
 use crate::point::Point3;
 use crate::text::{plain, way_id};
+use crate::tolerance::StackReport;
 
 /// What a check looks at
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -89,6 +90,8 @@ pub enum Subject {
     ToolAccess,
     /// A compression spring, which may not buckle
     Spring,
+    /// What a length comes to over all tolerances
+    ToleranceStack,
 }
 
 impl Subject {
@@ -130,6 +133,7 @@ impl Subject {
             Self::Fastener => "fastener",
             Self::ToolAccess => "tool-access",
             Self::Spring => "spring",
+            Self::ToleranceStack => "tolerance-stack",
         }
     }
 }
@@ -180,6 +184,7 @@ impl Group {
             | Subject::PlayClearance
             | Subject::Fastener
             | Subject::ToolAccess
+            | Subject::ToleranceStack
             | Subject::Spring => Self::Requirements,
         }
     }
@@ -412,6 +417,8 @@ pub enum Detail {
     },
     /// Which way up the object is used in a rest check, as in `rest:frame+slider/standing`
     Way(String),
+    /// The name of a tolerance stack, as in `tolerance-stack:box+lid/lid-gap`
+    Stack(Name),
     /// Which move, removed parts and limit a play check asks about, as in
     /// `play:drawer/-x/at-most`, `play:drawer/-x/without:pin/free` or
     /// `play:right/ccw/-y/0,0,0/at-least`
@@ -483,6 +490,7 @@ impl fmt::Display for Detail {
                 let moving = if *is_moving { "moving/" } else { "" };
                 write!(f, "{moving}loose:{}", parts.join("+"))
             }
+            Self::Stack(name) => write!(f, "{name}"),
             Self::Play {
                 way,
                 without,
@@ -549,6 +557,8 @@ pub struct Answer {
     /// How sure a clearance with play is and what shows it. None for every other subject, and where a
     /// press fit holds parts together that the motion moves apart, as nothing is looked at then
     pub evidence: Option<PlayEvidence>,
+    /// The bound, the samples and the contributors of a tolerance stack
+    pub stack: Option<Box<StackReport>>,
 }
 
 impl Answer {
@@ -566,6 +576,15 @@ impl Answer {
             text,
             assumptions: Vec::new(),
             evidence: None,
+            stack: None,
+        }
+    }
+
+    /// The same with everything that is known about the tolerance stack that it is about
+    pub(crate) fn with_stack(self, stack: StackReport) -> Self {
+        Self {
+            stack: Some(Box::new(stack)),
+            ..self
         }
     }
 
