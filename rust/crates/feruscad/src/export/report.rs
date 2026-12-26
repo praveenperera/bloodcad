@@ -4,6 +4,7 @@ use feruscad_kernel as kernel;
 use feruscad_units::{Quantity, Unit};
 use serde::Serialize;
 
+use super::stack::RawStack;
 use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::input::{Input, InputValue};
 use crate::json::pretty;
@@ -159,6 +160,8 @@ struct RawAnswer<'a> {
     place_mm: Option<[f64; 3]>,
     text: &'a str,
     assumptions: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tolerance_stack: Option<RawStack<'a>>,
 }
 
 #[derive(Serialize)]
@@ -370,6 +373,7 @@ fn answer(a: &Answer, is_excepted: bool) -> RawAnswer<'_> {
         place_mm: a.place.map(|p| [p.x, p.y, p.z].map(|x| tidy(x.in_mm()))),
         text: &a.text,
         assumptions: &a.assumptions,
+        tolerance_stack: a.stack.as_deref().map(RawStack::of),
     }
 }
 

@@ -695,6 +695,18 @@ clearance(first: FitSide, second: FitSide, gap: Gap, pulled: Option<Point3>, wit
 fit_of(first: PartItem, second: PartItem, class: Fit, pulled: Point3) -> Result<PartFit>
 press(first: PartItem, second: PartItem, overlap: Option<Length>, within: Option<Length>, round_hole: Option<Bool>) -> Result<PartFit>
 rests_on(upper: FitSide, lower: FitSide, down: Option<Direction>, within: Option<Length>) -> Result<PartFit>
+printer_tolerance(effect: PrintEffect) -> Tolerance
+manufacturing_tolerance(effect: PrintEffect, plus: Length, minus: Length) -> Result<Tolerance>
+tolerance_contributor(name: Text, nominal: Length, tolerance: Tolerance, of: Option<Part>, along: Option<Direction>, times: Option<Number>) -> Result<ToleranceContributor>
+tolerance_chain(name: Text, contributors: List<ToleranceContributor>, along: Option<Direction>) -> Result<ToleranceChain>
+tolerance_stack(chain: ToleranceChain, limits: StackLimits) -> Result<Requirement>
+check_tolerance_stack(chain: ToleranceChain, limits: StackLimits) -> Result<StackReport>
+part_tolerance(name: Text, part: Part, tolerance: Tolerance) -> PartTolerance
+clearance_stack(name: Text, first: Part, second: Part, limits: StackLimits, tolerances: List<PartTolerance>, samples: Option<Int>, seed: Option<Int>) -> Result<GeometricStack>
+coaxial_stack(name: Text, first: Part, second: Part, axis: Axis, second_axis: Option<Axis>, most: Length, tolerances: List<PartTolerance>, samples: Option<Int>, seed: Option<Int>) -> Result<GeometricStack>
+step_stack(name: Text, first: Part, second: Part, limits: StackLimits, along: Direction, tolerances: List<PartTolerance>, samples: Option<Int>, seed: Option<Int>) -> Result<GeometricStack>
+tolerance_stack(stack: GeometricStack) -> Requirement
+check_tolerance_stack(stack: GeometricStack) -> Result<StackReport>
 volume_at_most(part: Part, limit: Volume) -> Result<Requirement>
 volume_at_least(part: Part, limit: Volume) -> Result<Requirement>
 mass_at_most(part: Part, limit: Mass, density: Density) -> Result<Requirement>
@@ -842,6 +854,24 @@ Brim.Width(width: Length)
 Brim.Off
 Relief.ByPrinter
 Relief.By(width: Length)
+BoundMethod.IntervalSum
+BoundMethod.TriangleInequality
+BoundMethod.SeparatingPlane
+Tolerance.Bilateral(by: Length)
+Tolerance.Unilateral(plus: Length, minus: Length)
+Tolerance.Hole(plus: Length, minus: Length)
+Tolerance.Shaft(plus: Length, minus: Length)
+Tolerance.Shifted(along: Direction, plus: Length, minus: Length)
+Tolerance.Position(radius: Length, around: Direction)
+Tolerance.Angular(angle: Angle, around: Axis)
+PrintEffect.Outline
+PrintEffect.Layers
+PrintEffect.Hole
+PrintEffect.FirstLayer
+StackLimits.AtLeast(least: Length)
+StackLimits.AtMost(most: Length)
+StackLimits.Between(least: Length, most: Length)
+StackLimits.Fit(class: Fit)
 TextRoom.width: Length
 TextRoom.height: Length
 TextRoom.above: Length
@@ -1023,6 +1053,29 @@ PrintDirection.height: Length
 PrintDirection.margin: Option<Length>
 PrintDirection.lean: Angle
 PrintDirection.load_angle: Option<Angle>
+StackReport.name: Text
+StackReport.holds: Bool
+StackReport.evidence: StackEvidence
+StackReport.nominal: Option<Length>
+StackReport.worst_min: Option<Length>
+StackReport.worst_max: Option<Length>
+StackReport.rss_3sigma: Option<Length>
+StackReport.contributors: List<StackShare>
+StackReport.told: Text
+StackEvidence.Proven(worst_min: Length, worst_max: Length, method: BoundMethod)
+StackEvidence.Sampled(observed_min: Length, observed_max: Length, corners_checked: Int, random_samples: Int, rss_sigma: Length, rss_3sigma: Length)
+StackEvidence.NotProven(reason: Text)
+StackShare.name: Text
+StackShare.part: Option<Text>
+StackShare.tolerance: Text
+StackShare.origin: ToleranceOrigin
+StackShare.least: Length
+StackShare.most: Length
+StackShare.share: Number
+StackShare.variance_share: Number
+ToleranceOrigin.Design
+ToleranceOrigin.Measured(setting: Text)
+ToleranceOrigin.Default(setting: Text)
 X: Direction
 Y: Direction
 Z: Direction

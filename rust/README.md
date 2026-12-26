@@ -42,6 +42,7 @@ feruscad-stress -- skins all 1 1000`.
 | know what a printer can do, and what no check tells you | [docs/limits.md](docs/limits.md) |
 | make parts as a coding assistant | [docs/agents.md](docs/agents.md) |
 | look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |
+| add up tolerances, and tell a proof from a try | [docs/tolerance.md](docs/tolerance.md) |
 | look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
 | write a model in Rust | `cargo doc --open -p feruscad`, the pages in `docs/`, and the models in `crates/models` |
 | judge a finished file | [crates/check/README.md](crates/check/README.md) |

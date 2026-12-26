@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use feruscad::{Design, FitSide, Name, Part, PartFit, Requirement};
+use feruscad::{Design, FitSide, Name, Part, PartFit, Requirement, ToleranceStack};
 
 use crate::diagnostic::{Code as ErrorCode, Diagnostic};
 use crate::host::{Given, Opaque};
@@ -38,6 +38,7 @@ pub enum Sort {
     VolumeAtLeast,
     MassAtMost,
     FitsIn,
+    ToleranceStack,
 }
 
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
@@ -62,6 +63,15 @@ impl<T> About<T> {
             ask,
             sort,
             parts: parts.map(Shape::of).into(),
+        }
+    }
+
+    /// The same for a list of parts, which may be empty
+    pub fn of_all(ask: T, sort: Sort, parts: &[Part]) -> Self {
+        Self {
+            ask,
+            sort,
+            parts: parts.iter().map(Shape::of).collect(),
         }
     }
 }
@@ -96,10 +106,11 @@ impl Ask {
                 )
             }
             Self::Requirement(own) => (
-                own.part().map_or_else(
-                    || "the requirement on a motion".into(),
-                    |part| format!("the requirement on `{part}`"),
-                ),
+                match (own.stack(), own.part()) {
+                    (Some(stack), _) => format!("the tolerance stack {}", stack.name()),
+                    (None, Some(part)) => format!("the requirement on `{part}`"),
+                    (None, None) => "the requirement on a motion".into(),
+                },
                 "requirements: [..]",
             ),
         }
@@ -187,13 +198,18 @@ struct Made {
 
 impl Made {
     /// What it is about, whatever its limit is and whatever shape the parts had
-    fn about(&self) -> (Sort, Vec<&Name>) {
+    fn about(&self) -> (Sort, Option<&Name>, Vec<&Name>) {
         let mut names: Vec<&Name> = self.parts.iter().map(|part| &part.name).collect();
         // which one lies on the other matters, and a gap is the same from both sides
         if self.sort != Sort::RestsOn {
             names.sort();
         }
-        (self.sort, names)
+        // several stacks can be about the same parts, and their names tell them apart
+        let stack = match &self.ask {
+            Ask::Requirement(own) => own.stack().map(ToleranceStack::name),
+            Ask::Fit(_) => None,
+        };
+        (self.sort, stack, names)
     }
 }
 
