@@ -130,9 +130,11 @@ Inputs (declared sizes with ranges) + Printer
   no answer: the checks decide. Neither pictures nor `viewer.html` stand in the way of the other files: they are `File::spare`, so one that cannot be
   built, has no room on the disk or was changed by somebody stays out alone, and the report does not count them
 - `viewer.html` plays motions and assembly orders from data: axes, ways, places and steps, which `motion/playback.rs` reads from the requirements.
-  No script of a design ever gets into the page. What the page computes without a screen is in `view/src/viewer/state.js`, which Node tests
+  No script of a design ever gets into the page, and `Viewer::render` refuses a track that would leave a part without a place. What the page
+  computes without a screen is in `view/src/viewer/state.js`, which Node tests
 - A preview has only `viewer.html` and a report with `is_preview`. That report replaces the one of an earlier export, so `Design::files_in` calls
-  all older files stale rather than guess
+  all older files stale rather than guess, but for those that somebody changed, which the hidden list tells apart. One that is gone does
+  not count
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

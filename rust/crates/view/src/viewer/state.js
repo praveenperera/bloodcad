@@ -173,6 +173,8 @@
     // the time at which everything is where the assembled view has it, or null if a motion never gets there
     function homeOf(track) {
       if (track.kind === "assembly") return track.steps.length;
+      // a drive that goes nowhere is always where it starts
+      if (track.to === track.from) return track.from === 0 ? 0 : null;
       var share = -track.from / (track.to - track.from);
       return share >= 0 && share <= 1 ? share : null;
     }
@@ -198,11 +200,14 @@
         }, identity());
       }
       var places = mover.path.places;
+      if (places.length < 2) return places.length ? places[0].mat : identity();
       var isDown = places[places.length - 1].at < places[0].at;
       var next = 1;
       while (next < places.length - 1 && (isDown ? places[next].at > value : places[next].at < value)) next++;
       var one = places[next - 1], other = places[next];
-      var share = clamp((value - one.at) / (other.at - one.at), 0, 1);
+      // two places at one value have nothing between them
+      var span = other.at - one.at;
+      var share = span === 0 ? 0 : clamp((value - one.at) / span, 0, 1);
       return between(one.mat, other.mat, share, mover.path.middle);
     }
 

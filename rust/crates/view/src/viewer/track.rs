@@ -3,10 +3,11 @@
 //! A track is data and no program. The page knows how to turn and to slide, and a track says which parts do so, around what and
 //! how far
 
-use feruscad_kernel::{Affine, Direction, PartMove, PartTrack, V3};
+use feruscad_kernel::{Affine, Direction, PartMove, PartTrack, REACH, V3};
 use serde::Serialize;
 
 use super::{affine_to_gl_mat4, round4, round6};
+use crate::error::TrackError;
 
 /// The most places of one path that a page holds. It goes evenly from each to the next
 pub(super) const MOST_PLACES: usize = 720;
@@ -38,11 +39,13 @@ pub struct Insertion {
     pub parts: Vec<usize>,
     /// The way that it goes until it is in its place
     pub toward: Direction,
-    /// How far before its place it starts, in mm
+    /// How far before its place it starts, in mm. More than 0 and at most 1 km
     pub distance: f64,
 }
 
 /// Something that the page can play
+///
+/// [`Viewer::render`](super::Viewer::render) refuses one that has nothing to play, or numbers for which no part has a place
 #[derive(Clone, Debug)]
 pub enum Track {
     /// Parts that move together, because one drive moves all of them
@@ -51,16 +54,16 @@ pub enum Track {
         name: String,
         /// What the drive counts
         unit: DriveUnit,
-        /// Where the drive starts and where it ends. The parts are where the assembled view has them when it is at 0
+        /// Where the drive starts and where it ends, which are two different places. The parts are where the assembled view has them when it is at 0
         range: [f64; 2],
-        /// The parts that move
+        /// The parts that move, at least one
         movers: Vec<Mover>,
     },
     /// Parts that go together one after the other
     Assembly {
         /// What the page calls it
         name: String,
-        /// Those that go in, the first one first. All others are there from the start
+        /// Those that go in, at least one, the first one first. All others are there from the start
         steps: Vec<Insertion>,
     },
 }
@@ -129,6 +132,42 @@ pub(super) struct RawStep {
 }
 
 impl Track {
+    /// Refuses what would leave a part of the page without a place. `count` is how many parts the viewer has
+    pub(super) fn check(&self, count: usize) -> Result<(), TrackError> {
+        let parts: Vec<&[usize]> = match self {
+            Self::Motion { range, movers, .. } => {
+                let [from, to] = *range;
+                // what is no number is never within reach
+                let is_range = from.abs() <= REACH && to.abs() <= REACH && from != to;
+                if !is_range {
+                    return Err(TrackError::BadRange);
+                }
+                let is_known = |own: &Mover| match &own.track {
+                    PartTrack::Moves(moves) => moves.iter().all(|m| m.ratio().abs() <= REACH),
+                    PartTrack::Path(_) => true,
+                };
+                if !movers.iter().all(is_known) {
+                    return Err(TrackError::BadRatio);
+                }
+                movers.iter().map(|own| own.parts.as_slice()).collect()
+            }
+            Self::Assembly { steps, .. } => {
+                let is_way = |own: &Insertion| own.distance > 0.0 && own.distance <= REACH;
+                if !steps.iter().all(is_way) {
+                    return Err(TrackError::BadDistance);
+                }
+                steps.iter().map(|own| own.parts.as_slice()).collect()
+            }
+        };
+        if parts.is_empty() {
+            return Err(TrackError::Empty);
+        }
+        match parts.into_iter().flatten().find(|&&part| part >= count) {
+            Some(&part) => Err(TrackError::MissingPart { part }),
+            None => Ok(()),
+        }
+    }
+
     /// For the page, with the numbers of the parts that it shows. `shown` has that number for each part of the viewer
     pub(super) fn raw(&self, shown: &[usize]) -> RawTrack {
         match self {
@@ -195,16 +234,35 @@ fn way_of(track: &PartTrack, [from, to]: [f64; 2]) -> RawWay {
             }
             RawWay::Path {
                 middle: point(path.middle()),
-                places: places
-                    .into_iter()
-                    .map(|(at, map)| RawPlace {
-                        at: round6(at),
-                        mat: affine_to_gl_mat4(map),
-                    })
-                    .collect(),
+                places: told_apart(places.into_iter().map(|(at, map)| RawPlace {
+                    at: round6(at),
+                    mat: affine_to_gl_mat4(map),
+                })),
             }
         }
     }
+}
+
+/// One place for each value of the drive that the page tells apart, and always both ends of the path
+fn told_apart(places: impl Iterator<Item = RawPlace>) -> Vec<RawPlace> {
+    let mut out: Vec<RawPlace> = Vec::new();
+    let mut last = None;
+    for place in places {
+        if out.last().is_none_or(|own| own.at != place.at) {
+            out.push(place);
+            last = None;
+        } else {
+            last = Some(place);
+        }
+    }
+    if let Some(last) = last {
+        // the end takes the place of what is at the same value, but not that of the start
+        if out.len() > 1 {
+            out.pop();
+        }
+        out.push(last);
+    }
+    out
 }
 
 fn move_of(own: &PartMove) -> RawMove {

@@ -82,6 +82,30 @@ test("a path goes through its places, and evenly between them, whichever way the
   assert.equal(FCAD.toldAt(there, 0.25), "2.5 mm");
 });
 
+test("places at one and the same value of the drive never lose a part", () => {
+  const moved = (x) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
+  const along = (from, to, ...places) =>
+    ({ ...crank, unit: "mm", from, to, movers: [{ parts: [0], path: { middle: [0, 0, 0], places } }] });
+  const at = (at, x) => ({ at, mat: moved(x) });
+  const x = (track, time) => {
+    const mat = FCAD.placesAt(track, time)[0];
+    assert.ok(mat.every(Number.isFinite), `${mat}`);
+    return mat[12];
+  };
+  const doubled = along(0, 2, at(0, 0), at(0, 1), at(1, 3), at(1, 4), at(2, 6), at(2, 7));
+  near([0, 0.25, 0.5, 0.75, 1].map((time) => x(doubled, time)), [0, 2, 3, 5, 6]);
+  const back = along(2, 0, at(2, 7), at(2, 6), at(1, 4), at(1, 3), at(0, 1), at(0, 0));
+  [0, 0.25, 0.5, 0.75, 1].forEach((time) => x(back, time));
+  // a range that is too short to tell its ends apart, and a path of one place
+  near([0, 0.5, 1].map((time) => x(along(1, 1 + 1e-9, at(1, 2), at(1, 2)), time)), [2, 2, 2]);
+  assert.equal(x(along(0, 1, at(0, 5)), 0.5), 5);
+});
+
+test("a drive that goes nowhere is at home only at 0", () => {
+  assert.equal(FCAD.homeOf({ ...crank, from: 0, to: 0 }), 0);
+  assert.equal(FCAD.homeOf({ ...crank, from: 5, to: 5 }), null);
+});
+
 test("parts go in one after the other, each along its own way", () => {
   const heights = (time) => [1, 2].map((part) => FCAD.placesAt(order, time)[part][14]);
   near(heights(0), [40, 32]);

@@ -11,5 +11,8 @@ fn the_state_of_the_page_is_right() {
     };
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{said}");
-    assert!(said.contains("pass 9") && said.contains("fail 0"), "{said}");
+    assert!(
+        said.contains("pass 11") && said.contains("fail 0"),
+        "{said}"
+    );
 }

@@ -117,8 +117,9 @@ impl Viewer {
     /// Builds the self-contained UTF-8 HTML document
     ///
     /// Returns [`SheetError::NoParts`] when empty, [`SheetError::TooManyViewerTriangles`] when the
-    /// combined triangle count exceeds [`MOST_VIEWER_TRIANGLES`], or [`SheetError::OverBudget`] if
-    /// the active budget runs out. Parts sharing a [`Part::with_owner`] name and placement are
+    /// combined triangle count exceeds [`MOST_VIEWER_TRIANGLES`], [`SheetError::BadTrack`] for a
+    /// [`Track`] that the page cannot play, or [`SheetError::OverBudget`] if the active budget runs
+    /// out. Parts sharing a [`Part::with_owner`] name and placement are
     /// grouped into one logical part so multi-body parts stay together in the legend and Explode
     /// view. Output bytes are deterministic for the same input
     pub fn render(&self) -> Result<String, SheetError> {
@@ -131,6 +132,9 @@ impl Viewer {
             .map(|p| p.part.mesh.triangle_count())
             .sum();
         check_triangle_limit(total_triangles)?;
+        for track in &self.tracks {
+            track.check(self.parts.len())?;
+        }
 
         let mut pos_bytes: Vec<u8> = Vec::new();
         let mut idx_bytes: Vec<u8> = Vec::new();
@@ -769,7 +773,7 @@ mod tests {
     use super::track::MOST_PLACES;
 
     use super::*;
-    use crate::Mesh;
+    use crate::{Mesh, TrackError};
 
     fn cube_part(name: &str, size: f64, at: V3) -> Part {
         let solid = block(v3(size, size, size), BoxPosition::Corner(at)).unwrap();
@@ -969,6 +973,126 @@ mod tests {
         let last = places.last().unwrap();
         assert_eq!(last["at"], 100.0);
         assert_eq!(last["mat"][12], 100.0);
+    }
+
+    /// A page with one cube, and a motion that takes it along a path
+    fn along_a_path([from, to]: [f64; 2], way: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
+        let size = Bounds {
+            low: v3(0.0, 0.0, 0.0),
+            high: v3(10.0, 10.0, 10.0),
+        };
+        let way = |at: f64| Affine::shift(v3(way(at), 0.0, 0.0));
+        let path = PartPath::new(from, to, size, way).unwrap();
+        let motion = Track::Motion {
+            name: "arm".into(),
+            unit: DriveUnit::Millimeters,
+            range: [from, to],
+            movers: vec![Mover {
+                parts: vec![0],
+                track: PartTrack::Path(path),
+            }],
+        };
+        let cube = ViewerPart::assembled(cube_part("arm", 10.0, v3(0.0, 0.0, 0.0)));
+        let page = Viewer::new("moving", vec![cube]).with_tracks(vec![motion]);
+        let (scene, _) = extract_scene_json(&page.render().unwrap());
+        let places = scene["tracks"][0]["movers"][0]["path"]["places"].clone();
+        let number = |value: &serde_json::Value| value.as_f64().unwrap();
+        let places = places.as_array().unwrap().iter();
+        places
+            .map(|own| (number(&own["at"]), number(&own["mat"][12])))
+            .collect()
+    }
+
+    #[test]
+    fn a_path_in_the_page_has_one_place_for_each_value_of_the_drive() {
+        // the jerk in the middle is cut into pieces that are shorter than what the page tells apart
+        let jerk = |at: f64| {
+            let near = (at - 0.025) / 8e-6;
+            10.0 * near / (1.0 + near * near).sqrt()
+        };
+        for range in [[0.0, 0.05], [0.05, 0.0]] {
+            let places = along_a_path(range, jerk);
+            let is_onward = |w: &[(f64, f64)]| (w[1].0 - w[0].0) * (range[1] - range[0]) > 0.0;
+            assert!(places.windows(2).all(is_onward), "{places:?}");
+            let ends = [places[0], places[places.len() - 1]];
+            assert_eq!(ends.map(|end| end.0), range);
+            for (at, x) in ends {
+                assert!((x - jerk(at)).abs() < 1e-6, "{x} at {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_over_the_shortest_range_keeps_both_of_its_ends() {
+        let places = along_a_path([0.0, 1e-7], |at| at * 1e7);
+        assert_eq!(places, [(0.0, 0.0), (0.0, 1.0)]);
+    }
+
+    #[test]
+    fn a_track_that_leaves_a_part_without_a_place_is_refused() {
+        let motion = |range, parts: Vec<usize>, ratio| Track::Motion {
+            name: "arm".into(),
+            unit: DriveUnit::Millimeters,
+            range,
+            movers: vec![Mover {
+                parts,
+                track: PartTrack::Moves(vec![PartMove::Slide {
+                    along: Direction::X,
+                    ratio,
+                }]),
+            }],
+        };
+        let still = Track::Motion {
+            name: "arm".into(),
+            unit: DriveUnit::Degrees,
+            range: [0.0, 1.0],
+            movers: vec![],
+        };
+        let order = |steps| Track::Assembly {
+            name: "Assembly order".into(),
+            steps,
+        };
+        let step = |part, distance| Insertion {
+            name: "arm".into(),
+            parts: vec![part],
+            toward: Direction::Z,
+            distance,
+        };
+        let rendered = |track| {
+            let cube = ViewerPart::assembled(cube_part("arm", 10.0, v3(0.0, 0.0, 0.0)));
+            let page = Viewer::new("one", vec![cube]).with_tracks(vec![track]);
+            page.render().map(drop)
+        };
+        for good in [
+            motion([5.0, -5.0], vec![0], -2.0),
+            order(vec![step(0, 1e6)]),
+        ] {
+            assert_eq!(rendered(good), Ok(()));
+        }
+        for (track, why) in [
+            (still, TrackError::Empty),
+            (order(vec![]), TrackError::Empty),
+            (motion([3.0, 3.0], vec![0], 1.0), TrackError::BadRange),
+            (motion([0.0, f64::NAN], vec![0], 1.0), TrackError::BadRange),
+            (
+                motion([f64::INFINITY, 0.0], vec![0], 1.0),
+                TrackError::BadRange,
+            ),
+            (motion([0.0, 1.0], vec![0], f64::NAN), TrackError::BadRatio),
+            (motion([0.0, 1.0], vec![0], 1e300), TrackError::BadRatio),
+            (order(vec![step(0, 0.0)]), TrackError::BadDistance),
+            (order(vec![step(0, f64::NAN)]), TrackError::BadDistance),
+            (
+                motion([0.0, 1.0], vec![0, 1], 1.0),
+                TrackError::MissingPart { part: 1 },
+            ),
+            (
+                order(vec![step(7, 1.0)]),
+                TrackError::MissingPart { part: 7 },
+            ),
+        ] {
+            assert_eq!(rendered(track), Err(SheetError::BadTrack(why)));
+        }
     }
 
     #[test]
