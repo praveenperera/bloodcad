@@ -1,0 +1,62 @@
+Range verification report
+
+Code commit
+e4e83405180daf42b8f7b145dc817929a290b674
+
+Design
+The code is based on origin/master. The separate input-rules branch
+was inspected for its scalar rule representation. On this base,
+explicit model conditions use ensure in build.
+
+The language compiles the model once. It enumerates finite products
+and preserves unvisited products as compact ranges and choice sets.
+The SDK represents coverage as proven, sampled, failed and open
+regions. The CLI runs regular geometry verification at each concrete
+assignment. Failures carry assignments and diagnostic reasons.
+Continuous boxes split at a representable midpoint. Each shared
+boundary belongs to one box. Each sampled box checks its midpoint and
+corners. The JSON all_proven field requires exhaustive coverage and
+empty sampled, failed and open lists.
+
+Interval soundness
+Input bounds come from the normal type checker in stored units.
+The symbolic pass uses closed hulls, even at an excluded edge.
+It widens floating arithmetic outward with the adjacent floats.
+Products and quotients use extrema from the interval corners.
+A denominator hull containing zero or a nonfinite bound yields no
+proof. A concrete singular sample still gives a concrete failure.
+Boolean operators observe short-circuit evaluation. Scalar claims
+apply to conditions wherever the program reaches them.
+
+Verification
+Run from rust/ with CARGO_INCREMENTAL=0,
+CARGO_PROFILE_DEV_DEBUG=line-tables-only and CARGO_BUILD_JOBS=2.
+
+All three commands passed.
+  cargo fmt --check
+  cargo clippy --locked --workspace --all-targets -- -D warnings
+  cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli \
+    --no-fail-fast
+
+The final full test run used RUST_TEST_THREADS=2. The initial full run
+had one formatter fuzz mismatch at seed 425. The standalone language
+suite and the second full run passed with two test threads.
+
+Crate           Passed Failed Ignored Measured Filtered Suites
+feruscad           703      0       0        0        0     43
+feruscad-lang      326      0       1        0        0      5
+feruscad-cli       178      0       1        0        0     15
+total             1207      0       2        0        0     63
+The feruscad-cli total includes all 10 range integration tests.
+Additional CLI smoke checks covered a signed range spanning 2^54
+integer steps and a mixed Angle and Number range.
+
+Limits
+The defaults are 256 concrete builds, 4096 visited regions and six
+continuous bisections along a path. The shared deadline is checked
+at search, evaluator and geometry budget checkpoints.
+Supported scalar guards can express wall, clearance and hole/boss
+bounds. Natural intervals lose input correlations. Guards inside
+helpers or control flow and unsupported expressions can stay open.
+Geometry over varying sizes is sampled, so small failures can fall
+between samples. Text domains are open. Files use frozen defaults.
