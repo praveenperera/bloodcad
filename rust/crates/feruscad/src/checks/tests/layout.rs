@@ -363,3 +363,25 @@ fn a_brim_that_reaches_into_the_margin_warns() {
     let told = brim(&Printer::unmeasured(), -122.0);
     assert_is(&told, Subject::Bed, Passed, 0.0);
 }
+
+#[test]
+fn a_brim_over_an_edge_without_a_margin_is_in_no_margin_and_hides_no_other() {
+    let front = with_margins([0.0, 0.0, 20.0, 0.0]);
+    let brim = |printer: &Printer, x: f64, y: f64| {
+        let part = part("a", &cube(10.0, 10.0, 10.0, v3(x, y, 5.0)));
+        let part = part.with_brim(Brim::Width(mm(5.0))).unwrap();
+        of(Subject::Bed, on_a_plate_of(printer, vec![part], &[0.0])).remove(0)
+    };
+    // 4 mm of it hang over the left edge, which passes on a bed without margins too
+    for printer in [&Printer::unmeasured(), &front] {
+        let told = brim(printer, -122.0, 0.0);
+        assert_is(&told, Subject::Bed, Passed, 0.0);
+        assert!(!told.text.contains("into the margin"), "{}", told.text);
+    }
+    // the 2 mm in the margin in front count, however far it hangs over the left edge
+    for x in [0.0, -122.0] {
+        let told = brim(&front, x, -100.0);
+        assert_is(&told, Subject::Bed, Warned, 2.0);
+        assert_says(&told, "into the margin along the front edge of the bed");
+    }
+}

@@ -280,7 +280,9 @@ impl Verified {
             );
             before = before.with_tuned(found.parts);
         }
-        let (plates, report) = if before.is_empty() {
+        // without parts from before there is nothing to pack again, so all policies do the same
+        let goes_on = !before.is_empty();
+        let (plates, report) = if !goes_on {
             (self.plates.clone()?, Cow::Borrowed(self.report()))
         } else {
             let area = self.design().printer().area();
@@ -293,7 +295,7 @@ impl Verified {
             (plates, Cow::Owned(report))
         };
         let now = Order::of(&plates, &self.set.pieces);
-        let order = if is_repack {
+        let order = if is_repack && goes_on {
             let listing: Vec<usize> = plates.iter().flatten().map(|l| l.piece).collect();
             before.repacked_by(now, &listing, folder)?
         } else {

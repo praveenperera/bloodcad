@@ -145,10 +145,10 @@ impl Chosen {
         let margin = self.printer.bed_margin();
         let from = if self.is_margin_given {
             "by_caller"
-        } else if margin.is_zero() {
-            "none"
-        } else {
+        } else if self.printer.has_own_bed_margin() {
             "profile"
+        } else {
+            "none"
         };
         Json::Object(vec![
             ("chosen", from.into()),

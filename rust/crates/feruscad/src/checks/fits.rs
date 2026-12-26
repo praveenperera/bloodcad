@@ -52,7 +52,7 @@ impl Wanted {
             .iter()
             .filter(|f| sides.iter().any(|side| *side.item() == f.piece.item))
             .flat_map(|f| &f.piece.bodies);
-        let bias = printer.bias_for(bodies.filter_map(Body::filament));
+        let bias = printer.bias_for(bodies.map(Body::filament));
         let limits = fit.limits(printer, bias)?;
         Ok(match (fit.rule, limits) {
             (FitRule::Clearance { gap, pull, .. }, Some(limits)) => Some(Self {

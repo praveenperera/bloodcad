@@ -915,3 +915,21 @@ fn a_changed_project_is_never_lost_wherever_the_export_that_replaces_it_stops() 
         assert_eq!(text(out, "a.3mf"), "changed once more");
     });
 }
+
+#[test]
+fn a_file_that_stays_only_since_somebody_changed_it_is_told_apart() {
+    let all = ["a.3mf", "plate-2.3mf", "plate-3.3mf", "old.stl"].map(|name| file(name, name));
+    let end = |leftovers: Leftovers| {
+        let folder = TempDir::new().unwrap();
+        save(folder.path(), &all, KEEP).unwrap();
+        fs::write(folder.path().join("plate-3.3mf"), "mine").unwrap();
+        let saved = save(folder.path(), &all[..1], leftovers).unwrap();
+        (saved.leftover.join(" "), saved.edited.join(" "))
+    };
+    let told = |left: &str, edited: &str| (left.to_owned(), edited.to_owned());
+    assert_eq!(end(KEEP), told("plate-2.3mf plate-3.3mf old.stl", ""));
+    let plates = end(Leftovers::RemovePlates);
+    assert_eq!(plates, told("plate-3.3mf old.stl", "plate-3.3mf"));
+    let every = end(Leftovers::Remove);
+    assert_eq!(every, told("plate-3.3mf", "plate-3.3mf"));
+}

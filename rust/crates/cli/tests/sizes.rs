@@ -1012,6 +1012,18 @@ fn the_margin_of_the_bed_comes_from_the_caller_or_the_profile() {
         (&json!("by_caller"), &json!(0))
     );
 
+    // a profile that says that there is none is told apart from one that says nothing
+    let zero = PRINTER.replace("}}", r#"},"bed_margin_mm":0}"#);
+    fs::write(folder.0.join("zero.json"), zero).expect("a file");
+    fs::write(folder.0.join("plain.json"), PRINTER).expect("a file");
+    for (file, chosen) in [("zero.json", "profile"), ("plain.json", "none")] {
+        let (own, _) = margin(&["--printer", file]);
+        assert_eq!(
+            own,
+            json!({"chosen": chosen, "left_mm": 0, "right_mm": 0, "front_mm": 0, "back_mm": 0})
+        );
+    }
+
     for bad in ["wide", "128", "--bed-margin=-1"] {
         let args = match bad.starts_with("--") {
             true => vec![bad],

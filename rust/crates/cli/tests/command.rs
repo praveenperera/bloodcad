@@ -1488,3 +1488,48 @@ fn a_new_margin_needs_a_new_layout_and_says_what_moved() {
     let (exit, _) = export(&["--layout", "shuffle", "--json"]);
     assert_eq!(exit, 2);
 }
+
+#[test]
+fn a_new_layout_tells_the_same_places_as_its_report_and_which_plate_somebody_changed() {
+    let folder = Folder::new("layout-left", &[("wide.fcad", WIDE)]);
+    let export = |more: &[&str]| {
+        let start = ["export", "wide.fcad", "--out", "made"];
+        folder.told(&[&start[..], more].concat())
+    };
+    let repack = ["--layout", "repack"];
+    assert_eq!(export(&["--bed-margin", "15"]).0, 0);
+    let plate = folder.0.join("made/plate-2.3mf");
+    fs::write(&plate, "mine").expect("a file");
+    let (exit, text) = export(&[&repack[..], &["--json"]].concat());
+    assert_eq!(exit, 0, "{text}");
+    let told: Value = serde_json::from_str(&text).expect("JSON");
+    let report = fs::read_to_string(folder.0.join("made/report.json")).expect("a file");
+    let report: Value = serde_json::from_str(&report).expect("JSON");
+    let moved = told["export"]["moved"].as_array().expect("a list");
+    assert_eq!(moved.len(), 2);
+    for (own, other) in moved
+        .iter()
+        .zip(report["moved"].as_array().expect("a list"))
+    {
+        assert_eq!((&own["part"], &own["slot"]), (&other["id"], &other["slot"]));
+        for at in ["from", "to"] {
+            let (own, other) = (&own[at], &other[at]);
+            assert_eq!(
+                (&own["plate"], &own["is_turned"]),
+                (&other["plate"], &other["is_turned"])
+            );
+            // one of them writes 0 and the other 0.0
+            let spot = |at: &Value| [0, 1].map(|i| at["spot_mm"][i].as_f64().expect("a number"));
+            assert_eq!(spot(own).map(f64::to_bits), spot(other).map(f64::to_bits));
+        }
+    }
+    // the plate is gone from the design, and stays only since somebody changed it
+    let left = told["export"]["left"].as_array().expect("a list");
+    assert_eq!(left.len(), 1, "{left:?}");
+    let meaning = left[0]["text"].as_str().expect("text");
+    assert!(
+        meaning.starts_with("somebody changed it, so it stays"),
+        "{meaning}"
+    );
+    assert_eq!(fs::read(&plate).expect("a file"), b"mine");
+}

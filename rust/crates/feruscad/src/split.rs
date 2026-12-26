@@ -458,7 +458,7 @@ impl Whole<'_> {
             }])
         };
 
-        let bias = printer.bias_for(self.filament);
+        let bias = printer.bias_for([self.filament]);
         // first without joints, to see which places touch and how much room is there
         let mut plain = one();
         for c in &cutters {

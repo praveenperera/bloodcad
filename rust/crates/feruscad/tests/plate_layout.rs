@@ -543,14 +543,119 @@ fn a_fresh_layout_takes_the_files_of_parts_that_are_gone_away() {
 
 #[test]
 fn every_policy_does_the_same_in_an_empty_folder() {
-    let v = three(&margin(5.0), 60.0);
-    let made = LayoutPolicy::ALL.map(|policy| {
-        let folder = TempDir::new().unwrap();
-        let ready = v.ready_export_with(folder.path(), policy).unwrap();
-        assert!(ready.moved().is_empty());
-        let files: Vec<_> = ready.files().to_vec();
-        ready.write().unwrap();
-        files
+    let on_one = three(&margin(5.0), 60.0);
+    // the small ones share the first plate, so the files list them in another order than the design
+    let sides = [("a", 100.0), ("b", 200.0), ("c", 100.0)];
+    let parts = sides.map(|(name, side)| square(name, side)).to_vec();
+    let on_two = verified(&Printer::unmeasured(), parts);
+    let places = [("a", 1), ("c", 1), ("b", 2)];
+    for (v, wanted) in [
+        (on_one, [("one", 1), ("two", 1), ("three", 1)]),
+        (on_two, places),
+    ] {
+        let made = LayoutPolicy::ALL.map(|policy| {
+            let folder = TempDir::new().unwrap();
+            let ready = v.ready_export_with(folder.path(), policy).unwrap();
+            assert!(ready.moved().is_empty());
+            let files: Vec<_> = ready.files().to_vec();
+            ready.write().unwrap();
+            let wanted = wanted.map(|(id, plate)| (id.to_owned(), plate));
+            assert_eq!(listed(folder.path()), wanted, "{policy}");
+            let order = json(folder.path(), "part-order.json");
+            assert_eq!(order.get("is_repacked"), None, "{policy}");
+            files
+        });
+        assert!(made[0] == made[1] && made[1] == made[2]);
+        assert!(made[0] == v.files().unwrap());
+    }
+}
+
+#[test]
+fn an_order_file_has_only_settings_that_somebody_can_choose() {
+    let folder = TempDir::new().unwrap();
+    let out = folder.path();
+    let wide = three(&Printer::unmeasured(), 60.0);
+    wide.export(out).unwrap();
+    let path = out.join("part-order.json");
+    let before = json(out, "part-order.json");
+    // each of these would be twice in the project, or is about an older file
+    for key in ["name", "extruder", "matrix", "module", "source_file"] {
+        for field in ["settings", "body_settings"] {
+            let mut order = before.clone();
+            let own = serde_json::json!({ key: "2" });
+            order["parts"][0][field] = match field {
+                "settings" => own,
+                _ => serde_json::json!({ "one": own }),
+            };
+            fs::write(&path, order.to_string()).unwrap();
+            let refused = refusal(wide.export(out));
+            assert_eq!(refused.code, FaultCode::NotOurs);
+            let is_told = refused.reason.starts_with("it is not a list of parts");
+            assert!(is_told, "{key} in {field}: {refused}");
+        }
+    }
+}
+
+#[test]
+fn the_first_of_two_bodies_with_one_name_counts_and_the_other_is_told() {
+    let folder = TempDir::new().unwrap();
+    let out = folder.path();
+    let usual = Printer::unmeasured();
+    three(&usual, 60.0).export(out).unwrap();
+    let twin = |loops: &str| {
+        let own = setting("wall_loops", loops);
+        format!(
+            "  <part id=\"90\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"one\"/>\n{own}  </part>\n"
+        )
+    };
+    tune(&out.join("design.3mf"), |config| {
+        let own = "  <part id=";
+        let twins = twin("5") + &twin("9");
+        config.replacen(own, &format!("{twins}{own}"), 1)
     });
-    assert!(made[0] == made[1] && made[1] == made[2]);
+    let made = three(&margin(5.0), 60.0)
+        .export_with(out, RepackKeepingIdentity)
+        .unwrap();
+    let order = json(out, "part-order.json");
+    let own = &order["parts"][0]["body_settings"]["one"]["wall_loops"];
+    assert_eq!(own, "5", "{order}");
+    let told = "part one, body one is there more than once, and the first one counted";
+    let count = made.notes.iter().filter(|n| n.contains(told)).count();
+    assert_eq!(count, 2, "{:?}", made.notes);
+}
+
+#[test]
+fn a_report_has_a_number_for_every_value_of_the_printer_and_says_what_was_assumed() {
+    let folder = TempDir::new().unwrap();
+    let out = folder.path();
+    let values = |printer: &Printer| {
+        let v = verified(printer, vec![square("a", 40.0)]);
+        v.export_with(out, Regenerate).unwrap();
+        let report = json(out, "report.json");
+        let all = report["printer"]["values"].as_array().unwrap().clone();
+        for own in &all {
+            let fields: Vec<&str> = own
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            let unit = if own["name"] == "max_overhang_deg" {
+                "deg"
+            } else {
+                "mm"
+            };
+            assert!(own[unit].is_number(), "{own}");
+            assert_eq!(fields.len(), 3, "{own}");
+        }
+        move |name: &str| {
+            let own = all.iter().find(|own| own["name"] == name).unwrap();
+            (own["mm"].as_f64(), own["from"].as_str().unwrap().to_owned())
+        }
+    };
+    let usual = Printer::unmeasured();
+    let told = values(&usual);
+    assert_eq!(told("max_bridge_mm"), (Some(20.0), "default".into()));
+    let told = values(&usual.with_max_bridge(mm(12.0)).unwrap());
+    assert_eq!(told("max_bridge_mm"), (Some(12.0), "profile".into()));
 }

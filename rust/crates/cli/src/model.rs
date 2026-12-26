@@ -223,17 +223,21 @@ pub struct Written {
 impl Written {
     /// Files of an earlier export that are still in the folder though the design no longer has them, and what that means
     pub fn left(&self) -> impl Iterator<Item = (PathBuf, &'static str)> {
-        // nothing is taken away to preserve a layout, and otherwise only what nobody touched
-        let meaning = if self.layout == LayoutPolicy::Regenerate {
-            "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
-        } else {
-            "it is of an earlier export, and this design no longer has it"
-        };
-        let files = self
-            .result
-            .iter()
-            .flat_map(|own| &own.export.saved.leftover);
-        files.map(move |file| (self.folder.join(file), meaning))
+        let saved = self.result.iter().map(|own| &own.export.saved);
+        let files = saved.flat_map(|own| own.leftover.iter().map(move |file| (file, own)));
+        files.map(|(file, saved)| {
+            let is_edited = saved.edited.contains(file);
+            let meaning = match self.layout {
+                LayoutPolicy::RepackKeepingIdentity if is_edited => {
+                    "somebody changed it, so it stays. It has the parts as they lay before, and the new layout has no such file, so do not print it together with the new ones"
+                }
+                _ if is_edited => {
+                    "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
+                }
+                _ => "it is of an earlier export, and this design no longer has it",
+            };
+            (self.folder.join(file), meaning)
+        })
     }
 }
 

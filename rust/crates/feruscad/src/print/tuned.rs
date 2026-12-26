@@ -1,6 +1,6 @@
 //! What somebody chose for single parts in OrcaSlicer, which a new layout takes along
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use feruscad_files::{SlicerObject, read_slicer_objects};
@@ -37,11 +37,14 @@ impl Tuned {
     }
 }
 
-/// Whether it has the form of a setting that a file can take
+/// Whether it is a setting that somebody can choose, in a form that a file can take. The entries of
+/// the file itself are none, as each of them would be there twice
 fn is_setting(key: &str, value: &str) -> bool {
     let is_part_of_key = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_';
     let is_text = |c: char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
-    (1..=100).contains(&key.len())
+    !matches!(key, NAME | SLOT)
+        && !is_note(key)
+        && (1..=100).contains(&key.len())
         && key.bytes().all(is_part_of_key)
         && value.len() <= LONGEST_VALUE
         && value.chars().all(is_text)
@@ -51,6 +54,9 @@ fn is_setting(key: &str, value: &str) -> bool {
 fn is_note(key: &str) -> bool {
     matches!(key, "matrix" | "module") || key.starts_with("source_")
 }
+
+/// The entry with the name of a part or body, by which this program knows it again
+const NAME: &str = "name";
 
 /// The entry with the slot of the filament. It is no setting, as the design chooses filaments
 const SLOT: &str = "extruder";
@@ -116,6 +122,7 @@ impl TunedProject {
             |(key, value): &&(String, String)| !asked.iter().any(|(k, v)| k == key && v == value);
         let part = self.chosen(&what, object.settings.iter().filter(is_own), own.slot);
         let mut bodies = BTreeMap::new();
+        let mut names = HashSet::new();
         for body in &object.parts {
             if !body.is_solid {
                 let text = format!(
@@ -126,6 +133,11 @@ impl TunedProject {
                 continue;
             }
             let what = format!("{what}, body {}", body.name);
+            if !names.insert(&body.name) {
+                let text = format!("{what} is there more than once, and the first one counted");
+                self.notes.push(text);
+                continue;
+            }
             let slot = own.bodies.get(&body.name).copied().flatten().or(own.slot);
             let settings = self.chosen(&what, body.settings.iter(), slot);
             if !settings.is_empty() {

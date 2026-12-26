@@ -13,7 +13,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::json::pretty;
 use crate::piece::Piece;
 use crate::print::{File, MOST_PLATES, Settings, Tuned};
-use crate::text::{plain, settled};
+use crate::text::{plain, settled, tidy};
 use feruscad_units::Length;
 
 /// The file that remembers every part that a folder ever had, also those that a later version left
@@ -31,8 +31,8 @@ pub(crate) const REPACK_HINT: &str = "export with the layout repack, which lays 
 pub struct PartPlace {
     /// Its plate, from 1
     pub plate: usize,
-    /// How far its origin is from the middle of the bed, along the width and the depth. None when an
-    /// earlier program left only the plate
+    /// How far its origin is from the middle of the bed, along the width and the depth, to a millionth
+    /// of a millimeter. None when an earlier program left only the plate
     pub spot: Option<[Length; 2]>,
     /// Whether it stands a quarter turn away from what its part asks for
     pub is_turned: bool,
@@ -100,7 +100,9 @@ impl Known {
     fn place(&self) -> PartPlace {
         PartPlace {
             plate: self.plate,
-            spot: self.spot.map(|s| [s.to.x, s.to.y].map(Length::mm)),
+            spot: self
+                .spot
+                .map(|s| [s.to.x, s.to.y].map(|x| Length::mm(tidy(x)))),
             is_turned: self.spot.is_some_and(|s| s.turn == Turn::Quarter),
         }
     }

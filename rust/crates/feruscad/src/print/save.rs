@@ -64,8 +64,11 @@ pub struct Saved {
     /// With [`Leftovers::Remove`] these are the ones that somebody changed. They belong to the layout
     /// before, so the numbers of parts in them do not fit the new order
     pub leftover: Vec<String>,
+    /// Those of `leftover` that would have been taken away if nobody had changed them. With
+    /// [`Leftovers::Keep`] there are none, as nobody looks at files that stay anyway
+    pub edited: Vec<String>,
     /// Files of an earlier run that this one no longer has and took away, with
-    /// [`Leftovers::Remove`]
+    /// [`Leftovers::Remove`] or [`Leftovers::RemovePlates`]
     pub removed: Vec<String>,
     /// Files that nothing needs and that could not be written or taken away, as [`File::spare`]
     /// allows
@@ -335,7 +338,7 @@ impl<'a> Plan<'a> {
                         saved.removed.push(e.path.clone());
                         continue;
                     }
-                    Ok(Some(_)) => {}
+                    Ok(Some(_)) => saved.edited.push(e.path.clone()),
                     Err(fault) if e.is_spare => {
                         saved.skipped.push(stays(&e.path, &fault.reason));
                         after.files.push(e.clone());
@@ -661,6 +664,11 @@ impl Unsaved {
                 path: path.into(),
                 reason: reason.clone(),
             });
+        // an old one may still be there, and it is no leftover of a part that is gone
+        let needed = |all: &[String]| -> Vec<String> {
+            let is_spare = |path: &String| spare.clone().any(|own| own == path);
+            all.iter().filter(|path| !is_spare(path)).cloned().collect()
+        };
         Saved {
             written: paths.filter(is_new).collect(),
             unchanged: second
@@ -669,13 +677,8 @@ impl Unsaved {
                 .filter(|path| !is_new(path))
                 .cloned()
                 .collect(),
-            // an old one may still be there, and it is no leftover of a part that is gone
-            leftover: second
-                .leftover
-                .iter()
-                .filter(|path| !spare.clone().any(|own| own == *path))
-                .cloned()
-                .collect(),
+            leftover: needed(&second.leftover),
+            edited: needed(&second.edited),
             removed: net.removed().into_iter().map(str::to_owned).collect(),
             // what the second try says of a spare one is about the old one
             skipped: second

@@ -1,8 +1,8 @@
 //! The checks of one part the way it prints
 
 use feruscad_kernel::{
-    AirStart, ClosedSurface, Growth, Limit, LongestBridge, OverhangAngle, OverhangHold,
-    OverhangPlace, SMALL_OVERHANG, Solid,
+    AirStart, ClosedSurface, Growth, Limit, OverhangAngle, OverhangHold, OverhangPlace,
+    SMALL_OVERHANG, Solid,
 };
 use feruscad_units::Area;
 
@@ -156,7 +156,7 @@ impl Filed<'_> {
         let needs_help = if is_limited || hanging <= SMALL_OVERHANG {
             Vec::new()
         } else {
-            whole.overhang_in_need(angle, layer, longest_bridge(printer))
+            whole.overhang_in_need(angle, layer, printer.longest_bridge())
         };
         let need = needs_help.iter().fold(0.0, |sum, o| sum + o.area);
         let is_small = need <= SMALL_OVERHANG;
@@ -324,13 +324,6 @@ impl Filed<'_> {
             ..self.answer(outcome, Subject::MidAir, text)
         }
     }
-}
-
-/// The longest bridge of a printer, or what a usual one prints
-fn longest_bridge(printer: &Printer) -> LongestBridge {
-    printer.max_bridge().map_or(LongestBridge::USUAL, |length| {
-        LongestBridge::new(length.in_mm()).expect("the profile keeps its bridge in range")
-    })
 }
 
 /// How much area may hang over in mm², if there is a limit, and what the part asks for to hold it

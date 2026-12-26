@@ -17,7 +17,7 @@ use crate::name::Name;
 use crate::place::Move;
 use crate::point::Point2;
 use crate::print::{MOST_PLATES, check_brim};
-use crate::printer::{Fit, Gap};
+use crate::printer::{Fit, Gap, Printer};
 use crate::relief::{Relief, check_relief};
 use crate::require::{GAP_WITHIN, GapLimits};
 use crate::solid::Solid;
@@ -265,6 +265,31 @@ impl PartOptions {
             None => false,
         }
     }
+
+    /// The gap between the pieces of a part of this name that print together, with what the
+    /// filaments of its bodies add to a class. None for a part in one piece
+    ///
+    /// Fails when the printer needs so little for them that pieces which touch would pass
+    pub(crate) fn gap_apart(
+        &self,
+        name: &Name,
+        bodies: &[Body],
+        printer: &Printer,
+    ) -> Result<Option<GapLimits>> {
+        if self.pieces < 2 {
+            return Ok(None);
+        }
+        let bias = printer.bias_for(bodies.iter().map(Body::filament));
+        let gap = printer.gap_with(self.body_gap, bias);
+        body_gap_limits(name, gap).map(Some)
+    }
+}
+
+/// What may be measured between pieces that print together. Fails for a gap that pieces which touch
+/// would pass
+fn body_gap_limits(name: &Name, gap: Length) -> Result<GapLimits> {
+    GapLimits::new(gap.in_mm(), 0.0, GAP_WITHIN)
+        .map_err(|e| e.about(format!("part {name}, body gap")))
 }
 
 impl Digested for PartOptions {
@@ -528,7 +553,8 @@ impl Part {
     /// this it is that of a sliding fit
     ///
     /// Pieces that print together have to come apart, so `Press` is refused, and so is a length that
-    /// pieces which touch would pass
+    /// pieces which touch would pass. [`Design::new`](crate::Design::new) knows the printer, and
+    /// refuses a class of which it leaves too little for the filaments of the part
     pub fn with_body_gap(&self, gap: impl Into<Gap>) -> Result<Self> {
         let gap = gap.into();
         match gap {
@@ -540,8 +566,7 @@ impl Part {
             }
             Gap::Fit(_) => {}
             Gap::Exact(gap) => {
-                GapLimits::new(gap.gap().in_mm(), 0.0, GAP_WITHIN)
-                    .map_err(|e| e.about(format!("part {}, body gap", self.name())))?;
+                body_gap_limits(self.name(), gap.gap())?;
             }
         }
         Ok(self.with(|o| o.body_gap = gap))

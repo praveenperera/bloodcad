@@ -242,8 +242,11 @@ impl GapLimits {
                 mm(gap),
                 mm(within)
             )
-        } else {
+        } else if gap > allowance {
             "the hole allowance of the printer leaves nothing of the gap".into()
+        } else {
+            // no class and no length has less than nothing by itself
+            "the clearance bias of the printer for the filament leaves nothing of the gap".into()
         };
         let fault = Fault::new(FaultCode::NoGap, "clearance", reason);
         Err(fault.hint(format!("ask for more than {}", mm(within - allowance))))

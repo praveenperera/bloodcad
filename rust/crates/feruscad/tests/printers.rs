@@ -1,9 +1,9 @@
 //! What a profile of a printer may say, and which one is refused
 
 use feruscad::{
-    Answer, BedEdges, BedMargin, Clearance, Color, Design, Direction, Drawing, Exceptions, Fault,
-    FaultCode, Filament, Fit, Length, Limits, Loop, Material, Move, Part, PartFit, Point2, Point3,
-    Printer, Solid, Subject, Verdict, degrees, mm,
+    Answer, BedEdges, BedMargin, Body, Clearance, Color, Design, Direction, Drawing, Exceptions,
+    Fault, FaultCode, Filament, Fit, Joint, Length, Limits, Loop, Material, Move, Part, PartFit,
+    Point2, Point3, Printer, Seam, Solid, Subject, Verdict, degrees, mm,
 };
 
 const SHOP: &str = r#"{"format": "kit-printer", "version": 1, "name": "shop, PLA",
@@ -485,21 +485,37 @@ fn the_longest_bridge_of_a_printer_decides_which_ones_need_help() {
     );
 }
 
-/// A peg in a square hole with this gap on each side, both of one filament
-fn peg(p: &Printer, gap: f64, filament: Option<&str>) -> Answer {
+/// The filaments of these tests in the order of their slots
+const SPOOLS: [&str; 7] = [
+    "PLA",
+    "PETG",
+    "ABS",
+    "Nylon",
+    "Grey PETG",
+    "ASA black",
+    "PLA/PETG blend",
+];
+
+fn filament(name: &str) -> Filament {
+    let slot = SPOOLS.iter().position(|own| *own == name).unwrap() + 1;
+    Filament::new(slot as u32, name, Color::rgb(200, 200, 200)).unwrap()
+}
+
+/// A peg in a square hole with this gap on each side, with the filaments of the ring and the peg
+fn peg(p: &Printer, gap: f64, filaments: [Option<&str>; 2]) -> Answer {
     let ring = block([30.0, 30.0, 10.0], [-15.0, -15.0, 0.0]);
     let hole = block([10.0, 10.0, 12.0], [-5.0, -5.0, -1.0]);
     let side = 10.0 - 2.0 * gap;
     let inner = block([side, side, 10.0], [-side / 2.0, -side / 2.0, 0.0]);
-    let color = Color::rgb(200, 200, 200);
-    let made = |name, solid: &Solid| {
+    let made = |name, solid: &Solid, own: Option<&str>| {
         let part = Part::new(name, solid).unwrap();
-        match filament {
-            Some(own) => part.with_filament(&Filament::new(1, own, color).unwrap()),
-            None => part,
-        }
+        own.map_or(part.clone(), |own| part.with_filament(&filament(own)))
     };
-    let parts = vec![made("ring", &ring.cut(&hole).unwrap()), made("peg", &inner)];
+    let [of_ring, of_peg] = filaments;
+    let parts = vec![
+        made("ring", &ring.cut(&hole).unwrap(), of_ring),
+        made("peg", &inner, of_peg),
+    ];
     let fit = PartFit::clearance(&parts[0], &parts[1], Fit::Sliding).unwrap();
     let design = Design::new(p, parts, vec![fit], vec![]).unwrap();
     let report = match design.verify(&Exceptions::none()) {
@@ -518,7 +534,7 @@ fn a_material_changes_the_gap_of_a_class_for_parts_that_print_in_it() {
         r#""material_clearance_bias_mm": {"petg": 0.05, "abs": 0.1, "asa": 0.12, "pla": -0.04}"#,
     )
     .unwrap();
-    for (filament, gap) in [
+    for (own, gap) in [
         (None, 0.2),
         (Some("Grey PETG"), 0.25),
         (Some("ABS"), 0.3),
@@ -526,20 +542,19 @@ fn a_material_changes_the_gap_of_a_class_for_parts_that_print_in_it() {
         (Some("PLA"), 0.16),
         (Some("Nylon"), 0.2),
     ] {
-        assert!(is_fine(&peg(&p, gap, filament)), "{filament:?}");
+        assert!(is_fine(&peg(&p, gap, [own; 2])), "{own:?}");
         for off in [-0.04, 0.04] {
-            let told = peg(&p, gap + off, filament);
-            assert_eq!(told.verdict, Verdict::Fails, "{filament:?} {off}");
+            let told = peg(&p, gap + off, [own; 2]);
+            assert_eq!(told.verdict, Verdict::Fails, "{own:?} {off}");
         }
         // the model can ask for the same gap
-        if let Some(own) = filament {
-            let own = Filament::new(1, own, Color::rgb(1, 2, 3)).unwrap();
+        if let Some(own) = own.map(filament) {
             assert!((p.gap_in(Fit::Sliding, &own) - mm(gap)).abs() < mm(1e-9));
             let exact = Clearance::new(mm(0.7)).unwrap();
             assert_eq!(p.gap_in(exact, &own), mm(0.7));
         }
     }
-    let told = peg(&p, 0.2, Some("PETG"));
+    let told = peg(&p, 0.2, [Some("PETG"); 2]);
     assert!(
         told.text
             .contains("0.05 mm more than usual for the filament"),
@@ -547,5 +562,101 @@ fn a_material_changes_the_gap_of_a_class_for_parts_that_print_in_it() {
         told.text
     );
     // without a bias the filament changes nothing
-    assert!(is_fine(&peg(&Printer::unmeasured(), 0.2, Some("PETG"))));
+    assert!(is_fine(&peg(
+        &Printer::unmeasured(),
+        0.2,
+        [Some("PETG"); 2]
+    )));
+}
+
+/// A box of 10 mm in two halves that lie this far apart, as the bodies of one part that prints in place
+fn halves(gap: f64, filaments: [Option<&str>; 2]) -> Part {
+    let half = |name, x: f64, own: Option<&str>| {
+        let solid = block([10.0, 10.0, 5.0], [x, 0.0, 0.0]);
+        Body::new(name, &solid, own.map(filament).as_ref()).unwrap()
+    };
+    let [left, right] = filaments;
+    let bodies = vec![half("left", 0.0, left), half("right", 10.0 + gap, right)];
+    let part = Part::of_bodies("halves", bodies).unwrap();
+    part.with_pieces(2).unwrap()
+}
+
+#[test]
+fn a_material_that_needs_less_room_takes_none_from_a_part_of_another_one() {
+    let p = with(r#""material_clearance_bias_mm": {"pla": -0.04, "abs": 0.1}"#).unwrap();
+    for (other, gap) in [
+        (Some("PLA"), 0.16),
+        // no bias in the profile, no family that profiles know, and nobody chose one
+        (Some("PETG"), 0.2),
+        (Some("Nylon"), 0.2),
+        (Some("PLA/PETG blend"), 0.2),
+        (None, 0.2),
+        (Some("ABS"), 0.3),
+    ] {
+        for both in [[Some("PLA"), other], [other, Some("PLA")]] {
+            assert!(is_fine(&peg(&p, gap, both)), "{both:?}");
+            assert_eq!(
+                peg(&p, gap - 0.04, both).verdict,
+                Verdict::Fails,
+                "{both:?}"
+            );
+            // the same holds for bodies of one part
+            let told = answer(&p, &halves(0.4, both), Subject::BodyGap);
+            let Some(Limits::AtLeast(least)) = told.limits else {
+                panic!("{told}")
+            };
+            assert!((least.value - (gap - 0.02)).abs() < 1e-9, "{both:?}");
+        }
+    }
+}
+
+#[test]
+fn a_part_that_prints_in_place_needs_a_gap_that_its_material_leaves() {
+    let less =
+        |by: f64| with(&format!(r#""material_clearance_bias_mm": {{"pla": {by}}}"#)).unwrap();
+    let pla = [Some("PLA"); 2];
+    let made = |p: &Printer, part: Part| Design::new(p, vec![part], vec![], vec![]);
+    // nothing of the gap is left, or no more than what facets take of it
+    for by in [-0.5, -0.25, -0.2, -0.18] {
+        let fault = made(&less(by), halves(0.001, pla)).unwrap_err();
+        assert_eq!(fault.code, FaultCode::NoGap, "{by}: {fault}");
+        assert_eq!(fault.subject, "part halves, body gap", "{by}: {fault}");
+        assert!(!fault.reason.contains("hole"), "{by}: {fault}");
+    }
+    let tight = halves(0.1, pla).with_body_gap(Fit::Snug).unwrap();
+    assert_eq!(made(&less(-0.1), tight).unwrap_err().code, FaultCode::NoGap);
+
+    // a smaller one is what the check asks for
+    let told = answer(&less(-0.17), &halves(0.001, pla), Subject::BodyGap);
+    assert_eq!(told.verdict, Verdict::Fails);
+    assert!(is_fine(&answer(
+        &less(-0.17),
+        &halves(0.03, pla),
+        Subject::BodyGap
+    )));
+
+    // it says nothing about a length, about another material, and about a part in one piece
+    let exact = Clearance::new(mm(0.2)).unwrap();
+    let far = less(-0.25);
+    for part in [
+        halves(0.2, pla).with_body_gap(exact).unwrap(),
+        halves(0.2, [Some("PLA"), Some("Nylon")]),
+        halves(0.2, [None; 2]),
+        halves(0.2, pla).with_pieces(1).unwrap(),
+    ] {
+        made(&far, part).unwrap();
+    }
+}
+
+#[test]
+fn the_pieces_of_a_split_part_need_a_gap_that_their_material_leaves() {
+    let p = with(r#""material_clearance_bias_mm": {"pla": -0.25}"#).unwrap();
+    let bar = block([60.0, 10.0, 10.0], [0.0, 0.0, 0.0]);
+    let seams = Seam::evenly(&bar, Direction::X, 2, Joint::Flat).unwrap();
+    let part = Part::split("bar", &bar, seams).unwrap();
+    let part = part.with_filament(&filament("PLA"));
+    let made = |part: Part| Design::new(&p, vec![part], vec![], vec![]);
+    made(part.clone()).unwrap();
+    let fault = made(part.with_pieces(2).unwrap()).unwrap_err();
+    assert_eq!(fault.code, FaultCode::NoGap, "{fault}");
 }

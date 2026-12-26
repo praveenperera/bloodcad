@@ -7,7 +7,7 @@ mod profile;
 use std::fmt;
 use std::ops::RangeInclusive;
 
-use feruscad_kernel::LayerHeight;
+use feruscad_kernel::{LayerHeight, LongestBridge};
 use feruscad_units::{Angle, Clearance, Length, Positive, Quantity};
 
 pub(crate) use margin::PrintArea;
@@ -390,7 +390,8 @@ impl Printer {
     /// The same for a wall of a filament, whose material may need another gap
     ///
     /// The bias of the material goes on top of each class, and an exact gap stays as it is. The
-    /// checks ask for the same, so a model whose parts name a material takes its gaps from here
+    /// checks ask for the same, so a model whose parts name a material takes its gaps from here.
+    /// Between two walls of different filaments they ask for the larger one of both gaps
     ///
     /// ```
     /// use feruscad::{Color, Filament, Fit, Material, Printer, mm};
@@ -404,7 +405,7 @@ impl Printer {
     /// # }
     /// ```
     pub fn gap_in(&self, gap: impl Into<Gap>, filament: &Filament) -> Length {
-        self.gap_with(gap.into(), self.bias_for([filament]))
+        self.gap_with(gap.into(), self.bias_for([Some(filament)]))
     }
 
     /// The gap with a bias on top, unless it is one that no printer changes
@@ -420,11 +421,18 @@ impl Printer {
     pub fn material_clearance_bias(&self, material: Material) -> Length {
         self.bias[material as usize].unwrap_or(Length::ZERO)
     }
-    /// How much wider a class of fit is between parts of these filaments. The one that needs the most
-    /// decides, and one of no known family has no say
-    pub(crate) fn bias_for<'f>(&self, filaments: impl IntoIterator<Item = &'f Filament>) -> Length {
-        let known = filaments.into_iter().filter_map(Filament::material);
-        let bias = known.map(|m| self.material_clearance_bias(m));
+
+    /// How much wider a class of fit is between bodies of these filaments, with an entry for each
+    /// body. The one that needs the most decides. A body without a filament, or with one of no known
+    /// family, needs what is usual, and so do no bodies at all
+    pub(crate) fn bias_for<'f>(
+        &self,
+        filaments: impl IntoIterator<Item = Option<&'f Filament>>,
+    ) -> Length {
+        let bias = filaments.into_iter().map(|own| {
+            let material = own.and_then(Filament::material);
+            material.map_or(Length::ZERO, |m| self.material_clearance_bias(m))
+        });
         bias.reduce(|a, b| if b > a { b } else { a })
             .unwrap_or(Length::ZERO)
     }
@@ -452,6 +460,11 @@ impl Printer {
         self.margin.unwrap_or_default()
     }
 
+    /// Whether somebody gave that strip, also when it is zero, and it is no default
+    pub fn has_own_bed_margin(&self) -> bool {
+        self.margin.is_some()
+    }
+
     /// The bed with its margin
     pub(crate) fn area(&self) -> PrintArea {
         PrintArea {
@@ -476,6 +489,13 @@ impl Printer {
     /// take 20 mm
     pub fn max_bridge(&self) -> Option<Length> {
         self.bridge
+    }
+
+    /// The longest bridge that checks let pass without supports
+    pub(crate) fn longest_bridge(&self) -> LongestBridge {
+        self.bridge.map_or(LongestBridge::USUAL, |length| {
+            LongestBridge::new(length.in_mm()).expect("the profile keeps its bridge in range")
+        })
     }
 
     /// The height of the first layer
@@ -523,7 +543,7 @@ impl Printer {
     pub(crate) fn settings(&self) -> Vec<PrinterValue> {
         let measured = |(name, s): (String, Setting)| PrinterValue {
             name,
-            value: Some(Length::mm(s.mm).into()),
+            value: Length::mm(s.mm).into(),
             is_given: s.is_given,
             is_optional: false,
         };
@@ -542,33 +562,33 @@ impl Printer {
         ];
         let margin = self.bed_margin().named().map(|(edge, by)| PrinterValue {
             name: format!("{MARGIN}.{edge}"),
-            value: Some(by.into()),
+            value: by.into(),
             is_given: self.margin.is_some(),
             is_optional: true,
         });
         let single = [
             PrinterValue {
                 name: "nozzle_mm".into(),
-                value: Some(self.nozzle().into()),
+                value: self.nozzle().into(),
                 is_optional: true,
                 is_given: self.nozzle.is_some(),
             },
             PrinterValue {
                 name: "max_overhang_deg".into(),
-                value: Some(self.max_overhang().into()),
+                value: self.max_overhang().into(),
                 is_optional: true,
                 is_given: self.overhang.is_some(),
             },
             PrinterValue {
                 name: "max_bridge_mm".into(),
-                value: self.bridge.map(Into::into),
+                value: Length::mm(self.longest_bridge().mm()).into(),
                 is_optional: true,
                 is_given: self.bridge.is_some(),
             },
         ];
         let bias = Material::ALL.map(|m| PrinterValue {
             name: format!("{BIAS}.{}", m.as_str()),
-            value: Some(self.material_clearance_bias(m).into()),
+            value: self.material_clearance_bias(m).into(),
             is_optional: true,
             is_given: self.bias[m as usize].is_some(),
         });
@@ -587,7 +607,7 @@ impl Printer {
     /// as the margin of the bed. [`Self::left_out`] names the others
     pub fn values(&self) -> Vec<(String, Length)> {
         let known = |own: PrinterValue| {
-            let length = own.value?.typed().ok()?;
+            let length = own.value.typed().ok()?;
             (own.is_given || !own.is_optional).then_some((own.name, length))
         };
         self.settings().into_iter().filter_map(known).collect()
@@ -618,8 +638,8 @@ const BIAS: &str = "material_clearance_bias_mm";
 /// A value of a printer for people and programs
 pub(crate) struct PrinterValue {
     pub(crate) name: String,
-    /// Missing for one that has no default
-    pub(crate) value: Option<Quantity>,
+    /// What the checks go by, so the usual one when nobody gave another
+    pub(crate) value: Quantity,
     pub(crate) is_given: bool,
     /// A profile without it is complete
     pub(crate) is_optional: bool,

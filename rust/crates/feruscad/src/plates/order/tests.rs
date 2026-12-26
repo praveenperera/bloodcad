@@ -166,3 +166,20 @@ fn orders_follow_each_other_as_in_the_model_for_verus() {
     }
     assert!((1000..4000).contains(&kept), "{kept} orders went together");
 }
+
+#[test]
+fn a_place_has_no_rounding_errors_and_no_zero_below_zero() {
+    let known = Known {
+        id: "a".into(),
+        plate: 2,
+        spot: Some(Spot {
+            plate: 2,
+            turn: Turn::Quarter,
+            to: v2(-1e-12, 0.1 + 0.2),
+        }),
+    };
+    let place = known.place();
+    let [x, y] = place.spot.unwrap().map(|x| x.in_mm().to_bits());
+    assert_eq!([x, y], [0.0_f64, 0.3].map(f64::to_bits));
+    assert!(place.is_turned);
+}

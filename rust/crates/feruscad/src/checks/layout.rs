@@ -129,21 +129,20 @@ impl BedEdge {
 #[derive(Clone, Copy)]
 struct Intrusion {
     edge: BedEdge,
-    /// In mm. Below zero, there is that much room to the margin
+    /// In mm, and always above `TOUCH`
     by: f64,
 }
 
 impl Intrusion {
-    fn of(b: Bounds, area: PrintArea) -> Self {
-        let [(edge, by), rest @ ..] = over_the_sides(b, area);
-        let first = Self { edge, by };
-        rest.into_iter().fold(first, |most, (edge, by)| {
-            if by > most.by {
-                Self { edge, by }
-            } else {
-                most
-            }
-        })
+    /// None for a box that is in no margin. What hangs over an edge without one is not in a margin,
+    /// however far it does
+    fn of(b: Bounds, area: PrintArea) -> Option<Self> {
+        let sides = over_the_sides(b, area).into_iter();
+        let into = sides
+            .filter(|&(edge, by)| edge.margin(area.margin) > Length::ZERO && by > TOUCH)
+            .map(|(edge, by)| Self { edge, by });
+        // the first of two that are the same
+        into.reduce(|most, next| if next.by > most.by { next } else { most })
     }
 }
 
@@ -203,7 +202,7 @@ impl Filed<'_> {
         let over_at_most = over_the_edge(at_most, whole);
         let into = Intrusion::of(there, area);
         let into_at_most = Intrusion::of(at_most, area);
-        let is_off = over > TOUCH || into.by > TOUCH;
+        let is_off = over > TOUCH || into.is_some();
         let help = if is_off { self.advice(area) } else { "" };
         let on_plate = spot.map_or(String::new(), |s| format!(" on plate {}", s.plate));
         let [width, depth, height] = [bed.width, bed.depth, bed.height].map(|x| plain(x.in_mm()));
@@ -231,16 +230,16 @@ impl Filed<'_> {
         let parts = [&self.piece.name];
         let (answer, measured) = if over > TOUCH {
             (Outcome::Failed.answer(Subject::Bed, &parts, text), over)
-        } else if into.by > TOUCH {
+        } else if let Some(into) = into {
             let text = into_text(into.edge);
             (Outcome::Failed.answer(Subject::Bed, &parts, text), into.by)
         } else if over_at_most > TOUCH {
             let text = rounded(text, &format!("{} mm over", settled(over_at_most)));
             (unclear(Subject::Bed, &parts, text), over)
-        } else if into_at_most.by > TOUCH {
-            let text = into_text(into_at_most.edge);
-            let text = rounded(text, &format!("{} mm into it", settled(into_at_most.by)));
-            (unclear(Subject::Bed, &parts, text), into.by)
+        } else if let Some(at_most) = into_at_most {
+            let text = into_text(at_most.edge);
+            let text = rounded(text, &format!("{} mm into it", settled(at_most.by)));
+            (unclear(Subject::Bed, &parts, text), 0.0)
         } else if let Some(brim) = self.brim_in_margin(there, area) {
             let text = format!(
                 "into the margin along the {} edge of the bed, with the brim that the part asks for. The part is {size}{on_plate}, and the bed {width} x {depth} mm{free}",
@@ -268,8 +267,7 @@ impl Filed<'_> {
             low: there.low - around,
             high: there.high + around,
         };
-        let into = Intrusion::of(with_brim, area);
-        (!area.margin.is_zero() && into.by > TOUCH).then_some(into)
+        Intrusion::of(with_brim, area)
     }
 
     /// What to do about a part that hangs over the bed, or nothing when another place on the plate

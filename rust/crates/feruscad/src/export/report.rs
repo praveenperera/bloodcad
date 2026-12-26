@@ -1,7 +1,7 @@
 //! The report of a design as a file, for programs that look at a folder later
 
 use feruscad_kernel as kernel;
-use feruscad_units::{Quantity, Unit};
+use feruscad_units::{Length, Quantity, Unit};
 use serde::Serialize;
 
 use crate::fault::{Fault, FaultCode, InStep, Result};
@@ -105,12 +105,17 @@ struct RawPrinter<'a> {
 #[derive(Serialize)]
 struct RawSetting {
     name: String,
-    /// Null when no profile gives one, and nothing is assumed
-    mm: Option<f64>,
-    /// In place of `mm` for an angle
-    #[serde(skip_serializing_if = "Option::is_none")]
-    deg: Option<f64>,
+    #[serde(flatten)]
+    size: RawSize,
     from: &'static str,
+}
+
+/// A number under the name of its unit, such as `"mm": 0.4`
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum RawSize {
+    Mm(f64),
+    Deg(f64),
 }
 
 #[derive(Serialize)]
@@ -223,7 +228,7 @@ impl From<PartPlace> for RawPlace {
     fn from(place: PartPlace) -> Self {
         Self {
             plate: place.plate,
-            spot_mm: place.spot.map(|spot| spot.map(|x| tidy(x.in_mm()))),
+            spot_mm: place.spot.map(|spot| spot.map(Length::in_mm)),
             is_turned: place.is_turned,
         }
     }
@@ -308,16 +313,14 @@ fn input(input: &Input) -> RawInput<'_> {
 
 fn printer(printer: &Printer) -> RawPrinter<'_> {
     let values = printer.settings().into_iter().map(|own| {
-        let number = own.value.map(RawQuantity::from);
-        let (mm, deg) = match number {
-            Some(n) if n.unit == "mm" => (Some(tidy(n.value)), None),
-            Some(n) => (None, Some(tidy(n.value))),
-            None => (None, None),
+        let number = RawQuantity::from(own.value);
+        let size = match number.unit.as_str() {
+            "mm" => RawSize::Mm,
+            _ => RawSize::Deg,
         };
         RawSetting {
             name: own.name,
-            mm,
-            deg,
+            size: size(tidy(number.value)),
             from: if own.is_given { "profile" } else { "default" },
         }
     });
