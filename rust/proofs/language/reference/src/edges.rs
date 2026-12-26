@@ -1,7 +1,9 @@
 //! Programs at the ends of what is allowed, written by hand
 
 mod asks;
+mod rules;
 
+use crate::answer::Case;
 use crate::sources::{Found, around};
 
 /// Steps of a function that can fail. A line is a program
@@ -1009,6 +1011,21 @@ pub fn all() -> Vec<Found> {
         let ifs = "if width > 1mm { ".repeat(deep);
         let steps = format!("{ifs}dbg(1){}", " }".repeat(deep));
         add(format!("{deep} conditions"), around("", &steps));
+    }
+    for own in lines(rules::RULES) {
+        // what the caller says, and the items
+        let (sizes, items) = own.split_once("@@ ").expect("sizes and items");
+        let steps = "dbg(1)\n dbg(wall)\n dbg(count)\n dbg(lid)\n dbg(word)\n dbg(fit)";
+        let inputs = rules::INPUTS;
+        let text = around(&format!("{inputs}{items}"), steps);
+        let sizes = sizes.split_whitespace().map(String::from).collect();
+        let case = Case {
+            text,
+            sizes,
+            ..Case::default()
+        };
+        let name = format!("rule {own}");
+        all.push(Found { name, case });
     }
     all
 }

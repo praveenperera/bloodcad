@@ -33,8 +33,14 @@ there to find one out.
 
 ## Sizes and variants
 
-`list --json` has `ok`, `file`, `about`, `inputs` and `problems`. Each input has `name`, `doc`, `type`, `default`, `range` with both ends or
-`null`, and `choices`. `inputs` of `check --json` is the same list.
+`list` shows each input, and below them the [rules between them](language.md#rules-between-inputs) that say which sizes go together.
+
+`list --json` has `ok`, `file`, `about`, `inputs`, `rules` and `problems`. Each input has `name`, `doc`, `type`, `default`, `range` with both ends or
+`null`, and `choices`. Each rule has its `text`, its `reason` or `null`, the names of the `inputs` that it reads, and its `span`. `inputs` and `rules` of
+`check --json` and `export --json` are the same lists.
+
+Sizes that break a rule are refused before anything is built, with the error `broken_rule` and exit code 1. In the JSON `broken_rules` has each of these
+rules in the shape of `rules`, and `values` with the `name` and the `value` of all that it read. It is empty when none is broken.
 
 `--file VALUES.json` reads sizes from a file, as in `{"sizes": {"width": "80mm", "holes": 3, "post": false}}`. It is read as strictly as the
 command line: a name that the model lacks, a name that is there twice, a missing or wrong unit and a value outside of its range are errors,
@@ -72,6 +78,9 @@ puts ends together. All combinations would be too many, so it goes for all pairs
 
 - An `ensure` or a `fault` of the model that ends a build there is an answer and no failure: `the model refuses it with crank=30mm: ..`. The
   model knows that these sizes do not go together. The sizes as given have to hold
+- Sizes that a rule between the inputs does not allow are not built at all: `ruled out by input rule with wall=10mm: require diameter > 2 * wall`. They
+  count neither as built nor as sizes that hold, and the answer has their number. An end that a rule does not allow alone is still tried beside
+  other ends. If the rules allow no end at all, the check fails, as nothing is known about the ends
 - Everything else fails the check: a step that gives no shape, a requirement that does not hold or that nothing can tell, and a limit that
   is used up
 - Of ends that go wrong together it names the fewest that it takes
@@ -80,15 +89,18 @@ puts ends together. All combinations would be too many, so it goes for all pairs
 In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold, and else
 
 ```text
-{"alone": [{"sizes": [{"name": "width", "value": "300mm"}], "result": "holds", ..}],
- "together": {"builds": 14, "most_builds": 40, "combinations": 474, "pairs": 50, "pairs_tried": 50, "warned_again": 0, "sets": [..]},
+{"all_ruled_out": false,
+ "alone": [{"sizes": [{"name": "width", "value": "300mm"}], "result": "holds", ..}],
+ "together": {"builds": 14, "ruled_out": 3, "most_builds": 40, "combinations": 474, "pairs": 50, "pairs_tried": 48, "pairs_ruled_out": 2,
+              "warned_again": 0, "sets": [..]},
  "warnings": [{"id": "body-width:wall", "times": 3, "of": 9, "first": {"sizes": "as given", ..}, "worst": {"sizes": "wall=0.2mm", ..}}]}
 ```
 
-`result` is `holds`, `model_refuses` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
+`result` is `holds`, `model_refuses`, `ruled_out` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
 `sets` has all sizes low, all high, and each combination that goes wrong or warns about something new. `warned_again` counts those that only
-repeat a warning. A warning has `times`, the builds with it, `of` as many as came to a design, and `first` and `worst` with the answer
-there.
+repeat a warning. `ruled_out` counts the combinations that were looked at and that a rule does not allow, and `pairs_ruled_out` the pairs
+among them. `all_ruled_out` is true when no end could be built. A warning has `times`, the builds with it, `of` as many as came to a
+design, and `first` and `worst` with the answer there.
 
 ## What a check answers
 

@@ -78,6 +78,7 @@ fn screw_hole(screw: Screw, thick: Length) -> Result<Solid> {
 | --- | --- |
 | What the file makes | `//! A box with a lid` in the first lines |
 | A size that the caller may change | `/// Outside, along x` above `input width: Length = 60mm in 20mm..=250mm` |
+| Sizes that go together | `require diameter > 2 * wall, "the walls leave no hole"` |
 | A value | `let lip = 4mm` |
 | A function | `fn post(radius: Length) -> Result<Solid> { cylinder(radius, height: 8mm) }` |
 | A record | `struct Hole { at: Point2, radius: Length }` |
@@ -89,6 +90,34 @@ read no other input and no `printer`, also not through a function. For a `Text` 
 nobody sees, such as U+200B from a page on the web, is refused with its place. A `Font` or a `File` names a file, seen
 from the folder of the model. A path that the caller gives goes from where the command runs. The digest of a design covers what the file holds,
 and `report.json` has its SHA-256 beside the other inputs with their units.
+
+## Rules between inputs
+
+Each input has a range of its own, and a rule says which of their values go together:
+
+```text
+/// Outside
+input diameter: Length = 20mm in 5mm..=90mm
+/// Of the tube
+input wall: Length = 2mm in 1mm..=10mm
+
+require diameter > 2 * wall, "the walls leave no hole"
+```
+
+`require` takes a `Bool`, and behind a comma the reason for whoever breaks it, a text without values inside. It stands at the outermost level, in
+any number and order. A rule is known before anything is built: `feruscad list` shows it beside the inputs, and sizes that break it are refused
+with `broken_rule` before a file is read or a line of the model runs. All broken rules are told at once, each with the values that it read.
+
+- A rule reads inputs and has plain values, cases without values inside, the signs for arithmetic, comparisons, `&&`, `||` and `!`, and the functions
+  `abs`, `min`, `max`, `clamp`, `sqrt`, `squared`, `cubed`, `hypot`, `floor`, `ceil`, `round`, `div`, `pow`, `exp`, `ln`, those for angles, and `len` of
+  a `Text`. Units are checked as everywhere
+- Anything else is refused with `bad_rule` at its place: a `let`, a function of the model, `printer`, a `Font` or a `File`, geometry, `dbg`, `if`, `match`, a loop
+  and a list. What needs one of them is a matter for `ensure` in a function
+- For what holds only sometimes, write `!lid || height > 5mm`
+- The defaults keep to every rule, or the model is refused with `bad_rule`, whatever sizes the caller gives
+- A rule that has no value for some sizes, as after a division by zero, ends the run with the error of that step, such as `not_finite`. Where another rule is broken
+  only that one is told, so `require count > 0` stands guard over `require width / count > 3mm`
+- An input that only rules read changes nothing that is built, so a warning tells of it
 
 ## Values and types
 
@@ -185,9 +214,9 @@ A `match` that takes a whole case with a name such as `_other` does not read wha
 has to be read somewhere.
 
 A function that returns `Result<T>` may end in a `T` or in a `Result<T>`. `ensure(wall < width / 4, "the walls leave no room")?` refuses sizes
-that do not go together, and `return Err(fault("why"))` ends a function early, as the last line of an `if`. A value that may be missing, an
-`Option`, becomes one that can fail with `value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a
-fault, `match` it:
+that do not go together once the model runs, for what no [rule between inputs](#rules-between-inputs) can say, and `return Err(fault("why"))`
+ends a function early, as the last line of an `if`. A value that may be missing, an `Option`, becomes one that can fail with
+`value.ok_or("why it has to be there")?`, or another value with `value.or(other)`. To go on after a fault, `match` it:
 
 ```text
 match body.cut(room) {

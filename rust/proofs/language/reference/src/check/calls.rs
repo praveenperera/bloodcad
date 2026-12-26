@@ -8,7 +8,7 @@ use crate::types::{PLAIN, Ty};
 use crate::units::{ANGLE, KINDS};
 
 /// The functions of the language itself with the names of their parameters
-const KNOWN: [(&str, &[&str]); 42] = [
+pub(super) const KNOWN: [(&str, &[&str]); 42] = [
     ("abs", &["x"]),
     ("min", &["a", "b"]),
     ("max", &["a", "b"]),

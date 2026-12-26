@@ -277,6 +277,8 @@ fn inputs(
     if !problems.is_empty() {
         return Err(problems);
     }
+    // a model that breaks its own rules is refused whatever the caller says
+    judge(program, &values, "bad_rule")?;
     let mut given = vec![false; values.len()];
     for size in sizes {
         let (name, text) = size.split_once('=').unwrap_or((size, ""));
@@ -304,11 +306,41 @@ fn inputs(
             Err(code) => refuse(code, true),
         }
     }
-    if problems.is_empty() {
-        Ok(values)
-    } else {
-        Err(problems)
+    if !problems.is_empty() {
+        return Err(problems);
     }
+    judge(program, &values, "broken_rule")?;
+    Ok(values)
+}
+
+/// Holds the rules against the inputs. One without an answer counts only if none is broken
+fn judge(program: &Program, values: &[Value], code: &'static str) -> Result<(), Vec<Problem>> {
+    let (mut broken, mut unanswered) = (Vec::new(), Vec::new());
+    for rule in &program.rules {
+        let mut machine = Machine::new(program, crate::answer::Limits::default());
+        machine.inputs = values.to_vec();
+        match machine.value(rule, &mut Vec::new()) {
+            Ok(Value::Bool(false)) => {
+                broken.push(problem(
+                    &Refusal::new(code, rule.at, "a rule is broken"),
+                    true,
+                ));
+            }
+            Err(Stop::End(code, at)) => {
+                unanswered.push(problem(
+                    &Refusal::new(code, at, "a rule has no answer"),
+                    true,
+                ));
+            }
+            _ => {}
+        }
+    }
+    let told = if broken.is_empty() {
+        unanswered
+    } else {
+        broken
+    };
+    if told.is_empty() { Ok(()) } else { Err(told) }
 }
 
 /// What a range counts: the size, or the letters of a text

@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 
-use feruscad_lang::InputInfo;
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::source::Span;
+use feruscad_lang::{InputInfo, InputRule, InputRuleViolation};
 
 use super::{EndBuild, Ends, Moved, Outcome, try_ends};
 
@@ -33,6 +33,18 @@ fn switch(name: &str) -> InputInfo {
 fn refused(why: &str) -> Outcome {
     let why = Diagnostic::new(Code::Refused, Span::default(), why);
     Outcome::ModelRefuses(Box::new(why))
+}
+
+/// A rule that reads these inputs and does not hold
+fn ruled_out(text: &str, inputs: &[&str]) -> Outcome {
+    let rule = InputRule {
+        text: text.into(),
+        reason: None,
+        inputs: inputs.iter().map(|own| own.to_string()).collect(),
+        span: Span::default(),
+    };
+    let values = Vec::new();
+    Outcome::RuledOut(vec![InputRuleViolation { rule, values }])
 }
 
 /// Tries a model that is a rule about its sizes, and gives the builds that it took
@@ -275,6 +287,114 @@ fn every_failure_that_was_built_is_told() {
             let together = builds.iter().filter(|own| own.len() > 1).count();
             assert_eq!(ends.together.builds, together);
             assert!(together <= most);
+        }
+    }
+}
+
+/// Two of five sizes do not go together, so whatever the others are
+#[test]
+fn what_a_rule_does_not_allow_is_no_build_and_its_ends_are_named() {
+    let rule = |size: &dyn Fn(&str) -> i32| match ["b", "d"].map(size) {
+        [3, 1] => ruled_out("d > b - 2", &["d", "b"]),
+        _ => Outcome::Holds,
+    };
+    let inputs = ["a", "b", "c", "d", "e"].map(number);
+    let (ends, rows) = tried(&inputs, 40, rule);
+    assert!(ends.is_good());
+    let text = text(&ends);
+    let line = "\nruled out by input rule with b=3 d=1: require d > b - 2\n";
+    assert_eq!(text.matches("ruled out by input rule with").count(), 1);
+    assert!(text.contains(line), "{text}");
+    let own = &ends.together;
+    assert_eq!(
+        (own.pairs, own.pairs_tried, own.pairs_ruled_out),
+        (40, 39, 1)
+    );
+    let together = rows.iter().filter(|own| own.len() > 1).count();
+    assert_eq!(own.builds + own.ruled_out, together);
+    assert!(text.contains("together: all 39 other pairs of ends, in builds of "));
+}
+
+#[test]
+fn an_end_that_a_rule_does_not_allow_alone_is_tried_beside_others() {
+    let rule = |size: &dyn Fn(&str) -> i32| match ["a", "b"].map(size) {
+        [1, 1] => Outcome::Fails,
+        [1, 2 | 3] => ruled_out("a >= b", &["a", "b"]),
+        _ => Outcome::Holds,
+    };
+    let (ends, _) = tried(&["a", "b"].map(number), 40, rule);
+    assert!(!ends.is_good());
+    let text = text(&ends);
+    for line in [
+        "ruled out by input rule with a=1: require a >= b\n",
+        "\n4 ends: 3 hold, 1 is ruled out by input rules and not built\n",
+        "\nfails with a=1 b=1\n",
+        "\nruled out by input rules and not built: 1 pair and 1 combination of ends\n",
+        "\ntogether: all 3 other pairs of ends, in builds of 3 of 4 combinations\nvalues between",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+}
+
+#[test]
+fn ends_that_no_rule_allows_are_never_called_good() {
+    let rule = |size: &dyn Fn(&str) -> i32| match ["a", "b"].map(size) {
+        [2, 2] => Outcome::Holds,
+        _ => ruled_out("a == 2 && b == 2", &["a", "b"]),
+    };
+    for most in [0, 1, 40] {
+        for inputs in [&["a", "b"].map(number)[..], &[number("a"), switch("b")]] {
+            let (ends, _) = tried(inputs, most, rule);
+            assert!(!ends.is_good(), "{}", text(&ends));
+            assert_eq!(
+                ends.failures(),
+                "every end is ruled out by input rules, so none was built"
+            );
+            assert!(text(&ends).contains("nothing was built at the ends, so nothing is known"));
+            assert_eq!(ends.together.builds, 0);
+        }
+    }
+    // without any end there was nothing to rule out
+    assert!(tried(&[], 40, rule).0.is_good());
+}
+
+/// Builds and rows without one are counted apart for any rules, and a rule keeps no failure from being told
+#[test]
+fn rules_and_builds_are_counted_apart() {
+    let inputs: Vec<InputInfo> = ["a", "b", "c", "d", "e"].map(number).into();
+    for seed in 0..200_u64 {
+        let (failures, allowed) = (RefCell::new(0), RefCell::new(0));
+        let mixed = |place: u64| (place ^ (place >> 7)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58;
+        let rule = |size: &dyn Fn(&str) -> i32| {
+            let place = |names: &[&str], start: u64| {
+                let all = names.iter();
+                all.fold(start, |at, own| at * 3 + size(own) as u64 - 1)
+            };
+            let as_given = |names: &[&str]| names.iter().all(|own| size(own) == 2);
+            for names in [&["a", "b"][..], &["b", "c", "d"]] {
+                if !as_given(names) && mixed(place(names, seed + 1000)) < 16 {
+                    return ruled_out("they go together", names);
+                }
+            }
+            if inputs.iter().filter(|own| size(&own.name) != 2).count() > 1 {
+                *allowed.borrow_mut() += 1;
+            }
+            if mixed(place(&["a", "b", "c", "d", "e"], seed)) < 4 {
+                *failures.borrow_mut() += 1;
+                return Outcome::Fails;
+            }
+            Outcome::Holds
+        };
+        for most in [5, 40, 1000] {
+            (*failures.borrow_mut(), *allowed.borrow_mut()) = (0, 0);
+            let (ends, rows) = tried(&inputs, most, rule);
+            assert_eq!(ends.is_good(), *failures.borrow() == 0, "{}", text(&ends));
+            let own = &ends.together;
+            assert_eq!(own.builds, *allowed.borrow(), "seed {seed}");
+            let together = rows.iter().filter(|own| own.len() > 1).count();
+            assert_eq!(own.builds + own.ruled_out, together);
+            assert!(own.builds <= most);
+            assert!(own.pairs_tried + own.pairs_ruled_out <= own.pairs);
         }
     }
 }

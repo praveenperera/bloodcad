@@ -8,9 +8,9 @@ mod warnings;
 use std::fmt::Write as _;
 
 use feruscad::Answer as Found;
-use feruscad_lang::InputInfo;
 use feruscad_lang::diagnostic::Diagnostic;
 use feruscad_lang::json::Json;
+use feruscad_lang::{InputInfo, InputRuleViolation};
 
 use crate::list::shell_word;
 use crate::show::{answer_fields, counted};
@@ -29,8 +29,27 @@ pub enum Outcome {
     Holds,
     /// The model says by an `ensure` or a fault of its own that these sizes do not go together. That is an answer and no failure
     ModelRefuses(Box<Diagnostic>),
+    /// A rule between the inputs does not allow these sizes, so nothing was built and nothing is known about them
+    RuledOut(Vec<InputRuleViolation>),
     /// Anything else: a step gave no shape, an answer does not hold, nobody can tell, or a limit was reached
     Fails,
+}
+
+impl Outcome {
+    /// What the model says when these sizes do not go together, by its code or by a rule
+    fn refusal(&self) -> Option<String> {
+        match self {
+            Self::ModelRefuses(why) => Some(why.message.clone()),
+            Self::RuledOut(broken) => Some(rules_of(broken)),
+            Self::Holds | Self::Fails => None,
+        }
+    }
+}
+
+/// The rules that do not allow some sizes, in one line
+fn rules_of(broken: &[InputRuleViolation]) -> String {
+    let all: Vec<String> = broken.iter().map(|own| own.rule.to_string()).collect();
+    all.join("; ")
 }
 
 /// One build at some ends, without its solids
@@ -54,6 +73,10 @@ impl EndBuild {
         matches!(self.outcome, Outcome::ModelRefuses(_))
     }
 
+    fn is_ruled_out(&self) -> bool {
+        matches!(self.outcome, Outcome::RuledOut(_))
+    }
+
     /// Whether it holds and somebody should look at it
     fn only_warns(&self) -> bool {
         matches!(self.outcome, Outcome::Holds) && !self.warned().is_empty()
@@ -63,11 +86,13 @@ impl EndBuild {
         self.warnings.as_deref().unwrap_or_default()
     }
 
-    /// Whether both fail, or the model refuses both
+    /// Whether both fail, the model refuses both, or its rules allow neither
     fn is_same_trouble(&self, other: &Self) -> bool {
         matches!(
             (&self.outcome, &other.outcome),
-            (Outcome::Fails, Outcome::Fails) | (Outcome::ModelRefuses(_), Outcome::ModelRefuses(_))
+            (Outcome::Fails, Outcome::Fails)
+                | (Outcome::ModelRefuses(_), Outcome::ModelRefuses(_))
+                | (Outcome::RuledOut(_), Outcome::RuledOut(_))
         )
     }
 
@@ -88,6 +113,13 @@ impl EndBuild {
             Outcome::ModelRefuses(why) => {
                 let _ = writeln!(out, "the model refuses it with {sizes}: {}", why.message);
             }
+            Outcome::RuledOut(broken) => {
+                let _ = writeln!(
+                    out,
+                    "ruled out by input rule with {sizes}: {}",
+                    rules_of(broken)
+                );
+            }
             Outcome::Fails => {
                 let _ = writeln!(out, "\nfails with {sizes}\n{}", self.trouble);
             }
@@ -98,6 +130,7 @@ impl EndBuild {
         let result = match self.outcome {
             Outcome::Holds => "holds",
             Outcome::ModelRefuses(_) => "model_refuses",
+            Outcome::RuledOut(_) => "ruled_out",
             Outcome::Fails => "fails",
         };
         let sizes = self.moved.iter().map(|(name, value)| {
@@ -138,11 +171,15 @@ struct Together {
     /// How many different combinations were built, and how many there may be
     builds: usize,
     most: usize,
+    /// How many others were not built, as a rule does not allow them
+    ruled_out: usize,
     /// All ways to put two or more of these ends together
     ways: u64,
     /// Pairs of ends, and how many of them were in a build that holds, or were found to go wrong
     pairs: usize,
     pairs_tried: usize,
+    /// Those that a rule does not allow while the other sizes stand where the caller wants them
+    pairs_ruled_out: usize,
     /// Builds that only warn about what is known already, maybe with other numbers
     warned_again: usize,
 }
@@ -167,16 +204,13 @@ pub fn try_ends(
             let own = build(vec![(input.name.clone(), value.clone())]);
             warnings.add(&own);
             // one that fails alone says nothing new beside another
-            let refusal = match &own.outcome {
-                Outcome::Holds => Some(None),
-                Outcome::ModelRefuses(why) => Some(Some(why.message.clone())),
-                Outcome::Fails => None,
-            };
-            ends.extend(refusal.map(|refusal| LeverEnd {
-                value,
-                side,
-                refusal,
-            }));
+            if !own.fails() {
+                ends.push(LeverEnd {
+                    value,
+                    side,
+                    refusal: own.outcome.refusal(),
+                });
+            }
             alone.push(own);
         }
         if !ends.is_empty() {
@@ -215,11 +249,19 @@ fn ends_of(input: &InputInfo, stands: &[(String, String)]) -> Vec<(String, Optio
 
 impl Ends {
     pub fn is_good(&self) -> bool {
-        !self
-            .alone
-            .iter()
-            .chain(&self.together.sets)
-            .any(EndBuild::fails)
+        !self.is_all_ruled_out()
+            && !self
+                .alone
+                .iter()
+                .chain(&self.together.sets)
+                .any(EndBuild::fails)
+    }
+
+    /// Whether the rules allow none of the ends that were looked at, so that no build says anything about them
+    fn is_all_ruled_out(&self) -> bool {
+        !self.alone.is_empty()
+            && self.alone.iter().all(EndBuild::is_ruled_out)
+            && self.together.builds == 0
     }
 
     /// Unique warnings that appeared only at range ends, not on the sizes as given
@@ -229,6 +271,9 @@ impl Ends {
 
     /// What fails, for the last line of an answer
     pub fn failures(&self) -> String {
+        if self.is_all_ruled_out() {
+            return "every end is ruled out by input rules, so none was built".into();
+        }
         let count = |all: &[EndBuild]| all.iter().filter(|own| own.fails()).count();
         let (ends, sets) = (count(&self.alone), count(&self.together.sets));
         let ends = (ends > 0).then(|| {
@@ -257,6 +302,11 @@ impl Ends {
             one.text(out);
         }
         self.together.text(out);
+        if self.is_all_ruled_out() {
+            out.push_str(
+                "nothing was built at the ends, so nothing is known about them. Narrow the ranges to sizes that go together, or change the rules\n",
+            );
+        }
         self.warnings.text(out);
     }
 
@@ -264,15 +314,18 @@ impl Ends {
         let builds = |all: &[EndBuild]| Json::List(all.iter().map(EndBuild::to_json).collect());
         let own = &self.together;
         Json::Object(vec![
+            ("all_ruled_out", Json::Bool(self.is_all_ruled_out())),
             ("alone", builds(&self.alone)),
             (
                 "together",
                 Json::Object(vec![
                     ("builds", own.builds.into()),
+                    ("ruled_out", own.ruled_out.into()),
                     ("most_builds", own.most.into()),
                     ("combinations", Json::Number(own.ways as f64)),
                     ("pairs", own.pairs.into()),
                     ("pairs_tried", own.pairs_tried.into()),
+                    ("pairs_ruled_out", own.pairs_ruled_out.into()),
                     ("warned_again", own.warned_again.into()),
                     ("sets", builds(&own.sets)),
                 ]),
@@ -282,18 +335,26 @@ impl Ends {
     }
 }
 
-/// How many hold, are refused by the model, and fail
+/// How many hold, are refused by the model, are ruled out, and fail
 fn counts(all: &[EndBuild], one: &'static str, more: &'static str) -> String {
     let refused = all.iter().filter(|own| own.is_refused()).count();
+    let ruled_out = all.iter().filter(|own| own.is_ruled_out()).count();
     let failed = all.iter().filter(|own| own.fails()).count();
     let mut out = format!(
         "{} {}: {} hold",
         all.len(),
         counted(all.len(), one, more),
-        all.len() - refused - failed
+        all.len() - refused - ruled_out - failed
     );
     if refused > 0 {
         let _ = write!(out, ", the model refuses {refused}, which is no failure");
+    }
+    if ruled_out > 0 {
+        let _ = write!(
+            out,
+            ", {ruled_out} {} ruled out by input rules and not built",
+            counted(ruled_out, "is", "are")
+        );
     }
     if failed > 0 {
         let _ = write!(out, ", {failed} failed");
@@ -309,6 +370,8 @@ impl Together {
             ways,
             pairs,
             pairs_tried,
+            ruled_out,
+            pairs_ruled_out,
             ..
         } = self;
         if *pairs == 0 {
@@ -321,19 +384,33 @@ impl Together {
             );
             return;
         }
-        let is_all = pairs_tried == pairs;
+        if *ruled_out > 0 {
+            let _ = writeln!(
+                out,
+                "ruled out by input rules and not built: {pairs_ruled_out} {} and {ruled_out} {} of ends",
+                counted(*pairs_ruled_out, "pair", "pairs"),
+                counted(*ruled_out, "combination", "combinations")
+            );
+        }
+        let allowed = pairs - pairs_ruled_out;
+        if allowed == 0 {
+            out.push_str("together: the rules allow no pair of ends\n");
+            return;
+        }
+        let is_all = *pairs_tried == allowed;
         let tried = if is_all {
-            format!("all {pairs}")
+            format!("all {allowed}")
         } else {
-            format!("{pairs_tried} of {pairs}")
+            format!("{pairs_tried} of {allowed}")
         };
+        let that = if allowed < *pairs { "other " } else { "" };
         let _ = write!(
             out,
-            "together: {tried} {} of ends, in builds of ",
-            counted(*pairs, "pair", "pairs")
+            "together: {tried} {that}{} of ends, in builds of ",
+            counted(allowed, "pair", "pairs")
         );
-        let is_whole = *builds as u64 == *ways;
-        let _ = if is_whole {
+        let is_whole = (*builds + *ruled_out) as u64 == *ways;
+        let _ = if *builds as u64 == *ways {
             write!(out, "all {ways} ")
         } else {
             write!(out, "{builds} of {ways} ")

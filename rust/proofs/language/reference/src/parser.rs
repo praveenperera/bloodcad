@@ -3,9 +3,9 @@
 use crate::lexer::{Piece, Refusal, Span, Token, Word, words};
 use crate::tree::*;
 
-const RESERVED: [&str; 14] = [
-    "let", "fn", "if", "else", "match", "for", "in", "with", "return", "input", "struct", "enum",
-    "true", "false",
+const RESERVED: [&str; 15] = [
+    "let", "fn", "if", "else", "match", "for", "in", "with", "return", "input", "require",
+    "struct", "enum", "true", "false",
 ];
 
 struct Parser {
@@ -155,6 +155,7 @@ impl Parser {
                 }
                 Word::Name(name) => match name.as_str() {
                     "input" => file.inputs.push(self.input(told)?),
+                    "require" => file.rules.push(self.rule()?),
                     "let" => file.values.push(self.binding()?),
                     "fn" => file.functions.push(self.function()?),
                     "struct" => file.records.push(self.record()?),
@@ -190,6 +191,23 @@ impl Parser {
             default,
             range,
         })
+    }
+
+    /// The reason goes nowhere, as only the words of an error have it
+    fn rule(&mut self) -> Parsed<Expr> {
+        self.next();
+        let condition = self.expr()?;
+        if self.takes(",") {
+            let is_plain = |own: &Piece| matches!(own, Piece::Letters(_));
+            match &self.token().word {
+                Word::Text(pieces) if pieces.iter().all(is_plain) => self.next(),
+                _ => return self.wrong("a text without values inside"),
+            };
+        }
+        if matches!(condition.kind, Kind::Tuple(_)) {
+            return self.foreign("a rule has no brackets around it and its reason");
+        }
+        Ok(condition)
     }
 
     fn field(&mut self) -> Parsed<(Named, TypeName)> {

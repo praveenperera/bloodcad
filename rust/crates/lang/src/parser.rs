@@ -11,7 +11,7 @@ use crate::lexer::{Comment, CommentKind, Kind, Lexed, Sign, Token, Word, lex};
 use crate::source::{Source, Span};
 use crate::syntax::{
     Argument, Arm, Binary, Binding, Block, Enum, Expr, ExprKind, Field, File, For, Function, Input,
-    Item, Name, Pattern, PatternKind, PatternPart, Piece, Series, Statement, Struct, Target,
+    Item, Name, Pattern, PatternKind, PatternPart, Piece, Rule, Series, Statement, Struct, Target,
     TypeKind, TypeName, Unary,
 };
 
@@ -287,7 +287,13 @@ impl<'a> Parser<'a> {
             && matches!(
                 token.kind,
                 Kind::Word(
-                    Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Return
+                    Word::Let
+                        | Word::Fn
+                        | Word::Struct
+                        | Word::Enum
+                        | Word::Input
+                        | Word::Require
+                        | Word::Return
                 )
             );
         let problem = if token.kind == Kind::End || is_other_end || begins {
@@ -419,7 +425,9 @@ impl<'a> Parser<'a> {
             let token = self.token();
             let starts = matches!(
                 token.kind,
-                Kind::Word(Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input)
+                Kind::Word(
+                    Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Require
+                )
             );
             if token.kind == Kind::End || token.starts_line && starts && self.indent(token) == 0 {
                 return;
@@ -483,6 +491,7 @@ impl<'a> Parser<'a> {
         let doc = self.doc(token);
         match token.kind {
             Kind::Word(Word::Input) => self.input(doc).map(|input| Item::Input(Rc::new(input))),
+            Kind::Word(Word::Require) => self.rule().map(|rule| Item::Require(Rc::new(rule))),
             Kind::Word(Word::Let) => {
                 let (binding, read) = self.binding()?;
                 read?;
@@ -502,11 +511,11 @@ impl<'a> Parser<'a> {
             Kind::Name => Err(match self.foreign_word() {
                 Some(told) => told,
                 None => self.expected_hint(
-                    "`input`, `let`, `fn`, `struct` or `enum`",
+                    "`input`, `require`, `let`, `fn`, `struct` or `enum`",
                     Some("steps stand inside of `fn build() -> Result<Design> { .. }`"),
                 ),
             }),
-            _ => Err(self.expected("`input`, `let`, `fn`, `struct` or `enum`")),
+            _ => Err(self.expected("`input`, `require`, `let`, `fn`, `struct` or `enum`")),
         }
     }
 
@@ -600,6 +609,56 @@ impl<'a> Parser<'a> {
             default,
             range,
         })
+    }
+
+    fn rule(&mut self) -> Read<Rule> {
+        self.bump();
+        let condition = self.expr()?;
+        if let ExprKind::Tuple(_) = condition.kind {
+            return Err(self.foreign(
+                condition.span,
+                "a rule is no call, so its condition and its reason stand in no brackets",
+                "write `require diameter > 2 * wall, \"the walls leave no hole\"`",
+            ));
+        }
+        let mut reason = None;
+        if self.eat(Sign::Comma) {
+            let token = self.token();
+            if token.kind != Kind::Text {
+                return Err(self.expected_hint(
+                    "a text with the reason",
+                    Some("write `require diameter > 2 * wall, \"the walls leave no hole\"`"),
+                ));
+            }
+            self.bump();
+            let pieces = self.text_pieces(token.span)?;
+            reason = Some(self.plain_letters(
+                pieces,
+                token.span,
+                "the reason of a rule has no values inside of its text",
+                "leave them out. Whoever breaks the rule sees the sizes beside it",
+            )?);
+        }
+        self.line_ends()?;
+        Ok(Rule { condition, reason })
+    }
+
+    /// The letters of a text that cannot have values inside
+    fn plain_letters(
+        &mut self,
+        pieces: Vec<Piece>,
+        span: Span,
+        message: &str,
+        hint: &str,
+    ) -> Read<String> {
+        let letters = pieces.into_iter().map(|piece| match piece {
+            Piece::Letters(letters) => Some(letters),
+            Piece::Value(_) => None,
+        });
+        match letters.collect() {
+            Some(letters) => Ok(letters),
+            None => Err(self.tell(Diagnostic::new(Code::BadTextLiteral, span, message).hint(hint))),
+        }
     }
 
     fn function(&mut self) -> Read<Function> {
@@ -945,7 +1004,7 @@ impl<'a> Parser<'a> {
             let token = self.token();
             let is_item = matches!(
                 token.kind,
-                Kind::Word(Word::Fn | Word::Struct | Word::Enum | Word::Input)
+                Kind::Word(Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Require)
             );
             if token.starts_line && is_item && self.indent(token) == 0 {
                 break;
@@ -1487,6 +1546,13 @@ impl<'a> Parser<'a> {
                     "write `match value { Some(x) => .., None => .. }`",
                 ));
             }
+            Kind::Word(Word::Require) => {
+                return Err(self.foreign(
+                    token.span,
+                    "a rule between inputs stands beside them, and not inside of a function",
+                    "write `ensure(condition, \"reason\")?` here, or `require` in a line of its own at the outermost level",
+                ));
+            }
             _ => return Err(self.expected("a value")),
         };
         let span = token.span.to(self.previous());
@@ -1830,23 +1896,12 @@ impl<'a> Parser<'a> {
             Kind::Text => {
                 self.bump();
                 let pieces = self.text_pieces(token.span)?;
-                let letters = pieces.into_iter().map(|piece| match piece {
-                    Piece::Letters(letters) => Some(letters),
-                    Piece::Value(_) => None,
-                });
-                match letters.collect::<Option<String>>() {
-                    Some(letters) => PatternKind::Text(letters),
-                    None => {
-                        return Err(self.tell(
-                            Diagnostic::new(
-                                Code::BadTextLiteral,
-                                token.span,
-                                "a pattern has no values inside of its text",
-                            )
-                            .hint("compare with `if`"),
-                        ));
-                    }
-                }
+                PatternKind::Text(self.plain_letters(
+                    pieces,
+                    token.span,
+                    "a pattern has no values inside of its text",
+                    "compare with `if`",
+                )?)
             }
             Kind::Broken => {
                 self.bump();

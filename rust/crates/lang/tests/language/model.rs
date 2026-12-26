@@ -8,9 +8,11 @@ use feruscad_lang::{FileName, Job, Limits, Outcome, run};
 /// A model whose `build` runs a function `example` with these lines first
 pub fn around(lines: &str) -> String {
     let item = |line: &str| {
-        ["fn ", "input ", "struct ", "enum ", "///", "//!"]
-            .iter()
-            .any(|start| line.starts_with(start))
+        [
+            "fn ", "input ", "require ", "struct ", "enum ", "///", "//!",
+        ]
+        .iter()
+        .any(|start| line.starts_with(start))
     };
     let (items, steps) = if item(lines.trim_start()) {
         (lines, "")

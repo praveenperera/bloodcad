@@ -12,6 +12,7 @@
   "struct"
   "enum"
   "input"
+  "require"
   "match"
   "if"
   "else"

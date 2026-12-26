@@ -47,6 +47,8 @@ codes! {
     // items
     /// An input without its text, range or default
     BadInput "bad_input"
+    /// A rule between inputs that needs more than them, or that their defaults break
+    BadRule "bad_rule"
     /// Two things with one name
     DuplicateName "duplicate_name"
     /// A file without `fn build() -> Result<Design>`
@@ -119,6 +121,8 @@ codes! {
     UnreadableSize "unreadable_size"
     /// A size outside of its range
     SizeOutOfRange "size_out_of_range"
+    /// Sizes that do not go together, by a rule of the model
+    BrokenRule "broken_rule"
     /// A file that an input names and that cannot be read
     MissingFile "missing_file"
     /// A computed value without a finite number, as after a division by zero
@@ -346,7 +350,7 @@ impl Diagnostic {
     }
 }
 
-fn span_json(source: &Source, span: Span) -> Json {
+pub(crate) fn span_json(source: &Source, span: Span) -> Json {
     let (start, end) = (source.place(span.start), source.place(span.end));
     Json::Object(vec![
         ("file", source.name().into()),

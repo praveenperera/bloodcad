@@ -175,6 +175,8 @@ pub type Places = Vec<(String, usize)>;
 pub struct Program {
     /// Inputs in the order of the text
     pub inputs: Vec<Input>,
+    /// What those have to keep to together
+    pub rules: Vec<Node>,
     /// Values outside of functions, each with the places of its steps
     pub values: Vec<(Places, usize, Node)>,
     /// Functions
