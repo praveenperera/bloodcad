@@ -1,0 +1,47 @@
+FerusCAD model test review
+==========================
+
+Base  bd00f65f416cf3c22027a9a63327c99d670f0e1b
+Code  c100d0d46fe47b800e97083d7d4bfb33fb1c90c8
+
+Fixes and regression coverage
+-----------------------------
+
+1. The parser marks unary signs in test ranges. The formatter keeps
+   them attached to the bound and still spaces ordinary subtraction.
+   Tests cover at least, at most, between, explicit plus and a second
+   formatting pass.
+2. The checker matches typed given literals against the input kind
+   before reading files. File and Text inputs require quoted text.
+   Tests cover valid and invalid literals for every input kind.
+3. Integer overrides use the value parsed by the lexer. A CLI test
+   checks that given rounds = 300_000 builds with exactly 300000.
+4. Design::part_gap resolves both names before placement and reports
+   missing names under the part gap step. It retains an undecided
+   result until all pairs have been checked or an overlap is proven.
+   Tests cover grid error with a missing name, a tight plug alone
+   and an overlapping pin in both body orders.
+
+Verification
+------------
+
+Ran from rust/ with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only on stable Rust 1.101.0.
+
+PASS  cargo fmt --check
+PASS  cargo clippy --locked --workspace --all-targets -- -D warnings
+PASS  cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli
+      --no-fail-fast -- --test-threads=2
+      1,208 passed, 0 failed, 2 ignored by default. The ignored tests
+      cover OrcaSlicer in Docker and unit inference for dbg(0).
+PASS  proofs/language/reference
+      cargo test --locked --no-fail-fast (30 passed)
+PASS  proofs/language/semantics
+      cargo run --locked --bin semantics -- stamps (55 matched)
+PASS  proofs/language/units
+      cargo test --locked --no-fail-fast (16 passed)
+
+The first stamp check found an outdated entry for run on the base
+branch. The explicit Caller argument preserves file lookup for normal
+builds and leaves the verification and export conditions in Asked
+unchanged. Refreshed only that stamp and reran the check successfully.
