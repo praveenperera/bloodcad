@@ -13,7 +13,7 @@ use crate::plane::Direction;
 use crate::primitive::{BoxPosition, block};
 use crate::profile::Profile;
 use crate::solid::Solid;
-use crate::sweep::{SweepError, SweepFrame, SweepOptions, sweep};
+use crate::sweep::{SweepError, SweepFrame, SweepOptions, sweep_round_tube};
 use crate::tolerance::{REACH, SPECK, Tolerance};
 use crate::vector::{ORIGIN, v3};
 use crate::wire::{Hand, SpaceCurve, Wire};
@@ -272,7 +272,7 @@ impl Spring {
             .windows(2)
             .map(|w| {
                 let piece = self.path.curves()[w[0]..w[1]].to_vec();
-                sweep(&profile, &Wire::chained(piece)?, &options)
+                sweep_round_tube(&profile, &Wire::chained(piece)?, &options)
             })
             .collect::<Result<Vec<Solid>, _>>()?;
         let mut whole = Solid::join_all(&parts.iter().collect::<Vec<_>>())?;

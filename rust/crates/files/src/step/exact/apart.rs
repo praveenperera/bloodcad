@@ -7,7 +7,8 @@
 use std::collections::BTreeSet;
 
 use feruscad_kernel::{
-    EdgeNumber, Tolerance, TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface, V3, v3,
+    EdgeNumber, SplineQuery, Tolerance, TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface, V3,
+    v3,
 };
 
 /// How closely lines follow the edges here, in mm. An overlap that is less deep stays hidden
@@ -93,13 +94,20 @@ fn share_a_corner(a: &TrimmedEdge, b: &TrimmedEdge) -> bool {
 
 impl Step {
     /// Whether two steps of a face touch, other than at a corner of both edges
-    fn meets(&self, o: &Self, body: &TrimmedBody, face: &TrimmedFace) -> bool {
+    fn meets(
+        &self,
+        o: &Self,
+        body: &TrimmedBody,
+        face: &TrimmedFace,
+        query: Option<&SplineQuery>,
+    ) -> bool {
         if self.edge == o.edge {
             return false;
         }
         let ([p, q], [r, s]) = (self.ends, o.ends);
-        let out = match face.surface {
-            TrimmedSurface::Plain(surface) => surface.round_gap(p).map(|g| g.way),
+        let out = match (&face.surface, query) {
+            (TrimmedSurface::Plain(surface), _) => surface.round_gap(p).map(|g| g.way),
+            (_, Some(query)) => query.gap(p).map(|g| g.way),
             _ => None,
         };
         let is_across = || out.is_some_and(|out| cross(self.ends, o.ends, out));
@@ -152,8 +160,12 @@ pub(super) fn meeting(body: &TrimmedBody) -> BTreeSet<EdgeNumber> {
                 steps.push((Room::around(ends, TOUCHING), step));
             }
         }
+        let query = match &face.surface {
+            TrimmedSurface::Plain(_) => None,
+            TrimmedSurface::Spline { spline, outward } => Some(spline.query(*outward)),
+        };
         pairs(steps, |a: &Step, b: &Step| {
-            if a.meets(b, body, face) {
+            if a.meets(b, body, face, query.as_ref()) {
                 found.extend([a.edge, b.edge]);
             }
         });

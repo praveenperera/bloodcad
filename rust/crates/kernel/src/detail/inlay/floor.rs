@@ -283,7 +283,7 @@ impl<'a> Below<'a> {
         if let Some(&first) = kept.first()
             && kept.iter().all(|&t| faces.of[t] == faces.of[first])
         {
-            patch.surface = faces.surfaces[faces.of[first]];
+            patch.surface = faces.surface(faces.of[first]);
         }
         for t in kept {
             patch.triangles.push(t.sides().map(|h| {

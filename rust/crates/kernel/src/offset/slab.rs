@@ -71,7 +71,7 @@ impl Solid {
             return self;
         }
         let mut faces = self.faces().clone();
-        let first = faces.surfaces.len();
+        let first = faces.face_count();
         for &surface in rounds {
             faces.add(surface);
         }
@@ -411,7 +411,7 @@ impl Layer<'_> {
         let mut round_of: HashMap<_, RoundId> = HashMap::new();
         for &t in patch {
             let face = s.face_numbers()[t];
-            let surface = s.faces().surfaces[face];
+            let surface = s.faces().surface(face);
             if !surface.is_round() || round_of.contains_key(&face) {
                 continue;
             }

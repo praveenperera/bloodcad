@@ -69,7 +69,7 @@ enum LayerStart {
 
 /// The surface that the pieces of a layer start from
 enum Base<'a> {
-    Even(EvenBase),
+    Even(Box<EvenBase>),
     True(Layer<'a>),
 }
 
@@ -165,9 +165,9 @@ impl<'a> Layer<'a> {
 
     fn base(self, start: LayerStart) -> Result<Option<Base<'a>>, Limit> {
         Ok(match start {
-            LayerStart::Even => self.evened(Stay::Flat)?.map(Base::Even),
+            LayerStart::Even => self.evened(Stay::Flat)?.map(|e| Base::Even(Box::new(e))),
             LayerStart::True => Some(Base::True(self)),
-            LayerStart::Loose => self.evened(Stay::Loose)?.map(Base::Even),
+            LayerStart::Loose => self.evened(Stay::Loose)?.map(|e| Base::Even(Box::new(e))),
         })
     }
 

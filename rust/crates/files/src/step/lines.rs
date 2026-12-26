@@ -8,7 +8,7 @@ use feruscad_kernel::{Color, Placement, PointId, Table, V3};
 
 use super::flat::{Anchor, FlatBody, FlatFace, decimals_for, steps_of};
 use super::text::{Number, PLACE_DECIMALS, Quoted, TURN_DECIMALS, triple};
-use super::write::{Node, Shape, Shown, StepForm};
+use super::write::{Node, Shape, ShapeForm, Shown};
 use crate::PartName;
 
 /// The number of a line, by which later lines name it
@@ -57,7 +57,7 @@ struct Frame {
 pub(super) struct Lines {
     out: String,
     last: usize,
-    form: StepForm,
+    form: ShapeForm,
     /// Directions by their text, as parallel edges are common
     directions: HashMap<String, Line>,
     /// The vector along each direction
@@ -116,13 +116,16 @@ mod exact;
 
 impl Lines {
     /// The whole file. The same shapes give the same file on every day, so its date is no date
-    pub(super) fn write(shapes: &[Shape], root: &Node, form: StepForm) -> String {
+    pub(super) fn write(shapes: &[Shape], forms: &[ShapeForm], root: &Node) -> String {
         let name = match root {
             Node::Shape(i) => &shapes[*i].name,
             Node::Group { name, .. } => name,
         };
-        let mut bodies = shapes.iter().flat_map(|s| &s.bodies);
-        let what = if bodies.any(|b| matches!(b.shown(form), Shown::Exact(_))) {
+        let mut bodies = shapes
+            .iter()
+            .zip(forms)
+            .flat_map(|(s, &f)| s.bodies.iter().map(move |b| b.shown(f)));
+        let what = if bodies.any(|shown| matches!(shown, Shown::Exact(_))) {
             "solids"
         } else {
             "solids with flat faces"
@@ -135,15 +138,35 @@ impl Lines {
                 Quoted(&name.to_string())
             ),
             last: 0,
+            form: ShapeForm::Edges,
+            directions: HashMap::new(),
+            vectors: HashMap::new(),
+        };
+        let frame = t.frame();
+        let products: Vec<Product> = shapes
+            .iter()
+            .zip(forms)
+            .map(|(s, &form)| t.part(s, form, &frame))
+            .collect();
+        t.node(root, &products, &frame);
+        t.out.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+        t.out
+    }
+
+    /// Exact byte size of one shape serialized in `form`, used to pick flat-only compaction counts
+    /// without repeatedly serializing the whole assembly
+    pub(super) fn shape_size(shape: &Shape, form: ShapeForm) -> usize {
+        let mut t = Self {
+            out: String::new(),
+            last: 0,
             form,
             directions: HashMap::new(),
             vectors: HashMap::new(),
         };
         let frame = t.frame();
-        let products: Vec<Product> = shapes.iter().map(|s| t.part(s, &frame)).collect();
-        t.node(root, &products, &frame);
-        t.out.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
-        t.out
+        let before = t.out.len();
+        t.part(shape, form, &frame);
+        t.out.len() - before
     }
 
     fn line(&mut self, body: fmt::Arguments) -> Line {
@@ -248,7 +271,8 @@ impl Lines {
         (definition, shown)
     }
 
-    fn part(&mut self, s: &Shape, frame: &Frame) -> Product {
+    fn part(&mut self, s: &Shape, form: ShapeForm, frame: &Frame) -> Product {
+        self.form = form;
         let (definition, shown) = self.product(&s.name, frame);
         let origin = self.axes(Placement::STILL);
         let name = s.name.to_string();
@@ -256,16 +280,16 @@ impl Lines {
         let mut items = vec![origin];
         let mut styles = Vec::new();
         for b in &s.bodies {
-            items.push(self.body(&name, &b.shown(self.form), s.paint.color(), &mut styles));
+            items.push(self.body(&name, &b.shown(form), s.paint.color(), &mut styles));
         }
         let space = self.space(frame);
-        let kind = match self.form {
-            StepForm::Edges => "ADVANCED_BREP_SHAPE_REPRESENTATION",
+        let kind = match form {
+            ShapeForm::Edges => "ADVANCED_BREP_SHAPE_REPRESENTATION",
             // the list of a `FACETED_BREP_SHAPE_REPRESENTATION` may have nothing else in it
-            StepForm::Corners if s.bodies.iter().any(|b| b.shown(self.form).has_hollows()) => {
+            ShapeForm::Corners if s.bodies.iter().any(|b| b.shown(form).has_hollows()) => {
                 "SHAPE_REPRESENTATION"
             }
-            StepForm::Corners => "FACETED_BREP_SHAPE_REPRESENTATION",
+            ShapeForm::Corners => "FACETED_BREP_SHAPE_REPRESENTATION",
         };
         let shape = line!(self, "{kind}({name},{},{space})", List(&items));
         line!(self, "SHAPE_DEFINITION_REPRESENTATION({shown},{shape})");
@@ -414,8 +438,8 @@ impl Lines {
             _ if !hollows.is_empty() => {
                 line!(self, "BREP_WITH_VOIDS({name},{outside},{})", List(&hollows))
             }
-            StepForm::Edges => line!(self, "MANIFOLD_SOLID_BREP({name},{outside})"),
-            StepForm::Corners => line!(self, "FACETED_BREP({name},{outside})"),
+            ShapeForm::Edges => line!(self, "MANIFOLD_SOLID_BREP({name},{outside})"),
+            ShapeForm::Corners => line!(self, "FACETED_BREP({name},{outside})"),
         };
         BodyLine { id, looks: b.looks }
     }
@@ -442,8 +466,8 @@ impl Lines {
                 walk.reverse();
             }
             let around = match self.form {
-                StepForm::Edges => self.edge_loop(b, &walk),
-                StepForm::Corners => self.corner_loop(b, &walk),
+                ShapeForm::Edges => self.edge_loop(b, &walk),
+                ShapeForm::Corners => self.corner_loop(b, &walk),
             };
             let kind = if i == 0 {
                 "FACE_OUTER_BOUND"
@@ -463,14 +487,14 @@ impl Lines {
         };
         let z = self.direction(outward, f.decimals);
         match self.form {
-            StepForm::Edges => {
+            ShapeForm::Edges => {
                 // the direction of an edge lies in the plane, so it can name the x axis of it too
                 let x = self.edge(b, f.outline[0], f.outline[1]).along;
                 let axes = line!(self, "AXIS2_PLACEMENT_3D('',{at},{z},{x})");
                 let plane = line!(self, "PLANE('',{axes})");
                 line!(self, "ADVANCED_FACE('',{bounds},{plane},.T.)")
             }
-            StepForm::Corners => {
+            ShapeForm::Corners => {
                 let axes = line!(self, "AXIS2_PLACEMENT_3D('',{at},{z},$)");
                 let plane = line!(self, "PLANE('',{axes})");
                 line!(self, "FACE_SURFACE('',{bounds},{plane},.T.)")
@@ -484,8 +508,8 @@ impl Lines {
         }
         let place = self.point(b.body.points[p]);
         let corner = match self.form {
-            StepForm::Edges => line!(self, "VERTEX_POINT('',{place})"),
-            StepForm::Corners => place,
+            ShapeForm::Edges => line!(self, "VERTEX_POINT('',{place})"),
+            ShapeForm::Corners => place,
         };
         let made = CornerLines { place, corner };
         b.corners[p] = Some(made);

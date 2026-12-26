@@ -4,10 +4,11 @@
 //! this, with as many pieces as it takes to stay as close to both surfaces as any other edge
 
 use feruscad_kernel::trig::atan2;
-use feruscad_kernel::{EdgeCurve, EdgeSpline, Surface, V3};
+use feruscad_kernel::{EdgeCurve, EdgeSpline, V3};
 
 use super::EXACT;
 use super::curves::{Fitted, Sweep, gap_from, settled, shares};
+use super::net::SheetSurface;
 
 /// Most pieces of one spline
 const MOST_PIECES: usize = 4_000;
@@ -39,8 +40,8 @@ struct Piece {
 
 impl Stop {
     /// None where the surfaces only touch, or where they cross at a right angle to `along`
-    fn on(sides: [Surface; 2], at: V3, along: V3) -> Option<Self> {
-        let [a, b] = sides.map(|s| s.round_gap(at));
+    fn on(sides: [&SheetSurface; 2], at: V3, along: V3) -> Option<Self> {
+        let [a, b] = sides.map(|s| s.gap(at));
         let way = a?.way.cross(b?.way);
         let turned = way.dot(along);
         (way.len() >= LEAST_ANGLE && turned != 0.0).then(|| Self {
@@ -54,7 +55,7 @@ impl Piece {
     /// None when the curve turns by more than about a third of a turn between the stops
     fn between(from: Stop, to: Stop) -> Option<Self> {
         let chord = to.at - from.at;
-        let goes_on = |s: Stop| s.way.dot(chord) > 0.5 * chord.len();
+        let goes_on = |s: Stop| s.way.dot(chord) > 0.1 * chord.len();
         // an arc of a circle is longer than its chord by the half angle over its sine
         let half = atan2(from.way.cross(to.way).len(), from.way.dot(to.way)) / 2.0;
         let sine = (from.way - to.way).len() / 2.0;
@@ -85,7 +86,7 @@ impl Piece {
     }
 
     /// Adds the pieces that stay on both surfaces from the start to the end of this one
-    fn split(self, sides: [Surface; 2], out: &mut Vec<Self>) -> Option<()> {
+    fn split(self, sides: [&SheetSurface; 2], out: &mut Vec<Self>) -> Option<()> {
         let is_close = (1..8).all(|i| gap_from(&sides, self.at(f64::from(i) / 8.0)) <= EXACT / 2.0);
         if is_close {
             out.push(self);
@@ -105,7 +106,7 @@ impl Piece {
 ///
 /// Points that are too close to the last stop have none, and neither have those behind it. A corner
 /// goes to where all of its surfaces meet, and can pass points of a border that lie close to it
-fn stops(sides: [Surface; 2], places: &[V3], is_closed: bool) -> Option<Vec<(usize, Stop)>> {
+fn stops(sides: [&SheetSurface; 2], places: &[V3], is_closed: bool) -> Option<Vec<(usize, Stop)>> {
     let end = places.len() - 1;
     let far_from = |p: V3, some: &[V3]| {
         let ways = some.iter().map(|&q| q - p);
@@ -125,7 +126,8 @@ fn stops(sides: [Surface; 2], places: &[V3], is_closed: bool) -> Option<Vec<(usi
         let (along, left) = (p - before.at, last.at - p);
         let is_far = along.len().min(left.len()) >= SHORTEST;
         // a closed curve starts where it ends, so the first points look as if they were behind it
-        let is_past = 2 * i > end && left.len() < NEAR_END && left.dot(last.way) <= 0.0;
+        let is_past =
+            (!is_closed || 2 * i > end) && left.len() < NEAR_END && left.dot(last.way) <= 0.0;
         if is_far && along.dot(before.way) > 0.0 && !is_past {
             out.push((i, Stop::on(sides, p, along)?));
         }
@@ -136,17 +138,23 @@ fn stops(sides: [Surface; 2], places: &[V3], is_closed: bool) -> Option<Vec<(usi
 
 /// The spline on both surfaces that a row of points follows, as [`fitted`](super::curves::fitted)
 /// takes them
-pub(super) fn crossing(sides: [Surface; 2], points: &[V3], is_closed: bool) -> Option<Fitted> {
+pub(super) fn crossing(
+    sides: [&SheetSurface; 2],
+    points: &[V3],
+    is_closed: bool,
+) -> Option<Fitted> {
     let mut places = Vec::with_capacity(points.len() + 1);
     for (i, &p) in points.iter().enumerate() {
         let is_end = i == 0 || !is_closed && i + 1 == points.len();
-        places.push(if is_end { p } else { settled(&sides, p)? });
+        let at = if is_end { p } else { settled(&sides, p)? };
+        places.push(at);
     }
     if is_closed {
         places.push(places[0]);
     }
+    let all_stops = stops(sides, &places, is_closed)?;
     let mut pieces = Vec::new();
-    for s in stops(sides, &places, is_closed)?.windows(2) {
+    for s in all_stops.windows(2) {
         let ((from, a), (to, b)) = (s[0], s[1]);
         let piece = Piece::between(a, b)?;
         let is_behind: Vec<bool> = places[from + 1..to]

@@ -1,6 +1,7 @@
 //! Which triangles make up a face of the model, and what keeps a face the same through an edit
 
 pub(crate) mod blur;
+pub(crate) mod geometry;
 pub(crate) mod names;
 mod naming;
 mod numbering;
@@ -16,12 +17,14 @@ use crate::solid::Solid;
 use crate::surface::Surface;
 use crate::tolerance::SPECK;
 use crate::trig::{cos, sin_cos_degrees};
+use crate::trimmed::SurfaceSpline;
 use crate::vector::V3;
 use blur::Blur;
 use names::{FaceLink, NamePlace, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
 
 use numbering::Numbering;
 
+pub use geometry::{FaceGeometry, SmoothPatch, SurfaceAccuracy};
 pub use naming::{FaceName, FaceNameError, FaceNameErrorKind};
 
 id! {
@@ -70,8 +73,8 @@ impl FaceNumber {
     }
 }
 
-/// The model faces of a solid: the number of the face for each triangle, and the surface for each
-/// number
+/// The model faces of a solid: the number of the face for each triangle, and one authoritative
+/// [`FaceGeometry`] for each number
 ///
 /// `names` holds the names that `Solid::named` and its relatives gave. `sides` is how many walls
 /// the sweep made that built the solid, as long as nothing but moves changed it. An edit makes its
@@ -177,22 +180,22 @@ impl Faces {
     /// The faces of two solids as one list, for a surface made of both, where `of` holds the new
     /// number of each triangle. The numbers of `next` follow behind those of `self`
     pub(crate) fn followed_by(&self, next: &Self, of: Table<Triangle, FaceNumber>) -> Self {
-        let surfaces = self
-            .surfaces
+        let geometries = self
+            .geometries
             .iter()
-            .chain(&next.surfaces)
-            .copied()
+            .chain(&next.geometries)
+            .cloned()
             .collect();
         let names = self
             .names
             .iter()
             .cloned()
-            .chain(next.names_behind(self.surfaces.len()))
+            .chain(next.names_behind(self.face_count()))
             .collect();
         Self {
             names,
-            blur: self.blur.followed_by(self.surfaces.len(), &next.blur),
-            ..Self::new(of, surfaces)
+            blur: self.blur.followed_by(self.face_count(), &next.blur),
+            ..Self::with_geometries(of, geometries)
         }
     }
 
@@ -206,18 +209,19 @@ impl Faces {
         let names = if self.names.is_empty() {
             Vec::new()
         } else {
-            rows_in_use(&self.names, &numbers_in_use(&of, self.surfaces.len()))
+            let used = numbers_in_use(&of, self.face_count());
+            rows_in_use(&self.names, &used)
         };
         Self {
             names,
             blur: self.blur.clone(),
-            ..Self::new(of, self.surfaces.clone())
+            ..Self::with_geometries(of, self.geometries.clone())
         }
     }
 
     /// The names without any face, for an operation that makes all faces anew
     pub(crate) fn names_gone(&self) -> Vec<NameRow> {
-        let mut rows = rows_in_use(&self.names, &Table::filled(self.surfaces.len(), false));
+        let mut rows = rows_in_use(&self.names, &Table::filled(self.face_count(), false));
         for r in &mut rows {
             r.place = NamePlace::Gone(None);
         }
@@ -230,33 +234,33 @@ impl Faces {
     /// add up. A file has no names, and others are gone after it
     pub(crate) fn taken_from(&self, triangles: &[Triangle]) -> Self {
         let mut fresh = HashMap::new();
-        let mut surfaces = Table::new();
+        let mut geometries = Table::new();
         let of = triangles.iter().map(|&t| {
             let old = self.of[t];
             *fresh
                 .entry(old)
-                .or_insert_with(|| surfaces.push(self.surfaces[old]))
+                .or_insert_with(|| geometries.push(self.geometries[old].clone()))
         });
         let of = of.collect();
         Self {
             names: self.names_gone(),
             blur: self.blur.renamed(|f| fresh.get(&f).copied()),
-            ..Self::new(of, surfaces)
+            ..Self::with_geometries(of, geometries)
         }
     }
 
     /// The same faces of a new sweep numbered anew: `order[i]` is the old number of face `i`, and
     /// must name every face that has triangles. The first two are the start and the end
     pub(crate) fn renumbered(&self, order: &[FaceNumber]) -> Self {
-        let mut fresh = Table::filled(self.surfaces.len(), START_FACE);
+        let mut fresh = Table::filled(self.face_count(), START_FACE);
         for (i, &old) in order.iter().enumerate() {
             fresh[old] = FaceNumber::new(i);
         }
         let of = self.of.map(|&f| fresh[f]);
-        let surfaces = order.iter().map(|&f| self.surfaces[f]).collect();
+        let geometries = order.iter().map(|&f| self.geometries[f].clone()).collect();
         Self {
             sides: Some(order.len() - 2),
-            ..Self::new(of, surfaces)
+            ..Self::with_geometries(of, geometries)
         }
     }
 }
@@ -361,7 +365,7 @@ pub(crate) fn root_of<I: Id>(parent: &Table<I, I>, i: I) -> I {
 impl Solid {
     /// How many face numbers the solid has given out, with those of vanished faces
     pub fn face_count(&self) -> usize {
-        self.faces().surfaces.len()
+        self.faces().face_count()
     }
 
     /// The face that each triangle belongs to
@@ -369,9 +373,28 @@ impl Solid {
         &self.faces().of
     }
 
-    /// The exact surface of a face. `None` if the solid never gave out that number
+    /// The exact surface classification of a face. `None` if the solid never gave out that number
     pub fn surface(&self, f: FaceNumber) -> Option<Surface> {
-        self.faces().surfaces.get(f).copied()
+        self.faces().geometries.get(f).map(FaceGeometry::surface)
+    }
+
+    /// The authoritative geometry record of a face. `None` if the solid never gave out that number
+    pub fn face_geometry(&self, f: FaceNumber) -> Option<&FaceGeometry> {
+        self.faces().geometries.get(f)
+    }
+
+    /// The smooth B-spline patch of a face, if recorded
+    pub fn smooth_patch(&self, f: FaceNumber) -> Option<&SmoothPatch> {
+        self.faces()
+            .geometries
+            .get(f)
+            .and_then(FaceGeometry::smooth_patch)
+    }
+
+    /// The smooth B-spline surface and outward orientation of a face, if recorded
+    pub fn surface_spline(&self, f: FaceNumber) -> Option<(&SurfaceSpline, bool)> {
+        self.smooth_patch(f)
+            .map(|patch| (&*patch.spline, patch.outward))
     }
 
     /// The same triangles, with one number for faces that touch and are flush with each other
@@ -386,11 +409,11 @@ impl Solid {
     /// neighbors with other names
     pub(crate) fn with_seams_joined(&self, filler: usize) -> Self {
         let faces = self.faces();
-        let mut parent: Table<FaceNumber, FaceNumber> = faces.surfaces.ids().collect();
+        let mut parent: Table<FaceNumber, FaceNumber> = faces.geometries.ids().collect();
         for (h, &other) in self.pair().numbered() {
             let a = root_of(&parent, faces.of[h.triangle()]);
             let b = root_of(&parent, faces.of[other.triangle()]);
-            if a != b && faces.surfaces[a].is_flush_with(faces.surfaces[b]) {
+            if a != b && faces.surface(a).is_flush_with(faces.surface(b)) {
                 parent[a.max(b)] = a.min(b);
             }
         }
@@ -416,7 +439,7 @@ impl Solid {
         self.clone().with_faces(Faces {
             names,
             blur: faces.blur.renamed(|f| Some(root[f])),
-            ..Faces::new(of, faces.surfaces.clone())
+            ..Faces::with_geometries(of, faces.geometries.clone())
         })
     }
 

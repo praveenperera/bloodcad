@@ -1,6 +1,7 @@
 //! Splines through space with any degree, knots and weights
 
 use super::knots::{Knots, MOST_DEGREE, check_controls, check_counts, even_weights};
+use crate::affine::Affine;
 use crate::error::{ShapeError, ShapeErrorKind::Mismatch};
 use crate::vector::{ORIGIN, V3};
 
@@ -69,6 +70,68 @@ impl EdgeSpline {
     /// How much each of them pulls
     pub fn weights(&self) -> &[f64] {
         &self.weights
+    }
+
+    /// Whether any control has a different weight from the rest
+    pub fn is_rational(&self) -> bool {
+        self.weights.iter().any(|&w| (w - 1.0).abs() > 1e-12)
+    }
+
+    /// The parameter span from start to end
+    pub fn domain(&self) -> (f64, f64) {
+        (self.knots.low(), self.knots.high())
+    }
+
+    /// The point on the spline at parameter `t`
+    pub fn evaluate(&self, t: f64) -> V3 {
+        self.at(t)
+    }
+
+    /// The derivative with respect to `t` at parameter `t`
+    pub fn tangent(&self, t: f64) -> V3 {
+        let m = self.knots.mix(t);
+        let (mut at, mut by) = (ORIGIN, ORIGIN);
+        let (mut w, mut w_t) = (0.0, 0.0);
+        for i in 0..=self.knots.degree() {
+            let k = m.first + i;
+            let own = self.weights[k];
+            at = at + self.controls[k] * (own * m.share[i]);
+            by = by + self.controls[k] * (own * m.slope[i]);
+            w += own * m.share[i];
+            w_t += own * m.slope[i];
+        }
+        let place = at * (1.0 / w);
+        (by - place * w_t) * (1.0 / w)
+    }
+
+    /// The parameter and distance of the closest point on the spline to `p`
+    pub fn closest(&self, p: V3) -> (f64, f64) {
+        self.nearest(&self.stops(), p)
+    }
+
+    /// The same curve transformed by an affine map
+    pub fn moved(&self, m: Affine) -> Result<Self, ShapeError> {
+        let controls: Vec<V3> = self.controls.iter().map(|&p| m.point(p)).collect();
+        check_controls(&controls)?;
+        Ok(Self {
+            knots: self.knots.clone(),
+            controls,
+            weights: self.weights.clone(),
+        })
+    }
+
+    /// The same curve running from its end back to its start
+    pub fn reversed(&self) -> Self {
+        let controls: Vec<V3> = self.controls.iter().rev().copied().collect();
+        let weights: Vec<f64> = self.weights.iter().rev().copied().collect();
+        let knots: Vec<f64> = self.knots.row().iter().rev().map(|&k| 1.0 - k).collect();
+        let knots = Knots::new(self.knots.degree(), controls.len(), &knots)
+            .expect("reversing valid knots stays valid");
+        Self {
+            knots,
+            controls,
+            weights,
+        }
     }
 
     /// The point where the knot count is `t`

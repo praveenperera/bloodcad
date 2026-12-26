@@ -132,7 +132,10 @@ pub use edge::{
     ChamferSize, EdgeError, EdgeRound, EdgeTrouble, FilletRoom, FilletStop, LargestEdge, NoEdgeRoom,
 };
 pub use error::{Excess, Place, ShapeError, ShapeErrorKind};
-pub use faces::{END_FACE, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE};
+pub use faces::{
+    END_FACE, FaceGeometry, FaceName, FaceNameError, FaceNameErrorKind, FaceNumber, START_FACE,
+    SmoothPatch, SurfaceAccuracy,
+};
 pub use features::{
     EdgeFinish, EditError, Feature, FeatureFinder, FeatureKind, FeatureRule, FeatureShape,
     Features, HoleEnd, OutlineShape, RoundRow, RoundStep, RowEnd, RowLong, ShaftFlat,
@@ -261,8 +264,8 @@ pub use topology::{
 };
 pub use trimmed::error::{TrimmedError, TrimmedErrorKind};
 pub use trimmed::{
-    CornerNumber, EdgeCurve, EdgeNumber, EdgeSpline, EdgeUse, SurfaceSpline, SweptSpline,
-    TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface,
+    CornerNumber, EdgeCurve, EdgeNumber, EdgeSpline, EdgeUse, SplineQuery, SurfaceSpline,
+    SweptSpline, TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface,
 };
 pub use vector::{ORIGIN, V2, V3, v2, v3};
 pub use walls::{Span, Taper, Thinnest};

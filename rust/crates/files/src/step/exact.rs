@@ -11,24 +11,33 @@ mod crossing;
 mod curves;
 mod net;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use feruscad_kernel::{
-    Color, CornerNumber, Direction, EdgeCurve, EdgeNumber, EdgeUse, FaceNumber, Id, InspectError,
-    PointId, Solid, Surface, Table, Tolerance, Triangle, TrimmedBody, TrimmedEdge, TrimmedFace,
-    TrimmedSurface, V3, check_budget, closest_on_triangle,
+    Color, CornerNumber, Direction, EdgeCurve, EdgeNumber, EdgeUse, FaceGeometry, FaceNumber, Id,
+    InspectError, PointId, Solid, Surface, SurfaceAccuracy, Table, Tolerance, Triangle,
+    TrimmedBody, TrimmedEdge, TrimmedFace, TrimmedSurface, V3, check_budget, closest_on_triangle,
 };
 
 use self::curves::gap_from;
-use self::net::{Net, NetId, NetUse, Sheet, Traced};
+use self::net::{Net, NetId, NetUse, Sheet, SheetSurface, Traced};
 use super::flat::groups::{Group, Groups, Join, Patch};
 use super::flat::mesh::{FlatMesh, rounded};
 use super::flat::{MOST_CORNERS, SLACK};
-use super::write::{CurvedFaces, RoundFaces};
+use super::write::{CurvedFaces, FacetReason, PatchExport, RoundFaces};
 
 /// How far a place may be from an exact surface that it is said to lie on, in mm. A little less than
 /// the file allows, as its numbers are rounded
 const EXACT: f64 = 5e-8;
+
+/// Maximum independent geometric approximation error allowed for a smooth spline patch before
+/// admitting it to exact STEP export, in mm
+const MAX_SPLINE_ACCURACY: f64 = 0.025;
+
+/// Maximum facet-to-surface distance allowed for a smooth spline patch before admitting it to
+/// exact STEP export, in mm
+const MAX_SPLINE_DEPTH: f64 = 0.15;
 
 /// The farthest that a corner goes to get onto its exact surfaces, in depths of the facets. Where a
 /// cut goes through flat facets, its corners lie as deep under the surface as the facets do, and a
@@ -61,6 +70,8 @@ pub(super) struct ExactBody {
     /// The faces around the outside, and then those around each hollow
     pub(super) shells: Vec<Vec<FaceNumber>>,
     pub(super) curved: CurvedFaces,
+    /// Explicit export outcome for each curved patch of the body
+    pub(super) outcomes: Vec<PatchExport>,
     /// How far the edges miss the faces beside them at most, in mm
     pub(super) off: f64,
 }
@@ -68,78 +79,160 @@ pub(super) struct ExactBody {
 /// What became of the round faces of a body
 pub(super) enum Rounds {
     Exact(Box<ExactBody>),
-    /// No round face can be exact, or none was asked for, so all curved surfaces are facets. There
-    /// are this many
-    Facets(usize),
+    /// No round face can be exact, or none was asked for, so all curved surfaces are facets
+    Facets {
+        count: usize,
+        outcomes: Vec<PatchExport>,
+    },
 }
 
 /// The pieces of one curved surface and one color that hang together
 struct Patches {
     of: Table<Triangle, Option<Patch>>,
-    surfaces: Table<Patch, Surface>,
+    surfaces: Table<Patch, SheetSurface>,
     /// How deep the facets of each piece lie under its surface at most, in mm
     deep: Table<Patch, f64>,
-    /// How many pieces have a surface that no formula here describes
-    others: usize,
+    /// Curved patches already known to export as facets before closure proof (with explicit reasons)
+    pre_faceted: Vec<PatchExport>,
 }
 
 impl Patches {
     fn of(solid: &Solid, mesh: &FlatMesh) -> Result<Self, InspectError> {
-        let topology = solid.topology()?;
         let mut all = Self {
             of: Table::filled(mesh.count(), None),
             surfaces: Table::new(),
             deep: Table::new(),
-            others: 0,
+            pre_faceted: Vec::new(),
         };
-        for face in topology.faces().iter() {
-            let is_round = match face.surface() {
-                Surface::Cylinder { .. }
-                | Surface::Cone { .. }
-                | Surface::Sphere { .. }
-                | Surface::Torus { .. } => face.is_exact(),
-                Surface::Flat { .. } | Surface::Unknown { .. } => continue,
-                Surface::Turned { .. } | Surface::Free => false,
-            };
-            if !is_round {
-                all.others += 1;
+        let mut seen = Table::filled(mesh.count(), false);
+        let face_numbers = solid.face_numbers();
+        for seed in (0..mesh.count()).map(Triangle::new) {
+            if seen[seed] {
                 continue;
             }
-            let own: HashSet<Triangle> = face.triangles().iter().copied().collect();
-            for &seed in face.triangles() {
-                if all.of[seed].is_some() {
-                    continue;
+            let seed_face = face_numbers[seed];
+            let Some(seed_geom) = solid.face_geometry(seed_face) else {
+                seen[seed] = true;
+                continue;
+            };
+            match seed_geom {
+                FaceGeometry::Plain(Surface::Flat { .. } | Surface::Unknown { .. }) => {
+                    seen[seed] = true;
                 }
-                let number = Patch::new(all.surfaces.len());
-                all.surfaces.push(face.surface());
-                all.of[seed] = Some(number);
-                let mut open = vec![seed];
-                let mut deep = 0.0f64;
-                while let Some(t) = open.pop() {
-                    deep = deep.max(depth(face.surface(), mesh.triangle(t)));
-                    for other in t.sides().map(|h| mesh.across(h)) {
-                        let is_next = own.contains(&other)
-                            && all.of[other].is_none()
-                            && mesh.colors[other] == mesh.colors[seed];
-                        if is_next {
-                            all.of[other] = Some(number);
-                            open.push(other);
+                FaceGeometry::Plain(
+                    s @ (Surface::Cylinder { .. }
+                    | Surface::Cone { .. }
+                    | Surface::Sphere { .. }
+                    | Surface::Torus { .. }),
+                ) => {
+                    let s = *s;
+                    let sheet_surface = SheetSurface::Plain(s);
+                    let number = Patch::new(all.surfaces.len());
+                    all.surfaces.push(sheet_surface.clone());
+                    seen[seed] = true;
+                    all.of[seed] = Some(number);
+                    let mut open = vec![seed];
+                    let mut deep = 0.0f64;
+                    while let Some(t) = open.pop() {
+                        deep = deep.max(depth(&sheet_surface, mesh.triangle(t)));
+                        for other in t.sides().map(|h| mesh.across(h)) {
+                            if seen[other] || mesh.colors[other] != mesh.colors[seed] {
+                                continue;
+                            }
+                            let other_face = face_numbers[other];
+                            let same_surface = other_face == seed_face
+                                || solid
+                                    .surface(other_face)
+                                    .is_some_and(|os| s.is_flush_with(os));
+                            if same_surface {
+                                seen[other] = true;
+                                all.of[other] = Some(number);
+                                open.push(other);
+                            }
                         }
                     }
+                    all.deep.push(deep);
                 }
-                all.deep.push(deep);
+                FaceGeometry::Spline(patch) => {
+                    // flood-fill across all adjacent modeling faces sharing the same smooth spline
+                    // instance (`Arc::ptr_eq`) and outward orientation so split modeling identities
+                    // export as one smooth STEP face
+                    let mut members = vec![seed];
+                    seen[seed] = true;
+                    let mut idx = 0;
+                    while let Some(&t) = members.get(idx) {
+                        idx += 1;
+                        for other in t.sides().map(|h| mesh.across(h)) {
+                            if seen[other] || mesh.colors[other] != mesh.colors[seed] {
+                                continue;
+                            }
+                            let other_face = face_numbers[other];
+                            let same_patch = solid.smooth_patch(other_face).is_some_and(|op| {
+                                Arc::ptr_eq(&op.spline, &patch.spline)
+                                    && op.outward == patch.outward
+                            });
+                            if same_patch {
+                                seen[other] = true;
+                                members.push(other);
+                            }
+                        }
+                    }
+                    // enforce independent geometric fit tolerance BEFORE closure proof
+                    let max_error = patch.accuracy.max_error();
+                    if !max_error.is_finite() || max_error > MAX_SPLINE_ACCURACY {
+                        all.pre_faceted.push(PatchExport::Faceted {
+                            reason: FacetReason::FitToleranceExceeded { max_error },
+                        });
+                        continue;
+                    }
+                    let sheet_surface = SheetSurface::from_patch(patch);
+                    let mut deep = 0.0f64;
+                    for &t in &members {
+                        deep = deep.max(depth(&sheet_surface, mesh.triangle(t)));
+                    }
+                    if !deep.is_finite() || deep > MAX_SPLINE_DEPTH {
+                        all.pre_faceted.push(PatchExport::Faceted {
+                            reason: FacetReason::FitToleranceExceeded { max_error: deep },
+                        });
+                        continue;
+                    }
+                    let number = Patch::new(all.surfaces.len());
+                    all.surfaces.push(sheet_surface);
+                    for t in members {
+                        all.of[t] = Some(number);
+                    }
+                    all.deep.push(deep);
+                }
+                FaceGeometry::Plain(Surface::Free | Surface::Turned { .. }) => {
+                    seen[seed] = true;
+                    let mut open = vec![seed];
+                    while let Some(t) = open.pop() {
+                        for other in t.sides().map(|h| mesh.across(h)) {
+                            if !seen[other]
+                                && face_numbers[other] == seed_face
+                                && mesh.colors[other] == mesh.colors[seed]
+                            {
+                                seen[other] = true;
+                                open.push(other);
+                            }
+                        }
+                    }
+                    all.pre_faceted.push(PatchExport::Faceted {
+                        reason: FacetReason::UnsupportedSurface,
+                    });
+                }
             }
         }
         Ok(all)
     }
 
     fn count(&self) -> usize {
-        self.surfaces.len() + self.others
+        self.surfaces.len() + self.pre_faceted.len()
     }
 }
 
 /// How far the middles of a facet are from its surface
-fn depth(surface: Surface, [a, b, c]: [V3; 3]) -> f64 {
+fn depth(surface: &SheetSurface, [a, b, c]: [V3; 3]) -> f64 {
     let middles = [
         (a + b) * 0.5,
         (b + c) * 0.5,
@@ -178,18 +271,41 @@ impl Rounds {
         check_budget()?;
         Ok(match found {
             Some(body) => Self::Exact(Box::new(body)),
-            None => Self::Facets(patches.count()),
+            None => {
+                let reason = match wanted {
+                    RoundFaces::Facets => FacetReason::RequestedFacets,
+                    RoundFaces::Exact => FacetReason::ClosureFailed,
+                };
+                let mut outcomes = patches.pre_faceted;
+                outcomes.extend(std::iter::repeat_n(
+                    PatchExport::Faceted { reason },
+                    patches.surfaces.len(),
+                ));
+                Self::Facets {
+                    count: outcomes.len(),
+                    outcomes,
+                }
+            }
         })
     }
 }
 
 impl Patches {
     /// The most volume that the facets of the round pieces can miss or add
+    ///
+    /// For smooth spline patches, the volume allowance uses only the independent verified accuracy
+    /// bound plus `PROOF_DEPTH` (never the measured surface-to-mesh distance), so a badly fitted
+    /// surface can never widen its own proof tolerance
     fn shrunk(&self, mesh: &FlatMesh) -> f64 {
         let own = self.of.numbered().filter_map(|(t, &patch)| {
+            let patch = patch?;
             let area = mesh.normal(t).len() / 2.0;
+            let depth = match self.surfaces[patch].accuracy() {
+                SurfaceAccuracy::Exact => self.deep[patch],
+                SurfaceAccuracy::Approximate { max_error } => max_error,
+            };
             // the solid that is made as proof has facets of its own
-            Some(area * (self.deep[patch?] + PROOF_DEPTH))
+            Some(area * (depth + PROOF_DEPTH))
         });
         own.sum()
     }
@@ -241,18 +357,18 @@ impl Patches {
             .all()
             .map(|group| match join[groups.members(group)[0]] {
                 Join::Round(patch) => Sheet {
-                    surface: self.surfaces[patch],
+                    surface: self.surfaces[patch].clone(),
                     is_round: true,
                     deep: self.deep[patch],
                 },
                 _ => {
                     let plane = groups.plane(group);
                     Sheet {
-                        surface: Surface::Flat {
+                        surface: SheetSurface::Plain(Surface::Flat {
                             through: plane.through,
                             // a triangle without a direction is refused before anything asks for it
                             outward: Direction::new(plane.outward).unwrap_or(Direction::Z),
-                        },
+                        }),
                         is_round: false,
                         deep: 0.0,
                     }
@@ -300,6 +416,21 @@ impl Patches {
                     continue;
                 };
                 if is_gap[gap] {
+                    // a true crescent gap lies close to the absorbing surface; a multi-turn curved
+                    // ribbon whose vector area cancels around an axis does not
+                    let limit = if patch_of(gap).is_some() {
+                        2.0 * self.deep[patch] + 1e-4
+                    } else {
+                        MOST_MOVED * self.deep[patch] + 1e-4
+                    };
+                    let fits_surface = groups.members(gap).iter().all(|&t| {
+                        mesh.triangle(t)
+                            .into_iter()
+                            .all(|p| self.surfaces[patch].distance(p) <= limit)
+                    });
+                    if !fits_surface {
+                        continue;
+                    }
                     let best = beside.entry(gap).or_insert((0.0, patch));
                     if edge.sweep.long > best.0 {
                         *best = (edge.sweep.long, patch);
@@ -371,8 +502,8 @@ impl Patches {
                 if !gaps.is_empty() {
                     return Attempt::Closed(gaps);
                 }
-                let round = bad.into_iter().filter(|&g| sheets[g].is_round);
-                return Attempt::Again(round.collect());
+                let round: Vec<Group> = bad.into_iter().filter(|&g| sheets[g].is_round).collect();
+                return Attempt::Again(round);
             }
         };
         let gaps = self.gaps(mesh, join, groups, &net);
@@ -393,7 +524,7 @@ impl Patches {
                 bad.push(group);
             }
             let mut order: Vec<&Vec<NetUse>> = outlines.iter().collect();
-            let mut surface = sheets[group].surface;
+            let mut surface = sheets[group].surface.to_trimmed();
             // a flat face that meets itself comes in pieces, which the round ones beside it survive
             if is_whole && !sheets[group].is_round {
                 let walks: Vec<Vec<PointId>> = outlines.iter().map(|o| net.points_of(o)).collect();
@@ -403,10 +534,10 @@ impl Patches {
                         let Ok(outward) = Direction::new(piece.outward) else {
                             return Attempt::Failed;
                         };
-                        surface = Surface::Flat {
+                        surface = TrimmedSurface::Plain(Surface::Flat {
                             through: moved.anchor_place(piece.at),
                             outward,
-                        };
+                        });
                     }
                     // the same face is fine between facets, so an exact face beside it is too close
                     // to something, as where a hole touches another one
@@ -422,7 +553,7 @@ impl Patches {
                 .into_iter()
                 .map(|o| o.iter().map(NetUse::edge_use).collect());
             faces.push(TrimmedFace {
-                surface: TrimmedSurface::Plain(surface),
+                surface,
                 outlines: outlines.collect(),
                 is_open_side: false,
             });
@@ -455,8 +586,32 @@ impl Patches {
         let Ok(shells) = moved.grouped_shells(groups) else {
             return Attempt::Failed;
         };
-        let is_round = |g: Group| sheets[g].is_round;
-        let exact = groups.all().filter(|&g| is_round(g)).count();
+        let mut kept_patches: BTreeSet<Patch> = BTreeSet::new();
+        let mut outcomes = Vec::with_capacity(self.count());
+        let mut exact = 0usize;
+        for g in groups.all() {
+            if !sheets[g].is_round {
+                continue;
+            }
+            exact += 1;
+            if let Join::Round(patch) = join[groups.members(g)[0]] {
+                kept_patches.insert(patch);
+            }
+            outcomes.push(match &sheets[g].surface {
+                SheetSurface::Plain(_) => PatchExport::Analytic,
+                SheetSurface::Spline { accuracy, .. } => PatchExport::Smooth {
+                    max_error: accuracy.max_error(),
+                },
+            });
+        }
+        let dropped = self.surfaces.len().saturating_sub(kept_patches.len());
+        outcomes.extend(std::iter::repeat_n(
+            PatchExport::Faceted {
+                reason: FacetReason::ClosureFailed,
+            },
+            dropped,
+        ));
+        outcomes.extend(self.pre_faceted.iter().copied());
         Attempt::Done(ExactBody {
             body,
             colors: groups.all().map(|g| groups.color(g)).collect(),
@@ -466,8 +621,9 @@ impl Patches {
                 .collect(),
             curved: CurvedFaces {
                 exact,
-                facets: self.count() - exact,
+                facets: self.count().saturating_sub(exact),
             },
+            outcomes,
             off,
         })
     }
@@ -532,7 +688,7 @@ fn trimmed(moved: &FlatMesh, net: &Net, faces: &Table<Group, TrimmedFace>) -> Tr
 fn proven(solid: &Solid, body: &TrimmedBody, shrunk: f64) -> Result<f64, Option<V3>> {
     let off = body.off(Tolerance::STANDARD).map_err(|e| e.place)?;
     if off > SLACK {
-        return Err(None);
+        return Err(worst_off_place(body));
     }
     let made = body.to_solid(Tolerance::STANDARD).map_err(|e| e.place)?;
     let within = 1.5 * shrunk + 1e-6 * solid.volume();
@@ -540,6 +696,35 @@ fn proven(solid: &Solid, body: &TrimmedBody, shrunk: f64) -> Result<f64, Option<
         && made.shell_count() == solid.shell_count()
         && made.euler() == solid.euler();
     if is_same { Ok(off) } else { Err(None) }
+}
+
+/// The point on an edge that lies farthest from an incident face, to blame only that face on error
+fn worst_off_place(body: &TrimmedBody) -> Option<V3> {
+    let mut worst = (0.0f64, None);
+    for face in body.faces.iter() {
+        let query = match &face.surface {
+            TrimmedSurface::Plain(_) => None,
+            TrimmedSurface::Spline { spline, outward } => Some(spline.query(*outward)),
+        };
+        for u in face.outlines.iter().flatten() {
+            let Ok(pts) = body.edges[u.edge].places(&body.corners, Tolerance::STANDARD) else {
+                continue;
+            };
+            for p in pts {
+                let far = match (&face.surface, &query) {
+                    (TrimmedSurface::Plain(s), _) => {
+                        s.round_gap(p).map_or(f64::INFINITY, |g| g.off.abs())
+                    }
+                    (_, Some(q)) => q.distance(p),
+                    _ => f64::INFINITY,
+                };
+                if far > worst.0 {
+                    worst = (far, Some(p));
+                }
+            }
+        }
+    }
+    worst.1
 }
 
 impl NetUse {

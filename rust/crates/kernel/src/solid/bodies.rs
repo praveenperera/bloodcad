@@ -195,7 +195,7 @@ impl Solid {
         lists
             .map(|own| {
                 // each solid may carry the names and surfaces of all faces
-                step(own.len() + self.faces.surfaces.len())?;
+                step(own.len() + self.faces.face_count())?;
                 let mut points = Table::new();
                 let sides = || own.iter().flat_map(|t| t.sides());
                 let corners = sides()

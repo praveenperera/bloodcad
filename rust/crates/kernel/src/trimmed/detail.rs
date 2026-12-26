@@ -1,6 +1,7 @@
 //! From a body of trimmed faces to a solid, with finer facets where they help
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use super::error::{
     TrimmedError,
@@ -12,7 +13,7 @@ use super::work::Work;
 use super::{EdgeNumber, TrimmedBody};
 use crate::budget::{Limit, step};
 use crate::error::ShapeErrorKind::{Nothing, TooFine};
-use crate::faces::{FaceNumber, Faces, root_of};
+use crate::faces::{FaceGeometry, FaceNumber, Faces, SmoothPatch, SurfaceAccuracy, root_of};
 use crate::ids::{PointId, Table};
 use crate::nearest::closest_on_triangle;
 use crate::solid::{Draft, Solid};
@@ -332,7 +333,28 @@ impl TrimmedBody {
             facets.part_sheets(&mut w.points);
         }
         let (points, triangles) = facets.used(&w.points);
-        let faces = Faces::new(facets.of, self.faces.map(|f| f.surface.record()));
+        let geometries = self.faces.map(|face| match &face.surface {
+            super::TrimmedSurface::Spline { spline, outward } => {
+                let mut seen_edges = HashSet::new();
+                let mut boundaries = Vec::new();
+                for u in face.outlines.iter().flatten() {
+                    if !seen_edges.insert(u.edge) {
+                        continue;
+                    }
+                    let edge = &self.edges[u.edge];
+                    if edge.from != edge.to && edge.is_short(&self.corners) {
+                        continue;
+                    }
+                    boundaries.push(edge.curve.clone());
+                }
+                FaceGeometry::Spline(Box::new(
+                    SmoothPatch::new(Arc::new(spline.clone()), *outward, SurfaceAccuracy::Exact)
+                        .with_boundaries(boundaries),
+                ))
+            }
+            _ => FaceGeometry::Plain(face.surface.record()),
+        });
+        let faces = Faces::with_geometries(facets.of, geometries);
         let mut s = Solid::from_triangles(points, triangles, Some(faces))?;
         // where a body touches itself along a line, two points lie at one place, and a triangle can
         // lead from one to the other

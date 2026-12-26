@@ -136,18 +136,25 @@ impl TurnedSections {
             .chain(own.iter().cloned())
             .chain(tips[1].map(as_ring))
             .collect();
-        let places = match options.course {
+        let (places, smooth_strips) = match options.course {
             LoftCourse::Smooth { bulge } if rows.len() > 2 => {
                 let walls = SmoothWalls::through(rows)?;
                 if let Some(b) = self.bulge(&outline, &walls, tips.map(|t| t.is_some()), bulge)? {
                     return Err(SweepError::Bulges { at: b.at, by: b.by });
                 }
-                walls.rows(&outline, options.tolerance)?
+                let places = walls.rows(&outline, options.tolerance)?;
+                let strips = if tip_count == 0 {
+                    Some(walls.smooth_patches(&outline, &places, options.tolerance))
+                } else {
+                    None
+                };
+                (places, strips)
             }
             LoftCourse::Smooth { .. } | LoftCourse::Ruled => {
-                ruled_rows(&outline, &rows, options.tolerance)?.places
+                (ruled_rows(&outline, &rows, options.tolerance)?.places, None)
             }
         };
+        let orig_outline = outline.clone();
         let mut rings = Rings { outline, places };
         let pieces = rings.split_sides(options.tolerance)?;
         let cap = |flat: &Region, tip: Option<V3>| match tip {
@@ -156,7 +163,13 @@ impl TurnedSections {
         };
         let first = cap(&flats[0], tips[0])?;
         let last = cap(&flats[flats.len() - 1], tips[1])?;
-        rings.solid(&RingEnds::Capped { first, last })
+        let ends = RingEnds::Capped { first, last };
+        if let Some(strips) = smooth_strips
+            && let Some(solid) = rings.solid_smooth_loft(&ends, &orig_outline, &pieces, strips)?
+        {
+            return Ok(solid);
+        }
+        rings.solid(&ends)
     }
 
     /// Where smooth walls leave the range of the sections by more than `allowed`

@@ -26,7 +26,7 @@ fn a_choice_by_places_means_the_flat_face_there_without_its_rounds() {
     .unwrap();
     let is_end = |&t: &Triangle| part.normal(t).unit().dot(Direction::X.vector()) > 1.0 - 1e-9;
     let is_round = |t: &Triangle| {
-        let surface = part.faces().surfaces[part.faces().of[*t]];
+        let surface = part.faces().surface(part.faces().of[*t]);
         matches!(surface, Surface::Cylinder { axis, .. } if axis.through.x > 0.0)
     };
     let end: Vec<Triangle> = part.triangles().filter(is_end).collect();

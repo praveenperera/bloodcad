@@ -123,9 +123,12 @@ such copies are one body with several places, under the name of the first. Only 
 - **Cylinders, cones, balls and rings are exact**, with the radius of the model. A CAD program reads the diameter of a hole, finds its
   axis and can change it. Their edges are lines, circles, ellipses and hyperbolas, and a spline within 0.0000001 mm of both faces
   where two round ones cross
-- **Other curved faces are flat facets**, within 0.01 mm of the curve: a wall along a drawn spline or a free-form surface, and a round
-  face whose edge touches another one or nearly does, as a hole that just meets a side. `faceted_curve_count()` says how many
-  there are. Tell the other person their sizes
+- **Smooth B-spline surfaces are exported as open `B_SPLINE_SURFACE_WITH_KNOTS`** (or rational NURBS for circular spring wire coils)
+  on compression springs, helical threads, worm screws, spur/internal/helical gear flanks, and smooth lofts (`LoftCourse::Smooth`),
+  while ruled lofts remain ruled
+- **Other curved faces are flat facets**, within 0.01 mm of the curve: a wall along a general free-form surface without an exact patch,
+  and a curved face whose edge touches another one or nearly does, as a hole that just meets a side. `faceted_curve_count()` says how
+  many there are. Tell the other person their sizes
 - A solid from an STL file or another mesh has no curved faces, so all of it is flat
 - Flat faces are whole. The top of a plate with ten holes is one face with ten holes in it. Colors in one plane split it into a face
   for each
@@ -139,9 +142,11 @@ mirror the solid itself.
 
 ### Large files
 
-A curved surface that is not exact costs about 0.7 kB for each facet. A file that would have more than 45 MB has all curved surfaces as facets and lists
-the corners of each face without its edges, which takes less than half of the space, and `is_short()` says so. Open CASCADE reads both, and with it FreeCAD. How
-other programs take the shorter form is not tested. If one refuses it, use fewer cells for a texture.
+A curved surface that is not exact costs about 0.7 kB for each facet. Shapes with exact or smooth curved surfaces always keep full
+`ADVANCED_BREP_SHAPE_REPRESENTATION` and never lose their exact surfaces because another part is large. If a file would exceed 45 MB,
+only flat-only shapes compact to corner lists (`FACETED_BREP`), largest face count first, and `is_short()` / `is_mixed()` report that.
+Open CASCADE reads both, and with it FreeCAD. How other programs take the shorter form is not tested. If one refuses it, use fewer
+cells for a texture.
 
 ## Faults
 

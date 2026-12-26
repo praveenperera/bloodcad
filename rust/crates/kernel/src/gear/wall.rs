@@ -112,18 +112,30 @@ fn with_facets(
     if is_ring {
         add_side(&mut soup, &low, &high, side);
     }
-    let mut last = START_FACE;
+    // group triangles by face in order of first appearance so multi-layer helical faces stay intact
+    let mut face_order: Vec<FaceNumber> = Vec::new();
+    let mut face_tris: HashMap<FaceNumber, Vec<[PointId; 3]>> = HashMap::new();
     for (t, &face) in teeth.faces().of.numbered() {
         if face == START_FACE || face == END_FACE {
             continue;
         }
-        if face != last {
-            let surface = teeth.faces().surfaces[face];
-            soup.begin(if is_ring { surface.flipped() } else { surface });
-            last = face;
-        }
+        let entry = face_tris.entry(face).or_insert_with(|| {
+            face_order.push(face);
+            Vec::new()
+        });
         let [a, b, c] = t.sides().map(|h| teeth.corners()[h]);
-        soup.triangle(if is_ring { [a, c, b] } else { [a, b, c] });
+        entry.push(if is_ring { [a, c, b] } else { [a, b, c] });
+    }
+    for face in face_order {
+        let geometry = teeth.faces().geometry(face);
+        soup.begin_geometry(if is_ring {
+            geometry.flipped()
+        } else {
+            geometry.clone()
+        });
+        for tri in face_tris.remove(&face).unwrap_or_default() {
+            soup.triangle(tri);
+        }
     }
     if !is_ring {
         add_side(&mut soup, &low, &high, side);

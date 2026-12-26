@@ -1,11 +1,12 @@
 //! Faces that move, while those beside them grow or shrink to meet them again
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::affine::Affine;
 use crate::error::ShapeErrorKind::OutOfReach;
-use crate::faces::FaceNumber;
+use crate::faces::{FaceGeometry, FaceNumber};
 use crate::ids::{PointId, Table, Triangle};
 use crate::level::Level;
 use crate::plane::{Axis, Direction};
@@ -15,6 +16,7 @@ use crate::surface::Surface;
 use crate::tolerance::Tolerance;
 use crate::topology::FaceId;
 use crate::trig::sin_cos_degrees;
+use crate::trimmed::SurfaceSpline;
 use crate::vector::{ORIGIN, V3};
 
 use super::super::rims::Rims;
@@ -86,16 +88,16 @@ struct Leads {
     own: Vec<FaceId>,
 }
 
-/// Triangles with one face number that are on one surface after their points moved
+/// Triangles with one face number that are on one geometry after their points moved
 struct OneWay {
-    surface: Surface,
+    geometry: FaceGeometry,
     triangles: Vec<Triangle>,
 }
 
-/// A solid before its points move, and the surface behind each of its face numbers after that
+/// A solid before its points move, and the geometry behind each of its face numbers after that
 struct Numbered<'s> {
     solid: Cow<'s, Solid>,
-    surfaces: Table<FaceNumber, Surface>,
+    geometries: Table<FaceNumber, FaceGeometry>,
 }
 
 /// What each face of a part does, with the sides of the strips
@@ -125,9 +127,9 @@ impl Rims<'_, '_> {
         let points = drag.points(&leads)?;
         let levels = drag.levels(&points)?;
         drag.check_widths(&points)?;
-        let Numbered { solid, surfaces } = drag.numbered(&points, &leads);
+        let Numbered { solid, geometries } = drag.numbered(&points, &leads);
         solid
-            .refaced(points, &levels, surfaces)
+            .refaced(points, &levels, geometries)
             .map_err(|e| EditError::of_planes(e, drag.first_to_go()))
     }
 }
@@ -314,8 +316,9 @@ impl Drag<'_, '_, '_> {
     /// of its own with the same names. Without that nobody would know the shape of any of them
     fn numbered(&self, points: &Table<PointId, V3>, leads: &Table<PointId, Leads>) -> Numbered<'_> {
         let s = self.solid();
-        let old = &s.faces().surfaces;
+        let old = &s.faces().geometries;
         let mut ways: Table<FaceNumber, Vec<OneWay>> = old.map(|_| Vec::new());
+        let mut spline_cache: HashMap<*const SurfaceSpline, Arc<SurfaceSpline>> = HashMap::new();
         for (f, face) in self.rims.t.faces().numbered() {
             // a face of a part that was joined from two halves has two numbers and two surfaces
             let mut pieces: BTreeMap<FaceNumber, Vec<Triangle>> = BTreeMap::new();
@@ -323,48 +326,72 @@ impl Drag<'_, '_, '_> {
                 pieces.entry(s.faces().of[t]).or_default().push(t);
             }
             for (i, triangles) in pieces {
-                let surface = old[i];
-                if surface.is_free() {
-                    continue;
-                }
-                let new = match self.motions[f] {
-                    Motion::Goes(way) => surface.dragged(way),
-                    Motion::Follows => self.strip(f, &triangles, surface, points, leads),
+                let new = match &old[i] {
+                    FaceGeometry::Plain(surface) => {
+                        let surface = *surface;
+                        if surface.is_free() {
+                            continue;
+                        }
+                        let next = match self.motions[f] {
+                            Motion::Goes(way) => surface.dragged(way),
+                            Motion::Follows => self.strip(f, &triangles, surface, points, leads),
+                        };
+                        FaceGeometry::Plain(next)
+                    }
+                    FaceGeometry::Spline(_) => match self.motions[f] {
+                        Motion::Goes(way) if way.wider == 0.0 => {
+                            if way.shift == ORIGIN {
+                                old[i].clone()
+                            } else {
+                                old[i]
+                                    .moved(Affine::shift(way.shift), &mut spline_cache)
+                                    .unwrap_or(FaceGeometry::Plain(Surface::Free))
+                            }
+                        }
+                        // widening or following deforms a spline face, so clear it explicitly
+                        Motion::Goes(_) | Motion::Follows => FaceGeometry::Plain(Surface::Free),
+                    },
                 };
-                let is_same = |w: &&mut OneWay| {
-                    w.surface.is_flush_with(new) || w.surface.is_free() && new.is_free()
+                let is_same = |w: &&mut OneWay| match (&w.geometry, &new) {
+                    (FaceGeometry::Plain(a), FaceGeometry::Plain(b)) => {
+                        a.is_flush_with(*b) || a.is_free() && b.is_free()
+                    }
+                    (FaceGeometry::Spline(a), FaceGeometry::Spline(b)) => {
+                        Arc::ptr_eq(&a.spline, &b.spline) && a.outward == b.outward
+                    }
+                    _ => false,
                 };
                 match ways[i].iter_mut().find(is_same) {
                     Some(way) => {
-                        way.surface = new;
+                        way.geometry = new;
                         way.triangles.extend(triangles);
                     }
                     None => ways[i].push(OneWay {
-                        surface: new,
+                        geometry: new,
                         triangles,
                     }),
                 }
             }
         }
         let mut solid = Cow::Borrowed(s);
-        let mut changed: Vec<(FaceNumber, Surface)> = Vec::new();
+        let mut changed: Vec<(FaceNumber, FaceGeometry)> = Vec::new();
         for (i, ways) in ways.numbered() {
             let Some((first, others)) = ways.split_first() else {
                 continue;
             };
-            changed.push((i, first.surface));
+            changed.push((i, first.geometry.clone()));
             for way in others {
                 let mut faces = solid.faces().clone();
                 let split = faces.split(&way.triangles);
-                changed.extend(split.iter().map(|f| (f.now, way.surface)));
+                changed.extend(split.iter().map(|f| (f.now, way.geometry.clone())));
                 solid = Cow::Owned(solid.into_owned().with_faces(faces));
             }
         }
-        let mut surfaces = solid.faces().surfaces.clone();
-        for (f, surface) in changed {
-            surfaces[f] = surface;
+        let mut geometries = solid.faces().geometries.clone();
+        for (f, geometry) in changed {
+            geometries[f] = geometry;
         }
-        Numbered { solid, surfaces }
+        Numbered { solid, geometries }
     }
 
     /// The surface behind some triangles of a round or a chamfer after its points moved

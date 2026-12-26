@@ -1,19 +1,24 @@
 //! The threads of a worm
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 use super::WormSpec;
 use crate::error::{
     ShapeError,
     ShapeErrorKind::{Tangled, TooFine},
 };
+use crate::faces::{SmoothPatch, SurfaceAccuracy};
 use crate::gear::{GearError, GearHand, ToothPlane, involute, radians};
 use crate::ids::{Id, PointId, Table};
+use crate::plane::Axis;
 use crate::solid::Solid;
+use crate::surface::Surface;
 use crate::sweep::Soup;
 use crate::tolerance::{MOST_POINTS, MOST_TRIANGLES, SPECK};
 use crate::trig::{acos, atan, cos, sin, sin_cos, tan};
-use crate::vector::{V2, v2, v3};
+use crate::trimmed::fit::{fit_curve, helical_surface};
+use crate::vector::{V2, V3, v2, v3};
 
 /// The flank of a thread, an involute in a cut across the worm
 #[derive(Clone, Copy)]
@@ -145,14 +150,110 @@ impl WormSpec {
         let low = points.push(v3(0.0, 0.0, -2.0 * pitch)).row();
         let high = points.push(v3(0.0, 0.0, (threads - 2.0) * pitch)).row();
         let mut soup = Soup::of(points);
+        let m = half.len();
+        let inner = half[0].y;
+        let outer = half[m - 1].y;
+        let col_pair = |k: usize| {
+            let next = (k + 1) % columns;
+            let jump = if next.is_multiple_of(steps) { rows } else { 0 };
+            (foot[k], foot[next] + jump)
+        };
+
+        // root cylinder bands (row index 0 and row index 2 * m of each thread)
+        soup.begin(Surface::Cylinder {
+            axis: Axis::default(),
+            radius: inner,
+            hollow: false,
+        });
+        for k in 0..columns {
+            let (a, b) = col_pair(k);
+            for th in 0..count {
+                let base = th * rows;
+                for r_idx in [0usize, 2 * m] {
+                    let i = base + r_idx;
+                    soup.quad([a + i, b + i, b + i + 1, a + i + 1].map(PointId::new));
+                }
+            }
+        }
+
+        // crest cylinder band (row index m of each thread)
+        soup.begin(Surface::Cylinder {
+            axis: Axis::default(),
+            radius: outer,
+            hollow: false,
+        });
+        for k in 0..columns {
+            let (a, b) = col_pair(k);
+            for th in 0..count {
+                let i = th * rows + m;
+                soup.quad([a + i, b + i, b + i + 1, a + i + 1].map(PointId::new));
+            }
+        }
+
+        // lower (1..m) and upper (m+1..2*m) involute helicoid flanks, split into open <= 90 deg
+        // chunks within each start so no patch crosses a start jump or wraps onto itself
+        let lower_pts: Vec<V3> = half.iter().map(|p| v3(p.y, 0.0, -p.x)).collect();
+        let upper_pts: Vec<V3> = half.iter().rev().map(|p| v3(p.y, 0.0, p.x)).collect();
+        let lower_fit = fit_curve(&lower_pts);
+        let upper_fit = fit_curve(&upper_pts);
+        let chunks_per_start = 4usize.div_ceil(starts).min(steps);
+        let z_per_rad = hand * (starts as f64 * pitch) / (2.0 * PI);
+
+        for (fit, r_start, r_end) in [(&lower_fit, 1usize, m), (&upper_fit, m + 1, 2 * m)] {
+            for th in 0..count {
+                let base = th * rows;
+                for st in 0..starts {
+                    for chunk in 0..chunks_per_start {
+                        let c0 = chunk * steps / chunks_per_start;
+                        let c1 = (chunk + 1) * steps / chunks_per_start;
+                        if c0 == c1 {
+                            continue;
+                        }
+                        let k0 = st * steps + c0;
+                        let k1 = st * steps + c1;
+                        let theta_from = hand * 2.0 * PI * k0 as f64 / columns as f64;
+                        let sweep = hand * 2.0 * PI * (k1 - k0) as f64 / columns as f64;
+                        let z_from = pitch * (c0 as f64 / steps as f64) + pitch * (th as f64 - 2.0);
+                        let spline = fit.as_ref().and_then(|(deg, knots, controls)| {
+                            helical_surface(
+                                *deg,
+                                knots.clone(),
+                                controls,
+                                outer,
+                                theta_from,
+                                sweep,
+                                z_from,
+                                z_per_rad,
+                            )
+                        });
+                        if let Some(spline) = spline {
+                            soup.begin_patch(SmoothPatch::from_spline(
+                                Arc::new(spline),
+                                true,
+                                SurfaceAccuracy::Approximate { max_error: 1e-6 },
+                            ));
+                        } else {
+                            soup.begin(Surface::Free);
+                        }
+                        for k in k0..k1 {
+                            let (a, b) = col_pair(k);
+                            for r_idx in r_start..r_end {
+                                let i = base + r_idx;
+                                soup.quad([a + i, b + i, b + i + 1, a + i + 1].map(PointId::new));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // end fan caps (trimmed away when WormSpec::worm intersects with the sleeve)
+        soup.begin(Surface::Free);
+        let top = rows * count;
         for k in 0..columns {
             let next = (k + 1) % columns;
             let jump = if next.is_multiple_of(steps) { rows } else { 0 };
             let (a, b) = (foot[k], foot[next] + jump);
-            let top = rows * count;
-            for i in 0..top {
-                soup.quad([a + i, b + i, b + i + 1, a + i + 1].map(PointId::new));
-            }
             soup.triangle([low, b, a].map(PointId::new));
             soup.triangle([high, a + top, b + top].map(PointId::new));
             if jump > 0 {
@@ -167,7 +268,8 @@ impl WormSpec {
         if hand < 0.0 {
             soup.flip();
         }
-        let s = soup.into_unnamed_solid()?;
+        soup.orient_splines();
+        let s = soup.into_solid()?;
         match s.self_crossing()? {
             Some(place) => Err(Tangled.at(place)),
             None => Ok(s),

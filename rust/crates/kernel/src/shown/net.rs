@@ -176,7 +176,7 @@ impl<'s> Net<'s> {
             });
         }
         // whoever sets a wide angle says that the file is coarse
-        let wide = solid.faces().surfaces.iter().fold(0f64, |wide, x| match x {
+        let wide = solid.faces().surfaces_iter().fold(0f64, |wide, x| match x {
             Surface::Unknown { degrees, .. } => wide.max((degrees + 0.01) * PI / 180.0),
             _ => wide,
         });

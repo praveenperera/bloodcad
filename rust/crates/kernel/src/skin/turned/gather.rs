@@ -96,7 +96,7 @@ impl Solid {
     pub(crate) fn corners_beside(&self, axis: Axis, t: Triangle) -> Vec<V2> {
         let c = self.triangle(t);
         let mut out = c.map(|p| seen_from(axis, p)).to_vec();
-        if let Surface::Sphere { center, radius, .. } = self.faces().surfaces[self.faces().of[t]] {
+        if let Surface::Sphere { center, radius, .. } = self.faces().surface(self.faces().of[t]) {
             for way in [1.0, -1.0] {
                 let pole = axis.direction.vector() * (way * radius);
                 if is_hit_from(center, pole, c) {
@@ -112,7 +112,7 @@ impl Solid {
     /// The surfaces without ends reach as far as the triangles of the face around `near`, a place on
     /// it
     fn turned_curve(&self, f: FaceNumber, axis: Axis, near: V2) -> Option<FaceCurve> {
-        let surface = self.faces().surfaces[f];
+        let surface = self.faces().surface(f);
         let on_axis = |own: Axis| own.is_along(axis).then_some(own);
         if let Surface::Turned {
             axis: own,
@@ -243,7 +243,7 @@ impl Solid {
             line,
             own,
             lap: closes.then_some(last.s - first.s),
-            surface: self.faces().surfaces[face],
+            surface: self.faces().surface(face),
             turn: Affine2::shift(0.0, 0.0),
         };
         let start = shape.nearest(place).s;
@@ -279,7 +279,7 @@ impl Solid {
             } else {
                 line[0]
             };
-            let gap = self.faces().surfaces[f].gap_beside(axis, end.at)?;
+            let gap = self.faces().surface(f).gap_beside(axis, end.at)?;
             let comes_by = gap <= MEET;
             if !comes_by {
                 return None;

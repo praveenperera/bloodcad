@@ -260,8 +260,8 @@ impl Solid {
         };
         f != g
             && (turn < radians(SMOOTH)
-                || is_round(&faces.surfaces[f])
-                || is_round(&faces.surfaces[g]))
+                || is_round(&faces.surface(f))
+                || is_round(&faces.surface(g)))
     }
 
     /// The normals, with that of the neighbor across the longest side for a sliver

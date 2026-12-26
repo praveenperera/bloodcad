@@ -97,10 +97,10 @@ impl FreeSides {
         let old = made.faces();
         let mut faces: Faces = old.clone();
         let mut fresh: Table<FaceNumber, Option<FaceNumber>> =
-            Table::filled(old.surfaces.len(), None);
+            Table::filled(old.face_count(), None);
         for t in made.triangles().filter(|&t| free(t)) {
             let number = old.of[t];
-            let is_flat = matches!(old.surfaces[number], Surface::Unknown { flat: true, .. });
+            let is_flat = matches!(old.surface(number), Surface::Unknown { flat: true, .. });
             if !is_flat {
                 let to = *fresh[number].get_or_insert_with(|| faces.add(Surface::Free));
                 faces.give(t, to);

@@ -66,12 +66,12 @@ impl Solid {
         let mut corners: Table<Side, PointId> = Table::new();
         let mut pair: Table<Side, Side> = Table::new();
         let mut of = Table::new();
-        let mut surfaces = Vec::new();
+        let mut geometries = Vec::new();
         let mut names = Vec::new();
         let mut blur = Blur::default();
         for p in parts {
             let (first_point, first_side, first_face) =
-                (points.len(), corners.len(), surfaces.len());
+                (points.len(), corners.len(), geometries.len());
             for &at in p.points() {
                 points.push(at);
             }
@@ -84,7 +84,7 @@ impl Solid {
             for f in &p.faces().of {
                 of.push(Id::new(first_face + f.row()));
             }
-            surfaces.extend_from_slice(p.faces().surfaces.as_slice());
+            geometries.extend(p.faces().geometries.iter().cloned());
             names.extend(p.faces().names_behind(first_face));
             blur = blur.followed_by(first_face, &p.faces().blur);
         }
@@ -97,7 +97,7 @@ impl Solid {
             &points,
             Weaving { corners, pair },
             Some(
-                Faces::new(of, surfaces.into())
+                Faces::with_geometries(of, geometries.into())
                     .with_names(names)
                     .with_sides(sides)
                     .with_blur(blur),

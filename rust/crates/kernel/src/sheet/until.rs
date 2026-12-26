@@ -1,14 +1,19 @@
 //! Prisms that go on up to the next surface of another solid
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use super::Sheet;
 use crate::affine::Affine;
-use crate::faces::FaceNumber;
+use crate::faces::{FaceGeometry, FaceNumber};
 use crate::ids::Table;
 use crate::plane::Plane;
 use crate::section::unless_empty;
 use crate::solid::Solid;
+use crate::surface::Surface;
 use crate::sweep::SweepError;
 use crate::tolerance::{LEVEL, REACH, SPECK, Tolerance};
+use crate::trimmed::SurfaceSpline;
 use crate::vector::V3;
 
 /// How steep a face may lean back and still count as a wall along the way, as a sine
@@ -160,16 +165,36 @@ impl PrismEnd {
             .points()
             .map(|&p| if height(p) <= LEVEL { p } else { p + on });
         let faces = first.faces();
+        let mut all_above = Table::filled(faces.face_count(), true);
+        for t in first.triangles() {
+            let f = faces.of[t];
+            if first.triangle(t).into_iter().any(|p| height(p) <= LEVEL) {
+                all_above[f] = false;
+            }
+        }
         let shift = Affine::shift(on);
-        let surfaces = faces
-            .surfaces
+        let mut cache: HashMap<*const SurfaceSpline, Arc<SurfaceSpline>> = HashMap::new();
+        let geometries = faces
+            .geometries
             .numbered()
-            .map(|(f, &s)| if self.starts[f] { s } else { s.moved(shift) })
+            .map(|(f, g)| {
+                if self.starts[f] {
+                    g.clone()
+                } else {
+                    match g {
+                        FaceGeometry::Plain(s) => FaceGeometry::Plain(s.moved(shift)),
+                        FaceGeometry::Spline(_) if all_above[f] => g
+                            .moved(shift, &mut cache)
+                            .unwrap_or(FaceGeometry::Plain(Surface::Free)),
+                        FaceGeometry::Spline(_) => FaceGeometry::Plain(Surface::Free),
+                    }
+                }
+            })
             .collect();
         Solid::from_sides(
             &points,
             first.weaving(),
-            Some(faces.clone().with_surfaces(surfaces)),
+            Some(faces.clone().with_geometries_table(geometries)),
         )
     }
 }

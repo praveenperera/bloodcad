@@ -179,11 +179,11 @@ impl Solid {
     /// The most that the digits of a file put a point off, in mm. 0 for a part that did not come
     /// from one
     pub(crate) fn file_rounding(&self) -> f64 {
-        let within = |x: &Surface| match x {
-            Surface::Unknown { within, .. } => *within,
+        let within = |x: Surface| match x {
+            Surface::Unknown { within, .. } => within,
             _ => 0.0,
         };
-        self.faces().surfaces.iter().map(within).fold(0.0, f64::max)
+        self.faces().surfaces_iter().map(within).fold(0.0, f64::max)
     }
 
     /// The middle of a triangle that does not run along the normal of a plane, from `low` below it
@@ -207,7 +207,7 @@ impl Solid {
     fn runs_along(&self, t: Triangle, way: V3) -> bool {
         // the first facets of a fine round lean so little that only the surface tells them from a
         // flat wall
-        let surface = self.faces().surfaces[self.faces().of[t]];
+        let surface = self.faces().surface(self.faces().of[t]);
         if turns_away(surface, way) {
             return false;
         }
