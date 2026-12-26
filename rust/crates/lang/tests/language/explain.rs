@@ -6,12 +6,13 @@ use feruscad_lang::{calls, codes, explain};
 use crate::model::{around, run_with};
 
 /// These have no example, as they need a command, or a file or a run beyond any size. Other tests give them
-const WITHOUT: [&str; 16] = [
+const WITHOUT: [&str; 17] = [
     "too_deep",
     "too_long",
     "unknown_size",
     "unreadable_size",
     "size_out_of_range",
+    "broken_rule",
     "missing_file",
     "bad_command",
     "unknown_exception",

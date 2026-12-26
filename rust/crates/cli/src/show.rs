@@ -11,7 +11,8 @@ use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::json::Json;
 use feruscad_lang::source::Source;
 use feruscad_lang::{
-    InputInfo, Limits as RunLimits, Outcome, hint_of, place_text, said_here, without_noise,
+    InputInfo, InputRule, Limits as RunLimits, Outcome, hint_of, place_text, said_here,
+    without_noise,
 };
 
 use crate::blame::Blame;
@@ -248,10 +249,11 @@ impl Shown<'_> {
         let build = &done.build;
         let problems = &build.outcome.checked.problems;
         let mut times = format!("checked in {}", ms(build.outcome.check_time));
-        if !build.outcome.run_time.is_zero() {
+        let is_ruled_out = matches!(build.judged, Judged::RuledOut(_));
+        if !build.outcome.run_time.is_zero() && !is_ruled_out {
             let _ = write!(times, ", built in {}", ms(build.outcome.run_time));
         }
-        if !matches!(build.judged, Judged::NoDesign | Judged::ModelRefuses(_)) {
+        if build.design().is_some() || matches!(build.judged, Judged::Stopped(_)) {
             let _ = write!(times, ", verified in {}", ms(build.verify_time));
         }
         if let Some(written) = &done.written {
@@ -266,6 +268,11 @@ impl Shown<'_> {
                 format!("{start}{}", with_warnings(warnings_of(done)))
             }
             Judged::ModelRefuses(_) => "refused by the model itself".to_string(),
+            Judged::RuledOut(broken) => {
+                let count = broken.len();
+                let words = counted(count, "input rule is", "input rules are");
+                format!("refused: {count} {words} broken")
+            }
             Judged::NoDesign => refused(problems),
             Judged::Refused(refused) => {
                 let open = refused.report.open().count();
@@ -300,7 +307,7 @@ impl Shown<'_> {
             let _ = writeln!(out, "  {}", blame.text());
         }
         match &build.judged {
-            Judged::NoDesign | Judged::ModelRefuses(_) => {}
+            Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) => {}
             Judged::Stopped(fault) => fault_text(out, fault),
             Judged::Misnamed(own) => {
                 parts_text(out, &own.design);
@@ -344,6 +351,7 @@ impl Shown<'_> {
                 "inputs",
                 Json::List(checked.inputs.iter().map(input_json).collect()),
             ),
+            ("rules", rules_json(self.source, &checked.rules)),
         ];
         fields.extend(build_json(self.source, &done.build));
         let blame = done.build.blame.as_ref();
@@ -431,6 +439,9 @@ pub fn outcome_text(out: &mut String, source: &Source, outcome: &Outcome) {
     for problem in &outcome.checked.problems {
         let _ = writeln!(out, "{}", problem.render(source));
     }
+    for rule in &outcome.checked.rules {
+        let _ = writeln!(out, "{rule}");
+    }
 }
 
 pub fn log_json(source: &Source, outcome: &Outcome) -> Json {
@@ -452,9 +463,12 @@ pub fn problems_json(source: &Source, outcome: &Outcome) -> Vec<Json> {
 pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
     let outcome = &build.outcome;
     let mut problems = problems_json(source, outcome);
+    let broken = outcome.violations.iter().map(|own| own.to_json(source));
     let none = || Json::List(Vec::new());
     let (parts, pieces, report) = match &build.judged {
-        Judged::NoDesign | Judged::ModelRefuses(_) => (none(), none(), Json::Null),
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) => {
+            (none(), none(), Json::Null)
+        }
         Judged::Stopped(fault) => {
             problems.push(fault_json(fault));
             (none(), none(), Json::Null)
@@ -483,6 +497,7 @@ pub fn build_json(source: &Source, build: &Build) -> Vec<(&'static str, Json)> {
     };
     vec![
         ("problems", Json::List(problems)),
+        ("broken_rules", Json::List(broken.collect())),
         ("log", log_json(source, outcome)),
         ("parts", parts),
         ("pieces", pieces),
@@ -685,7 +700,9 @@ fn warnings_of(done: &Done<'_>) -> usize {
     let problems = build.outcome.checked.problems.iter();
     let of_model = problems.filter(|own| !own.is_error()).count();
     let report = match &build.judged {
-        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Stopped(_) => None,
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) | Judged::Stopped(_) => {
+            None
+        }
         Judged::Misnamed(own) => Some(&own.report),
         Judged::Refused(own) => Some(&own.report),
         Judged::Verified(own) => Some(own.report()),
@@ -719,7 +736,7 @@ pub fn trouble_text(source: &Source, build: &Build) -> String {
         let _ = writeln!(out, "{}", problem.render(source));
     }
     match &build.judged {
-        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::Verified(_) => {}
+        Judged::NoDesign | Judged::ModelRefuses(_) | Judged::RuledOut(_) | Judged::Verified(_) => {}
         Judged::Stopped(fault) => fault_text(&mut out, fault),
         Judged::Misnamed(own) => open_answers(&mut out, &own.report),
         Judged::Refused(refused) => open_answers(&mut out, &refused.report),
@@ -954,6 +971,11 @@ pub fn input_json(input: &InputInfo) -> Json {
         ("range", input.range.as_ref().map_or(Json::Null, range)),
         ("choices", texts(&input.choices)),
     ])
+}
+
+/// The rules between the inputs for a program that reads them
+pub fn rules_json(source: &Source, rules: &[InputRule]) -> Json {
+    Json::List(rules.iter().map(|own| own.to_json(source)).collect())
 }
 
 /// A fault that no line of the model is to blame for

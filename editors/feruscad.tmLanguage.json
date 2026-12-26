@@ -225,7 +225,7 @@
         },
         {
           "name": "keyword.declaration.feruscad",
-          "match": "\\b(let|fn|struct|enum|input)\\b"
+          "match": "\\b(let|fn|struct|enum|input|require)\\b"
         },
         {
           "name": "constant.language.boolean.feruscad",

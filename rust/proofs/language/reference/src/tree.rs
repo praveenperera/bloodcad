@@ -11,6 +11,8 @@ pub type Named = (String, Span);
 pub struct File {
     /// Sizes that the caller may change
     pub inputs: Vec<Input>,
+    /// What those have to keep to together
+    pub rules: Vec<Expr>,
     /// Values outside of functions
     pub values: Vec<Let>,
     /// Functions

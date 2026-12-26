@@ -2165,7 +2165,7 @@ pub fn habit(name: &str) -> Option<&'static str> {
         "powi" | "powf" => "write `x.pow(2)`, and `x.squared()` for a quantity",
         "vec2" | "v2" | "point2" | "xy" => "write `(1mm, 2mm)`",
         "vec3" | "v3" | "point3" | "point" | "xyz" => "write `(1mm, 2mm, 3mm)`",
-        "assert" | "require" | "check" => "write `ensure(condition, \"reason\")?`",
+        "assert" | "check" => "write `ensure(condition, \"reason\")?`",
         "fail" | "error" | "panic" | "raise" | "throw" => "write `return Err(fault(\"reason\"))`",
         _ => return None,
     })

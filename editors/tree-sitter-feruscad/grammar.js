@@ -41,6 +41,7 @@ module.exports = grammar({
 
     _item: $ => choice(
       $.input_declaration,
+      $.require_declaration,
       $.let_declaration,
       $.function_declaration,
       $.struct_declaration,
@@ -62,6 +63,12 @@ module.exports = grammar({
       field('start', $._expression),
       '..=',
       field('end', $._expression),
+    ),
+
+    require_declaration: $ => seq(
+      'require',
+      field('condition', $._expression),
+      optional(seq(',', field('reason', $.string_literal))),
     ),
 
     let_declaration: $ => seq(
@@ -307,6 +314,7 @@ module.exports = grammar({
       'struct',
       'enum',
       'input',
+      'require',
       'match',
       'if',
       'else',

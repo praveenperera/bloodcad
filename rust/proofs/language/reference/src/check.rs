@@ -6,6 +6,7 @@
 mod calls;
 mod patterns;
 mod returns;
+mod rules;
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -39,6 +40,8 @@ struct Variable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Item {
     Input(usize),
+    /// A rule between inputs
+    Rule(usize),
     Value(usize),
     Function(usize),
     /// The printer of the caller, or a design, which has one
@@ -214,6 +217,7 @@ impl Checker<'_> {
         }
 
         let inputs = self.all_inputs();
+        let rules = self.all_rules();
         for at in 0..file.values.len() {
             self.value(at);
         }
@@ -242,7 +246,10 @@ impl Checker<'_> {
         }
 
         for (at, own) in file.inputs.iter().enumerate() {
-            let is_read = self.reads.keys().any(|own| own.1 == Item::Input(at));
+            // what only a rule reads changes nothing that is built
+            let of_model = |own: &Item| !matches!(own, Item::Rule(_));
+            let is_read = |own: &(Item, Item)| own.1 == Item::Input(at) && of_model(&own.0);
+            let is_read = self.reads.keys().any(is_read);
             self.unread(&own.name.0, own.name.1, &Ty::Int, is_read, false);
         }
 
@@ -276,6 +283,7 @@ impl Checker<'_> {
         Some(Program {
             values: values.collect(),
             inputs,
+            rules,
             functions,
             records: self.records.clone(),
             enums: self.enums.clone(),

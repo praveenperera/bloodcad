@@ -12,6 +12,7 @@ mod input;
 mod named;
 mod operator;
 mod pattern;
+mod rule;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,7 @@ pub use self::call::habit;
 pub use self::core::{CORE, CoreFunction};
 pub use self::input::{InputKind, ProgramInput};
 use self::named::Declared;
+pub use self::rule::{ProgramRule, Unfit, Violation, judge};
 
 use crate::asks::given_up;
 use crate::diagnostic::{Code as ErrorCode, Diagnostic, Severity};
@@ -278,6 +280,8 @@ pub struct Program {
     pub about: String,
     /// The sizes that a caller may change
     pub inputs: Vec<ProgramInput>,
+    /// What their values have to keep to together, in the order of the text
+    pub rules: Vec<ProgramRule>,
     /// The places for inputs and values of the outermost level
     pub(crate) outermost: Places,
     /// Gives the values of the outermost level theirs, in an order that works, once the inputs have theirs
@@ -422,6 +426,7 @@ impl Checker<'_> {
     fn file(&mut self, file: File, broken: bool) -> Option<Program> {
         let mut functions = Vec::new();
         let mut names = Vec::new();
+        let mut rules = Vec::new();
         for item in file.items {
             match &item {
                 Item::Function(function) => {
@@ -453,6 +458,7 @@ impl Checker<'_> {
                     self.inputs.push(None);
                     self.add_global(&input.name, global, &mut names);
                 }
+                Item::Require(rule) => rules.push(Rc::clone(rule)),
                 Item::Let(binding) => match &binding.target {
                     Target::Name(name) => {
                         self.add_global(name, GlobalItem::Let(Rc::clone(binding)), &mut names)
@@ -483,6 +489,8 @@ impl Checker<'_> {
             let span = self.functions[&name].syntax.name.span;
             let _ = self.function_ready(&name, span);
         }
+        // what a rule reads is no size of the design yet, so the inputs that nothing else reads are looked for first
+        let ruled: Vec<_> = rules.iter().map(|rule| self.rule_reads(rule)).collect();
         for global in self.globals.values().filter(|global| !global.used) {
             let name = self.source.slice(global.span);
             if let Progress::Done(Ok(ready)) = &global.progress
@@ -498,23 +506,40 @@ impl Checker<'_> {
             } else {
                 ""
             };
+            let in_rule = matches!(global.item, GlobalItem::Input(at)
+                if ruled.iter().flatten().any(|reads| reads.iter().any(|(own, _)| *own == at)));
+            let nothing = if in_rule {
+                "nothing but a rule"
+            } else {
+                "nothing"
+            };
             let problem = Diagnostic::new(
                 ErrorCode::UnusedBinding,
                 global.span,
-                format!("nothing reads {what} `{name}`").replace("  ", " "),
+                format!("{nothing} reads {what} `{name}`").replace("  ", " "),
             );
             if !name.starts_with('_') {
                 self.problems
                     .push(problem.warning().hint("use it, leave it out, or write `_`"));
             }
         }
+        let rules: Vec<_> = rules
+            .iter()
+            .zip(ruled)
+            .map(|(rule, reads)| self.rule(rule, reads?))
+            .collect();
         let build = self.build(broken);
         self.unread_fields();
+        let inputs: Option<Vec<ProgramInput>> =
+            std::mem::take(&mut self.inputs).into_iter().collect();
+        let rules: Result<Vec<ProgramRule>, Told> = rules.into_iter().collect();
+        if let (Some(inputs), Ok(rules)) = (&inputs, &rules) {
+            self.defaults_keep(rules, inputs);
+        }
         Some(Program {
             about: file.about,
-            inputs: std::mem::take(&mut self.inputs)
-                .into_iter()
-                .collect::<Option<_>>()?,
+            inputs: inputs?,
+            rules: rules.ok()?,
             outermost: std::mem::take(&mut self.global_places),
             globals: std::mem::take(&mut self.global_steps),
             build: build?,

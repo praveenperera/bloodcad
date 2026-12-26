@@ -32,6 +32,7 @@ mod plates;
 mod printing;
 mod refusals;
 mod repairs;
+mod rules;
 mod runs;
 mod shapes;
 mod springs;

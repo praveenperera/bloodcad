@@ -7,6 +7,10 @@ use feruscad::Answer as Found;
 use super::warnings::{Warnings, is_same_warning, without_numbers};
 use super::{EndBuild, Moved, Outcome, Together};
 
+/// A rule takes no time beside a build, so many more rows can be looked at than built. A rule about many sizes at once has more
+/// ways to break than anybody waits for
+const RULED_FOR_EACH_BUILD: usize = 25;
+
 /// A size with those of its ends that do not fail alone
 pub struct Lever {
     pub name: String,
@@ -17,7 +21,7 @@ pub struct Lever {
 pub struct LeverEnd {
     pub value: String,
     pub side: Option<Side>,
-    /// What the model says when it refuses this end alone. The end can still be good beside another one, such as the shortest rod
+    /// What the model or its rules say when they refuse this end alone. The end can still be good beside another one, such as the shortest rod
     /// with the shortest crank
     pub refusal: Option<String>,
 }
@@ -46,7 +50,7 @@ pub struct Search<'a> {
     levers: Vec<Lever>,
     most: usize,
     build: &'a mut dyn FnMut(Moved) -> EndBuild,
-    /// All pairs of ends of two sizes, those with an end that the model refuses alone last
+    /// All pairs of ends of two sizes, those with an end that is refused alone last
     pairs: Vec<[Stand; 2]>,
     /// Those that no build has settled
     left: HashSet<[Stand; 2]>,
@@ -61,6 +65,9 @@ pub struct Search<'a> {
     /// Warnings that a line has already
     known: Vec<Found>,
     warned_again: usize,
+    /// How many rows were not built, as a rule does not allow them
+    ruled_out: usize,
+    pairs_ruled_out: usize,
     warnings: &'a mut Warnings,
     /// Those with a line
     told: Vec<Built>,
@@ -103,6 +110,8 @@ impl<'a> Search<'a> {
             extremes: Vec::new(),
             known: warnings.all().cloned().collect(),
             warned_again: 0,
+            ruled_out: 0,
+            pairs_ruled_out: 0,
             warnings,
             told: Vec::new(),
         }
@@ -135,7 +144,7 @@ impl<'a> Search<'a> {
             .clone()
             .fold(1_u64, |ways, ends| ways.saturating_mul(ends + 1));
         let ways = ways.saturating_sub(1 + all.sum::<u64>());
-        let builds = self.built.len();
+        let builds = self.builds();
         let mut all: Vec<Option<EndBuild>> =
             self.built.into_iter().map(|own| Some(own.1)).collect();
         let sets = self.told.iter().filter_map(|own| all[*own].take());
@@ -143,9 +152,11 @@ impl<'a> Search<'a> {
             sets: sets.collect(),
             builds,
             most: self.most,
+            ruled_out: self.ruled_out,
             ways,
             pairs: self.pairs.len(),
-            pairs_tried: self.pairs.len() - self.left.len(),
+            pairs_tried: self.pairs.len() - self.left.len() - self.pairs_ruled_out,
+            pairs_ruled_out: self.pairs_ruled_out,
             warned_again: self.warned_again,
         }
     }
@@ -172,14 +183,15 @@ impl<'a> Search<'a> {
                     }
                     continue;
                 }
-                Outcome::ModelRefuses(why) => {
+                Outcome::ModelRefuses(_) | Outcome::RuledOut(_) => {
+                    let why = result.outcome.refusal().unwrap_or_default();
                     let fine: Row = row
                         .iter()
                         .copied()
                         .filter(|own| self.end(*own).refusal.is_none())
                         .collect();
                     // two ends may be refused for a reason that neither has alone. Of more ends, the pairs are built later
-                    let is_known = row.len() > 2 || self.has_said(row, &why.message);
+                    let is_known = row.len() > 2 || self.has_said(row, &why, result.is_ruled_out());
                     if fine.len() < row.len() && is_known {
                         let is_extreme = self.extremes.contains(row);
                         self.settle(built);
@@ -211,6 +223,11 @@ impl<'a> Search<'a> {
     ///
     /// Another result on the way, such as a failure below a refusal, goes to `work`, since nobody builds it again
     fn least(&mut self, mut built: Built, work: &mut VecDeque<Built>) -> Built {
+        if let Some(fewer) = self.ruled(built)
+            && let Some(found) = self.result(&fewer)
+        {
+            built = found;
+        }
         let mut at = 0;
         // each end alone is known, and does not fail
         while self.built[built].0.len() > 2 && at < self.built[built].0.len() {
@@ -232,12 +249,29 @@ impl<'a> Search<'a> {
         built
     }
 
-    /// Builds a row, unless it was built before. Gives nothing when no build is left
+    /// The ends that a broken rule reads, if there are others in the row. No build is needed to know that these are enough
+    fn ruled(&self, built: Built) -> Option<Row> {
+        let (row, result) = &self.built[built];
+        let Outcome::RuledOut(broken) = &result.outcome else {
+            return None;
+        };
+        let reads = &broken.first()?.rule.inputs;
+        let is_read = |own: &&Stand| reads.contains(&self.levers[own.lever].name);
+        let fewer: Row = row.iter().filter(is_read).copied().collect();
+        (fewer.len() > 1 && fewer.len() < row.len()).then_some(fewer)
+    }
+
+    fn builds(&self) -> usize {
+        self.built.len() - self.ruled_out
+    }
+
+    /// Builds a row, unless it was built before or a rule does not allow it. Gives nothing when no build is left
     fn result(&mut self, row: &Row) -> Option<Built> {
         if let Some(known) = self.places.get(row) {
             return Some(*known);
         }
-        if self.built.len() >= self.most {
+        let most_ruled = self.most.saturating_mul(RULED_FOR_EACH_BUILD);
+        if self.builds() >= self.most || self.ruled_out >= most_ruled {
             return None;
         }
         let moved = row
@@ -254,6 +288,7 @@ impl<'a> Search<'a> {
                 self.left.remove(&pair);
             }
         }
+        self.ruled_out += usize::from(result.is_ruled_out());
         let built = self.built.len();
         self.places.insert(row.clone(), built);
         self.built.push((row.clone(), result));
@@ -262,8 +297,11 @@ impl<'a> Search<'a> {
 
     /// A pair that goes wrong is settled. Of a longer row nobody knows which pair it was
     fn settle(&mut self, built: Built) {
-        if let [a, b] = self.built[built].0[..] {
-            self.left.remove(&[a, b]);
+        let (row, result) = &self.built[built];
+        if let [a, b] = row[..]
+            && self.left.remove(&[a, b])
+        {
+            self.pairs_ruled_out += usize::from(result.is_ruled_out());
         }
     }
 
@@ -334,10 +372,14 @@ impl<'a> Search<'a> {
     }
 
     /// Whether one of the ends is refused alone with the same words. The numbers in them may change with every size
-    fn has_said(&self, row: &Row, why: &str) -> bool {
+    ///
+    /// Those in a rule never do, so two rules with other numbers are two
+    fn has_said(&self, row: &Row, why: &str, is_rule: bool) -> bool {
         row.iter().any(|own| {
             let alone = self.end(*own).refusal.as_deref();
-            alone.is_some_and(|alone| without_numbers(alone) == without_numbers(why))
+            alone.is_some_and(|alone| {
+                alone == why || !is_rule && without_numbers(alone) == without_numbers(why)
+            })
         })
     }
 
