@@ -4,20 +4,26 @@ What the [language](language.md) may get after the first release. Nothing here w
 
 ## Next
 
+- **Manufacturing tolerance stack analysis.** Check clearance, alignment and fit across combinations of part and manufacturing tolerances,
+  clearly distinguishing sampled combinations from proven bounds
+- **Mechanical play and displacement verification.** Check motion and clearance with bearing play, shaft clearance and load-induced
+  displacement, including off-center positions
+- **Standard hardware and fastener checks.** Verified standard hardware variants (fasteners, motors, bearings, springs) with head geometry,
+  countersink depth, thread engagement, minimum surrounding material and tool-access clearance for screws and hex keys, alongside thread
+  flank-clearance helpers, bore and feature size summaries (`check --features`) and optional throated worm wheels
+- **Rigid assembly groups.** Subassemblies that bind attached pins, screws, brackets and moving components together so transforms, motion
+  checks, insertion checks and tests move the whole group as one unit
+- **Print plate layout and margins.** Configurable minimum bed-edge margins and explicit options to preserve or regenerate plate layout while
+  retaining part identity and slicer settings, alongside extended `printer.json` profiles for nozzle diameter (minimum wall), max overhang
+  angle, max bridge length and material clearance bias (PLA, PETG, ABS, ASA)
 - **Non-printed reference parts.** First-class purchased or existing hardware (motors, bearings, springs, fasteners, rails) declared separately
   from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
   staying excluded from printability checks, plate layout, printable files and the printed overview limit
 - **Motion and assembly playback in `.fcad` and `viewer.html`.** Expose the engine's `Motion` and `PartPlay` checks directly in `.fcad`,
   covering continuous travel ranges and ordered piece-by-piece `assembly_order` insertion checks, and emit declarative play/scrub and
   step-explode tracks in `viewer.html`
-- **Nozzle, filament and process profiles in `printer.json`.** Extend printer profiles with nozzle diameter (minimum wall), max overhang angle,
-  max bridge length and material clearance bias (PLA, PETG, ABS, ASA) so one `.fcad` re-checks across printers and materials without editing the
-  model
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
-- **Mechanical checks and standard hardware helpers.** Tool-access clearance checks for screws and hex keys, thread flank-clearance and
-  engagement helpers, bore and feature size summaries (`check --features`), a small library of verified standard hardware (motors, bearings,
-  springs) and optional throated worm wheels
 - **Rules between inputs.** Today each input has a range of its own, and `ensure` refuses sizes that do not go together once the model runs. A rule
   such as `require diameter > 2 * wall` beside the inputs would be known before anything is built, so that a caller sees which sizes are allowed
 - **Types with a condition.** A `Length` that is always above zero, or a wall that is never thinner than 0.8 mm, checked once where the value
