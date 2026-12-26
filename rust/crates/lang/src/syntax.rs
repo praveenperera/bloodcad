@@ -44,6 +44,21 @@ pub enum Item {
     Struct(Rc<Struct>),
     /// A choice of cases
     Enum(Rc<Enum>),
+    /// A scalar type with a condition
+    Refined(Rc<Refined>),
+}
+
+/// `type Name = Base where condition`
+#[derive(Debug)]
+pub struct Refined {
+    /// The name of the checked type
+    pub name: Name,
+    /// The type of the value before checking it
+    pub base: TypeName,
+    /// The clause keyword, which can be a name elsewhere
+    pub where_span: Span,
+    /// A condition on the scalar named `value`
+    pub condition: Expr,
 }
 
 /// `input name: Type = default in low..=high`

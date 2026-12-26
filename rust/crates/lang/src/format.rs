@@ -4,6 +4,7 @@ use crate::diagnostic::{Diagnostic, Severity};
 use crate::lexer::{Comment, Kind, Sign, Token, Word, lex};
 use crate::parser::parse;
 use crate::source::{Source, Span};
+use crate::syntax::Item;
 
 const INDENT: &str = "    ";
 
@@ -17,6 +18,18 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
     {
         return Err(parsed.problems);
     }
+    let where_clauses: Vec<Span> = parsed
+        .file
+        .items
+        .iter()
+        .filter_map(|item| {
+            if let Item::Refined(own) = item {
+                Some(own.where_span)
+            } else {
+                None
+            }
+        })
+        .collect();
     let lexed = lex(source.text(), 0);
     let mut writer = Writer {
         text: source.text(),
@@ -26,6 +39,7 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
         before: None,
         code: None,
         generics: &parsed.generics,
+        where_clauses: &where_clauses,
     };
     writer.run(&lexed.tokens, &lexed.comments);
     Ok(writer.out)
@@ -64,6 +78,7 @@ struct Writer<'a> {
     // the token before, whatever comments lie between
     code: Option<Kind>,
     generics: &'a [Span],
+    where_clauses: &'a [Span],
 }
 
 impl Writer<'_> {
@@ -219,7 +234,8 @@ impl Writer<'_> {
             }
             Some(own) => is_operator(own) || own == Sign::Arrow,
             None => {
-                matches!(token.kind, Kind::Word(Word::In | Word::With | Word::Else))
+                (matches!(token.kind, Kind::Word(Word::In | Word::With | Word::Else))
+                    || self.where_clauses.binary_search(&token.span).is_ok())
                     && self.code != Some(Kind::Sign(Sign::CloseCurly))
             }
         };
@@ -236,7 +252,7 @@ impl Writer<'_> {
         let Some(Piece::Token(last)) = self.last else {
             return true;
         };
-        let ends = ends_value(last.kind);
+        let ends = ends_value(last.kind) && self.where_clauses.binary_search(&last.span).is_err();
         match (last.kind, token.kind) {
             (Kind::Sign(Sign::OpenCurly), Kind::Sign(Sign::CloseCurly)) => false,
             (Kind::Sign(Sign::OpenCurly), _) | (_, Kind::Sign(Sign::CloseCurly)) => true,

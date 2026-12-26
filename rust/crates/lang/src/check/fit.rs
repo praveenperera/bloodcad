@@ -18,6 +18,8 @@ enum Way {
     Same,
     /// A whole number is one with a fraction
     Fraction,
+    /// A checked value can be used as its base type
+    Base(Box<Way>),
     /// A bare zero takes this type, a quantity or a whole number
     Zero(Type),
     /// A value stands where one may be missing
@@ -42,6 +44,9 @@ impl Checker<'_> {
         }
         let inside = |from: &Type, to: &Type| self.way(from, to).map(Box::new);
         match (from, to) {
+            (Type::Refined(own), _) if !matches!(to, Type::Option(_) | Type::Refined(_)) => {
+                Some(Way::Base(inside(&own.base, to)?))
+            }
             (Type::Whole, Type::Quantity(dimension)) if dimension.is_none() => Some(Way::Fraction),
             (Type::Zero, Type::Quantity(_) | Type::Whole) => Some(Way::Zero(to.clone())),
             (Type::Option(own), Type::Option(other)) if own.is_open() => {
@@ -107,6 +112,7 @@ impl Checker<'_> {
     fn go(&mut self, way: &Way, value: &Typed, to: &Type, span: Span) -> Option<AnyCode> {
         match (way, &value.ty, to) {
             (Way::Same, ..) => value.code.clone(),
+            (Way::Base(way), ..) => self.go(way, &value.clone().into_base(), to, span),
             (Way::Fraction, ..) => Some(Kind::any(value.code::<i64>()?.map(Real::from))),
             // the code of a zero can have steps, such as those of its block
             (Way::Zero(Type::Whole), ..) => Some(Kind::any(value.code::<()>()?.map(|()| 0_i64))),
@@ -253,6 +259,23 @@ impl Checker<'_> {
                     _ => call("?"),
                 };
                 (ErrorCode::IgnoredFailure, Some(hint))
+            }
+            (_, Type::Refined(own)) if self.stands_for(found, &own.base) => {
+                let name = &own.name;
+                let hint = if short {
+                    format!("write `{name}({written})` to check the condition of `{name}`")
+                } else {
+                    format!("wrap the value in `{name}(...)` to check its condition")
+                };
+                (ErrorCode::TypeMismatch, Some(hint))
+            }
+            (Type::List(own), Type::List(other))
+                if matches!(&**other, Type::Refined(refinement) if self.stands_for(own, &refinement.base)) =>
+            {
+                (
+                    ErrorCode::TypeMismatch,
+                    Some(format!("check each element where the list is made, with `{other}(value)`")),
+                )
             }
             (Type::List(own), Type::List(other)) if matches!(&**own, Type::Result(inner) if inner == other) => {
                 (

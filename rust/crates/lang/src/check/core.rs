@@ -318,7 +318,7 @@ impl Checker<'_> {
         let mut values = vec![(receiver.value.clone(), receiver.expr)];
         let mut ty = Some(receiver.value.ty.clone()).filter(|ty| !ty.is_open());
         for &expr in rest {
-            let value = self.expr(expr, ty.as_ref())?;
+            let value = self.expr(expr, ty.as_ref())?.into_base();
             if ty.is_none() && !value.ty.is_open() && value.ty.dimension().is_some() {
                 ty = Some(value.ty.clone());
             }
@@ -343,6 +343,10 @@ impl Checker<'_> {
         rest: Rest<'_>,
         span: Span,
     ) -> Option<Checked> {
+        let receiver = &Receiver {
+            value: receiver.value.clone().into_base(),
+            ..*receiver
+        };
         let name = function.name;
         let ty = receiver.value.ty.clone();
         if !function.takes(&ty) {
@@ -761,7 +765,7 @@ impl Checker<'_> {
             OfList::First | OfList::Last => element.clone().option(),
             OfList::Reversed | OfList::Concat => own.ty.clone(),
             OfList::Sum => {
-                if element.dimension().is_none() {
+                if element.base().dimension().is_none() {
                     let problem = Diagnostic::new(
                         ErrorCode::TypeMismatch,
                         receiver.expr.span,
@@ -770,7 +774,7 @@ impl Checker<'_> {
                     .mismatch("a list of quantities", own.ty.to_string());
                     return Err(self.tell(problem.hint("join solids in a loop: `for more in list with all = first { all.join(more)? }`")));
                 }
-                element.clone()
+                element.base().clone()
             }
             OfList::Flat => {
                 if !matches!(element, Type::List(_)) {
@@ -798,7 +802,7 @@ impl Checker<'_> {
             return Ok(Typed::told(ty));
         };
         if does == OfList::Sum {
-            let code = if element == Type::Whole {
+            let code = if ty == Type::Whole {
                 <Elements<i64>>::known(code).map(|code| {
                     Kind::any(Code::<i64>::new(move |machine| {
                         let list = code.run(machine)?;

@@ -47,6 +47,8 @@ codes! {
     // items
     /// An input without its text, range or default
     BadInput "bad_input"
+    /// A type with a condition that cannot be declared
+    BadRefinement "bad_refinement"
     /// Two things with one name
     DuplicateName "duplicate_name"
     /// A file without `fn build() -> Result<Design>`
@@ -119,6 +121,8 @@ codes! {
     UnreadableSize "unreadable_size"
     /// A size outside of its range
     SizeOutOfRange "size_out_of_range"
+    /// A value that breaks the condition of its type
+    RefinementFailed "refinement_failed"
     /// A file that an input names and that cannot be read
     MissingFile "missing_file"
     /// A computed value without a finite number, as after a division by zero

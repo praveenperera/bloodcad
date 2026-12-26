@@ -15,7 +15,7 @@ use crate::nearest::nearest;
 use crate::place::{Places, Variable, framed};
 use crate::source::Span;
 use crate::syntax::{Expr, ExprKind, Input};
-use crate::types::Type;
+use crate::types::{Refinement, Type};
 use crate::visible::{Unseen, unseen, with_codes};
 
 /// More characters than any text on a part has
@@ -62,6 +62,7 @@ pub struct ProgramInput {
     /// Where it is declared
     pub span: Span,
     pub(crate) kind: InputKind,
+    pub(crate) refinement: Option<Rc<Refinement>>,
     pub(crate) variable: Variable,
 }
 
@@ -267,6 +268,10 @@ impl Checker<'_> {
             default,
             span: syntax.name.span,
             kind,
+            refinement: match ty {
+                Type::Refined(own) => Some(Rc::clone(own)),
+                _ => None,
+            },
             variable,
         };
         // a choice has its default from its cases, and a file is read when the model runs
@@ -349,20 +354,21 @@ impl Checker<'_> {
             let path: Text = self.computed(path, syntax.default.span)?;
             return Ok((path.letters().to_string(), InputKind::File(read)));
         }
-        let kind = match ty {
+        let base = ty.base();
+        let kind = match base {
             Type::Truth => {
                 self.no_range(syntax)?;
                 InputKind::Truth
             }
             Type::Whole => {
-                let (low, high) = self.ends(syntax, ty)?;
+                let (low, high) = self.ends(syntax, base)?;
                 InputKind::Whole(low, high)
             }
             // a speed has no unit that a caller could write
             Type::Quantity(dimension)
                 if dimension.is_none() || usual_unit(*dimension).is_some() =>
             {
-                let (low, high) = self.ends(syntax, ty)?;
+                let (low, high) = self.ends(syntax, base)?;
                 InputKind::Real(*dimension, low, high)
             }
             Type::Text => {
@@ -400,7 +406,7 @@ impl Checker<'_> {
             }
         };
         let code = self.constant_of(&syntax.default, ty)?;
-        let default = match ty {
+        let default = match base {
             Type::Text => self
                 .computed::<Text>(code, syntax.default.span)?
                 .letters()
@@ -464,7 +470,13 @@ impl Checker<'_> {
     fn constant_of(&mut self, expr: &Expr, ty: &Type) -> Result<AnyCode, Told> {
         let (code, body) = self.in_body(Faults::EndTheRun, |own| {
             own.constant = Some("the declaration of an input");
-            own.value_of(expr, ty, "the input")
+            let base = ty.base();
+            let value = own.expr(expr, Some(base)).ok()?;
+            let code = own.fitted(&value, expr, base, "the input")?;
+            match ty {
+                Type::Refined(refinement) if &value.ty != ty => refinement.checked(code, expr.span),
+                _ => Some(code),
+            }
         });
         Ok(framed(code.ok_or(Told)?, body.places))
     }

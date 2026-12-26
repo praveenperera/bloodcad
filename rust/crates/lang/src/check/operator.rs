@@ -25,7 +25,7 @@ impl Checker<'_> {
                 code: code.map(|code| Kind::any(code.map(|value: bool| !value))),
             });
         }
-        let own = self.value(value)?;
+        let own = self.value(value)?.into_base();
         let code = match &own.ty {
             Type::Quantity(_) => own
                 .code::<Real>()
@@ -110,7 +110,7 @@ impl Checker<'_> {
         // the left side of a comparison tells what `.Case` is one of
         let hint = a.as_ref().ok().map(|a| a.ty.closed()).filter(|_| compares);
         let b = self.expr(right, hint.as_ref());
-        let (a, b) = (a?, b?);
+        let (a, b) = (a?.into_base(), b?.into_base());
         for (value, expr) in [(&a, left), (&b, right)] {
             if let Type::Result(_) = value.ty {
                 let written = self.slice(expr.span).to_string();

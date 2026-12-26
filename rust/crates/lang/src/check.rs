@@ -12,6 +12,7 @@ mod input;
 mod named;
 mod operator;
 mod pattern;
+mod refined;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -67,6 +68,14 @@ impl Typed {
     /// A type alone, after a problem
     fn told(ty: Type) -> Self {
         Self { ty, code: None }
+    }
+
+    /// A numeric operation works on the scalar and gives a base type
+    fn into_base(mut self) -> Self {
+        if let Type::Refined(own) = &self.ty {
+            self.ty = own.base.clone();
+        }
+        self
     }
 
     /// The code as it is typed. The kinds of the types make sure that it has this one
@@ -374,6 +383,9 @@ fn declared(source: &Source) -> BTreeSet<&str> {
                 | Word::For
                 | Word::With,
             ) => takes = true,
+            LexedKind::Name if token.starts_line && source.slice(token.span) == "type" => {
+                takes = true;
+            }
             LexedKind::Name | LexedKind::BigName if takes => {
                 let name = source.slice(token.span);
                 if name != "_" {
@@ -431,7 +443,11 @@ impl Checker<'_> {
                         signature: None,
                         progress: Progress::Waiting,
                     };
-                    if matches!(&*name, "dbg" | "Some" | "Ok" | "Err") {
+                    if let Some(first) = self.types.get(&name)
+                        && matches!(first.syntax, Some(Item::Refined(_)))
+                    {
+                        self.duplicate(&function.name, first.span);
+                    } else if matches!(&*name, "dbg" | "Some" | "Ok" | "Err") {
                         // these take a value of any type, which no function of a model can
                         let problem = Diagnostic::new(
                             ErrorCode::DuplicateName,
@@ -470,6 +486,7 @@ impl Checker<'_> {
                 },
                 Item::Struct(own) => self.add_type(&own.name.clone(), item),
                 Item::Enum(own) => self.add_type(&own.name.clone(), item),
+                Item::Refined(own) => self.add_type(&own.name.clone(), item),
             }
         }
         let types: Vec<Rc<str>> = self.types.names().cloned().collect();
@@ -565,6 +582,11 @@ impl Checker<'_> {
         if let Some(first) = self.types.get(&name.text) {
             let span = first.span;
             return self.duplicate(name, span);
+        }
+        if matches!(item, Item::Refined(_))
+            && let Some(function) = self.functions.get(&name.text)
+        {
+            self.duplicate(name, function.syntax.name.span);
         }
         if Type::plain_names().any(|own| own == &*name.text)
             || self.registry.type_named(&name.text).is_some()
@@ -1077,6 +1099,7 @@ impl Checker<'_> {
         let declared = item.span;
         item.progress = Progress::Active;
         let ty = match &syntax {
+            Some(Item::Refined(own)) => self.refinement(own),
             Some(Item::Struct(own)) => self.record(own).map(|record| Type::Struct(Rc::new(record))),
             Some(Item::Enum(own)) => {
                 let mut cases: Vec<Rc<Record>> = Vec::new();

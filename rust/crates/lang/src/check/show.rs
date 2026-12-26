@@ -97,6 +97,7 @@ fn write_held(ty: &Type, held: &Record, line: &mut Line) -> Flow<()> {
                 Quantity::new(of::<Real>(held)?.get(), *dimension)
             ));
         }
+        Type::Refined(own) => write_held(&own.base, held, line)?,
         Type::Whole => line.push(&of::<i64>(held)?.to_string()),
         Type::Zero => line.push("0"),
         Type::Truth => line.push(&of::<bool>(held)?.to_string()),
@@ -252,6 +253,7 @@ impl Checker<'_> {
                     let plain = match &value.ty {
                         Type::Quantity(_)
                         | Type::Whole
+                        | Type::Refined(_)
                         | Type::Truth
                         | Type::Text
                         | Type::Point2
