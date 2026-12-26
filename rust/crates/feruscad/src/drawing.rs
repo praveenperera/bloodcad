@@ -253,7 +253,7 @@ impl Drawing {
     /// meets an edge or another hole, with [`FaultCode::StrayHole`] where it lies outside of the
     /// material, and with [`FaultCode::LoosePiece`] where it is a ring, whose middle would fall out
     ///
-    /// A drawing with several areas makes as many holes, such as the letters of a text
+    /// A drawing with several areas makes as many holes, such as a row of slots
     ///
     /// ```
     /// use feruscad::{Loop, Point2, mm};
