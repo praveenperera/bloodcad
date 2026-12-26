@@ -194,8 +194,9 @@ fn preset(id: &str, json: bool) -> Result<&'static Preset, Answer> {
 fn first_model(folder: &Path) -> io::Result<Option<PathBuf>> {
     let mut all = Vec::new();
     for entry in folder.read_dir()? {
-        let name = PathBuf::from(entry?.file_name());
-        if name.extension().is_some_and(|own| own == "fcad") {
+        let entry = entry?;
+        let name = PathBuf::from(entry.file_name());
+        if name.extension().is_some_and(|own| own == "fcad") && entry.path().is_file() {
             all.push(name);
         }
     }

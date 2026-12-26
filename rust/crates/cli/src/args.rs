@@ -399,6 +399,7 @@ pub enum Axis {
 
 fn cut(text: &str) -> Result<CutAt, String> {
     let wrong = || "a cut is written AXIS=MM, such as x=0, y=-3.5 or z=12mm".to_string();
+    let text = text.to_ascii_lowercase();
     let (axis, place) = text.split_once('=').ok_or_else(wrong)?;
     let axis = match axis {
         "x" => Axis::X,

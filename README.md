@@ -5,7 +5,7 @@
 FerusCAD is a parametric CAD tool for 3D printing, built for AI agents. It includes a Rust geometry engine, a typed Rust SDK, and the `.fcad` modeling language. A model declares its parameters and fit rules, and `feruscad` checks that every part is closed, sits on the bed, clears its neighbors, and passes printability checks before writing 3MF or STL files for a slicer.
 
 ```sh
-# the command, built from source with stable Rust (https://rustup.rs) until there is a release
+# build the command from source with stable Rust (https://rustup.rs)
 cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli
 # the skill for Claude Code, Cursor, Codex and other agents
 npx skills add praveenperera/feruscad --skill feruscad
@@ -13,7 +13,7 @@ npx skills add praveenperera/feruscad --skill feruscad
 feruscad demo
 ```
 
-FerusCAD is early and not ready for release yet. It still has known faults and missing pieces, names may change, and nothing made with it has been printed yet.
+FerusCAD ships incrementally as `0.1.0`, `0.2.0`, `0.3.0`, and so on. It is still early, with known faults and missing pieces. Names may change, and nothing made with it has been printed yet.
 
 ## A part in `.fcad`
 

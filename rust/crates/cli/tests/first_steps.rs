@@ -44,6 +44,7 @@ fn text_of(path: &Path) -> String {
 #[test]
 fn a_folder_gets_a_profile_and_a_model_that_holds_with_it() {
     let folder = Folder::new("init", &[]);
+    fs::create_dir(folder.0.join("draft.fcad")).expect("a folder");
     let (exit, text) = folder.told(&["init", "--printer", "bambu-p1s"]);
     assert_eq!(exit, 0, "{text}");
     assert_has(
@@ -79,6 +80,7 @@ fn what_is_in_a_folder_stays() {
         "init-kept",
         &[("clip.fcad", "mine"), ("printer.json", mine)],
     );
+    fs::create_dir(folder.0.join("archive.fcad")).expect("a folder");
     let told = |arguments: &[&str]| {
         let (exit, text) = folder.told(&[&["init", "--json"], arguments].concat());
         assert_eq!(exit, 0, "{text}");

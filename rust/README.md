@@ -6,7 +6,7 @@ gap that its model asks for.
 
 ## Install
 
-There is no release yet, so build the command once with stable [Rust](https://rustup.rs). It takes several minutes and up to 6 GB of memory:
+To build the command from source, use stable [Rust](https://rustup.rs). It takes several minutes and up to 6 GB of memory:
 
 ```sh
 cargo install --locked --git https://github.com/praveenperera/feruscad feruscad-cli

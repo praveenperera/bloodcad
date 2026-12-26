@@ -2,7 +2,7 @@
 
 mod look;
 
-pub use look::{Look, LookFrom, Looked, LookedPart};
+pub use look::{Look, LookError, LookFrom, Looked, LookedPart};
 
 use feruscad_kernel::{self as kernel, Affine, ShapeErrorKind, in_parallel};
 use feruscad_view::{

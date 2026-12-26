@@ -9,8 +9,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use feruscad::{
-    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Leftovers, Look, Looked, Name,
-    ReadyExport, Refused, Report, Verified, WrittenStep,
+    Budget, Design, Exceptions, Export, Fault, FaultCode, FilesIn, Leftovers, Look, LookError,
+    Looked, Name, ReadyExport, Refused, Report, Verified, WrittenStep,
 };
 use feruscad_lang::diagnostic::{Code, Diagnostic};
 use feruscad_lang::nearest::nearest;
@@ -678,7 +678,8 @@ impl Session {
         };
         let looked = self
             .budget()
-            .run(|| design.with_name(&self.name)?.look(look));
+            .run(|| Ok(design.with_name(&self.name)?.look_with_cause(look)))
+            .unwrap_or_else(|fault| Err(fault.into()));
         Ok(Drawn {
             source: &self.source,
             printer: &self.printer,
@@ -731,7 +732,7 @@ pub struct Drawn<'a> {
     /// What the language says, without the design
     pub outcome: Outcome,
     /// The picture, or why there is none
-    pub looked: Result<Looked, Fault>,
+    pub looked: Result<Looked, LookError>,
 }
 
 /// What the model says by an `ensure` or a fault of its own, if that is all that is wrong

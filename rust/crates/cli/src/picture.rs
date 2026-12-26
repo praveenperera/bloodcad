@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::ValueEnum as _;
-use feruscad::{Direction, Fault, FaultCode, Look, LookFrom, Looked, Plane, mm};
+use feruscad::{Direction, FaultCode, Look, LookError, LookFrom, Looked, Plane, mm};
 use feruscad_lang::diagnostic::Code;
 use feruscad_lang::json::Json;
 
@@ -43,7 +43,7 @@ fn draw(args: &LookArgs) -> Result<Answer, Answer> {
     let drawn = session.look(&wanted, args.json)?;
     let looked = match &drawn.looked {
         Ok(looked) => looked,
-        Err(fault) => return Ok(refused(&drawn, fault, args.json)),
+        Err(error) => return Ok(refused(&drawn, error, args.json)),
     };
     let path = write(args, &looked.png)?;
     let text = if args.json {
@@ -78,12 +78,11 @@ fn write(args: &LookArgs, png: &[u8]) -> Result<PathBuf, Answer> {
     Ok(path)
 }
 
-/// There is a design, and no picture of it. A name or a place that it does not have is a slip of the caller
-fn refused(drawn: &Drawn<'_>, fault: &Fault, json: bool) -> Answer {
-    let is_slip = matches!(
-        fault.code,
-        FaultCode::UnknownPart | FaultCode::BadOptions | FaultCode::NothingLeft
-    );
+/// There is a design, and no picture of it
+fn refused(drawn: &Drawn<'_>, error: &LookError, json: bool) -> Answer {
+    let fault = error.fault();
+    let is_slip = matches!(error, LookError::AllHidden(_))
+        || matches!(fault.code, FaultCode::UnknownPart | FaultCode::BadOptions);
     let text = if json {
         let mut problems = problems_json(drawn.source, &drawn.outcome);
         problems.push(fault_json(fault));

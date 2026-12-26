@@ -598,19 +598,26 @@ input[type="range"]::-moz-range-thumb {
     var out = { known: false, view: null, cut: null, explode: null, hide: [] };
     var fields = String(hash || "").replace(/^#/, "").split("&");
     for (var i = 0; i < fields.length; i++) {
-      var at = fields[i].indexOf("=");
-      if (at < 0) continue;
-      var key = decode(fields[i].slice(0, at)).toLowerCase();
-      var raw = fields[i].slice(at + 1);
+      var equals = fields[i].indexOf("=");
+      if (equals < 0) continue;
+      var key = decode(fields[i].slice(0, equals)).toLowerCase();
+      var raw = fields[i].slice(equals + 1);
+      if (key === "hide") {
+        var names = raw.split(",").map(decode).filter(Boolean);
+        if (!names.length) continue;
+        out.hide = out.hide.concat(names);
+        out.known = true;
+        continue;
+      }
       var value = decode(raw).trim().toLowerCase();
       if (key === "view" && /^(front|back|left|right|top|bottom|iso)$/.test(value)) {
         out.view = value;
       } else if (key === "cut" && /^[xyz]:[+-]?(\d+\.?\d*|\.\d+)(mm)?$/.test(value)) {
-        out.cut = { axis: "xyz".indexOf(value[0]), at: parseFloat(value.slice(2)) };
+        var at = parseFloat(value.slice(2));
+        if (!isFinite(at)) continue;
+        out.cut = { axis: "xyz".indexOf(value[0]), at: at };
       } else if (key === "explode" && /^(\d+\.?\d*|\.\d+)$/.test(value)) {
         out.explode = Math.min(1, parseFloat(value));
-      } else if (key === "hide" && value) {
-        out.hide = out.hide.concat(decode(raw).split(",").filter(Boolean));
       } else {
         continue;
       }

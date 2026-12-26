@@ -188,11 +188,18 @@ impl<'a> Made<'a> {
 
 /// Whether somebody sits in front of a screen of this machine
 fn has_screen() -> bool {
-    let is_set = |name| env::var_os(name).is_some_and(|own| !own.is_empty());
+    let is_set = |name: &str| env::var_os(name).is_some_and(|own| !own.is_empty());
+    can_open_viewer(io::stdout().is_terminal(), is_set)
+}
+
+fn can_open_viewer(is_terminal: bool, is_set: impl Fn(&str) -> bool) -> bool {
     let has_display = !cfg!(all(unix, not(target_os = "macos")))
         || is_set("DISPLAY")
         || is_set("WAYLAND_DISPLAY");
-    io::stdout().is_terminal() && has_display && !is_set("CI") && !is_set("SSH_CONNECTION")
+    let is_remote = ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+        .into_iter()
+        .any(&is_set);
+    is_terminal && has_display && !is_set("CI") && !is_remote
 }
 
 /// Hands a file to the browser of the system, without waiting for it
@@ -213,4 +220,21 @@ fn open(file: &Path) -> bool {
         .stderr(Stdio::null())
         .spawn()
         .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::can_open_viewer;
+
+    #[test]
+    fn only_a_local_terminal_opens_the_viewer() {
+        assert!(can_open_viewer(true, |name| name == "DISPLAY"));
+        assert!(!can_open_viewer(false, |name| name == "DISPLAY"));
+        for remote in ["CI", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+            assert!(
+                !can_open_viewer(true, |name| name == "DISPLAY" || name == remote),
+                "{remote}"
+            );
+        }
+    }
 }

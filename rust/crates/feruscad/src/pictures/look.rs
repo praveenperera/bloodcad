@@ -1,5 +1,7 @@
 //! One picture of a design as somebody asks for it, before any check
 
+use std::fmt;
+
 use feruscad_kernel::{Affine, Bounds, in_parallel};
 use feruscad_view::{Cut, Sheet, Side, View, apart, part_color};
 
@@ -108,6 +110,47 @@ pub struct Looked {
     pub notes: Vec<String>,
 }
 
+/// Why a picture of a design could not be drawn
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum LookError {
+    /// The hide list left no pieces to draw
+    AllHidden(Fault),
+    /// Any other fault while preparing or drawing the picture
+    Fault(Fault),
+}
+
+impl LookError {
+    /// The diagnostic to show for this refusal
+    pub fn fault(&self) -> &Fault {
+        match self {
+            Self::AllHidden(fault) | Self::Fault(fault) => fault,
+        }
+    }
+}
+
+impl fmt::Display for LookError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.fault().fmt(f)
+    }
+}
+
+impl std::error::Error for LookError {}
+
+impl From<Fault> for LookError {
+    fn from(fault: Fault) -> Self {
+        Self::Fault(fault)
+    }
+}
+
+impl From<LookError> for Fault {
+    fn from(error: LookError) -> Self {
+        match error {
+            LookError::AllHidden(fault) | LookError::Fault(fault) => fault,
+        }
+    }
+}
+
 impl Design {
     /// Draws the finished object for a quick look, also where a check would refuse it
     ///
@@ -128,9 +171,14 @@ impl Design {
     /// # }
     /// ```
     pub fn look(&self, look: &Look) -> Result<Looked> {
+        self.look_with_cause(look).map_err(Fault::from)
+    }
+
+    /// Draws like [`look`](Self::look) and distinguishes an empty picture caused by the hide list
+    pub fn look_with_cause(&self, look: &Look) -> std::result::Result<Looked, LookError> {
         if !(0.0..=1.0).contains(&look.explode) {
             let reason = "parts are from 0 to 1 of the way apart";
-            return Err(Fault::new(FaultCode::OutOfRange, "explode", reason));
+            return Err(Fault::new(FaultCode::OutOfRange, "explode", reason).into());
         }
         let set = self.piece_set();
         let mut notes: Vec<String> = set
@@ -138,19 +186,40 @@ impl Design {
             .iter()
             .map(|own| format!("there is no picture of {own}"))
             .collect();
+        if set.pieces.is_empty() {
+            let fault = Fault::new(
+                FaultCode::NothingLeft,
+                "picture",
+                "the design has no part to draw",
+            );
+            return Err(match notes.into_iter().next() {
+                Some(note) => fault.hint(note),
+                None => fault,
+            }
+            .into());
+        }
         for name in &look.hide {
             let is_it = |p: &Piece| *name == p.name.as_str() || *name == *p.item.part().as_str();
             if !set.pieces.iter().any(is_it) {
                 let names: Vec<&str> = set.pieces.iter().map(|p| p.name.as_str()).collect();
                 let reason = "there is no part of this name to hide";
                 let fault = Fault::new(FaultCode::UnknownPart, format!("part {name}"), reason);
-                return Err(fault.hint(format!("the parts are {}", names.join(", "))));
+                return Err(fault
+                    .hint(format!("the parts are {}", names.join(", ")))
+                    .into());
             }
         }
         let is_hidden = |p: &Piece| {
             let mut names = look.hide.iter();
             names.any(|own| *own == p.name.as_str() || *own == *p.item.part().as_str())
         };
+        let shown: Vec<usize> = (0..set.pieces.len())
+            .filter(|&i| !is_hidden(&set.pieces[i]))
+            .collect();
+        if shown.is_empty() {
+            let fault = Fault::new(FaultCode::NothingLeft, "picture", "no part is left to draw");
+            return Err(LookError::AllHidden(fault.hint("hide fewer parts")));
+        }
 
         let bounds: Vec<Bounds> = set.pieces.iter().map(|p| p.placed.bounds()).collect();
         if look.explode > 0.0 && bounds.len() == 1 {
@@ -162,17 +231,6 @@ impl Design {
             set: &set,
             first: set.first_color(),
         };
-        let shown: Vec<usize> = (0..set.pieces.len())
-            .filter(|&i| !is_hidden(&set.pieces[i]))
-            .collect();
-        if shown.is_empty() {
-            let reason = "no part is left to draw";
-            let fault = Fault::new(FaultCode::NothingLeft, "picture", reason);
-            return Err(match notes.first() {
-                Some(note) => fault.hint(note.clone()),
-                None => fault.hint("hide fewer parts"),
-            });
-        }
         let parts = in_parallel(&shown, |&i| {
             let by = Affine::shift(ways[i] * look.explode);
             let piece = &set.pieces[i];

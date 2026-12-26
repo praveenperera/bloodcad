@@ -93,6 +93,8 @@ fn a_cut_goes_through_the_place_that_it_names() {
     assert_eq!(told["cut"], json!({"axis": "z", "at_mm": 12}));
     // with its unit it is the same one, and at another place or without it another picture
     assert_eq!(png, look("z=12mm", "top").1);
+    assert_eq!(png, look("Z=12MM", "top").1);
+    assert_eq!(look("X=0", "iso").1, look("x=0", "iso").1);
     assert_ne!(png, look("z=1", "top").1);
     assert_ne!(png, drawn(&folder, &["--view", "top"]).1);
     assert_eq!(told["notes"], json!([]));
@@ -146,11 +148,41 @@ fn parts_move_apart_and_go_away() {
     let problem = &told["problems"][0];
     assert_eq!((exit, &problem["code"]), (2, &json!("unknown_part")));
     assert_eq!(problem["hint"], "the parts are base, lid");
-    let all = ["look", "box.fcad", "--hide", "base", "--hide", "lid"];
-    assert_eq!(folder.told(&all).0, 2);
+    let all = [
+        "look", "box.fcad", "--hide", "base", "--hide", "lid", "--json",
+    ];
+    let (exit, text) = folder.told(&all);
+    let told = parsed(&text);
+    let problem = &told["problems"][0];
+    assert_eq!((exit, &problem["code"]), (2, &json!("nothing_left")));
+    assert_eq!(problem["hint"], "hide fewer parts");
     let (exit, _) = folder.told(&["look", "box.fcad", "--explode", "2", "--json"]);
     assert_eq!(exit, 2);
     assert!(!folder.0.join("out/box-look.png.tmp").exists());
+}
+
+#[test]
+fn a_model_without_pieces_is_refused() {
+    // The model builds a design, but the seam cannot split its only part.
+    let model = r#"fn build() -> Result<Design> {
+    let block = box(width: 10mm, depth: 10mm, height: 10mm, center: (0mm, 0mm, 5mm))?
+    let outside = plane(at: (20mm, 0mm, 0mm), facing: X)?
+    design(parts: [split("block", block, seams: [seam(outside, .Flat)?])?])
+}
+"#;
+    let folder = Folder::new("look-no-pieces", &[("block.fcad", model)]);
+    for hide in [&[][..], &["--hide", "block"][..]] {
+        let (exit, text) = folder.told(&[&["look", "block.fcad", "--json"], hide].concat());
+        let told = parsed(&text);
+        let problem = &told["problems"][0];
+        assert_eq!(problem["code"], "nothing_left", "{text}");
+        assert_eq!((exit, &told["ok"]), (1, &json!(false)), "{text}");
+        assert_has(
+            problem["hint"].as_str().expect("a hint"),
+            &["block", "seam"],
+        );
+    }
+    assert!(!folder.0.join("out/block-look.png").exists());
 }
 
 #[test]

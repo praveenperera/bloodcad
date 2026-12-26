@@ -137,7 +137,7 @@ Sizes, `--file`, `--variant`, `--printer` and `--seconds` are those of `check`.
 | Option | What it does |
 | --- | --- |
 | `--view NAME` | `front`, `back`, `left`, `right`, `top`, `bottom`, `iso` or `sheet`. A `sheet` is the default and has six views |
-| `--cut AXIS=MM` | Cuts all parts open, as in `z=12`, `z=12mm` or `x=-3.5`. The half before the viewer goes away, and the cut faces are hatched |
+| `--cut AXIS=MM` | Cuts all parts open, as in `z=12`, `Z=12MM` or `x=-3.5`. The half before the viewer goes away, and the cut faces are hatched |
 | `--explode RATIO` | Moves the parts apart: 0 leaves them in place, and 1 is as far as they go |
 | `--hide PART` | Leaves a part out. Write it again for each part. The others keep their places and colors |
 | `--out FILE.png` | Without it, the picture is `out/NAME-look.png`. It replaces a file that is there |
@@ -147,8 +147,8 @@ cut, such as `--view front --cut z=5`, shows how high the rest is and not the cu
 
 The JSON has `ok`, `file`, `printer`, `picture` with the path, `width`, `height`, `view`, `cut` with `axis` and `at_mm` or `null`,
 `explode`, `parts`, `hidden`, `notes`, `problems` and `log`. Each part has `name`, `low_mm` and `high_mm` where the picture shows it. `notes` has what
-the heading of the picture says is wrong. A part that is not there and a cut that misses end with 2, and a model that gives no design ends
-with 1 and the answer of `check`.
+the heading of the picture says is wrong. An unknown part, a cut that misses, and hiding every part end with 2.
+A model with no drawable geometry ends with 1. If building the model gives no design, the command ends with 1 and the answer of `check`.
 
 ## Exit codes and JSON
 

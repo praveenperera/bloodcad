@@ -948,6 +948,7 @@ mod tests {
     #[test]
     fn a_link_is_read_and_what_is_wrong_in_it_is_left_out() {
         let nothing = r#"{"known":false,"view":null,"cut":null,"explode":null,"hide":[]}"#;
+        let huge_cut = format!("#cut=z:{}", "9".repeat(400));
         let cases = [
             (
                 "#view=front&cut=z:12&explode=0.4&hide=lid",
@@ -961,6 +962,17 @@ mod tests {
                 "#explode=7",
                 r#"{"known":true,"view":null,"cut":null,"explode":1,"hide":[]}"#,
             ),
+            (
+                "#hide=part%2Cone,part2",
+                r#"{"known":true,"view":null,"cut":null,"explode":null,"hide":["part,one","part2"]}"#,
+            ),
+            ("#hide=,", nothing),
+            ("#hide=", nothing),
+            (
+                "#hide=lid,%E0%A4%A",
+                r#"{"known":true,"view":null,"cut":null,"explode":null,"hide":["lid"]}"#,
+            ),
+            (huge_cut.as_str(), nothing),
             // one that is wrong takes nothing from the others
             (
                 "#view=up&cut=z&explode=lots&color=red&hide=%E0%A4%A&=&&view=top",
