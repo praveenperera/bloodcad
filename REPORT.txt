@@ -1,0 +1,106 @@
+REFERENCE PARTS, REVIEW FIXES
+
+Code SHA:   e0bc1567aca03c7011fa752386ef0cc5afa43166 (cloud/reference-parts-r2, the commit below this one)
+Base:       4a07e500f53569a3867317f6ebe99946f677b60e (cloud/reference-parts)
+
+Commits
+- 64f0abe Refuse a print on reference parts in the viewer
+- f33bec6 Let parts.json say which parts may overlap
+- e0bc156 Make seated and pressed parts ready, and count shared bodies once
+
+
+FINDINGS
+
+1. High: `ready` and the check of the files refused seated and pressed parts. Fixed
+- The check of the fits hands on which two parts may be in each other and how deep. parts.json has it as
+  "overlaps": [{"parts": ["bearing", "housing"], "at_most_mm": 0.02}]
+- The limit is that of the fit. Where walls meet in a corner it is what the check of the fit proved there
+- The checker measures the depth by itself and takes only the limit from the list. Any other two parts that share
+  material still fail, and so does a pair that is deeper than its limit
+- An entry about an unknown part, a part and itself, a pair listed twice, or no depth is a fault
+- Without such a fit there is no "overlaps", and parts.json has the same bytes as before
+
+2. Medium: the viewer. Fixed
+- A print_transform on a reference is refused
+- A reference on a plate is refused whenever the list is read, so HTML does not leave it out in silence
+- ViewerPart has a ViewerRole, Printed (perhaps on a plate) or Reference, so it cannot be both
+- A reference has a color and no filament, and a printed part has a filament and no color. The other two were
+  ignored and are refused now
+
+3. Medium: volumes of references with several bodies. Fixed
+- What the bodies share counts once in volume and mass requirements and in report.json
+- report.json sums the volumes as measured and rounds the sum once
+- What the report assumes about a reference says nothing about printing
+
+4. Low: invariants of a part. Fixed
+- A part holds either printed stock or hardware, by its type. Only the first has options about printing, so
+  nothing has to be checked at run time
+- A spot is told as `spot`, not as `plate`
+- with_pieces(1) and with_print(Move::NONE) change nothing, so as_reference() takes such a part
+- Filaments are looked for with !b.filaments().is_empty()
+
+5. Low: a parts.json with `pieces` on a reference, or on a body of it, is refused. Fixed
+
+6. Low: texts. Fixed
+- A corner of a seat is told as one where "the walls of the seat" meet
+- Checks that ended early name the references too
+- The filter in rust/docs/agents.md keeps the lines of reference parts
+
+Doc gap: rust/docs/reference-parts.md says how seats in round bores are checked in the files, and DESIGN.md has the
+rule behind it. Fixed
+
+
+TESTS THAT FAIL ON THE BASE
+
+The new tests were run on the code of the base, where each of these failed:
+- cli/tests/references.rs: a_bearing_in_a_bore_of_its_size_is_ready, which runs `feruscad ready --no-slicer` on a
+  bearing with `seats` in a round bore, and parts_that_press_are_ready_too, with a round and a square pin
+- feruscad/tests/references.rs: the seat at five turns, the corner of a seat, shared bodies, the rounded sum,
+  options that change nothing, and lists that say too much about a reference
+- check/tests/judge/folders.rs: both tests about "overlaps"
+- view/tests/program.rs, and the test of ViewerPart in view/src/viewer.rs
+- The test in view/src/folder.rs uses a type that the base does not have. Its cases for print_transform, plate,
+  filament and color were run there in a form without that type, and all four failed
+Not run on the base: the one about checks that ended early, in feruscad/src/verify/tests.rs (Low)
+
+Also tried by hand: `ready --no-slicer` on 180 seats and presses in round bores (radius 2 to 58 mm, several turns
+and depths). 154 were ready. The fits refused the other 26 for their depth, before any file was written. The check
+of the files never refused what the fits had allowed.
+
+
+CHECKS
+
+From rust/, on the code SHA. Counts are sums over all test binaries and doc tests.
+
+1. cargo fmt --check: clean
+2. cargo clippy --locked --workspace --all-targets -- -D warnings: clean
+3. cargo test --locked --no-fail-fast --workspace --exclude feruscad-stress --exclude feruscad-lang --exclude feruscad-cli
+   3390 passed, 0 failed, 0 ignored
+4. cargo test --locked --no-fail-fast -p feruscad-cli
+   172 passed, 0 failed, 1 ignored
+5. cargo test --locked --no-fail-fast -p feruscad-lang -- --test-threads=1
+   328 passed, 0 failed, 1 ignored
+Together 3890 passed, 0 failed, 2 ignored
+
+With the usual number of threads, 5 has 327 passed, 1 FAILED, 1 ignored. The one is
+broken::every_text_gets_an_answer, and it is not new: the unchanged base failed on it in 2 of 2 runs. It builds a
+text twice under limits of wall-clock time and wants the same answer. It was not changed.
+
+3 to 5 ran without the right of root to write into read-only folders (CAP_DAC_OVERRIDE), as for a usual user. With
+that right, the_formatter_replaces_a_file_whole_or_not_at_all in feruscad-cli fails, since it needs such a folder.
+
+The 2 ignored tests were ignored before: one needs Docker for OrcaSlicer, and one is about dbg(0).
+feruscad-stress was compiled and linted, and its tests were not run.
+
+
+REMAINING LIMITS
+
+- The checker believes the limits in parts.json. It finds a pair that is deeper than its limit, not a limit that is
+  too generous for the fit
+- A checker from before this change does not know "overlaps" and still refuses seats and presses
+- parts.json of a design with press fits has the new field, so its bytes differ from before
+- The digest of a design with references differs from that of the base, so files exported from the base are
+  stale. Digests of designs with printed parts alone are the same
+- `ready` was run with --no-slicer only, and the viewer was not opened in a browser
+- A reference has one color, also with several bodies
+- `seats` says nothing about force, so a motion does not take the other part along
