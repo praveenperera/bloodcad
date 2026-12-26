@@ -389,7 +389,7 @@ pub struct CertificateTally {
 /// };
 /// let (left, right) = (Part::new("left", &block(0.0)?)?, Part::new("right", &block(10.4)?)?);
 /// let fit = PartFit::clearance(&left, &right, Clearance::new(mm(0.4))?)?;
-/// let design = Design::new(&Printer::default(), vec![left, right], vec![fit], vec![])?;
+/// let design = Design::new(&Printer::unmeasured(), vec![left, right], vec![fit], vec![])?;
 /// let certificates = design.verify(&Exceptions::none())?.certificates()?;
 /// for outcome in certificates.outcomes() {
 ///     assert!(matches!(outcome, CertificateOutcome::Certified(_)));
