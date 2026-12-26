@@ -16,9 +16,6 @@ Planned additions for upcoming `0.x` releases of the [language](language.md). No
 - **Print plate layout and margins.** Configurable minimum bed-edge margins and explicit options to preserve or regenerate plate layout while
   retaining part identity and slicer settings, alongside extended `printer.json` profiles for nozzle diameter (minimum wall), max overhang
   angle, max bridge length and material clearance bias (PLA, PETG, ABS, ASA)
-- **Non-printed reference parts.** First-class purchased or existing hardware (motors, bearings, springs, fasteners, rails) declared separately
-  from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
-  staying excluded from printability checks, plate layout, printable files and the printed overview limit
 - **Motion and assembly playback in `.fcad` and `viewer.html`.** Expose the engine's `Motion` and `PartPlay` checks directly in `.fcad`,
   covering continuous travel ranges and ordered piece-by-piece `assembly_order` insertion checks, and emit declarative play/scrub and
   step-explode tracks in `viewer.html`
@@ -46,8 +43,7 @@ Planned additions for upcoming `0.x` releases of the [language](language.md). No
 - **Automated design optimization.** Exploring bounded model parameters and print orientation to minimize weight, print time or cost while
   every explicit geometry, fit and printability requirement holds. Finalists are built and checked with slicer results, uncertain or
   unsupported strength constraints stay visible and never count as passes, and the search says when its limit ended it
-- **Language ergonomics.** Convenience helpers such as `Drawing.with_holes`, nominal press-fit exemptions for touching reference hardware and
-  rough filament mass estimates alongside solid volume
+- **Language ergonomics.** Convenience helpers such as `Drawing.with_holes` and rough filament mass estimates alongside solid volume
 - **Names of faces where a wall vanishes.** When a wall thinner than 0.00002 mm goes away between two flush faces, a triangle can cover both
   and have the name of only one, up to some millimeters away from it. The shape is right. The old border would have to be drawn into
   the face when it is filled again
@@ -67,6 +63,6 @@ is worth its price only if models are to call checks or tools by themselves.
 - **Built-in AI reviewers or arbitrary JavaScript plugins in `viewer.html`.** The viewer stays declarative and driven by model data (axes,
   ghost/x-ray, sections and motion tracks), not embedded user scripts
 - **Weaker overlap, clearance or export-order checks.** Real clash refusals catch real physical interference; false noise from non-printed
-  hardware is solved by first-class reference parts, not by loosening geometric checks
+  hardware is solved by [reference parts](reference-parts.md), not by loosening geometric checks
 - **Uncalibrated strength promises.** Strength checks stay honest about what the evidence covers and report `NotClear` rather than handing out
   synthetic passes

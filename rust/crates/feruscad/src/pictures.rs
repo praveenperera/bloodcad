@@ -52,8 +52,9 @@ pub struct Pictures {
 impl Verified {
     /// Draws the design as PNG files
     ///
-    /// - `pictures/overview.png` has all parts in one picture, up to twelve of them
-    /// - `pictures/assembled.png` has the finished object, from six sides and cut open
+    /// - `pictures/overview.png` has all parts that print in one picture, up to twelve of them
+    /// - `pictures/assembled.png` has the finished object, from six sides and cut open. The
+    ///   [reference](crate::Part::reference) parts are in this one, and so on top of the overview
     /// - `pictures/plate-1.png` and so on have each plate on its bed
     /// - `pictures/parts/` has each part the way it prints, with its overhangs marked
     ///
@@ -67,7 +68,8 @@ impl Verified {
     /// Builds the self-contained, offline interactive 3D HTML viewer for a browser
     ///
     /// Parts have the colors of their filaments and can be switched between their assembled
-    /// positions and their build plates. The same design gives the same bytes
+    /// positions and their build plates. [Reference](crate::Part::reference) parts are marked as such and
+    /// can be hidden together. The same design gives the same bytes
     pub fn viewer(&self) -> Result<File> {
         self.viewer_on(&self.plates.clone()?)
     }
@@ -98,6 +100,12 @@ impl Verified {
                 vp = vp.with_plate(plate, by);
             }
             viewer_parts.push(vp);
+        }
+        let bought = in_parallel(&self.set.references, |one| {
+            album.part(&one.piece, &one.piece.placed, Affine::IDENTITY)
+        });
+        for part in bought {
+            viewer_parts.push(ViewerPart::assembled(part?).as_reference());
         }
         let html = Viewer::new(self.design().name().as_str(), viewer_parts)
             .with_bed(bed)
@@ -146,7 +154,7 @@ impl Verified {
             });
             out.add(path, drawn)?;
         }
-        let overview = out.overview(assembled, single);
+        let overview = out.overview(assembled, single, self.set.references.is_empty());
         out.add(OVERVIEW.into(), overview)?;
         Ok(out)
     }
@@ -163,15 +171,17 @@ impl Pictures {
         Ok(())
     }
 
-    /// The bytes of the picture that shows everything
+    /// The bytes of the picture that shows everything. `single` has what prints, and `is_all` tells
+    /// whether the finished object has nothing else
     fn overview(
         &mut self,
         assembled: Result<Sheet>,
         single: Vec<Result<Sheet>>,
+        is_all: bool,
     ) -> Result<Vec<u8>> {
         let count = single.len();
         let last = self.files.last().filter(|f| f.path().starts_with(PARTS));
-        if let ([_], Some(only)) = (&single[..], last) {
+        if let (true, [_], Some(only)) = (is_all, &single[..], last) {
             // the picture of the only part has everything
             return Ok(only.bytes().to_vec());
         }
@@ -228,9 +238,8 @@ struct Album<'a> {
 
 impl Album<'_> {
     fn assembled(&self) -> Result<Sheet> {
-        let parts = in_parallel(&self.set.pieces, |p| {
-            self.part(p, &p.placed, Affine::IDENTITY)
-        });
+        let all: Vec<&Piece> = self.set.finished().collect();
+        let parts = in_parallel(&all, |p| self.part(p, &p.placed, Affine::IDENTITY));
         let parts = parts.into_iter().collect::<Result<_>>()?;
         Ok(Sheet::new(&format!("{}, assembled", self.title), parts))
     }
@@ -381,13 +390,17 @@ mod tests {
         let plate = File::new("pictures/plate-1.png", vec![1]).unwrap();
         all.files.push(plate);
         let fault = Fault::new(FaultCode::TooLarge, "part lid", "too much");
-        let made = all.overview(Err(fault.clone()), vec![Err(fault.clone())]);
+        let made = all.overview(Err(fault.clone()), vec![Err(fault.clone())], true);
         assert_eq!(made.unwrap_err(), fault);
         all.files
             .push(File::new("pictures/parts/lid.png", vec![2]).unwrap());
         assert_eq!(
-            all.overview(Err(fault.clone()), vec![Err(fault)]).unwrap(),
+            all.overview(Err(fault.clone()), vec![Err(fault.clone())], true)
+                .unwrap(),
             [2]
         );
+        // a bought part beside it is not in that picture
+        let made = all.overview(Err(fault.clone()), vec![Err(fault.clone())], false);
+        assert_eq!(made.unwrap_err(), fault);
     }
 }

@@ -5,13 +5,14 @@ picture has the sizes and names what is wrong, and red marks show where.
 
 | File | Shows |
 | --- | --- |
-| `pictures/overview.png` | all parts, for a first look. It has up to twelve |
+| `pictures/overview.png` | all parts that print, for a first look. It has up to twelve |
 | `pictures/assembled.png` | the finished object from six sides, one of them cut open |
 | `pictures/plate-1.png` | a plate on the bed of the printer, one picture for each |
 | `pictures/parts/NAME.png` | a part the way it prints, with its overhangs in orange |
 | `viewer.html` | interactive offline 3D viewer for desktop and mobile browsers |
 
-Parts have the colors of their filaments. What a picture says is wrong does not stop an export, as the checks decide that, and neither
+Parts have the colors of their filaments, and [reference parts](reference-parts.md) their own. Those are in `assembled.png` and in
+`viewer.html`, where a button hides them. What a picture says is wrong does not stop an export, as the checks decide that, and neither
 does a picture or `viewer.html` that cannot be written. `Export::notes` has both in words, and one that somebody changed stays. `pictures`
 draws the PNGs without a folder, and `viewer` builds `viewer.html`:
 

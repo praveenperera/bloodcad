@@ -201,7 +201,7 @@ fn no_brim_ends_at_the_edge_of_the_bed_while_another_plate_has_room_for_it() {
 
 #[test]
 fn parts_with_supports_get_more_room_as_far_as_the_bed_has_it() {
-    let made = |name, supports| part(name, 40.0, 40.0).with_supports(supports);
+    let made = |name, supports| part(name, 40.0, 40.0).with_supports(supports).unwrap();
     let first = |parts: Vec<Part>, before: &Order| {
         let plates = plates(&pieces(parts), before).unwrap();
         let spots = plates.iter().next().unwrap().iter().map(|l| l.spot.to);
@@ -220,7 +220,8 @@ fn parts_with_supports_get_more_room_as_far_as_the_bed_has_it() {
     let whole = Solid::block(mm(256.0), mm(253.0), mm(2.0), Point3::ORIGIN).unwrap();
     let whole = Part::new("whole", &whole)
         .unwrap()
-        .with_supports(Supports::Everywhere);
+        .with_supports(Supports::Everywhere)
+        .unwrap();
     let at = first(vec![whole], &Order::default())[0];
     assert!(at.x.abs() < 1e-3 && at.y.abs() < 1e-3);
     // files from before the part asked for supports have it too close to the next one, so one of

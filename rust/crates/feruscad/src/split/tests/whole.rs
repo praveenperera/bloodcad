@@ -161,6 +161,7 @@ fn the_pieces_of_tubes_pass_every_check_however_the_cut_leans() {
                 .with_least_contact(Area::ZERO)
                 .unwrap()
                 .with_supports(Supports::Everywhere)
+                .unwrap()
                 .with_brim(Brim::Auto)
                 .unwrap();
             assert_eq!(sound(&Printer::unmeasured(), part).pieces().len(), pieces);

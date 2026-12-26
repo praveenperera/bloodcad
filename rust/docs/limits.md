@@ -14,6 +14,7 @@ not do its job.
 | A floor or a lid is too thin | At least 0.8 mm. A floor of 0.1 mm passes every check, so look at the cut in the picture |
 | A hole is in the wrong place, or missing | Compare the volume, and look at the picture |
 | A cutter ended just below the surface | Let it stick out by 1 mm. The skin that stays is as thin as you left it, and passes |
+| A screw, a bearing or a motor has no room | Add it as a [reference part](reference-parts.md), and `overlap` finds what is in its way |
 | The plastic gets soft in a hot car | Choose another material |
 
 As far as we know, nobody has printed a part that FerusCAD made yet. The numbers on this page come from the program, or are common rules

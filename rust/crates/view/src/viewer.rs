@@ -44,6 +44,8 @@ pub struct ViewerPart {
     pub assembled: Affine,
     /// Build-plate placement, if laid out on a print bed
     pub plate: Option<PlateSpot>,
+    /// Whether it is bought or existing hardware that nobody prints, which the viewer tags and can hide
+    pub is_reference: bool,
 }
 
 impl ViewerPart {
@@ -53,7 +55,15 @@ impl ViewerPart {
             part,
             assembled: Affine::IDENTITY,
             plate: None,
+            is_reference: false,
         }
+    }
+
+    /// The same part as hardware that nobody prints, such as a motor
+    #[must_use]
+    pub fn as_reference(mut self) -> Self {
+        self.is_reference = true;
+        self
     }
 
     /// The same part with a transform into the assembled view
@@ -170,6 +180,11 @@ impl Viewer {
 
             raw_parts.push(RawPart {
                 name: group.name.clone(),
+                role: if first.is_reference {
+                    "reference"
+                } else {
+                    "printed"
+                },
                 color: hex_color(base_color),
                 size: [round4(size.x), round4(size.y), round4(size.z)],
                 assembled_bounds: bounds_array(a_bounds),
@@ -288,7 +303,8 @@ fn group_parts(parts: &[ViewerPart]) -> Vec<PartGroup<'_>> {
 }
 
 fn same_placement(a: &ViewerPart, b: &ViewerPart) -> bool {
-    same_affine(a.assembled, b.assembled)
+    a.is_reference == b.is_reference
+        && same_affine(a.assembled, b.assembled)
         && match (a.plate, b.plate) {
             (None, None) => true,
             (Some(pa), Some(pb)) => pa.plate == pb.plate && same_affine(pa.place, pb.place),
@@ -352,6 +368,8 @@ struct RawPlate {
 #[serde(rename_all = "camelCase")]
 struct RawPart {
     name: String,
+    /// Either `printed` or `reference`
+    role: &'static str,
     color: String,
     size: [f64; 3],
     assembled_bounds: [f64; 6],
@@ -822,6 +840,25 @@ mod tests {
                 assert!(no + vc * 3 <= decoded_len);
             }
         }
+    }
+
+    #[test]
+    fn reference_hardware_is_tagged_and_has_a_switch_of_its_own() {
+        let housing = cube_part("housing", 20.0, v3(0.0, 0.0, 0.0));
+        let motor = cube_part("motor", 10.0, v3(0.0, 0.0, 20.0));
+        let parts = vec![
+            ViewerPart::assembled(housing).with_plate(1, Affine::IDENTITY),
+            ViewerPart::assembled(motor).as_reference(),
+        ];
+        let html = Viewer::new("drive", parts).render().unwrap();
+        let (scene, _) = extract_scene_json(&html);
+        let told = |i: usize| (&scene["parts"][i]["role"], &scene["parts"][i]["plate"]);
+        let (role, plate) = told(0);
+        assert_eq!((role.as_str(), plate.as_u64()), (Some("printed"), Some(1)));
+        let (role, plate) = told(1);
+        assert_eq!((role.as_str(), plate.is_null()), (Some("reference"), true));
+        assert!(html.contains("id=\"btnHardware\""));
+        assert!(html.contains("Reference hardware"));
     }
 
     #[test]

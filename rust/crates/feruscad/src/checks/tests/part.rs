@@ -262,10 +262,18 @@ fn an_edge_that_starts_in_the_air_between_steep_sides_is_named() {
         ": an edge of 12 mm at (0, 0, 10.3) with 10.3 mm of air below, with the part turned the way it prints"
     ));
     // the model may allow it, or allow none at all
-    assert_eq!(found(answers(vec![s.with_most_mid_air(1)])), []);
-    assert_is(&fault(s.with_most_mid_air(0)), Subject::MidAir, Failed, 1.0);
+    assert_eq!(found(answers(vec![s.with_most_mid_air(1).unwrap()])), []);
+    assert_is(
+        &fault(s.with_most_mid_air(0).unwrap()),
+        Subject::MidAir,
+        Failed,
+        1.0,
+    );
     // the supports of a slicer skip some edges, so these are still named
-    let held = look(Subject::MidAir, s.with_supports(Supports::Everywhere));
+    let held = look(
+        Subject::MidAir,
+        s.with_supports(Supports::Everywhere).unwrap(),
+    );
     assert_is(&held, Subject::MidAir, Warned, 1.0);
     assert_says(
         &held,
@@ -273,7 +281,7 @@ fn an_edge_that_starts_in_the_air_between_steep_sides_is_named() {
     );
     // on the back of the wall nothing starts in the air
     let back = turned(&s, Affine::turn_x(-90.0));
-    let back = back.with_supports(Supports::Everywhere);
+    let back = back.with_supports(Supports::Everywhere).unwrap();
     assert_is(&look(Subject::MidAir, back), Subject::MidAir, Passed, 0.0);
 }
 
@@ -311,7 +319,7 @@ fn with_layer(height: f64) -> Printer {
 
 #[test]
 fn a_printer_with_thinner_layers_sees_lower_starts() {
-    let s = thing(&edge_in_the_air(0.15)).with_most_mid_air(1);
+    let s = thing(&edge_in_the_air(0.15)).with_most_mid_air(1).unwrap();
     for (printer, starts) in [
         (with_layer(0.1), 1.0),
         (with_layer(0.3), 0.0),
@@ -324,7 +332,7 @@ fn a_printer_with_thinner_layers_sees_lower_starts() {
         assert_is(&all[0], Subject::MidAir, Passed, starts);
     }
     // the usual layer counts when only the first one is thick
-    let low = thing(&edge_in_the_air(0.25)).with_most_mid_air(0);
+    let low = thing(&edge_in_the_air(0.25)).with_most_mid_air(0).unwrap();
     let all = answers_with(&with_layer(0.3), vec![low], vec![]);
     assert_is(&of(Subject::MidAir, all)[0], Subject::MidAir, Failed, 1.0);
 }

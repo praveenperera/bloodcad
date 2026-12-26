@@ -119,6 +119,9 @@ Inputs (declared sizes with ranges) + Printer
 - `Verified` and `Refused` list every `PrintedPiece` with what its files ask of the slicer and its thinnest wall. That number comes
   from the exact search through all walls, measured on demand under an inner time limit so an early search yields `Walls::NotKnown`
   without refusing a verified design (while still honoring any outer budget's stop or shorter deadline without caching that stop)
+- A part is printed or a reference, by `PartRole`. The setters refuse options about printing on a reference, so no check has to ask for
+  them. `PieceSet` keeps references in a list of their own: plates, order, tips and every check about printing only ever see `pieces`, and
+  overlaps, fits, `assembly.3mf`, STEP and the viewer take both lists. A design without a printed part is refused in `Design::new`
 - An `Input` keeps its kind and its unit (whole counts as exact JSON integers), and a file puts its path in `value` and its SHA-256
   and byte size under `file` in `report.json` (version 1). The digest still covers `"path sha256:..."` for files and ignores `is_default`
 - `part-order.json` is new before any 3MF file is, and goes back after all of them, so it knows every part of a project on disk
@@ -126,7 +129,8 @@ Inputs (declared sizes with ranges) + Printer
   only by another one
 - All files are made before the first one is written. Files that somebody changed are never replaced, two exports never mix,
   and one that is stopped leaves each file whole, old or new. A loss of power is not covered. The same design gives the same bytes
-- 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both.
+- 3MF files, STL files and `parts.json` are those of the Blood packages, entry by entry, with the same sine and cosine in both. The one
+  difference in the list is what Blood does not know: `role` of each part, and `part_counts`.
   Only the compressed bytes of an archive differ, as another library packs them. With its own sine and cosine, Blood has
   points in turned parts that lie up to 0.00001 mm elsewhere
 - `Design::look` draws a design that no check has judged, for `feruscad look`. It takes the finished places of the pieces, so a picture never

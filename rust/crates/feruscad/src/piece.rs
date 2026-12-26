@@ -200,11 +200,23 @@ impl fmt::Display for PrintedPiece {
     }
 }
 
-/// Everything of a design that prints, with what the seams of split parts add to its checks
+/// A part that nobody prints. It never lies on a bed, so `lying` of its piece is where it goes in the
+/// finished object
+#[derive(Clone, Debug)]
+pub(crate) struct Bought {
+    pub(crate) piece: Piece,
+    /// What all of it looks like
+    pub(crate) color: Color,
+}
+
+/// Everything of a design, with what the seams of split parts add to its checks
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PieceSet {
-    /// In the order of the parts
+    /// What prints, in the order of the parts
     pub(crate) pieces: Vec<Piece>,
+    /// The parts that nobody prints, in their order. They are apart from the pieces, so nothing about
+    /// plates or printing ever sees them
+    pub(crate) references: Vec<Bought>,
     /// The gaps in the joints between pieces
     pub(crate) fits: Vec<PartFit>,
     /// What only the maker of the joints can tell, such as whether material got lost
@@ -212,6 +224,14 @@ pub(crate) struct PieceSet {
 }
 
 impl PieceSet {
+    /// Everything in the finished object: what prints, and then the parts that nobody prints. So the
+    /// number of a piece on a plate finds the same one here
+    pub(crate) fn finished(&self) -> impl Iterator<Item = &Piece> + Clone {
+        self.pieces
+            .iter()
+            .chain(self.references.iter().map(|one| &one.piece))
+    }
+
     /// The pieces with their plates and what else a person wants to know, in the order of the parts
     ///
     /// Does not search walls here; each piece measures its walls once on demand
@@ -322,6 +342,31 @@ impl Piece {
             assemble: undone(to_bed).then(options.place.0),
             before: None,
             options: options.clone(),
+            item,
+            name,
+        })
+    }
+
+    /// A part that nobody prints, which has one color
+    fn of_reference(part: &Part, color: Color) -> Result<Self> {
+        let (item, modeled, options) = (PartItem::from(part), part.bodies(), part.options());
+        let name = item.name();
+        let (model, _) = joined(&name, &modeled)?;
+        let (place, step) = (options.place.0, "place");
+        let placed = Arc::new(model.moved(place).step(step)?);
+        Ok(Self {
+            bodies: modeled
+                .iter()
+                .map(|b| b.moved(place).step(step))
+                .collect::<Result<_>>()?,
+            modeled,
+            lying: Arc::clone(&placed),
+            placed,
+            colors: Colors::One(Some(color)),
+            drop: Affine::IDENTITY,
+            assemble: Affine::IDENTITY,
+            options: options.clone(),
+            before: None,
             item,
             name,
         })
@@ -482,7 +527,10 @@ impl Part {
     /// The pieces of the part, for the printer of the design
     pub(crate) fn pieces(&self, printer: &Printer) -> Result<PieceSet> {
         let mut out = PieceSet::default();
-        if let Some(whole) = self.cut() {
+        if let Some(color) = self.color() {
+            let piece = Piece::of_reference(self, color)?;
+            out.references.push(Bought { piece, color });
+        } else if let Some(whole) = self.cut() {
             whole.split_into(printer, &mut out)?;
         } else {
             let piece = Piece::new(self.into(), &self.bodies(), self.options(), printer)?;
@@ -493,9 +541,10 @@ impl Part {
 }
 
 impl Design {
-    /// Lays every part on the bed, and cuts the split ones into their pieces
+    /// Lays every part that prints on the bed, and cuts the split ones into their pieces. The others go
+    /// to their places in the finished object
     ///
-    /// A part that cannot be laid or cut is missing among the pieces, and an answer says why
+    /// A part that cannot be laid, cut or placed is missing in it, and an answer says why
     pub(crate) fn piece_set(&self) -> PieceSet {
         let made = in_parallel(&self.parts, |part| {
             part.pieces(&self.printer).unwrap_or_else(|fault| PieceSet {
@@ -513,6 +562,7 @@ impl Design {
         let mut all = PieceSet::default();
         for one in made {
             all.pieces.extend(one.pieces);
+            all.references.extend(one.references);
             all.fits.extend(one.fits);
             all.answers.extend(one.answers);
         }

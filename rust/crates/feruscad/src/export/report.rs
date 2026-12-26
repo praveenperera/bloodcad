@@ -8,10 +8,10 @@ use crate::fault::{Fault, FaultCode, InStep, Result};
 use crate::input::{Input, InputValue};
 use crate::json::pretty;
 use crate::name::Name;
-use crate::part::{Brim, Supports};
+use crate::part::{Brim, Part, PartRole, Supports};
 use crate::piece::{PrintedPiece, measure_walls};
 use crate::point::Point3;
-use crate::print::{File, Listed, Project};
+use crate::print::{Body, File, Listed, Project};
 use crate::printer::Printer;
 use crate::report::{Answer, Limits, Note, Report};
 use crate::text::{settled, tidy};
@@ -43,8 +43,11 @@ struct RawReport<'a> {
     printer: RawPrinter<'a>,
     /// Those that the design chose, by slot
     filaments: Vec<RawFilament<'a>>,
-    /// In the order of the files
-    parts: Vec<RawPart<'a>>,
+    /// How many parts the design has of each role. A split part counts once here, and `parts` has each of
+    /// its pieces
+    part_counts: RawCounts,
+    /// Everything that prints in the order of the files, and then the parts that nobody prints
+    parts: Vec<RawEntry<'a>>,
     answers: Vec<RawAnswer<'a>>,
     /// The answers that somebody went on without
     exceptions: &'a [String],
@@ -94,8 +97,37 @@ struct RawFilament<'a> {
 }
 
 #[derive(Serialize)]
+struct RawCounts {
+    printed: usize,
+    reference: usize,
+}
+
+/// Its `role` tells the two apart
+#[derive(Serialize)]
+#[serde(untagged)]
+enum RawEntry<'a> {
+    Printed(RawPart<'a>),
+    Reference(RawReference<'a>),
+}
+
+/// A part that nobody prints, so it has no plate, no filament and no walls to look at
+#[derive(Serialize)]
+struct RawReference<'a> {
+    id: &'a str,
+    role: &'static str,
+    plate: Option<usize>,
+    color: String,
+    /// Of the box around it in the finished object
+    size_mm: [f64; 3],
+    volume_mm3: f64,
+    triangles: usize,
+    bodies: Vec<RawBody<'a>>,
+}
+
+#[derive(Serialize)]
 struct RawPart<'a> {
     id: &'a str,
+    role: &'static str,
     plate: usize,
     size_mm: [f64; 3],
     volume_mm3: f64,
@@ -228,6 +260,7 @@ pub(super) fn file(
         inputs: design.inputs().iter().map(input).collect(),
         printer: printer(design.printer()),
         filaments: filaments(project),
+        part_counts: counts(design.parts()),
         parts: parts(project, verified.pieces())?,
         answers: report
             .answers
@@ -299,25 +332,54 @@ fn filaments(project: &Project) -> Vec<RawFilament<'_>> {
     .collect()
 }
 
+fn counts(parts: &[Part]) -> RawCounts {
+    let reference = parts.iter().filter(|p| p.is_reference()).count();
+    RawCounts {
+        printed: parts.len() - reference,
+        reference,
+    }
+}
+
+fn bodies(all: &[Body]) -> Vec<RawBody<'_>> {
+    all.iter()
+        .map(|b| RawBody {
+            id: b.id(),
+            slot: b.slot(),
+            face_slots: b.face_slots(),
+            volume_mm3: tidy(b.mesh().volume()),
+            triangles: b.mesh().triangle_count(),
+        })
+        .collect()
+}
+
 /// The parts as the files have them, so with rounded points
-fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<RawPart<'a>>> {
+fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<RawEntry<'a>>> {
+    let printed = printed(project, pieces)?.into_iter().map(RawEntry::Printed);
+    let bought = project.references().iter().map(|part| {
+        let size = part.bounds().size();
+        let bodies = bodies(part.bodies());
+        RawEntry::Reference(RawReference {
+            id: part.id(),
+            role: PartRole::Reference.as_str(),
+            plate: None,
+            color: part.color().to_string(),
+            size_mm: [size.x, size.y, size.z].map(tidy),
+            volume_mm3: tidy(bodies.iter().map(|b| b.volume_mm3).sum()),
+            triangles: bodies.iter().map(|b| b.triangles).sum(),
+            bodies,
+        })
+    });
+    Ok(printed.chain(bought).collect())
+}
+
+fn printed<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<RawPart<'a>>> {
     measure_walls(pieces);
     kernel::check_budget().step("report")?;
     let plates = project.plates().iter().enumerate();
     let parts = plates.flat_map(|(i, plate)| plate.parts().iter().map(move |part| (i + 1, part)));
     let entries = parts.map(|(plate, part)| {
         let size = part.bounds().size();
-        let bodies: Vec<RawBody<'_>> = part
-            .bodies()
-            .iter()
-            .map(|b| RawBody {
-                id: b.id(),
-                slot: b.slot(),
-                face_slots: b.face_slots(),
-                volume_mm3: tidy(b.mesh().volume()),
-                triangles: b.mesh().triangle_count(),
-            })
-            .collect();
+        let bodies = bodies(part.bodies());
         let printed = pieces.iter().find(|p| p.name.as_str() == part.id());
         let printed = printed.ok_or_else(|| {
             let reason = "it is in the files and not among the pieces of the design";
@@ -326,6 +388,7 @@ fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<Raw
         let (brim, brim_mm) = printed.brim.map(Brim::told).unzip();
         Ok(RawPart {
             id: part.id(),
+            role: PartRole::Printed.as_str(),
             plate,
             size_mm: [size.x, size.y, size.z].map(tidy),
             volume_mm3: tidy(part.bodies().iter().map(|b| b.mesh().volume()).sum()),

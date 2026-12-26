@@ -11,6 +11,7 @@ use super::mesh::{MOST_DISTANCE, Mesh, Traced, box_of};
 use super::overlap::check_apart;
 use super::pose::Pose;
 use crate::fault::{Fault, FaultCode, Result};
+use crate::filament::Color;
 use crate::name::{Name, is_name};
 use crate::text::{cut, short};
 
@@ -260,6 +261,73 @@ impl Part {
     }
 }
 
+/// A part of the finished object that nobody prints, such as a motor
+///
+/// It has no plate and no way to print, and its bodies lie where they go in the finished object
+#[derive(Clone, Debug)]
+pub(crate) struct Reference {
+    pub(super) id: PartId,
+    bodies: Vec<Body>,
+    pub(super) color: Color,
+}
+
+impl Reference {
+    /// Its bodies may be in each other, as no slicer has to tell them apart. They have no filament, and
+    /// nobody says how many pieces each has
+    pub(crate) fn new(id: PartId, meshes: Vec<(PartId, Mesh)>, color: Color) -> Result<Self> {
+        let bodies = meshes.into_iter();
+        let bodies = bodies.map(|(id, mesh)| Body::new(id, mesh, None, None));
+        let part = Self {
+            id,
+            bodies: bodies.collect(),
+            color,
+        };
+        let refused = |code, reason: String| Err(Fault::new(code, part.subject(), reason));
+        if part.bodies.is_empty() {
+            return refused(FaultCode::BadCount, "it has no bodies".into());
+        }
+        if part.bodies.len() > MOST_BODIES {
+            let reason = format!("it has more than {MOST_BODIES} bodies");
+            return refused(FaultCode::TooLarge, reason);
+        }
+        let mut names = HashSet::new();
+        if let Some(twin) = part.bodies.iter().find(|b| !names.insert(&b.id)) {
+            let reason = format!("two of its bodies are called \"{}\"", twin.id.as_str());
+            return refused(FaultCode::NameTaken, reason);
+        }
+        Ok(part)
+    }
+
+    pub(super) fn subject(&self) -> String {
+        format!("part \"{}\"", self.id.as_str())
+    }
+
+    /// Its name in files
+    pub(crate) fn id(&self) -> &str {
+        self.id.as_str()
+    }
+
+    /// What all of it looks like
+    pub(crate) fn color(&self) -> Color {
+        self.color
+    }
+
+    /// The bodies in order, where they go in the finished object
+    pub(crate) fn bodies(&self) -> &[Body] {
+        &self.bodies
+    }
+
+    /// The box around all of it in the finished object
+    pub(crate) fn bounds(&self) -> Bounds {
+        box_of(self.corners())
+    }
+
+    /// All corners of the bodies
+    pub(super) fn corners(&self) -> impl Iterator<Item = V3> {
+        self.bodies.iter().flat_map(|b| &b.mesh.points).copied()
+    }
+}
+
 /// Parts that print together
 #[derive(Clone, Debug)]
 pub(crate) struct Plate {
@@ -327,7 +395,7 @@ impl Bed {
 }
 
 /// Everything to print, checked and ready to be written. A part belongs to its plate, so it is on
-/// exactly one
+/// exactly one. The parts of the finished object that nobody prints are beside them
 ///
 /// [`Verified`](crate::Verified) makes one for its files, and [`Project::read`] takes that of any
 /// folder with a `parts.json`
@@ -336,6 +404,7 @@ pub struct Project {
     pub(super) id: PartId,
     pub(super) bed: Bed,
     plates: Vec<Plate>,
+    references: Vec<Reference>,
     filaments: Vec<Material>,
 }
 
@@ -387,8 +456,23 @@ impl Project {
             id,
             bed,
             plates,
+            references: Vec::new(),
             filaments,
         })
+    }
+
+    /// The same with parts that nobody prints, whose ids are used once too
+    pub(crate) fn with_references(self, references: Vec<Reference>) -> Result<Self> {
+        if self.parts().count() + references.len() > MOST_PARTS {
+            let reason = format!("it has more than {MOST_PARTS} parts");
+            return Err(Fault::new(FaultCode::TooLarge, "project", reason));
+        }
+        let mut seen: HashSet<&PartId> = self.parts().map(|part| &part.id).collect();
+        if let Some(twin) = references.iter().find(|part| !seen.insert(&part.id)) {
+            let reason = "the id is used twice";
+            return Err(Fault::new(FaultCode::NameTaken, twin.subject(), reason));
+        }
+        Ok(Self { references, ..self })
     }
 
     /// Its name, which the file with all plates has too
@@ -399,6 +483,11 @@ impl Project {
     /// The plates in order
     pub(crate) fn plates(&self) -> &[Plate] {
         &self.plates
+    }
+
+    /// The parts of the finished object that nobody prints, in order
+    pub(crate) fn references(&self) -> &[Reference] {
+        &self.references
     }
 
     /// The filaments of all bodies by slot
