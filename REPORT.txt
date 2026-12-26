@@ -1,0 +1,94 @@
+Tolerance stack analysis, second round
+======================================
+
+Branch:     cloud/tolerance-stack-r2
+Verified:   45bfdf822426562b791e25b71fb41d75e2c08173
+Base:       91bca18120180e8df2e740c381f921d24d16ecc9 (cloud/tolerance-stack)
+Merge:      none
+
+All findings of the review are fixed: 3 high, 5 medium, 4 low.
+
+High
+----
+H1  Facet error of curved faces
+    A guess from the angles between facets gave wrong proofs. It is gone. Flat faces, cylinders, cones, spheres and rings
+    now have a bound from their formula for each facet, however little is left of the face. For free walls the kernel
+    records what the step promised that made them (Solid::chord_bound). Moves and Booleans hand that on, a scale enlarges
+    it, and anything that could break the promise takes it away. A face without a bound gives [NOT PROVEN]. Where two
+    faces cross, the edge of the true shape can be farther off than either face, so it has a bound of its own.
+    Triangles of a mesh count as the shape itself, and the assumptions of the answer and the guide say so
+H2  First layer
+    The first layer is now a slice of the part that moves by itself, in the bound and in the samples. So a spread closes a
+    gap that is not the nearest one as modeled, and a wall above the layer never stands back with it
+H3  Limits below zero
+    clearance refuses Fit::Press and a most length below zero, and coaxial refuses the latter. Parts that meet as modeled
+    are known to have no gap, and break only a limit that asks for one
+
+Medium
+------
+M1  StackLimits is what a caller asks for, ResolvedLimits is in mm for a printer, and only the second one can be compared. An
+    end that is no finite number neither keeps nor breaks a limit
+M2  The effects of a separating plane keep what a tolerance adds to the gap, so its share in the report is no longer zero
+M3  A size moves each point of a surface, so a sharp corner grows round. Whole flat faces that move out reach farther at a
+    corner. The answer has that among its assumptions, and the guide and the Rust docs explain it with numbers
+M4  Combinations in which the parts meet and stand back count among those that were tried, with the most that their gap can
+    be. A witness then says "at most", and unclear_samples counts what came to no length
+M5  A length below zero leaves its tolerance as it is, and times: -1 turns it around. The guide, the Rust docs and the text of
+    the call say so, and all examples now use times: -1
+
+Low
+---
+L1  A stack without tolerances is refused at the call that makes it (GeometricStack::check is public for that)
+L2  A stack with its parts the other way around is another question, and a chain names each part once
+L3  The rounding guard of a turned length uses the length of its arm
+L4  The guide has the not_supported verdict, the fields name, tolerance, setting, unclear_samples and is_at_most, the
+    allowance of 0.000001 mm, and that a stack leaves out the relief of a part. command.md names the tolerance_stack field
+
+Regression tests
+----------------
+Each test below failed on the base commit and passes now:
+  H1  5 tests: strips of a coarse cone, ring and vase, a scaled free wall, a slanted cut through a round wall
+      2 tests: a face without a known error proves nothing, and a mesh says what it takes for granted
+  H2  2 tests: a first layer that stands back, and one that spreads below the nearest place
+  H3  1 test:  limits below zero, a press fit, and parts that meet as modeled
+  M1  1 test:  an end that is no number (its check also failed when it was put into the old comparison)
+  M2, M3, M4   1 test each
+  M5  1 test:  no example in the guide has a minus on a length. The arithmetic itself did not change, and one more test pins it
+  L1, L2       3 tests in the language: no tolerances, parts the other way around, one part named twice
+L3 and L4 have no test of their own. The program tests cover the new JSON fields
+
+Verification (from rust/, of the commit above)
+----------------------------------------------
+1. cargo fmt --check                                                    clean
+2. cargo clippy --locked --workspace --all-targets -- -D warnings       clean
+3. cargo test --locked --workspace --exclude feruscad-stress --no-fail-fast, in three parts:
+     --lib --bins --examples      923 passed, 0 failed, 0 ignored
+     --test '*'                  2956 passed, 0 failed, 2 ignored
+     --doc                         54 passed, 0 failed, 0 ignored
+     together                    3933 passed, 0 failed, 2 ignored
+4. cargo test --locked -p feruscad-lang --no-fail-fast                  334 passed, 0 failed, 1 ignored
+5. proofs/language/reference, its own tests                             27 passed, 2 failed (see below)
+6. The second evaluator against this version, all programs: 10,692 about calls, 1,328 edge cases, 71 models. 0 differ
+
+Things to know about these runs
+- Both ignored tests were ignored before: one needs Docker, the other is an open question about dbg(0)
+- The 2 failures in step 5 are a_design_judges_the_part_that_it_has and
+  expected_volume_dup_does_not_mask_later_unexpected_dup. The base commit fails the same two. They expect the ID volume:a
+  where a report now has volume-at-most:a, which has nothing to do with tolerances. They are left as they are
+- Step 3 ran one commit earlier. After it only crates/lang/tests/language/tolerance.rs changed, and steps 1, 2 and 4 ran
+  again on the commit above. Step 5 ran before the commits, on the same code outside of that file
+- Step 3 ran as root without the capability to override file permissions. With it, the existing test
+  a_failed_or_interrupted_save_loses_nothing fails, as root can write into a read-only folder
+- The stress crate did not run
+
+Limits that remain
+------------------
+- A curved face without a known facet error is [NOT PROVEN] for a gap or a step. That goes for a part that was stretched, for
+  most sweeps along a path, for the patches of some rounds, and for parts with removed faces
+- Meshes from a file and threads count as their triangles. The answer says so
+- Curved faces that run into another one smoothly are taken to meet it where their facets do. The answer says so
+- Where three curved faces meet in one corner, its bound comes from each pair of them
+- A size is a profile tolerance. A model whose flat faces move out as a whole reaches farther at sharp corners
+- A stack measures parts as modeled, without their relief
+- Two shifts of a round part count in full each, so a round fit can stay [SAMPLED] with a little room left
+- A stack on solids is about two parts, and the values of a printer profile that nobody measured are defaults
