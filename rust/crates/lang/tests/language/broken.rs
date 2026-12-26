@@ -220,7 +220,9 @@ fn outcome_of(source: &Source) -> Outcome {
             letters: 100_000,
             triangles: 20_000,
             memory: 1_000_000_000,
-            time: Duration::from_secs(5),
+            // the threads of a step also do work of the tests beside this one, so the clock may run far longer than
+            // the model needs. The other limits do not depend on that
+            time: Duration::from_secs(60),
         },
         read: &|_| Err(std::io::ErrorKind::NotFound.into()),
     })

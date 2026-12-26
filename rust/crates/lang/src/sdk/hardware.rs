@@ -83,7 +83,114 @@ impl Describe for DriveTool {
     }
 }
 
+/// The cases of the sizes and kinds, which are listed with a text each
+fn add_cases(all: &mut Registry) {
+    all.case::<FastenerKind, _, _>(
+        "SocketHeadCap",
+        "a screw with a cylinder as its head and a hex socket, ISO 4762",
+        [],
+        || FastenerKind::SocketHeadCap,
+    );
+    all.case::<FastenerKind, _, _>(
+        "ButtonHead",
+        "a screw with a low round head and a hex socket, ISO 7380-1, from M3 on",
+        [],
+        || FastenerKind::ButtonHead,
+    );
+    all.case::<FastenerKind, _, _>(
+        "Countersunk",
+        "a flat screw whose head is a cone of 90 degrees with a hex socket, ISO 10642",
+        [],
+        || FastenerKind::Countersunk,
+    );
+    all.case::<FastenerKind, _, _>(
+        "HexBolt",
+        "a screw with a hexagon as its head, ISO 4014, or ISO 4017 with a thread up to the head",
+        [],
+        || FastenerKind::HexBolt,
+    );
+    all.case::<MetricSize, _, _>(
+        "M2",
+        "a thread 2 mm wide with a pitch of 0.4 mm",
+        [],
+        || MetricSize::M2,
+    );
+    all.case::<MetricSize, _, _>(
+        "M2_5",
+        "a thread 2.5 mm wide with a pitch of 0.45 mm",
+        [],
+        || MetricSize::M2_5,
+    );
+    all.case::<MetricSize, _, _>(
+        "M3",
+        "a thread 3 mm wide with a pitch of 0.5 mm",
+        [],
+        || MetricSize::M3,
+    );
+    all.case::<MetricSize, _, _>(
+        "M4",
+        "a thread 4 mm wide with a pitch of 0.7 mm",
+        [],
+        || MetricSize::M4,
+    );
+    all.case::<MetricSize, _, _>(
+        "M5",
+        "a thread 5 mm wide with a pitch of 0.8 mm",
+        [],
+        || MetricSize::M5,
+    );
+    all.case::<MetricSize, _, _>("M6", "a thread 6 mm wide with a pitch of 1 mm", [], || {
+        MetricSize::M6
+    });
+    all.case::<MetricSize, _, _>(
+        "M8",
+        "a thread 8 mm wide with a pitch of 1.25 mm",
+        [],
+        || MetricSize::M8,
+    );
+    all.case::<MetricSize, _, _>(
+        "M10",
+        "a thread 10 mm wide with a pitch of 1.5 mm",
+        [],
+        || MetricSize::M10,
+    );
+    all.case::<HoleFit, _, _>(
+        "Fine",
+        "the closest clearance hole of ISO 273, for parts that have to line up",
+        [],
+        || HoleFit::Fine,
+    );
+    all.case::<HoleFit, _, _>("Medium", "the usual clearance hole of ISO 273", [], || {
+        HoleFit::Medium
+    });
+    all.case::<HoleFit, _, _>(
+        "Coarse",
+        "the widest clearance hole of ISO 273, for parts that are far off",
+        [],
+        || HoleFit::Coarse,
+    );
+    all.case::<NemaFrame, _, _>(
+        "Nema14",
+        "a motor 35.2 mm wide, with screws 26 mm apart",
+        [],
+        || NemaFrame::Nema14,
+    );
+    all.case::<NemaFrame, _, _>(
+        "Nema17",
+        "a motor 42.3 mm wide, with screws 31 mm apart",
+        [],
+        || NemaFrame::Nema17,
+    );
+    all.case::<NemaFrame, _, _>(
+        "Nema23",
+        "a motor 57 mm wide, with screws 47.14 mm apart",
+        [],
+        || NemaFrame::Nema23,
+    );
+}
+
 pub(super) fn register(all: &mut Registry) {
+    add_cases(all);
     screws(all);
     nuts(all);
     machines(all);
