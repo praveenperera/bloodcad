@@ -107,7 +107,7 @@ fn finds_an_interior_integer_that_breaks_geometry() {
 
 #[test]
 fn proves_a_wall_bound_and_samples_its_geometry() {
-    let model = CONTINUOUS.replace("fn build() -> Result<Design> {", 
+    let model = CONTINUOUS.replace("fn build() -> Result<Design> {",
         "let hole = 4mm\nfn build() -> Result<Design> {\n    let wall: Length = (width - hole) / 2\n    ensure(wall > 2mm && wall.squared() > 4mm2, \"the hole needs a wall\")?");
     let folder = Folder::new("proven-wall", &[("model.fcad", &model)]);
     let (exit, report) = check(&folder, &["--all-sizes"]);
