@@ -232,13 +232,17 @@ export async function stage(root, name, folder, { needsPapers = false } = {}) {
   return join(to, 'bin', program)
 }
 
+/** Quotes a Windows shell word only when needed so cmd.exe resolves %~dp0 on bare PATH commands like npm.cmd */
+export function quoteWindows(word) {
+  return word.length > 0 && /^[A-Za-z0-9_./:\\-]+$/.test(word) ? word : `"${word}"`
+}
+
 /** Runs a program and tells how it ended and what it said. This process goes on meanwhile, as it can be the registry */
 export function run(command, args, options = {}) {
   const { shown = false, ...rest } = options
   // npm and all that it installs are .cmd files on Windows, which only a shell runs
-  const quoted = (own) => `"${own}"`
   const child = isWindows
-    ? spawn(quoted(command), args.map(quoted), { ...rest, shell: true })
+    ? spawn(quoteWindows(command), args.map(quoteWindows), { ...rest, shell: true })
     : spawn(command, args, rest)
   return new Promise((done, failed) => {
     const said = { stdout: '', stderr: '' }

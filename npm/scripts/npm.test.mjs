@@ -11,8 +11,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
-  PLATFORMS, Problem, archiveTar, checkVersions, distTag, isProgramFor, parseVersion, platformOf, prepare, publish, run, setVersion, stage,
-  versionOfTag,
+  PLATFORMS, Problem, archiveTar, checkVersions, distTag, isProgramFor, parseVersion, platformOf, prepare, publish, quoteWindows, run,
+  setVersion, stage, versionOfTag,
 } from './npm.mjs'
 import { Registry } from './registry.mjs'
 
@@ -268,6 +268,15 @@ test('Windows archives use System32 tar even when another tar is on PATH', () =>
   assert.equal(archiveTar('win32'), 'C:\\Windows\\System32\\tar.exe')
   assert.equal(archiveTar('linux'), 'tar')
   assert.equal(archiveTar('darwin'), 'tar')
+})
+
+test('Windows shell quoting leaves bare PATH commands unquoted and quotes delimiters', () => {
+  assert.equal(quoteWindows('npm.cmd'), 'npm.cmd')
+  assert.equal(quoteWindows('npx.cmd'), 'npx.cmd')
+  assert.equal(quoteWindows('C:\\Windows\\System32\\tar.exe'), 'C:\\Windows\\System32\\tar.exe')
+  assert.equal(quoteWindows('--omit=optional'), '"--omit=optional"')
+  assert.equal(quoteWindows('C:\\Program Files\\feruscad\\feruscad.cmd'), '"C:\\Program Files\\feruscad\\feruscad.cmd"')
+  assert.equal(quoteWindows(''), '""')
 })
 
 /** A release with an archive for each system, on a server in this process */
