@@ -1,4 +1,4 @@
-//! Verification evidence, objective provenance, and limits of design optimization.
+//! Verification evidence, objective provenance, and limits of design optimization
 
 use std::time::{Duration, Instant};
 
@@ -67,6 +67,10 @@ fn sliced_mass_ranks_verified_candidates_and_uncertainty_disqualifies() {
     assert_eq!(found.evaluations.len(), 3);
     assert_eq!(found.best, Some(0));
     let baseline = found.baseline().unwrap();
+    assert_eq!(
+        found.best_evaluation().unwrap().candidate,
+        baseline.candidate
+    );
     let metric = baseline.metric.as_ref().unwrap();
     assert_eq!(metric.basis, MetricBasis::SlicedMass);
     assert_eq!(metric.value, 1.0);
@@ -101,7 +105,12 @@ fn refused_candidates_keep_geometric_metrics_with_a_slicer() {
         let mut problem = problem(goal);
         problem.parameters.clear();
         problem.options.material.price_per_kg = Some(20.0);
-        let found = optimize(&problem, |_, _| Ok(design.clone()), None, Some(&Slicer)).unwrap();
+        let mut found = optimize(&problem, |_, _| Ok(design.clone()), None, Some(&Slicer)).unwrap();
+        assert_eq!(found.best, None);
+        found.best = Some(0);
+        assert!(found.best_evaluation().is_none());
+        found.best = Some(1);
+        assert!(found.best_evaluation().is_none());
         let refused = found.baseline().unwrap();
         assert!(!refused.is_feasible());
         assert!(refused.slice.is_none());
@@ -134,6 +143,63 @@ fn refinement_preserves_compound_dimensions_between_grid_points() {
                 .any(|e| e.candidate.overrides[0].1 == quantity(value).to_string())
         );
     }
+}
+
+#[test]
+fn refinement_replays_mass_across_the_gram_and_kilogram_boundary() {
+    use feruscad::Quantity;
+
+    let quantity = |text| Quantity::parse(text).unwrap();
+    let mut problem = problem(Objective::Volume);
+    problem.parameters = vec![Parameter::Quantity {
+        name: "mass".into(),
+        default: quantity("1kg"),
+        bounds: [quantity("500g"), quantity("1.5kg")],
+    }];
+    let found = optimize(&problem, |_, _| Ok(block(6.0)), None, None).unwrap();
+    let values: Vec<_> = found
+        .evaluations
+        .iter()
+        .map(|attempt| attempt.candidate.overrides[0].1.as_str())
+        .collect();
+    assert_eq!(values[0], "1kg");
+    // keep every digit needed to recover the refined value in the stored mass unit
+    assert_eq!(&values[5..7], ["875g", "1.1250000000000001kg"]);
+    for text in values {
+        assert_eq!(quantity(text).to_string(), text);
+    }
+}
+
+#[test]
+fn an_interrupted_baseline_cannot_win() {
+    use feruscad::{Budget, FaultCode};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let design = block(6.0);
+    let outer = Budget::new().stop_with(stop.clone()).run(|| {
+        let found = optimize(
+            &problem(Objective::Volume),
+            |_, _| {
+                stop.store(true, Ordering::Relaxed);
+                Ok(design.clone())
+            },
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(found.stop, StopReason::Interrupted);
+        assert_eq!(found.evaluations.len(), 1);
+        assert_eq!(
+            found.baseline().unwrap().checks[0].verdict,
+            Verdict::NotClear
+        );
+        assert_eq!(found.best, None);
+        assert!(found.best_evaluation().is_none());
+        Ok(())
+    });
+    assert_eq!(outer.unwrap_err().code, FaultCode::OverBudget);
 }
 
 #[test]

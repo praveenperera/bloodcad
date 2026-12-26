@@ -1,4 +1,4 @@
-//! The bounded domains and deterministic exploration order.
+//! The bounded domains and deterministic exploration order
 
 use std::collections::BTreeSet;
 
@@ -8,68 +8,68 @@ use super::{Problem, ProblemError};
 use crate::part::Stock;
 use crate::{Angle, Design, Direction, Fault, FaultCode, Move, Quantity, Result};
 
-/// A parameter domain, with exact lower and upper bounds for numbers.
+/// A parameter domain, with exact lower and upper bounds for numbers
 #[derive(Clone, Debug)]
 pub enum Parameter {
-    /// Continuous quantity with bounds of the same dimension as the default.
+    /// Continuous quantity with bounds of the same dimension as the default
     Quantity {
-        /// The input name.
+        /// The input name
         name: String,
-        /// The starting value.
+        /// The starting value
         default: Quantity,
-        /// Inclusive lower and upper bounds.
+        /// Inclusive lower and upper bounds
         bounds: [Quantity; 2],
     },
-    /// Bounded whole number.
+    /// Bounded whole number
     Integer {
-        /// The input name.
+        /// The input name
         name: String,
-        /// The starting value.
+        /// The starting value
         default: i64,
-        /// Inclusive lower and upper bounds.
+        /// Inclusive lower and upper bounds
         bounds: [i64; 2],
     },
-    /// A finite list of legal values, in search order.
+    /// A finite list of legal values, in search order
     Choice {
-        /// The input name.
+        /// The input name
         name: String,
-        /// The starting value.
+        /// The starting value
         default: String,
-        /// Legal values.
+        /// Legal values
         values: Vec<String>,
     },
-    /// A value that the search leaves fixed.
+    /// A value that the search leaves fixed
     Fixed {
-        /// The input name.
+        /// The input name
         name: String,
-        /// The exact value as a caller would write it.
+        /// The exact value as a caller would write it
         value: String,
     },
 }
 
-/// Which direction in the modeled part points up from the bed.
+/// Which direction in the modeled part points up from the bed
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Orientation {
-    /// Leave print options as declared.
+    /// Leave print options as declared
     #[default]
     Modeled,
-    /// Positive x.
+    /// Positive x
     XUp,
-    /// Negative x.
+    /// Negative x
     XDown,
-    /// Positive y.
+    /// Positive y
     YUp,
-    /// Negative y.
+    /// Negative y
     YDown,
-    /// Positive z.
+    /// Positive z
     ZUp,
-    /// Negative z.
+    /// Negative z
     ZDown,
 }
 
 impl Orientation {
-    /// Six axis-aligned orientations, in search order.
+    /// Six axis-aligned orientations, in search order
     pub const CARDINAL: [Self; 6] = [
         Self::ZUp,
         Self::ZDown,
@@ -79,7 +79,7 @@ impl Orientation {
         Self::YDown,
     ];
 
-    /// Text used by the command line.
+    /// Text used by the command line
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Modeled => "modeled",
@@ -124,18 +124,78 @@ impl Orientation {
     }
 }
 
-/// Exact input overrides and orientation of a build.
+/// Exact input overrides and orientation of a build
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Candidate {
-    /// Input names with values that can be passed to the model.
+    /// Input names with values that can be passed to the model
     pub overrides: Vec<(String, String)>,
-    /// The applied print orientation.
+    /// The applied print orientation
     pub orientation: Orientation,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sample<'a> {
+    Quantity(Quantity, &'a [Quantity; 2]),
+    Integer(i64, &'a [i64; 2]),
+    Text(&'a str),
+}
+
+impl Sample<'_> {
+    fn override_text(self) -> String {
+        match self {
+            Self::Quantity(q, _) => q.to_string(),
+            Self::Integer(n, _) => n.to_string(),
+            Self::Text(value) => value.into(),
+        }
+    }
+
+    fn step(self, sign: i32, divisor: i32) -> Option<Self> {
+        let next = match self {
+            Self::Quantity(origin, bounds @ [low, high]) if low != high => {
+                let divisor = f64::from(divisor);
+                let step = high.value / divisor - low.value / divisor;
+                let next = (origin.value + f64::from(sign) * step).clamp(low.value, high.value);
+                Self::Quantity(Quantity::new(next + 0.0, origin.dimension), bounds)
+            }
+            Self::Integer(origin, bounds @ [low, high])
+                if i128::from(*high) - i128::from(*low) > 4 =>
+            {
+                let (low, high) = (i128::from(*low), i128::from(*high));
+                let step = ((high - low) / i128::from(divisor)).max(1);
+                let next = (i128::from(origin) + i128::from(sign) * step).clamp(low, high);
+                Self::Integer(next as i64, bounds)
+            }
+            _ => return None,
+        };
+        (next != self).then_some(next)
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Point<'a> {
+    samples: Vec<Sample<'a>>,
+    orientation: Orientation,
+}
+
+impl Point<'_> {
+    pub(super) fn neighbors(&self, divisor: i32) -> impl Iterator<Item = Self> + '_ {
+        self.samples
+            .iter()
+            .enumerate()
+            .flat_map(move |(index, &sample)| {
+                [-1, 1].into_iter().filter_map(move |sign| {
+                    let value = sample.step(sign, divisor)?;
+                    let mut point = self.clone();
+                    point.samples[index] = value;
+                    Some(point)
+                })
+            })
+    }
 }
 
 pub(super) struct Space<'a> {
     parameters: &'a [Parameter],
-    axes: Vec<Vec<String>>,
+    axes: Vec<Vec<Sample<'a>>>,
     pub(super) orientations: Vec<Orientation>,
 }
 
@@ -177,35 +237,25 @@ impl<'a> Space<'a> {
         })
     }
 
-    fn point(&self, indices: &[usize]) -> Vec<(String, String)> {
-        self.parameters
+    fn point(&self, indices: &[usize]) -> Vec<Sample<'a>> {
+        self.axes
             .iter()
-            .zip(&self.axes)
             .zip(indices)
-            .map(|((parameter, axis), &index)| (parameter.name().into(), axis[index].clone()))
+            .map(|(axis, &index)| axis[index])
             .collect()
     }
 
-    pub(super) fn neighbors<'b>(
-        &'b self,
-        center: &'b Candidate,
-        divisor: i32,
-    ) -> impl Iterator<Item = Candidate> + 'b {
-        self.parameters
+    pub(super) fn candidate(&self, point: &Point<'_>) -> Candidate {
+        let overrides = self
+            .parameters
             .iter()
-            .enumerate()
-            .flat_map(move |(index, parameter)| {
-                let text = &center.overrides[index].1;
-                [-1, 1].into_iter().filter_map(move |sign| {
-                    let value = parameter.step(text, sign, divisor)?;
-                    if value == *text {
-                        return None;
-                    }
-                    let mut point = center.clone();
-                    point.overrides[index].1 = value;
-                    Some(point)
-                })
-            })
+            .zip(&point.samples)
+            .map(|(parameter, value)| (parameter.name().into(), value.override_text()))
+            .collect();
+        Candidate {
+            overrides,
+            orientation: point.orientation,
+        }
     }
 }
 
@@ -219,13 +269,13 @@ impl Parameter {
         }
     }
 
-    fn grid(&self) -> (&str, Vec<String>) {
-        // Visit the two edges before interior samples. Add the baseline first on every axis.
+    fn grid(&self) -> (&str, Vec<Sample<'_>>) {
+        // visit the two edges before interior samples. Add the baseline first on every axis
         const QUARTERS: [i32; 5] = [0, 4, 2, 1, 3];
-        let mut values = match self {
+        let values = match self {
             Self::Quantity {
                 default,
-                bounds: [low, high],
+                bounds: bounds @ [low, high],
                 ..
             } if low.dimension == default.dimension
                 && high.dimension == default.dimension
@@ -237,15 +287,18 @@ impl Parameter {
                     let f = f64::from(numerator) / 4.0;
                     let value =
                         (low.value * (1.0 - f) + high.value * f).clamp(low.value, high.value);
-                    Quantity::new(value + 0.0, default.dimension).to_string()
+                    value + 0.0
                 };
-                std::iter::once(Quantity::new(default.value + 0.0, default.dimension).to_string())
+                let mut seen = BTreeSet::new();
+                std::iter::once(default.value + 0.0)
                     .chain(QUARTERS.map(sample))
+                    .filter(|value| seen.insert(value.to_bits()))
+                    .map(|value| Sample::Quantity(Quantity::new(value, default.dimension), bounds))
                     .collect()
             }
             Self::Integer {
                 default,
-                bounds: [low, high],
+                bounds: bounds @ [low, high],
                 ..
             } if (low..=high).contains(&default) => {
                 let span = i128::from(*high) - i128::from(*low);
@@ -254,66 +307,34 @@ impl Parameter {
                 } else {
                     QUARTERS.map(|n| span * i128::from(n) / 4).into()
                 };
-                std::iter::once(default.to_string())
+                std::iter::once(*default)
                     .chain(
                         samples
                             .into_iter()
-                            .map(|offset| (i128::from(*low) + offset).to_string()),
+                            .map(|offset| (i128::from(*low) + offset) as i64)
+                            .filter(|n| n != default),
                     )
+                    .map(|n| Sample::Integer(n, bounds))
                     .collect()
             }
             Self::Choice {
                 default, values, ..
-            } if values.contains(default) => std::iter::once(default.clone())
-                .chain(values.iter().cloned())
-                .collect(),
-            Self::Fixed { value, .. } => vec![value.clone()],
+            } if values.contains(default) => {
+                let mut seen = BTreeSet::new();
+                std::iter::once(default)
+                    .chain(values)
+                    .filter(|&value| seen.insert(value))
+                    .map(|value| Sample::Text(value))
+                    .collect()
+            }
+            Self::Fixed { value, .. } => vec![Sample::Text(value)],
             _ => Vec::new(),
         };
-        let mut seen = BTreeSet::new();
-        values.retain(|x| seen.insert(x.clone()));
         (self.name(), values)
-    }
-
-    fn step(&self, text: &str, sign: i32, divisor: i32) -> Option<String> {
-        match self {
-            Self::Quantity {
-                default,
-                bounds: [low, high],
-                ..
-            } if low != high => {
-                // Display separates an unregistered dimension's stored unit with a space.
-                // Its digits are already in base units, unlike literals such as kg.
-                let origin = match text.split_once(' ') {
-                    Some((digits, unit)) if unit == default.dimension.stored_unit() => {
-                        digits.parse::<f64>().ok()?
-                    }
-                    _ => Quantity::parse(text).ok()?.value,
-                };
-                let divisor = f64::from(divisor);
-                let step = high.value / divisor - low.value / divisor;
-                let next = (origin + f64::from(sign) * step).clamp(low.value, high.value);
-                Some(Quantity::new(next + 0.0, default.dimension).to_string())
-            }
-            Self::Integer {
-                bounds: [low, high],
-                ..
-            } if i128::from(*high) - i128::from(*low) > 4 => {
-                let (low, high) = (i128::from(*low), i128::from(*high));
-                let origin = text.parse::<i128>().ok()?;
-                let step = ((high - low) / i128::from(divisor)).max(1);
-                Some(
-                    (origin + i128::from(sign) * step)
-                        .clamp(low, high)
-                        .to_string(),
-                )
-            }
-            _ => None,
-        }
     }
 }
 
-pub(super) fn grid<'a>(space: &'a Space<'_>) -> impl Iterator<Item = Candidate> + 'a {
+pub(super) fn grid<'a>(space: &'a Space<'_>) -> impl Iterator<Item = Point<'a>> + 'a {
     let baseline = vec![0; space.axes.len()];
     let defaults = std::iter::once(space.point(&baseline));
     let most = space.axes.iter().map(Vec::len).max().unwrap_or(0);
@@ -343,13 +364,10 @@ pub(super) fn grid<'a>(space: &'a Space<'_>) -> impl Iterator<Item = Candidate> 
     defaults
         .chain(singles)
         .chain(combinations)
-        .flat_map(move |overrides| {
-            space
-                .orientations
-                .iter()
-                .map(move |&orientation| Candidate {
-                    overrides: overrides.clone(),
-                    orientation,
-                })
+        .flat_map(move |samples| {
+            space.orientations.iter().map(move |&orientation| Point {
+                samples: samples.clone(),
+                orientation,
+            })
         })
 }

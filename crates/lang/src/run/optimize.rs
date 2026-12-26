@@ -1,4 +1,4 @@
-//! Maps checked language inputs to search domains and builds candidates.
+//! Maps checked language inputs to search domains and builds candidates
 
 use std::time::Instant;
 
@@ -13,19 +13,20 @@ use crate::check::{InputKind, Program, ProgramInput, check};
 use crate::diagnostic::Diagnostic;
 use crate::sdk;
 
-/// A problem with the model or search settings before candidate evaluation.
+/// A problem with the model or search settings before candidate evaluation
 #[derive(Debug)]
 pub enum OptimizeError {
     /// The model or a fixed override was refused. Numeric inputs without explicit bounds
-    /// are rejected by the language checker.
+    /// are rejected by the language checker
     Model(Vec<Diagnostic>),
-    /// The search configuration was invalid.
+    /// The search configuration was invalid
     Problem(ProblemError),
 }
 
-/// Check the model once and search its declared input domains. Explicit overrides are fixed.
+/// Check the model once and search its declared input domains. Explicit overrides are fixed
+///
 /// Text and file inputs stay fixed at their default or supplied value, while Boolean and enum
-/// inputs use their finite domains. Compiler, builds and verification share the time budget.
+/// inputs use their finite domains. Compiler, builds and verification share the time budget
 pub fn optimize(
     job: &Job<'_>,
     name: Option<&str>,
@@ -65,7 +66,7 @@ pub fn optimize(
         let Some(program) = compiled.program.filter(|_| !info.is_refused()) else {
             return Err(OptimizeError::Model(info.problems));
         };
-        // Validate fixed overrides once so malformed values and unknown names are input errors.
+        // validate fixed overrides once so malformed values and unknown names are input errors
         let validated = Budget::new()
             .time(remaining())
             .run(|| Ok(sizes(&program, &[], job, OverrideFiles::Caller)));
@@ -74,7 +75,7 @@ pub fn optimize(
             Ok(Err(refusal)) => return Err(OptimizeError::Model(refusal.told)),
             Ok(Ok(_)) => {}
         }
-        let parameters = domains(&program, job);
+        let parameters = domains(&program, job).map_err(OptimizeError::Problem)?;
         options.budget.time = remaining();
         let problem = Problem {
             parameters,
@@ -119,35 +120,34 @@ pub fn optimize(
     on_big_stack(work)
 }
 
-fn domains(program: &Program, job: &Job<'_>) -> Vec<Parameter> {
-    program
-        .inputs
-        .iter()
-        .filter_map(|input| {
-            let name = input.name.to_string();
-            if let Some((_, value)) = job.sizes.iter().find(|(key, _)| *key == name) {
-                return Some(Parameter::Fixed {
-                    name,
-                    value: value.clone(),
-                });
-            }
-            domain(input, name)
-        })
-        .collect()
+fn domains(program: &Program, job: &Job<'_>) -> Result<Vec<Parameter>, ProblemError> {
+    let mut parameters = Vec::new();
+    for input in &program.inputs {
+        let name = input.name.to_string();
+        if let Some((_, value)) = job.sizes.iter().find(|(key, _)| *key == name) {
+            parameters.push(Parameter::Fixed {
+                name,
+                value: value.clone(),
+            });
+        } else if let Some(parameter) = domain(input, name)? {
+            parameters.push(parameter);
+        }
+    }
+    Ok(parameters)
 }
 
-fn domain(input: &ProgramInput, name: String) -> Option<Parameter> {
+fn domain(input: &ProgramInput, name: String) -> Result<Option<Parameter>, ProblemError> {
+    let invalid = || ProblemError::InvalidParameter(input.name.to_string());
     let default = &input.default;
     let parameter = match &input.kind {
         InputKind::Real(dimension, low, high) => Parameter::Quantity {
             name,
-            // The checker already validated this literal and its dimensions.
-            default: Quantity::parse(default).ok()?,
+            default: Quantity::parse(default).map_err(|_| invalid())?,
             bounds: [low, high].map(|value| Quantity::new(value.get(), *dimension)),
         },
         InputKind::Whole(low, high) => Parameter::Integer {
             name,
-            default: default.parse().ok()?,
+            default: default.parse().map_err(|_| invalid())?,
             bounds: [*low, *high],
         },
         InputKind::Truth => Parameter::Choice {
@@ -164,10 +164,10 @@ fn domain(input: &ProgramInput, name: String) -> Option<Parameter> {
             name,
             value: default.clone(),
         },
-        // Default file paths are relative to the model, whereas overrides are relative to the caller.
-        InputKind::File(_) => return None,
+        // default file paths are relative to the model, whereas overrides are relative to the caller
+        InputKind::File(_) => return Ok(None),
     };
-    Some(parameter)
+    Ok(Some(parameter))
 }
 
 fn rejected(job: &Job<'_>, problems: &[Diagnostic]) -> Check {

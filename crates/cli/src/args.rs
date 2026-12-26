@@ -149,6 +149,15 @@ pub struct TestArgs {
     pub json: bool,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Goal {
+    Volume,
+    Mass,
+    Cost,
+    Height,
+    PrintTime,
+}
+
 #[derive(ClapArgs)]
 pub struct OptimizeArgs {
     /// The model, a file that ends in .fcad
@@ -157,8 +166,8 @@ pub struct OptimizeArgs {
     #[arg(value_name = "NAME=VALUE", value_parser = size)]
     pub sizes: Vec<(String, String)>,
     /// Metric to minimize
-    #[arg(long, value_parser = ["volume", "mass", "cost", "height", "print-time"])]
-    pub goal: String,
+    #[arg(long, value_enum)]
+    pub goal: Goal,
     /// Try six cardinal print orientations as well as the modeled one
     #[arg(long, conflicts_with = "orientation")]
     pub orientations: bool,

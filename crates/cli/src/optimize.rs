@@ -1,4 +1,4 @@
-//! Bounds and reports for the optimize command.
+//! Bounds and reports for the optimize command
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use clap::ValueEnum;
 use feruscad::optimize::{
     Evaluation, Material, Objective, Options, Orientation, SearchBudget, SearchResult,
 };
@@ -14,7 +15,7 @@ use feruscad_lang::diagnostic::Code;
 use feruscad_lang::{FileName, Job, Limits, OptimizeError};
 use serde_json::{Value, json};
 
-use crate::args::OptimizeArgs;
+use crate::args::{Goal, OptimizeArgs};
 use crate::file::read;
 use crate::list::shell_word;
 use crate::model::{design_name, read_model};
@@ -67,12 +68,12 @@ pub fn optimize(args: &OptimizeArgs) -> Answer {
             args.orientations || way.as_str() == args.orientation.as_deref().unwrap_or("modeled")
         })
         .collect();
-    let objective = match args.goal.as_str() {
-        "mass" => Objective::Mass,
-        "cost" => Objective::Cost,
-        "height" => Objective::Height,
-        "print-time" => Objective::PrintTime,
-        _ => Objective::Volume,
+    let objective = match args.goal {
+        Goal::Volume => Objective::Volume,
+        Goal::Mass => Objective::Mass,
+        Goal::Cost => Objective::Cost,
+        Goal::Height => Objective::Height,
+        Goal::PrintTime => Objective::PrintTime,
     };
     let options = Options {
         orientations,
@@ -126,7 +127,11 @@ fn replay(args: &OptimizeArgs, evaluation: &Evaluation) -> Vec<String> {
         "feruscad".into(),
         "optimize".into(),
         "--goal".into(),
-        args.goal.clone(),
+        args.goal
+            .to_possible_value()
+            .expect("parsed goal")
+            .get_name()
+            .into(),
         "--orientation".into(),
         evaluation.candidate.orientation.as_str().into(),
         "--evaluations".into(),
@@ -178,7 +183,7 @@ fn evaluation_json(evaluation: &Evaluation) -> Value {
 }
 
 fn answer(args: &OptimizeArgs, printer: &Chosen, result: &SearchResult) -> Answer {
-    let best = result.best.map(|index| &result.evaluations[index]);
+    let best = result.best_evaluation();
     let end = if best.is_some() {
         End::Done
     } else {

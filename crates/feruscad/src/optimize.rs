@@ -1,4 +1,4 @@
-//! Bounded search over model inputs and print orientation.
+//! Bounded search over model inputs and print orientation
 
 mod metric;
 mod space;
@@ -14,45 +14,46 @@ pub use metric::{
     Estimate, Estimator, Material, Metric, MetricBasis, Objective, Slice, SlicerCheck,
 };
 pub use space::{Candidate, Orientation, Parameter};
-use space::{Space, grid};
+use space::{Point, Space, grid};
 
-/// Limits for the whole search, including the baseline and any slicer checks.
+/// Limits for the whole search, including the baseline and any slicer checks
 #[derive(Clone, Copy, Debug)]
 pub struct SearchBudget {
-    /// Maximum number of distinct candidates to attempt.
+    /// Maximum number of distinct candidates to attempt
     pub evaluations: usize,
-    /// Time for the whole search. Hooks must also honor their remaining time.
+    /// Time for the whole search. Hooks must also honor their remaining time
     pub time: Duration,
 }
 
-/// A deterministic optimization problem.
+/// A deterministic optimization problem
 #[derive(Clone, Debug)]
 pub struct Problem {
-    /// Inputs in declaration order.
+    /// Inputs in declaration order
     pub parameters: Vec<Parameter>,
-    /// Objective, orientation candidates, constraints, and limits.
+    /// Objective, orientation candidates, constraints, and limits
     pub options: Options,
 }
 
-/// Configuration independent of the model's input declarations.
+/// Configuration independent of the model's input declarations
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// Orientations in search order. The first is the baseline orientation.
-    /// An empty list uses the orientation from the model.
+    /// Orientations in search order. The first is the baseline orientation
+    ///
+    /// An empty list uses the orientation from the model
     pub orientations: Vec<Orientation>,
-    /// What to minimize.
+    /// What to minimize
     pub objective: Objective,
-    /// Uniform material settings for rough estimates and material price for sliced cost.
+    /// Uniform material settings for rough estimates and material price for sliced cost
     pub material: Material,
     /// Named strength requirements that need independent evidence. The optimizer currently
-    /// reports them as unsupported and cannot certify designs that require them.
+    /// reports them as unsupported and cannot certify designs that require them
     pub strength: Vec<String>,
-    /// Limits of the search.
+    /// Limits of the search
     pub budget: SearchBudget,
 }
 
 impl Options {
-    /// Check material settings and the objective before spending the search budget.
+    /// Check material settings and the objective before spending the search budget
     pub fn validate(&self) -> Result<(), ProblemError> {
         self.material.validate()?;
         if self.objective == Objective::Cost && self.material.price_per_kg.is_none() {
@@ -62,26 +63,26 @@ impl Options {
     }
 }
 
-/// Why the search ended. None of these reasons certifies a global optimum.
+/// Why the search ended. None of these reasons certifies a global optimum
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
-    /// Every combination of the finite domains was tried.
+    /// Every combination of the finite domains was tried
     Exhausted,
-    /// The exploration grid and local refinement finished at their configured resolution.
+    /// The exploration grid and local refinement finished at their configured resolution
     Converged,
-    /// Another distinct candidate would exceed the evaluation limit.
+    /// Another distinct candidate would exceed the evaluation limit
     EvaluationLimit,
-    /// The search deadline was reached.
+    /// The search deadline was reached
     TimeBudget,
-    /// An enclosing kernel budget stopped the search early for another reason.
+    /// An enclosing kernel budget stopped the search early for another reason
     Interrupted,
-    /// The planned search finished without a feasible candidate with a score.
+    /// The planned search finished without a feasible candidate with a score
     NoFeasibleFound,
 }
 
 impl StopReason {
-    /// The name used in reports.
+    /// The name used in reports
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Exhausted => "exhausted",
@@ -94,14 +95,14 @@ impl StopReason {
     }
 }
 
-/// An invalid search domain or estimate configuration.
+/// An invalid search domain or estimate configuration
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProblemError {
-    /// A parameter has invalid bounds, a repeated name, or a default outside its domain.
+    /// A parameter has invalid bounds, a repeated name, or a default outside its domain
     InvalidParameter(String),
-    /// Density or price is outside its valid range.
+    /// Density or price is outside its valid range
     InvalidMaterial,
-    /// A price per kilogram is required for material cost.
+    /// A price per kilogram is required for material cost
     MissingPrice,
 }
 
@@ -119,36 +120,36 @@ impl std::fmt::Display for ProblemError {
 
 impl std::error::Error for ProblemError {}
 
-/// A named constraint verdict from outside the standard geometry report.
+/// A named constraint verdict from outside the standard geometry report
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Check {
-    /// The constraint's name.
+    /// The constraint's name
     pub name: String,
-    /// Its verdict.
+    /// Its verdict
     pub verdict: Verdict,
-    /// What evidence was available.
+    /// What evidence was available
     pub detail: String,
 }
 
-/// One attempt to build, verify and measure a candidate.
+/// One attempt to build, verify and measure a candidate
 #[derive(Clone, Debug)]
 pub struct Evaluation {
-    /// Exact overrides and print orientation.
+    /// Exact overrides and print orientation
     pub candidate: Candidate,
-    /// The objective measurement if available.
+    /// The objective measurement if available
     pub metric: Option<Metric>,
-    /// The full geometry, fit, and printability report if verification finished.
+    /// The full geometry, fit, and printability report if verification finished
     pub report: Option<Report>,
-    /// Additional hard checks, including unavailable evidence and limits.
+    /// Additional hard checks, including unavailable evidence and limits
     pub checks: Vec<Check>,
-    /// Slicer measurements and warnings, if a hook ran.
+    /// Slicer measurements and warnings, if a hook ran
     pub slice: Option<Slice>,
-    /// Caveats about the metric and missing measurements.
+    /// Caveats about the metric and missing measurements
     pub notes: Vec<String>,
 }
 
 impl Evaluation {
-    /// Whether all verification and supplemental constraints hold.
+    /// Whether all verification and supplemental constraints hold
     pub fn is_feasible(&self) -> bool {
         self.report
             .as_ref()
@@ -164,30 +165,40 @@ impl Evaluation {
     }
 }
 
-/// Search results in evaluation order, with stable ties resolved by that order.
+/// Search results in evaluation order, with stable ties resolved by that order
 #[derive(Clone, Debug)]
 pub struct SearchResult {
-    /// The minimized metric.
+    /// The minimized metric
     pub objective: Objective,
-    /// Why the search ended.
+    /// Why the search ended
     pub stop: StopReason,
-    /// The caller's limits.
+    /// The caller's limits
     pub budget: SearchBudget,
-    /// All attempts, including refusals and uncertainty. The baseline is first, if attempted.
+    /// All attempts, including refusals and uncertainty. The baseline is first, if attempted
     pub evaluations: Vec<Evaluation>,
-    /// Index of the best feasible, scored candidate, if any.
+    /// Index of the best feasible, scored candidate, if any
     pub best: Option<usize>,
 }
 
 impl SearchResult {
-    /// The first evaluation, at the default or fixed input values and baseline orientation.
+    /// The selected attempt if its index is valid and it is feasible and scored
+    pub fn best_evaluation(&self) -> Option<&Evaluation> {
+        self.winner().map(|(attempt, _)| attempt)
+    }
+
+    fn winner(&self) -> Option<(&Evaluation, f64)> {
+        let attempt = self.evaluations.get(self.best?)?;
+        Some((attempt, attempt.score()?))
+    }
+
+    /// The first evaluation, at the default or fixed input values and baseline orientation
     pub fn baseline(&self) -> Option<&Evaluation> {
         self.evaluations.first()
     }
 }
 
 /// Builds and verifies each distinct candidate before it can become a finalist. No verification
-/// exceptions are accepted. The builder receives the remaining search time and must honor it.
+/// exceptions are accepted. The builder receives the remaining search time and must honor it
 pub fn optimize(
     problem: &Problem,
     mut build: impl FnMut(&Candidate, Duration) -> Result<Design, Check>,
@@ -209,8 +220,8 @@ pub fn optimize(
         seen: BTreeMap::new(),
         start,
     };
-    let mut evaluate = |search: &mut Search, candidate: Candidate| {
-        search.evaluate(candidate, |evaluation, remaining| {
+    let mut evaluate = |search: &mut Search, point: &Point<'_>| {
+        search.evaluate(space.candidate(point), |evaluation, remaining| {
             judge(
                 evaluation, options, remaining, &mut build, estimator, slicer,
             );
@@ -218,24 +229,36 @@ pub fn optimize(
     };
     let mut explore = grid(&space);
     let stop = (|| {
-        // Leave room for refinement, after visiting the baseline in every orientation.
+        // leave room for refinement, after visiting the baseline in every orientation
         let explore_first = (options.budget.evaluations / 2)
             .max(space.orientations.len() * 3)
             .min(options.budget.evaluations);
         let finite = space.is_finite_grid();
+        let mut seeds = Vec::new();
         while search.result.evaluations.len() < explore_first
             || (!finite && search.result.best.is_none())
         {
-            let Some(candidate) = explore.next() else {
+            let Some(point) = explore.next() else {
                 break;
             };
-            evaluate(&mut search, candidate)?;
+            let next = search.result.evaluations.len();
+            let index = evaluate(&mut search, &point)?;
+            // keep the first three distinct winners in score order for refinement
+            if !finite
+                && index == next
+                && let Some(score) = search.result.evaluations[index].score()
+            {
+                seeds.push((point, score));
+                seeds.sort_by(|a, b| a.1.total_cmp(&b.1));
+                seeds.truncate(3);
+            }
         }
-        if !finite {
-            refine(&space, &mut search, &mut evaluate)?;
-        }
-        for candidate in explore {
-            evaluate(&mut search, candidate)?;
+        refine(&mut seeds, |point| {
+            let index = evaluate(&mut search, point)?;
+            Ok(search.result.evaluations[index].score())
+        })?;
+        for point in explore {
+            evaluate(&mut search, &point)?;
         }
         search.remaining()?;
         Ok(if search.result.best.is_none() {
@@ -308,11 +331,7 @@ impl Search {
             return Err(reason);
         }
         if let Some(score) = evaluation.score()
-            && self.result.best.is_none_or(|best| {
-                self.result.evaluations[best]
-                    .score()
-                    .is_some_and(|old| score < old)
-            })
+            && self.result.winner().is_none_or(|(_, old)| score < old)
         {
             self.result.best = Some(index);
         }
@@ -321,31 +340,19 @@ impl Search {
     }
 }
 
-fn refine(
-    space: &Space,
-    search: &mut Search,
-    evaluate: &mut impl FnMut(&mut Search, Candidate) -> Result<usize, StopReason>,
+fn refine<'a>(
+    seeds: &mut [(Point<'a>, f64)],
+    mut evaluate: impl FnMut(&Point<'a>) -> Result<Option<f64>, StopReason>,
 ) -> Result<(), StopReason> {
-    let mut seeds: Vec<_> = search
-        .result
-        .evaluations
-        .iter()
-        .enumerate()
-        .filter_map(|(index, e)| Some((index, e.score()?)))
-        .collect();
-    seeds.sort_by(|a, b| a.1.total_cmp(&b.1));
-    seeds.truncate(3);
-    // Pattern steps halve as the search closes in. Interleave the seeds and start each
-    // sweep from its previous winner, so an early cutoff still refines several regions.
+    // interleave the seeds so an early cutoff still refines several regions
     for divisor in [8, 16, 32, 64, 128, 256, 512, 1024] {
-        for (best, score) in &mut seeds {
-            let center = search.result.evaluations[*best].candidate.clone();
-            for candidate in space.neighbors(&center, divisor) {
-                let index = evaluate(search, candidate)?;
-                if let Some(measured) = search.result.evaluations[index].score()
+        for (best, score) in seeds.iter_mut() {
+            let center = best.clone();
+            for point in center.neighbors(divisor) {
+                if let Some(measured) = evaluate(&point)?
                     && measured < *score
                 {
-                    (*best, *score) = (index, measured);
+                    (*best, *score) = (point, measured);
                 }
             }
         }
