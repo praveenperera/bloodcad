@@ -1,10 +1,18 @@
 name: Release
 
-# a tag makes a draft of a release, which a person looks at and publishes. By hand it only builds, and keeps the archives with the run
+# a tag makes a draft of a release, which a person looks at and publishes. Only then do npm and crates.io get it. By hand it only builds,
+# and keeps the archives with the run, or publishes a release again whose tag somebody names, if npm or crates.io did not take all of it
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: A release that is out, such as v0.1.0, to publish on npm and crates.io again. Without it this only builds
+        required: false
+        default: ""
 
 env:
   # the first part of the names of all packages
@@ -14,8 +22,9 @@ env:
 permissions: {}
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # nothing that belongs to a tag is stopped halfway, also if somebody publishes it again by hand
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && inputs.tag == '' }}
 
 defaults:
   run:
@@ -25,6 +34,7 @@ defaults:
 
 jobs:
   build:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
     name: ${{ matrix.system }}
     strategy:
       # one report shows every problem
@@ -67,7 +77,12 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends musl-tools
-      # the licences of all dependencies, and the installer with the shell of this system
+      # before anything is built, whether all crates and packages have the version of the tag
+      - run: node npm/scripts/npm.mjs check-versions ${TAG:+"$TAG"}
+        working-directory: .
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      # the licences of all dependencies, and the installers with the shells of this system
       - run: cargo test --locked --package "$PACKAGE-release"
       # only Windows locks no folders, and the checks of a push do not run there
       - if: runner.os == 'Windows'
@@ -76,6 +91,12 @@ jobs:
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       - run: release/try.sh target/pack/*-${{ matrix.system }}.* target/made/${{ matrix.system }}
+      # the same program as npm brings it
+      - run: node npm/scripts/npm.mjs stage "$SYSTEM" "rust/target/$TARGET/release" && node npm/scripts/npm.mjs smoke
+        working-directory: .
+        env:
+          SYSTEM: ${{ matrix.system }}
+          TARGET: ${{ matrix.target }}
       # for the next job only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -105,6 +126,8 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck --external-sources release/*.sh
+      - run: node --test npm/scripts/npm.test.mjs
+        working-directory: .
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: made-*
@@ -132,7 +155,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      # the only job that may change something, and all it does is to make the draft
+      # the only job that may change something here, and all it does is to make the draft
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,3 +170,73 @@ jobs:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+
+  # GitHub tells of a draft only to those who may write, so this job finds nothing before a person has published the release
+  published:
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - id: release
+        run: |
+          found=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq 'select(.draft == false) | .tag_name')
+          [ "$found" = "$TAG" ] || { echo "there is no release $TAG that is out" >&2; exit 1; }
+          echo "tag=$found" >> "$GITHUB_OUTPUT"
+        working-directory: .
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+  # npm and crates.io know this workflow and the environment, and give each job a right that ends with it. So there is no token to keep
+  publish-npm:
+    needs: published
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.published.outputs.tag }}
+          persist-credentials: false
+      # the first version that knows trusted publishers is 11.5.1, and it wants Node 22.14
+      - run: npm install --global --ignore-scripts npm@11.21.3 && node --version && npm --version
+      - run: node npm/scripts/npm.mjs prepare "$TAG"
+        env:
+          TAG: ${{ needs.published.outputs.tag }}
+      - run: node npm/scripts/npm.mjs smoke
+      - run: node npm/scripts/npm.mjs publish
+
+  publish-crates:
+    needs: published
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.published.outputs.tag }}
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: node ../npm/scripts/npm.mjs check-versions "$TAG"
+        env:
+          TAG: ${{ needs.published.outputs.tag }}
+      - run: release/crates.sh "$TAG"
+        env:
+          TAG: ${{ needs.published.outputs.tag }}

@@ -1,15 +1,11 @@
-//! Takes the pages of the guide and the notices of others into the program, so that no list of them has to be kept by hand
+//! Takes the pages of the guide, two models and the notices of others into the program, so that no list of them has to be kept by hand
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 fn main() {
-    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it"));
-    let root = manifest
-        .ancestors()
-        .find(|folder| folder.join("crates/cli/build.rs").is_file())
-        .expect("the CLI build script is under rust/crates");
+    let root = root();
     println!("cargo::rustc-env=FERUSCAD_RUST_DIR={}", root.display());
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo names it"));
 
@@ -30,6 +26,12 @@ fn main() {
     code.push_str("]\n");
     fs::write(out.join("pages.rs"), code).expect("Cargo gives a folder to write into");
 
+    for (variable, name) in [("STARTER", "starter"), ("CALIBRATION", "calibration")] {
+        let model = root.join(format!("models/{name}.fcad"));
+        println!("cargo::rerun-if-changed={}", model.display());
+        println!("cargo::rustc-env={variable}={}", model.display());
+    }
+
     // Cargo would build all again each time for a file that is not there. Whatever brings work of others into the program changes
     // the lock file too
     println!(
@@ -44,6 +46,18 @@ fn main() {
         "None\n".into()
     };
     fs::write(out.join("notices.rs"), code).expect("Cargo gives a folder to write into");
+}
+
+/// The folder with `docs` and `models`. A package from crates.io has them itself, and here links lead to those of the workspace. Git
+/// makes no links on Windows as a rule, so nothing goes through them but `cargo package`
+fn root() -> PathBuf {
+    let own = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo names it"));
+    let docs = own.join("docs");
+    if docs.is_dir() && !docs.is_symlink() {
+        own
+    } else {
+        own.join("../..")
+    }
 }
 
 /// A path as a text of Rust

@@ -1,11 +1,13 @@
 [package]
 name = "feruscad-files"
 description = "Reads and writes the files of other programs, in plain numbers"
+keywords = ["3mf", "stl", "step", "dxf", "3d-printing"]
+categories = ["encoding", "graphics"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 
 [dependencies]
 feruscad-kernel = { workspace = true }

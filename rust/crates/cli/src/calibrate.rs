@@ -5,7 +5,7 @@ use crate::model::{Session, export_of};
 use crate::{Answer, End};
 
 /// The plate as a model like any other, which the tests of the kits build too
-pub const PLATE: &str = include_str!("../../../models/calibration.fcad");
+pub const PLATE: &str = include_str!(env!("CALIBRATION"));
 
 /// How messages call the model, which is in the program and not in a folder
 pub const FILE: &str = "calibration.fcad";

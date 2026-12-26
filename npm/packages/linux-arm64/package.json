@@ -1,0 +1,29 @@
+{
+  "name": "@feruscad/linux-arm64",
+  "version": "0.1.0",
+  "description": "The program of feruscad for Linux on arm64",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/praveenperera/feruscad",
+  "bugs": "https://github.com/praveenperera/feruscad/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/praveenperera/feruscad.git",
+    "directory": "npm/packages/linux-arm64"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin/feruscad",
+    "NOTICES.md",
+    "LICENSES.txt",
+    "RUST-LIBRARY.html"
+  ],
+  "preferUnplugged": true,
+  "publishConfig": {
+    "access": "public"
+  }
+}

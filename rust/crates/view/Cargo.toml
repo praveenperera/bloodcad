@@ -1,11 +1,13 @@
 [package]
 name = "feruscad-view"
 description = "Pictures of parts as PNG files, drawn in plain numbers"
+keywords = ["cad", "render", "png", "3d-printing", "preview"]
+categories = ["command-line-utilities", "rendering"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 
 [dependencies]
 feruscad-files.workspace = true

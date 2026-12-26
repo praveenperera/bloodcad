@@ -17,6 +17,7 @@ impl Repository {
         own.put("rust/release/archive.md", "{product} {version}\n");
         own.put("rust/release/texts/musl.txt", &format!("musl\n{MIT}"));
         own.put("rust/crates/program/Cargo.toml", "");
+        own.put("rust/crates/program/LICENSE", "our own licence");
         own.put("used/LICENSE", MIT);
         own.put("builds/Cargo.toml", "");
         own.put("tests/Cargo.toml", "");

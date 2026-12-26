@@ -36,6 +36,10 @@ jobs:
           - part: language
             jobs: 2
             run: cargo test --locked --no-fail-fast --package feruscad-lang --package feruscad-cli
+          # what goes to crates.io and npm, before a release needs it: each crate builds from its own package
+          - part: packages
+            jobs: 2
+            run: node --test ../npm/scripts/npm.test.mjs && DRY_RUN=1 release/crates.sh
           # sines, roots and powers have the same bits on a system whose own ones differ
           - part: same bits
             jobs: 4

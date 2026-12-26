@@ -3,7 +3,7 @@
 # release/pack.sh x86_64-unknown-linux-musl linux-x64. With TAG set, only if that is the tag of this version
 set -eu
 cd "$(dirname "$0")/.."
-# shellcheck source=release/names.sh
+# shellcheck source-path=SCRIPTDIR source=names.sh
 . release/names.sh
 stop() { echo "pack: $*" >&2; exit 1; }
 [ $# = 2 ] || stop "usage: release/pack.sh TARGET SYSTEM"

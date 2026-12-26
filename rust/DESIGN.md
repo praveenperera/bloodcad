@@ -206,7 +206,9 @@ is better on purpose, the volume, the bounds, the faces and the judge decide, an
 
 ## Release
 
-A tag such as `v0.1.0` makes a draft of a release on GitHub, and a person publishes it. `.github/workflows/release.yml` does the work with the
+FerusCAD releases start at `0.1.0` and continue in the `0.x` series (`0.2.0`, `0.3.0`, and so on).
+
+A tag such as `v0.1.0` makes a draft of a release on GitHub, and a person publishes it. Only then do crates.io and npm get it. `.github/workflows/release.yml` does the work with the
 scripts in `release/`, which also run by hand from `rust/`:
 
 | Step | Does |
@@ -215,17 +217,32 @@ scripts in `release/`, which also run by hand from `rust/`:
 | `release/try.sh ARCHIVE FOLDER` | installs the archive as a user does, runs each program on the models, and leaves their files in a folder |
 | `release/same.sh FOLDER` | compares these files with those of Linux x64, byte by byte, and names each one that differs |
 | `release/sums.sh FOLDER` | writes `SHA256SUMS`, if there is one archive for each system |
-| `release/draft.sh TAG FOLDER` | makes the draft. Only the workflow calls it, and only for a tag |
+| `release/draft.sh TAG FOLDER` | makes the draft, with the two installers in it. Only the workflow calls it, and only for a tag |
+| `release/crates.sh [TAG]` | publishes the crates that crates.io does not have yet, each after those that it needs. With `DRY_RUN=1` it builds each one from its package and publishes none |
+
+[npm/README.md](../npm/README.md) says the same about the packages for npm.
 
 To make one:
 
-1. Change the version in `Cargo.toml`, and write `release/notes.md` anew. Its first line is `# ` and that version, and a test refuses the text of
+1. Run `node npm/scripts/npm.mjs version 0.2.0` at the root of the repository, which changes the version of all crates and packages, and write `release/notes.md` anew. Its first line is `# ` and that version, and a test refuses the text of
    another one
 2. Get that commit onto master, and wait until its checks have passed. The workflow of the release does not repeat them
 3. Start the workflow Release by hand on master. It publishes nothing, and keeps the archives with the run as `release` for 30 days. Try one
 4. Tag the commit with `v` and the version, and push the tag. Another version in the tag stops the run before it builds
-5. Look at the draft with its six files, and publish it. The installer finds it from then on. A version such as `0.2.0-rc.1` becomes a
-   pre-release, which the installer only takes by its name
+5. Look at the draft with its eight files, and publish it. The installers find it from then on. A version such as `0.2.0-rc.1` becomes a
+   pre-release, which they only take by its name
+6. Look at the jobs `publish-npm` and `publish-crates`, which begin then. If one stops halfway, run it again, or start the workflow by hand with the
+   tag. What is out already stays as it is
+
+Both registries only trust a workflow for a name that they know, so the first version of each crate and package goes there by hand, and the two jobs
+fail until it is there:
+
+1. Check out the tag of the release that is out. `cargo login`, and `release/crates.sh v0.1.0`. crates.io takes five new names at once and then one in
+   ten minutes, so it stops in between. Run it again until nothing is left
+2. Tell crates.io about the workflow for each crate: the repository, `release.yml` and the environment `crates-io`
+3. Do the same for npm, as [npm/README.md](../npm/README.md#the-first-version) says
+4. Make the environments `npm` and `crates-io` on GitHub, only for tags `v*`, and for master if somebody is to publish again by hand. A person who has
+   to agree there is one more look before something goes out that nobody can take back
 
 What a release promises, and what sees to it:
 
@@ -234,17 +251,21 @@ What a release promises, and what sees to it:
 - **The same bytes everywhere.** `try.sh` exports four models on each system. No archive is kept before all systems have made the same files
 - **One export at a time.** Two into one folder must not mix. Windows locks no folders, so there an empty file in the temporary folder stands for each,
   and the run tests that on Windows itself
+- **Packages that build by themselves.** A crate only has files of its own folder. What `cli` takes from `docs` and `models` is there through links,
+  which `cargo package` turns into files. Each published crate keeps a copy of the repository `LICENSE`. The checks of every push verify that copy
+  is packaged and build each crate from its package
+- **One version.** `npm.mjs check-versions` looks at all crates, what they ask of each other, the lock files and the packages for npm
 - **Licences.** The crate `release` reads what Cargo knows about each dependency, also those that only build or test. A licence that is not in its list,
   or that it cannot read, fails its test, and so the checks of every push. The list is in `crates/release/src/licence.rs`
 - **Papers.** Each archive has `LICENSE`, `NOTICES.md`, `LICENSES.txt` with the text for each package that goes into a program, and
   `RUST-LIBRARY.html`, which the Rust project makes for its standard library. A package without the text of its licence stops the release until somebody
   puts it into `release/texts`, where that of the C library for Linux is
-- **Data of others.** `NOTICES.md` beside this file is for what is no package. It may be missing only as long as no package that goes into a program
-  has a file with a licence in its folder. The run then says so, and the archive has a page that says so too. With such a file, `NOTICES.md` has to
-  have its whole text
+- **Data of others.** `NOTICES.md` beside this file is for what is no package. If a package that goes into a program has a licence for work of others in
+  its folder, `NOTICES.md` has to have the whole licence text. Keep the same file in `crates/cli/NOTICES.md` for the published CLI crate. When there is
+  no such work and `NOTICES.md` is absent, the run and the archive say so
 
-No job has a right that it does not need: all read the repository, and only the one that makes the draft may write. There are no secrets, no cache that
-another run could fill, and no actions but those of GitHub, each by its full hash. Nothing is signed, since that needs keys.
+No job has a right that it does not need: all read the repository, only the one that makes the draft may write, and only the two that publish can say to
+npm and crates.io who they are. There are no secrets, no cache that another run could fill, and no actions but those of GitHub, each by its full hash. Nothing is signed, since that needs keys.
 
-The names of the product and its programs are in `release/names.sh` for all scripts but `release/install.sh`, which people run without the rest and
-which has its own at the top.
+The names of the product and its programs are in `release/names.sh` for all scripts but `release/install.sh` and `release/install.ps1`, which people run
+without the rest and which have their own at the top, and those of `npm/`.

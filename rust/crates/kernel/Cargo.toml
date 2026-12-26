@@ -1,11 +1,13 @@
 [package]
 name = "feruscad-kernel"
 description = "The geometry engine: closed solids, drawings and Booleans in plain numbers"
+keywords = ["cad", "geometry", "boolean", "mesh", "3d-printing"]
+categories = ["graphics", "mathematics"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+publish = true
 
 [dependencies]
 feruscad-trig.workspace = true
