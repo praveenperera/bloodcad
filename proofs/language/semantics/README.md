@@ -119,7 +119,6 @@ From `proofs/language/semantics`:
 
 ```text
 cargo test
-cargo build --bins
 cargo run -- designs --count 60
 cargo run -- prove
 cargo run -- agree --from 1 --count 400
@@ -128,6 +127,5 @@ cargo run -- faults build
 cargo run -- faults code
 ```
 
-`prove`, `agree` and `faults proofs` need Lean, and the others need nothing. `designs` runs the sibling `feruscad` binary, so build all
-bins first (`cargo build --bins`, which `cargo test` also does). After a look at a changed function and its model, `stamps --write`
-records it.
+`prove`, `agree` and `faults proofs` need Lean. `designs` builds and runs the workspace’s `feruscad` command.
+After a look at a changed function and its model, `stamps --write` records it.

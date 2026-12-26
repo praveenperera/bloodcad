@@ -59,7 +59,7 @@ crates/kernel/src/affine.rs then#1 44b0e56112b89a05 Space:point_next Space:det_n
 crates/kernel/src/affine.rs mirrors 5cbb3edbc5d2811a Mesh:volume_mirrored
 crates/kernel/src/mesh.rs volume_inside 5941c623f74223f1 Mesh:volume_anywhere Mesh:stays_outside_out
 crates/kernel/src/mesh.rs six_volumes 45f6e2537315bf1b Mesh:volume_anywhere
-crates/kernel/src/solid.rs moved e403b6caad52049d Mesh:stays_outside_out
+crates/kernel/src/solid.rs moved bb7f2c838d5eab54 Mesh:stays_outside_out
 crates/kernel/src/solid.rs mirrored b1bdc23becd29eed Mesh:swapped_closed
 crates/kernel/src/field/pattern.rs CELL_EDGES 83fc142d44d47021 Cells.Ways:ways_close
 crates/kernel/src/field/pattern.rs edge_between ca73bedfc5d9cb74 Cells.Faces:cells_meet

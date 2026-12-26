@@ -86,16 +86,41 @@ fn broken(folder: &Path, said: &str) -> String {
 fn copy_folder(from: &Path, to: &Path, leaves: &[&str]) -> Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
+        copy_entry(&entry?, to, leaves)?;
+    }
+    Ok(())
+}
+
+fn copy_entry(entry: &fs::DirEntry, to: &Path, leaves: &[&str]) -> Result<()> {
+    let name = entry.file_name();
+    if name == ".git" || leaves.iter().any(|own| name == *own) {
+        return Ok(());
+    }
+    let kind = entry.file_type()?;
+    let to = to.join(name);
+    if kind.is_dir() {
+        copy_folder(&entry.path(), &to, leaves)?;
+    } else if kind.is_file() {
+        fs::copy(entry.path(), to)?;
+    }
+    Ok(())
+}
+
+/// Copies the inputs shared by the product and this proof runner
+fn copy_workspace(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    let inputs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates",
+        "docs",
+        "fonts",
+        "models",
+    ];
+    for entry in fs::read_dir(from)? {
         let entry = entry?;
-        let name = entry.file_name();
-        if leaves.iter().any(|own| name == *own) {
-            continue;
-        }
-        let (from, to) = (entry.path(), to.join(&name));
-        if entry.path().is_dir() {
-            copy_folder(&from, &to, leaves)?;
-        } else {
-            fs::copy(from, to)?;
+        if inputs.iter().any(|name| entry.file_name() == *name) {
+            copy_entry(&entry, to, &["target"])?;
         }
     }
     Ok(())
@@ -138,18 +163,7 @@ pub fn build() -> Result<usize> {
         // the built files lie elsewhere and stay
         fs::remove_dir_all(&rust)?;
     }
-    fs::create_dir_all(&rust)?;
-    for entry in fs::read_dir(&whole)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if entry.path().is_dir() {
-            if name != "target" && name != "proofs" && name != ".git" {
-                copy_folder(&entry.path(), &rust.join(&name), &["target"])?;
-            }
-        } else {
-            fs::copy(entry.path(), rust.join(&name))?;
-        }
-    }
+    copy_workspace(&whole, &rust)?;
     let own = rust.join("proofs/language/semantics");
     copy_folder(&home(), &own, &["target", ".lake"])?;
     for fault in CODE {
@@ -168,7 +182,7 @@ pub fn build() -> Result<usize> {
         )?;
     }
     let done = Command::new("cargo")
-        .args(["build", "--bins"])
+        .args(["build", "--locked", "--bin", "semantics"])
         .env("CARGO_TARGET_DIR", home().join("target/planted"))
         .current_dir(&own)
         .status()?;
@@ -210,4 +224,51 @@ pub fn code() -> Result<usize> {
     }
     println!("{} mistakes in the code, {hidden} hidden", CODE.len());
     Ok(hidden)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_workspace_inputs_only() -> Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let from = fixture.path().join("source");
+        let to = fixture.path().join("copy");
+        for folder in [
+            "crates",
+            "crates/.git",
+            "proofs",
+            "_scratch",
+            "out",
+            "node_modules",
+        ] {
+            fs::create_dir_all(from.join(folder))?;
+            fs::write(from.join(folder).join("file"), b"source")?;
+        }
+        fs::write(from.join("Cargo.toml"), b"manifest")?;
+        fs::write(from.join(".git"), b"gitdir: elsewhere")?;
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(from.join("_scratch"), from.join("docs"))?;
+            std::os::unix::fs::symlink(from.join("Cargo.toml"), from.join("crates/link"))?;
+        }
+        copy_workspace(&from, &to)?;
+
+        assert_eq!(fs::read(to.join("Cargo.toml"))?, b"manifest");
+        assert!(to.join("crates/file").is_file());
+        for omitted in [
+            "_scratch",
+            "out",
+            "node_modules",
+            ".git",
+            "crates/.git",
+            "docs",
+            "crates/link",
+            "proofs",
+        ] {
+            assert!(to.join(omitted).symlink_metadata().is_err(), "{omitted}");
+        }
+        Ok(())
+    }
 }

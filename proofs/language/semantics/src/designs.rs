@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use color_eyre::eyre::{Result, bail, ensure};
@@ -13,6 +13,7 @@ use feruscad_lang::Limits;
 use feruscad_lang::source::Source;
 
 use crate::cases::{outcome, told};
+use crate::core::home;
 use crate::random::Random;
 
 /// A block that stands on the ground, in mm
@@ -258,7 +259,12 @@ fn found(report: &Report) -> Vec<Wanted> {
 }
 
 /// What is wrong with one design, if anything is
-fn wrong(random: &mut Random, model: &Model, folder: &Path) -> Result<Option<String>> {
+fn wrong(
+    random: &mut Random,
+    model: &Model,
+    folder: &Path,
+    command: &Path,
+) -> Result<Option<String>> {
     let source = Source::new("row.fcad", model.text.clone());
     let made = outcome(&source, &[], Limits::default());
     let Some(design) = made.design.clone() else {
@@ -316,12 +322,6 @@ fn wrong(random: &mut Random, model: &Model, folder: &Path) -> Result<Option<Str
     let out = folder.join("out");
     std::fs::write(&file, &model.text)?;
     let _ = std::fs::remove_dir_all(&out);
-    let command = std::env::current_exe()?.with_file_name("feruscad");
-    ensure!(
-        command.exists(),
-        "`feruscad` binary not found at {}; run `cargo build --bins` first",
-        command.display()
-    );
     let mut run = Command::new(command);
     run.arg("export").arg(&file).arg("--out").arg(&out);
     for id in &excepted {
@@ -339,8 +339,32 @@ fn wrong(random: &mut Random, model: &Model, folder: &Path) -> Result<Option<Str
     Ok(None)
 }
 
+/// Builds the product from the same workspace as this runner, including any planted faults
+fn build_cli() -> Result<PathBuf> {
+    let root = home().join("../../..");
+    let target = std::env::current_exe()?.with_file_name("cli");
+    let done = Command::new("cargo")
+        .args([
+            "build",
+            "--locked",
+            "-p",
+            "feruscad-cli",
+            "--bin",
+            "feruscad",
+        ])
+        .arg("--target-dir")
+        .arg(&target)
+        .current_dir(root)
+        .status()?;
+    ensure!(done.success(), "the feruscad command does not build");
+    Ok(target
+        .join("debug")
+        .join(format!("feruscad{}", std::env::consts::EXE_SUFFIX)))
+}
+
 /// Goes through many designs. Returns how many of them come out wrong
 pub fn run(seeds: Range<u64>, show: bool) -> Result<usize> {
+    let command = build_cli()?;
     let folder = tempfile::tempdir()?;
     let (mut bad, mut answers, mut open, mut all) = (0, 0, 0, 0);
     for seed in seeds {
@@ -352,7 +376,7 @@ pub fn run(seeds: Range<u64>, show: bool) -> Result<usize> {
         all += 1;
         answers += model.wanted.len();
         open += model.wanted.iter().filter(|own| !own.holds).count();
-        if let Some(problem) = wrong(&mut random, &model, folder.path())? {
+        if let Some(problem) = wrong(&mut random, &model, folder.path(), &command)? {
             bad += 1;
             println!("seed {seed}: {problem}\n{}", model.text);
         }

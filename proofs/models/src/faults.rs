@@ -392,19 +392,41 @@ const FAULTS: [Fault; 32] = [
     },
 ];
 
-/// Copies the code that Cargo needs, without what a tool made or Git keeps. Some tests read files of the proofs
-fn copy_all(from: &Path, to: &Path) -> Result<()> {
+/// Copies the workspace inputs, including the proofs used by tests
+fn copy_workspace(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
-    for file in fs::read_dir(from)? {
-        let file = file?;
-        let (name, next) = (file.file_name(), to.join(file.file_name()));
-        if file.file_type()?.is_dir() {
-            if name != "target" && name != ".lake" && name != ".git" {
-                copy_all(&file.path(), &next)?;
-            }
-        } else {
-            fs::copy(file.path(), next)?;
+    let inputs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates",
+        "docs",
+        "fonts",
+        "models",
+        "proofs",
+    ];
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        if inputs.iter().any(|name| entry.file_name() == *name) {
+            copy_entry(&entry, to)?;
         }
+    }
+    Ok(())
+}
+
+fn copy_entry(entry: &fs::DirEntry, to: &Path) -> Result<()> {
+    let name = entry.file_name();
+    if name == ".git" || name == "target" || name == ".lake" {
+        return Ok(());
+    }
+    let kind = entry.file_type()?;
+    let to = to.join(name);
+    if kind.is_dir() {
+        fs::create_dir_all(&to)?;
+        for child in fs::read_dir(entry.path())? {
+            copy_entry(&child?, &to)?;
+        }
+    } else if kind.is_file() {
+        fs::copy(entry.path(), to)?;
     }
     Ok(())
 }
@@ -480,7 +502,7 @@ impl Fault {
 pub(crate) fn find_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
     let made = Made::new(here, "code")?;
     let code = &made.path;
-    copy_all(&here.join("../.."), code)?;
+    copy_workspace(&here.join("../.."), code)?;
     let all = FAULTS
         .iter()
         .filter(|f| only.has(&format!("{}/{}", f.model, f.name)));
@@ -512,4 +534,52 @@ pub(crate) fn find_all(here: &Path, only: &Only, jobs: usize) -> Result<bool> {
     }
     println!("{good} of {count} mistakes were found where they are");
     Ok(good == count && count > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_workspace_inputs_only() -> Result<()> {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixture = Made::new(here, "test-copy-workspace")?;
+        let from = fixture.path.join("source");
+        let to = fixture.path.join("copy");
+        for folder in [
+            "crates",
+            "crates/.git",
+            "proofs",
+            "_scratch",
+            "out",
+            "node_modules",
+        ] {
+            fs::create_dir_all(from.join(folder))?;
+            fs::write(from.join(folder).join("file"), b"source")?;
+        }
+        fs::write(from.join("Cargo.toml"), b"manifest")?;
+        fs::write(from.join(".git"), b"gitdir: elsewhere")?;
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(from.join("_scratch"), from.join("docs"))?;
+            std::os::unix::fs::symlink(from.join("Cargo.toml"), from.join("crates/link"))?;
+        }
+        copy_workspace(&from, &to)?;
+
+        assert_eq!(fs::read(to.join("Cargo.toml"))?, b"manifest");
+        assert_eq!(fs::read(to.join("proofs/file"))?, b"source");
+        assert!(to.join("crates/file").is_file());
+        for omitted in [
+            "_scratch",
+            "out",
+            "node_modules",
+            ".git",
+            "crates/.git",
+            "docs",
+            "crates/link",
+        ] {
+            assert!(to.join(omitted).symlink_metadata().is_err(), "{omitted}");
+        }
+        Ok(())
+    }
 }
