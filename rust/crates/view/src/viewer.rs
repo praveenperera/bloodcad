@@ -1,5 +1,7 @@
 //! Self-contained, offline interactive HTML/WebGL 3D viewer for designs and parts
 
+mod track;
+
 use std::collections::BTreeMap;
 
 use feruscad_kernel::{Affine, Bounds, Color, V3, check_budget, v3};
@@ -10,8 +12,14 @@ use crate::explode::apart;
 use crate::paint::part_color;
 use crate::part::Part;
 use crate::scene::Bed;
+use track::RawTrack;
+
+pub use track::{DriveUnit, Insertion, Mover, Track};
 
 const TEMPLATE: &str = include_str!("viewer/template.html");
+
+/// What the page computes without a screen, which `tests/state.test.mjs` runs by itself
+const STATE: &str = include_str!("viewer/state.js");
 
 /// Maximum combined triangles embedded in one standalone HTML viewer
 ///
@@ -77,6 +85,7 @@ pub struct Viewer {
     title: String,
     parts: Vec<ViewerPart>,
     bed: Option<Bed>,
+    tracks: Vec<Track>,
 }
 
 impl Viewer {
@@ -86,7 +95,17 @@ impl Viewer {
             title: title.into(),
             parts,
             bed: None,
+            tracks: Vec::new(),
         }
+    }
+
+    /// Lets the page play these: parts that follow a drive, and parts that go together one after the other
+    ///
+    /// The page shows its controls for them only if there are any
+    #[must_use]
+    pub fn with_tracks(mut self, tracks: Vec<Track>) -> Self {
+        self.tracks = tracks;
+        self
     }
 
     /// Sets the print bed dimensions shown in Build Plate view
@@ -99,8 +118,9 @@ impl Viewer {
     /// Builds the self-contained UTF-8 HTML document
     ///
     /// Returns [`SheetError::NoParts`] when empty, [`SheetError::TooManyViewerTriangles`] when the
-    /// combined triangle count exceeds [`MOST_VIEWER_TRIANGLES`], or [`SheetError::OverBudget`] if
-    /// the active budget runs out. Parts sharing a [`Part::with_owner`] name and placement are
+    /// combined triangle count exceeds [`MOST_VIEWER_TRIANGLES`], [`SheetError::BadTrack`] for a
+    /// [`Track`] that the page cannot play, or [`SheetError::OverBudget`] if the active budget runs
+    /// out. Parts sharing a [`Part::with_owner`] name and placement are
     /// grouped into one logical part so multi-body parts stay together in the legend and Explode
     /// view. Output bytes are deterministic for the same input
     pub fn render(&self) -> Result<String, SheetError> {
@@ -113,6 +133,9 @@ impl Viewer {
             .map(|p| p.part.mesh.triangle_count())
             .sum();
         check_triangle_limit(total_triangles)?;
+        for track in &self.tracks {
+            track.check(self.parts.len())?;
+        }
 
         let mut pos_bytes: Vec<u8> = Vec::new();
         let mut idx_bytes: Vec<u8> = Vec::new();
@@ -226,6 +249,7 @@ impl Viewer {
             plates,
             assembled_bounds: bounds_array(assembled_bounds),
             parts: raw_parts,
+            tracks: self.raw_tracks(&groups),
         };
         let json = serde_json::to_string(&payload).expect("viewer metadata serializes to JSON");
         let safe_json = escape_script_json(&json);
@@ -233,6 +257,17 @@ impl Viewer {
 
         let html = render_template(TEMPLATE, &safe_title, &safe_json, &bin_b64);
         Ok(html)
+    }
+
+    /// The tracks with the numbers of the parts as the page has them
+    fn raw_tracks(&self, groups: &[PartGroup<'_>]) -> Vec<RawTrack> {
+        let mut shown = vec![0; self.parts.len()];
+        for (number, group) in groups.iter().enumerate() {
+            for &member in &group.numbers {
+                shown[member] = number;
+            }
+        }
+        self.tracks.iter().map(|own| own.raw(&shown)).collect()
     }
 }
 
@@ -247,6 +282,8 @@ struct PartGroup<'a> {
     name: String,
     owner: Option<String>,
     members: Vec<&'a ViewerPart>,
+    /// The numbers of the members in all parts of the viewer
+    numbers: Vec<usize>,
 }
 
 impl PartGroup<'_> {
@@ -262,13 +299,14 @@ impl PartGroup<'_> {
 /// Groups multi-body parts that share an explicit `Part::owner` and matching placement
 fn group_parts(parts: &[ViewerPart]) -> Vec<PartGroup<'_>> {
     let mut groups: Vec<PartGroup<'_>> = Vec::with_capacity(parts.len());
-    for item in parts {
+    for (number, item) in parts.iter().enumerate() {
         if let Some(owner) = item.part.owner.as_deref()
             && let Some(existing) = groups
                 .iter_mut()
                 .find(|g| g.owner.as_deref() == Some(owner) && same_placement(g.members[0], item))
         {
             existing.members.push(item);
+            existing.numbers.push(number);
             continue;
         }
         let name = item
@@ -282,6 +320,7 @@ fn group_parts(parts: &[ViewerPart]) -> Vec<PartGroup<'_>> {
             name,
             owner,
             members: vec![item],
+            numbers: vec![number],
         });
     }
     groups
@@ -321,6 +360,9 @@ fn render_template(template: &str, title: &str, data: &str, bin: &str) -> String
         } else if let Some(after) = tail.strip_prefix("__FCAD_BIN__") {
             out.push_str(bin);
             rest = after;
+        } else if let Some(after) = tail.strip_prefix("__FCAD_STATE__") {
+            out.push_str(STATE);
+            rest = after;
         } else {
             out.push_str("__FCAD_");
             rest = &tail["__FCAD_".len()..];
@@ -338,6 +380,7 @@ struct RawData {
     plates: Vec<RawPlate>,
     assembled_bounds: [f64; 6],
     parts: Vec<RawPart>,
+    tracks: Vec<RawTrack>,
 }
 
 #[derive(Serialize)]
@@ -732,10 +775,12 @@ fn encode_base64(input: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use feruscad_kernel::{BoxPosition, block};
+    use feruscad_kernel::{Axis, BoxPosition, Direction, PartMove, PartPath, PartTrack, block};
+
+    use super::track::MOST_PLACES;
 
     use super::*;
-    use crate::Mesh;
+    use crate::{Mesh, TrackError};
 
     fn cube_part(name: &str, size: f64, at: V3) -> Part {
         let solid = block(v3(size, size, size), BoxPosition::Corner(at)).unwrap();
@@ -864,6 +909,305 @@ mod tests {
         assert_eq!(chunks.len(), 2);
         assert_eq!(chunks[0]["c"], serde_json::json!([255, 255, 255]));
         assert_eq!(chunks[1]["c"], serde_json::json!([200, 0, 0]));
+    }
+
+    #[test]
+    fn a_motion_is_in_the_page_as_data_for_the_parts_that_it_shows() {
+        // two bodies of one part are one part in the page, so the arm is its second one
+        let body = |name, at| {
+            let part = cube_part(name, 10.0, at).with_owner("base");
+            ViewerPart::assembled(part).with_plate(1, Affine::IDENTITY)
+        };
+        let parts = vec![
+            body("base.a", v3(0.0, 0.0, 0.0)),
+            body("base.b", v3(20.0, 0.0, 0.0)),
+            ViewerPart::assembled(cube_part("arm", 10.0, v3(0.0, 0.0, 20.0))),
+        ];
+        let through = v3(1.0, 2.0, 3.0);
+        let turn = PartMove::Turn {
+            around: Axis {
+                through,
+                direction: Direction::Z,
+            },
+            ratio: -0.5,
+        };
+        let slide = PartMove::Slide {
+            along: Direction::X.reversed(),
+            ratio: 0.25,
+        };
+        let size = Bounds {
+            low: v3(0.0, 0.0, 0.0),
+            high: v3(10.0, 10.0, 10.0),
+        };
+        let way = |at: f64| Affine::shift(v3(at * at / 100.0, 0.0, 0.0));
+        let path = PartPath::new(0.0, 100.0, size, way).unwrap();
+        let motion = Track::Motion {
+            name: "arm".into(),
+            unit: DriveUnit::Degrees,
+            range: [0.0, 100.0],
+            movers: vec![
+                Mover {
+                    parts: vec![2],
+                    track: PartTrack::Moves(vec![turn, slide]),
+                },
+                Mover {
+                    parts: vec![0, 1],
+                    track: PartTrack::Path(path),
+                },
+            ],
+        };
+        let html = Viewer::new("moving", parts)
+            .with_tracks(vec![motion])
+            .render()
+            .unwrap();
+        let (scene, _) = extract_scene_json(&html);
+        let track = &scene["tracks"][0];
+        assert_eq!(track["kind"], "motion");
+        assert_eq!(track["name"], "arm");
+        assert_eq!(track["unit"], "deg");
+        assert_eq!([&track["from"], &track["to"]], [0.0, 100.0]);
+        assert_eq!(
+            track["movers"][0],
+            serde_json::json!({"parts": [1], "moves": [
+                {"turn": {"through": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0], "ratio": -0.5}},
+                {"slide": {"along": [-1.0, 0.0, 0.0], "ratio": 0.25}},
+            ]})
+        );
+        let base = &track["movers"][1];
+        assert_eq!(base["parts"], serde_json::json!([0]));
+        let places = base["path"]["places"].as_array().unwrap();
+        assert!((2..=MOST_PLACES).contains(&places.len()));
+        let last = places.last().unwrap();
+        assert_eq!(last["at"], 100.0);
+        assert_eq!(last["mat"][12], 100.0);
+    }
+
+    /// A page with one cube, and a motion that takes it along a path
+    fn along_a_path([from, to]: [f64; 2], way: impl Fn(f64) -> f64) -> Vec<(f64, f64)> {
+        let size = Bounds {
+            low: v3(0.0, 0.0, 0.0),
+            high: v3(10.0, 10.0, 10.0),
+        };
+        let way = |at: f64| Affine::shift(v3(way(at), 0.0, 0.0));
+        let path = PartPath::new(from, to, size, way).unwrap();
+        let motion = Track::Motion {
+            name: "arm".into(),
+            unit: DriveUnit::Millimeters,
+            range: [from, to],
+            movers: vec![Mover {
+                parts: vec![0],
+                track: PartTrack::Path(path),
+            }],
+        };
+        let cube = ViewerPart::assembled(cube_part("arm", 10.0, v3(0.0, 0.0, 0.0)));
+        let page = Viewer::new("moving", vec![cube]).with_tracks(vec![motion]);
+        let (scene, _) = extract_scene_json(&page.render().unwrap());
+        let places = scene["tracks"][0]["movers"][0]["path"]["places"].clone();
+        let number = |value: &serde_json::Value| value.as_f64().unwrap();
+        let places = places.as_array().unwrap().iter();
+        places
+            .map(|own| (number(&own["at"]), number(&own["mat"][12])))
+            .collect()
+    }
+
+    #[test]
+    fn a_path_in_the_page_has_one_place_for_each_value_of_the_drive() {
+        // the jerk in the middle is cut into pieces that are shorter than what the page tells apart
+        let jerk = |at: f64| {
+            let near = (at - 0.025) / 8e-6;
+            10.0 * near / (1.0 + near * near).sqrt()
+        };
+        for range in [[0.0, 0.05], [0.05, 0.0]] {
+            let places = along_a_path(range, jerk);
+            let is_onward = |w: &[(f64, f64)]| (w[1].0 - w[0].0) * (range[1] - range[0]) > 0.0;
+            assert!(places.windows(2).all(is_onward), "{places:?}");
+            let ends = [places[0], places[places.len() - 1]];
+            assert_eq!(ends.map(|end| end.0), range);
+            for (at, x) in ends {
+                assert!((x - jerk(at)).abs() < 1e-6, "{x} at {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_over_the_shortest_range_keeps_both_of_its_ends() {
+        let places = along_a_path([0.0, 1e-7], |at| at * 1e7);
+        assert_eq!(places, [(0.0, 0.0), (0.0, 1.0)]);
+    }
+
+    #[test]
+    fn a_turn_about_an_axis_out_of_reach_is_refused() {
+        for x in [f64::NAN, f64::INFINITY, feruscad_kernel::REACH + 1.0] {
+            let around = Axis {
+                through: v3(x, 0.0, 0.0),
+                direction: Direction::Z,
+            };
+            let motion = Track::Motion {
+                name: "arm".into(),
+                unit: DriveUnit::Degrees,
+                range: [0.0, 90.0],
+                movers: vec![Mover {
+                    parts: vec![0],
+                    track: PartTrack::Moves(vec![PartMove::Turn { around, ratio: 1.0 }]),
+                }],
+            };
+            let cube = ViewerPart::assembled(cube_part("arm", 10.0, v3(0.0, 0.0, 0.0)));
+            let page = Viewer::new("one", vec![cube]).with_tracks(vec![motion]);
+            assert_eq!(
+                page.render().map(drop),
+                Err(SheetError::BadTrack(TrackError::BadAxis))
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_without_a_finite_middle_is_refused() {
+        for bounds in [
+            Bounds::NONE,
+            Bounds {
+                low: v3(0.0, 0.0, 0.0),
+                high: v3(1.0, f64::INFINITY, 1.0),
+            },
+            Bounds {
+                low: v3(f64::NAN, 0.0, 0.0),
+                high: v3(1.0, 1.0, 1.0),
+            },
+        ] {
+            let path = PartPath::new(0.0, 1.0, bounds, |_| Affine::IDENTITY).unwrap();
+            let track = Track::Motion {
+                name: "arm".into(),
+                unit: DriveUnit::Millimeters,
+                range: [0.0, 1.0],
+                movers: vec![Mover {
+                    parts: vec![0],
+                    track: PartTrack::Path(path),
+                }],
+            };
+            assert_eq!(track.check(1), Err(TrackError::BadPath));
+        }
+    }
+
+    #[test]
+    fn a_track_that_leaves_a_part_without_a_place_is_refused() {
+        let motion = |range, parts: Vec<usize>, ratio| Track::Motion {
+            name: "arm".into(),
+            unit: DriveUnit::Millimeters,
+            range,
+            movers: vec![Mover {
+                parts,
+                track: PartTrack::Moves(vec![PartMove::Slide {
+                    along: Direction::X,
+                    ratio,
+                }]),
+            }],
+        };
+        let still = Track::Motion {
+            name: "arm".into(),
+            unit: DriveUnit::Degrees,
+            range: [0.0, 1.0],
+            movers: vec![],
+        };
+        let order = |steps| Track::Assembly {
+            name: "Assembly order".into(),
+            steps,
+        };
+        let step = |part, distance| Insertion {
+            name: "arm".into(),
+            parts: vec![part],
+            toward: Direction::Z,
+            distance,
+        };
+        let rendered = |track| {
+            let cube = ViewerPart::assembled(cube_part("arm", 10.0, v3(0.0, 0.0, 0.0)));
+            let page = Viewer::new("one", vec![cube]).with_tracks(vec![track]);
+            page.render().map(drop)
+        };
+        for good in [
+            motion([5.0, -5.0], vec![0], -2.0),
+            order(vec![step(0, 1e6)]),
+        ] {
+            assert_eq!(rendered(good), Ok(()));
+        }
+        for (track, why) in [
+            (still, TrackError::Empty),
+            (order(vec![]), TrackError::Empty),
+            (motion([0.0, 1.0], vec![], 1.0), TrackError::Empty),
+            (
+                order(vec![Insertion {
+                    parts: vec![],
+                    ..step(0, 1.0)
+                }]),
+                TrackError::Empty,
+            ),
+            (motion([3.0, 3.0], vec![0], 1.0), TrackError::BadRange),
+            (motion([0.0, f64::NAN], vec![0], 1.0), TrackError::BadRange),
+            (
+                motion([f64::INFINITY, 0.0], vec![0], 1.0),
+                TrackError::BadRange,
+            ),
+            (motion([0.0, 1.0], vec![0], f64::NAN), TrackError::BadRatio),
+            (motion([0.0, 1.0], vec![0], 1e300), TrackError::BadRatio),
+            (order(vec![step(0, 0.0)]), TrackError::BadDistance),
+            (order(vec![step(0, f64::NAN)]), TrackError::BadDistance),
+            (
+                motion([0.0, 1.0], vec![0, 1], 1.0),
+                TrackError::MissingPart { part: 1 },
+            ),
+            (
+                order(vec![step(7, 1.0)]),
+                TrackError::MissingPart { part: 7 },
+            ),
+        ] {
+            assert_eq!(rendered(track), Err(SheetError::BadTrack(why)));
+        }
+    }
+
+    #[test]
+    fn an_assembly_order_is_in_the_page_as_steps() {
+        let cube = |name, z| ViewerPart::assembled(cube_part(name, 10.0, v3(0.0, 0.0, z)));
+        let step = |name: &str, part, distance| Insertion {
+            name: name.into(),
+            parts: vec![part],
+            toward: Direction::Z.reversed(),
+            distance,
+        };
+        let html = Viewer::new("stack", vec![cube("base", 0.0), cube("lid", 10.0)])
+            .with_tracks(vec![Track::Assembly {
+                name: "Assembly order".into(),
+                steps: vec![step("lid", 1, 40.0)],
+            }])
+            .render()
+            .unwrap();
+        let (scene, _) = extract_scene_json(&html);
+        assert_eq!(
+            scene["tracks"],
+            serde_json::json!([{"kind": "assembly", "name": "Assembly order", "steps": [
+                {"name": "lid", "parts": [1], "toward": [0.0, 0.0, -1.0], "distance": 40.0},
+            ]}])
+        );
+        let still = Viewer::new("stack", vec![cube("base", 0.0)]);
+        let (scene, _) = extract_scene_json(&still.render().unwrap());
+        assert_eq!(scene["tracks"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_page_fits_a_frame_of_any_size_and_has_its_controls() {
+        let cube = ViewerPart::assembled(cube_part("base", 10.0, v3(0.0, 0.0, 0.0)));
+        let html = Viewer::new("one", vec![cube]).render().unwrap();
+        assert!(!html.contains("dvh") && !html.contains("100vh") && !html.contains("100vw"));
+        assert!(!html.contains("__FCAD_"));
+        for control in [
+            "btnUp",
+            "trackSelect",
+            "btnPlay",
+            "playRange",
+            "btnSpeed",
+            "btnRewind",
+        ] {
+            assert!(html.contains(&format!("id=\"{control}\"")), "{control}");
+        }
+        assert!(html.contains("ghost.textContent = \"Ghost\""));
+        assert!(html.contains("function cameraBasis()"));
     }
 
     #[test]

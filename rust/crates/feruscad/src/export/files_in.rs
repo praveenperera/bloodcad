@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::report::{FORMAT, LEGACY_FORMAT, MOST_BYTES, PATH, VERSION};
 use crate::design::Design;
 use crate::fault::{Fault, FaultCode, Result};
+use crate::pictures::VIEWER;
 use crate::print::{Listed, Reading, State, read_limited};
 
 /// What a folder holds of a design
@@ -16,7 +17,8 @@ use crate::print::{Listed, Reading, State, read_limited};
 /// as changed
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilesIn {
-    /// No files at all, or no such folder
+    /// No files at all, no such folder, or nothing but a [preview](crate::Verified::ready_preview)
+    /// that nobody changed
     Nothing,
     /// All files of an export of this very design, as they were written, the report last
     OfThis(Vec<PathBuf>),
@@ -34,8 +36,8 @@ pub enum FilesIn {
         /// the hidden list these can be files of another export too
         changed: Vec<PathBuf>,
     },
-    /// Somebody changed files since an export wrote them, and all others are of this design. No
-    /// export replaces a changed file
+    /// Somebody changed files since an export wrote them, and all others are of this design or of a
+    /// [preview](crate::Verified::ready_preview). No export replaces a changed file
     ///
     /// In a copy of a folder without the hidden list this does not prove that somebody changed them:
     /// they can be from another export
@@ -51,6 +53,8 @@ struct RawOrigin {
     format: String,
     version: u64,
     digest: String,
+    #[serde(default)]
+    is_preview: bool,
     files: Vec<Listed>,
 }
 
@@ -83,7 +87,9 @@ impl Design {
     /// printer or a requirement is different is another design. The list that each export keeps
     /// there tells files of an export from those that somebody changed. In a copy of a folder that
     /// lacks this list, every file that differs from the report counts as changed. Files that the
-    /// report does not name do not count, such as pictures and those of an earlier export
+    /// report does not name do not count, such as pictures and those of an earlier export.
+    /// After a preview, the list tells which earlier files are stale and whether somebody
+    /// changed the viewer or report. Spare pictures still do not count
     ///
     /// Refused when nobody can tell: files without a report with [`FaultCode::File`], a broken
     /// report with [`FaultCode::BadFile`], a broken list with [`FaultCode::NotOurs`], an
@@ -104,6 +110,9 @@ impl Design {
             return Err(fault.hint("export the design into this folder, or look into another one"));
         };
         let origin = RawOrigin::read(&path)?;
+        if origin.is_preview {
+            return beside_preview(folder, &reading, report);
+        }
         let is_ours = origin.digest == self.digest().to_string();
         let (mut all, mut stale, mut changed) = (Vec::new(), Vec::new(), Vec::new());
         let others = origin
@@ -129,6 +138,41 @@ impl Design {
             },
         })
     }
+}
+
+/// A preview replaces the report of the export before it, so nothing says any more of which design the other files are. None of
+/// them may pass for one of this design. The list of the folder still tells which of them somebody changed, and one that is gone
+/// is nothing that anybody could print
+fn beside_preview(folder: &Path, reading: &Reading<'_>, report: State) -> Result<FilesIn> {
+    let (mut stale, mut changed) = (Vec::new(), Vec::new());
+    for path in reading
+        .required_paths()
+        .filter(|path| ![PATH, VIEWER].contains(path))
+    {
+        match reading.state_of(path)? {
+            Some(State::Written | State::Older) => stale.push(folder.join(path)),
+            Some(State::Changed) => changed.push(folder.join(path)),
+            None => {}
+        }
+    }
+    if reading.state_of(VIEWER)? == Some(State::Changed) {
+        changed.push(folder.join(VIEWER));
+    }
+    if report == State::Changed {
+        changed.push(folder.join(PATH));
+    }
+    if stale.is_empty() && !reading.has_list() {
+        // nobody knows what else came from an export
+        stale.push(folder.join(PATH));
+    }
+    Ok(match (stale.is_empty(), changed.is_empty()) {
+        (true, true) => FilesIn::Nothing,
+        (true, false) => FilesIn::Changed { files: changed },
+        (false, _) => FilesIn::Stale {
+            files: stale,
+            changed,
+        },
+    })
 }
 
 fn shown(path: &Path) -> String {

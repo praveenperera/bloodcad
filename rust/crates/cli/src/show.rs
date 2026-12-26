@@ -550,7 +550,7 @@ fn there_text(out: &mut String, start: &str, folder: &Path, there: &FilesThere) 
             "are stale: they are not of this design. Do not print them, and export again"
         }
         State::Incomplete => "are not complete. Export again",
-        State::Changed => "are of this design, but for what somebody changed since",
+        State::Changed => "are of this design or of a preview, but for what somebody changed since",
     };
     let _ = writeln!(out, "{start}The files in {folder} {headline}");
     for (files, word, meaning) in [

@@ -46,7 +46,7 @@ pub enum Ty {
 pub const PLAIN: Ty = Ty::Size(NUMBER);
 
 /// Shapes that stand for another one, as the documentation tells them
-const STANDS_FOR: [(&str, &str); 20] = [
+const STANDS_FOR: [(&str, &str); 21] = [
     ("Loop", "Drawing"),
     ("Direction", "Axis"),
     ("Fit", "Gap"),
@@ -54,6 +54,7 @@ const STANDS_FOR: [(&str, &str); 20] = [
     ("Part", "PartItem"),
     ("PartItem", "FitSide"),
     ("Part", "Member"),
+    ("Part", "MotionPart"),
     ("FaceFinder", "FaceChoice"),
     ("Face", "FaceChoice"),
     ("Faces", "FaceChoice"),
@@ -148,10 +149,16 @@ impl Ty {
             (Self::Tuple(own), Self::Point(count)) => {
                 own.len() == *count && own.iter().all(|own| *own == Self::Zero)
             }
+            // how far a part goes is a length for a slide and an angle for a turn
+            (Self::Size(powers), Self::Shape(of)) if of == "PlayLimit" => {
+                [crate::units::LENGTH, crate::units::ANGLE].contains(powers)
+            }
             (Self::Size(powers), Self::Shape(of)) => {
                 *powers == crate::units::LENGTH && matches!(of.as_str(), "Gap" | "Graded")
             }
-            (Self::Zero, Self::Shape(of)) => matches!(of.as_str(), "Gap" | "Graded"),
+            (Self::Zero, Self::Shape(of)) => {
+                matches!(of.as_str(), "Gap" | "Graded" | "PlayLimit")
+            }
             // the wire of a spring, for which its diameter goes
             (Self::Size(powers), Self::Enum(0)) => *powers == crate::units::LENGTH,
             (Self::Zero, Self::Enum(0)) => true,

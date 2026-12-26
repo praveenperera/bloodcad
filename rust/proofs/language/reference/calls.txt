@@ -716,6 +716,35 @@ volume_at_most(part: Part, limit: Volume) -> Result<Requirement>
 volume_at_least(part: Part, limit: Volume) -> Result<Requirement>
 mass_at_most(part: Part, limit: Mass, density: Density) -> Result<Requirement>
 fits_in(part: Part, size: Point3) -> Result<Requirement>
+motion(from: Angle, to: Angle) -> Result<TurnMotion>
+with_fixed(motion: TurnMotion, part: MotionPart) -> Result<TurnMotion>
+with_moving(motion: TurnMotion, part: MotionPart, moves: List<TurnMove>) -> Result<TurnMotion>
+with_part(motion: TurnMotion, part: Part, moves: Option<List<TurnMove>>) -> Result<TurnMotion>
+with_touching(motion: TurnMotion, first: Member, second: Member, deep: Option<Length>) -> Result<TurnMotion>
+with_joined(motion: TurnMotion, first: Member, second: Member) -> Result<TurnMotion>
+keeps_clear(motion: TurnMotion, gap: Length) -> Result<Requirement>
+stays_down(motion: TurnMotion, held: List<Member>, ways: List<WayUp>, climb: Length) -> Result<Requirement>
+skips_rest(motion: TurnMotion, reason: Text) -> Result<Requirement>
+motion(from: Length, to: Length) -> Result<SlideMotion>
+with_fixed(motion: SlideMotion, part: MotionPart) -> Result<SlideMotion>
+with_moving(motion: SlideMotion, part: MotionPart, moves: List<SlideMove>) -> Result<SlideMotion>
+with_part(motion: SlideMotion, part: Part, moves: Option<List<SlideMove>>) -> Result<SlideMotion>
+with_touching(motion: SlideMotion, first: Member, second: Member, deep: Option<Length>) -> Result<SlideMotion>
+with_joined(motion: SlideMotion, first: Member, second: Member) -> Result<SlideMotion>
+keeps_clear(motion: SlideMotion, gap: Length) -> Result<Requirement>
+stays_down(motion: SlideMotion, held: List<Member>, ways: List<WayUp>, climb: Length) -> Result<Requirement>
+skips_rest(motion: SlideMotion, reason: Text) -> Result<Requirement>
+not_in_design(name: Text, solid: Solid) -> MotionPart
+turn_around(axis: Axis, ratio: Option<Number>) -> TurnMove
+slide_along(direction: Direction, per_turn: Length) -> TurnMove
+pushed_slide(direction: Direction, ratio: Option<Number>) -> SlideMove
+pushed_turn(axis: Axis, per_turn: Length) -> SlideMove
+way_up(name: Text, up: Direction) -> WayUp
+slides_free(part: Part, along: Direction, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement>
+stops_at(part: Part, limit: PlayLimit, along: Option<Direction>, around: Option<Axis>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement>
+part_play(part: Part, along: Option<Direction>, around: Option<Axis>, at_most: Option<PlayLimit>, at_least: Option<PlayLimit>, locked: Option<PlayLimit>, together_with: Option<List<Part>>, without: Option<List<Part>>) -> Result<Requirement>
+insert_step(part: Part, approach_direction: Direction, distance: Length) -> Result<InsertStep>
+assembly_order(base: List<Part>, steps: List<InsertStep>) -> Result<Requirement>
 design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List<Requirement>>) -> Result<Design>
 verify(design: Design) -> Result<Verified>
 painted(solid: Solid) -> Painted

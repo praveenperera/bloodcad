@@ -196,6 +196,27 @@ impl Verified {
         self.ready_drawn(folder, leftovers, Self::pictures_on)
     }
 
+    /// Makes `viewer.html` and `report.json` alone, for a look at a design while it still changes
+    ///
+    /// The design is verified all the same, and what takes long after that is left out: files for a slicer, STL files, pictures and
+    /// the search for thin walls. The parts lie on the plates of a first export, whatever `part-order.json` says, and that file is
+    /// neither read nor written. The report says that it is of a preview, so [`Design::files_in`](crate::Design::files_in) takes no
+    /// older files in the folder for those of this design. The next [`export`](Self::export) goes on from the one before the preview
+    pub fn ready_preview(&self, folder: &Path) -> Result<ReadyExport> {
+        let lock = Lock::of(folder)?;
+        let plates = self.plates.clone()?;
+        let report = report::preview(self, self.report(), &self.project(&plates)?)?;
+        let files = vec![self.viewer_page(&plates)?, report];
+        lock.check(&files, Leftovers::Keep)?;
+        Ok(ReadyExport {
+            lock,
+            folder: folder.into(),
+            files,
+            leftovers: Leftovers::Keep,
+            notes: Vec::new(),
+        })
+    }
+
     /// An export that is ready, with the pictures that `draw` gives for its layout
     pub(crate) fn ready_drawn(
         &self,

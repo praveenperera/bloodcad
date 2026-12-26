@@ -24,6 +24,7 @@ pub enum Subassembly {
 }
 
 impl Member {
+    /// Its name
     pub(super) fn name(&self) -> &str {
         &self.0
     }

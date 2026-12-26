@@ -65,6 +65,7 @@ feruscad-stress -- skins all 1 1000`.
 | make parts as a coding assistant | [docs/agents.md](docs/agents.md) |
 | look up the whole language | [docs/language.md](docs/language.md), and the models in `models/` |
 | set up a printer | [docs/printers.md](docs/printers.md) |
+| check parts that move or go together, and play them in the viewer | [docs/motion.md](docs/motion.md) |
 | look up a command, its options, its JSON or its exit codes | [docs/command.md](docs/command.md) |
 | write a model in Rust | `cargo doc --open -p feruscad`, the pages in `docs/`, and the models in `crates/models` |
 | prove the gaps between parts to somebody else | [docs/certificates.md](docs/certificates.md) |

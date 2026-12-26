@@ -372,6 +372,10 @@ pub struct ExportArgs {
     /// `feruscad-check certificate` proves again from the files of an export. It replaces a file that is there
     #[arg(long, value_name = "FILE", value_parser = json_file)]
     pub certificate: Option<PathBuf>,
+    /// Write only `viewer.html` and `report.json`, for a quick look while a design still changes. There are no files for a slicer and
+    /// no pictures, and places in the files of an earlier export do not count
+    #[arg(long, conflicts_with_all = ["anew", "step", "certificate"])]
+    pub viewer_only: bool,
 }
 
 #[derive(ClapArgs)]

@@ -41,6 +41,33 @@ pub enum MeshError {
     },
 }
 
+/// Why the 3D viewer cannot play a track
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum TrackError {
+    /// A motion without a part that moves, or an assembly without a step
+    #[error("nothing in it moves")]
+    Empty,
+    /// A drive that ends where it starts, or beyond what the engine takes
+    #[error("its drive needs two different ends, each at most a million from 0")]
+    BadRange,
+    /// A part that goes farther for each unit of the drive than the engine takes, or by no number
+    #[error("a part of it goes at most a million for each unit of the drive")]
+    BadRatio,
+    /// A turn whose axis has a point beyond reach or a non-finite direction
+    #[error("a turn needs an axis through a point within reach and a finite direction")]
+    BadAxis,
+    /// The bounds of a part on a path have no finite middle
+    #[error("a path needs a finite middle for the part that follows it")]
+    BadPath,
+    /// A part that does not come from anywhere, or from too far away
+    #[error("a part goes in from more than 0 mm and at most 1 km away")]
+    BadDistance,
+    /// The number of a part that the viewer does not have
+    #[error("it moves part {part}, and there is none")]
+    #[expect(missing_docs, reason = "counted from 0")]
+    MissingPart { part: usize },
+}
+
 /// Why a sheet cannot be drawn as asked
 #[derive(Clone, Copy, Debug, PartialEq, Error)]
 pub enum SheetError {
@@ -86,6 +113,9 @@ pub enum SheetError {
     /// More triangles than an interactive 3D viewer takes
     #[error("the parts have too many triangles for a 3D viewer")]
     TooManyViewerTriangles,
+    /// Something that an interactive 3D viewer cannot play
+    #[error("a track cannot be played: {0}")]
+    BadTrack(#[from] TrackError),
     /// A heading so long that the picture would have more than
     /// [`MOST_PIXELS`](crate::MOST_PIXELS)
     #[error("the heading of so many parts leaves no room for a picture")]

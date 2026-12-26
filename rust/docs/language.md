@@ -633,6 +633,9 @@ A design also has to name how its parts meet, and `check` measures that in the f
 - A `split` part comes apart into pieces, and `beam.piece(2)?` names the second one, `beam-2` in the files. `beam.pin(1)?` is its first loose pin. Both
   go where a part goes, also in a press fit: `clip.rests_on(beam.piece(2)?)?`. A number that is larger than the count fails in the report
 
+Parts that turn, slide and go together one after the other have a page of their own, [motion.md](motion.md). It has
+`motion(0deg, 90deg)?`, `part.slides_free(Z)?` and `assembly_order(base: [box], steps)?`.
+
 ## Plates
 
 A part goes where there is room, or with `plate: 2` where there is room on that plate. `print: turn(180deg, around: X)` lays it on another side.

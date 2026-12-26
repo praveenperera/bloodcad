@@ -38,6 +38,9 @@ struct RawReport<'a> {
     version: u64,
     design: &'a str,
     digest: String,
+    /// Only the viewer goes with it, and the walls are not measured
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_preview: bool,
     /// All other files of the export
     files: Vec<Listed>,
     inputs: Vec<RawInput<'a>>,
@@ -125,6 +128,17 @@ struct RawWalls<'a> {
     thinnest: Option<RawWall>,
     /// Null when it is known that there is none
     sharp_edge_at_mm: Option<[f64; 3]>,
+}
+
+impl<'a> RawWalls<'a> {
+    fn unknown(reason: &'a str) -> Self {
+        Self {
+            is_known: false,
+            reason: Some(reason),
+            thinnest: None,
+            sharp_edge_at_mm: None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -245,17 +259,35 @@ pub(super) fn file(
     project: &Project,
     others: &[File],
 ) -> Result<File> {
+    measure_walls(verified.pieces());
+    kernel::check_budget().step("report")?;
+    written(verified, report, project, Some(others))
+}
+
+/// The report beside a viewer alone
+pub(super) fn preview(verified: &Verified, report: &Report, project: &Project) -> Result<File> {
+    written(verified, report, project, None)
+}
+
+/// A preview has no other files
+fn written(
+    verified: &Verified,
+    report: &Report,
+    project: &Project,
+    others: Option<&[File]>,
+) -> Result<File> {
     let design = verified.design();
     let raw = RawReport {
         format: FORMAT,
         version: VERSION,
         design: design.name().as_str(),
         digest: report.digest.to_string(),
-        files: others.iter().map(Listed::of).collect(),
+        is_preview: others.is_none(),
+        files: others.unwrap_or_default().iter().map(Listed::of).collect(),
         inputs: design.inputs().iter().map(input).collect(),
         printer: printer(design.printer()),
         filaments: filaments(project),
-        parts: parts(project, verified.pieces())?,
+        parts: parts(project, verified.pieces(), others.is_some())?,
         answers: report
             .answers
             .iter()
@@ -327,9 +359,11 @@ fn filaments(project: &Project) -> Vec<RawFilament<'_>> {
 }
 
 /// The parts as the files have them, so with rounded points
-fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<RawPart<'a>>> {
-    measure_walls(pieces);
-    kernel::check_budget().step("report")?;
+fn parts<'a>(
+    project: &'a Project,
+    pieces: &'a [PrintedPiece],
+    is_measured: bool,
+) -> Result<Vec<RawPart<'a>>> {
     let plates = project.plates().iter().enumerate();
     let parts = plates.flat_map(|(i, plate)| plate.parts().iter().map(move |part| (i + 1, part)));
     let entries = parts.map(|(plate, part)| {
@@ -362,7 +396,11 @@ fn parts<'a>(project: &'a Project, pieces: &'a [PrintedPiece]) -> Result<Vec<Raw
             supports: printed.supports.map(Supports::as_str),
             brim,
             brim_mm: brim_mm.flatten(),
-            walls: walls(printed.walls()),
+            walls: if is_measured {
+                walls(printed.walls())
+            } else {
+                RawWalls::unknown("a preview does not measure walls")
+            },
             bodies,
         })
     });
@@ -381,12 +419,7 @@ fn walls(walls: &Walls) -> RawWalls<'_> {
             }),
             sharp_edge_at_mm: found.sharp_edge.map(at),
         },
-        Walls::NotKnown(why) => RawWalls {
-            is_known: false,
-            reason: Some(why),
-            thinnest: None,
-            sharp_edge_at_mm: None,
-        },
+        Walls::NotKnown(why) => RawWalls::unknown(why),
     }
 }
 

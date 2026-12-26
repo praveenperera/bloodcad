@@ -24,9 +24,6 @@ What the [language](language.md) may get after the first release. The order of f
 - **Non-printed reference parts.** First-class purchased or existing hardware (motors, bearings, springs, fasteners, rails) declared separately
   from printed parts. Reference parts participate in assembled clearance checks, fits, motion checks, assembly exports and `viewer.html`, while
   staying excluded from printability checks, plate layout, printable files and the printed overview limit
-- **Motion and assembly playback in `.fcad` and `viewer.html`.** Expose the engine's `Motion` and `PartPlay` checks directly in `.fcad`,
-  with the [play and displacement](displacement.md) of moving parts, covering continuous travel ranges and ordered piece-by-piece
-  `assembly_order` insertion checks, and emit declarative play/scrub and step-explode tracks in `viewer.html`
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
 - **Kinds of evidence.** Each answer of a report would say by its type what it rests on: a proof, a check of every case, a bound on a

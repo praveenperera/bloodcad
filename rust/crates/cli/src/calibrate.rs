@@ -23,6 +23,7 @@ pub fn calibrate(args: &CalibrateArgs) -> Answer {
         anew: args.anew,
         step: None,
         certificate: None,
+        viewer_only: false,
     };
     let session = Session::of_plate(&export.model);
     let answer = session.and_then(|own| export_of(&own, &export));

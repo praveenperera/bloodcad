@@ -39,7 +39,7 @@ mod viewer;
 mod words;
 
 pub use camera::{Cut, Side, View};
-pub use error::{MeshError, SheetError};
+pub use error::{MeshError, SheetError, TrackError};
 pub use explode::apart;
 pub use mesh::{MOST_TRIANGLES, Mesh};
 pub use overlap::{LEAST_OVERLAP, Overlap};
@@ -49,7 +49,9 @@ pub use part::{Look, Part, usual_cut};
 pub use picture::{MOST_PIXELS, Picture, stacked};
 pub use scene::Bed;
 pub use sheet::{Drawing, MOST_VIEWS, NARROWEST, Sheet, WIDEST};
-pub use viewer::{MOST_VIEWER_TRIANGLES, PlateSpot, Viewer, ViewerPart};
+pub use viewer::{
+    DriveUnit, Insertion, MOST_VIEWER_TRIANGLES, Mover, PlateSpot, Track, Viewer, ViewerPart,
+};
 
 #[cfg(test)]
 mod test_support;

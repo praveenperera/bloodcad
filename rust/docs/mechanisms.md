@@ -123,6 +123,8 @@ fn main() -> feruscad::Result<()> {
 
 ## Motion
 
+A model in `.fcad` asks for the same, as in [motion.md](motion.md).
+
 A `Motion` moves parts with one drive, such as the angle of a hinge, and proves that nothing is in the way. The proof covers the whole
 range and not some places of it, so a thin part never slips through a thin wall.
 

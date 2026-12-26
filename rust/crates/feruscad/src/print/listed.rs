@@ -103,6 +103,16 @@ impl<'a> Reading<'a> {
         })
     }
 
+    /// The files on the list of the folder, apart from spare files such as pictures
+    pub(crate) fn required_paths(&self) -> impl Iterator<Item = &str> {
+        self.record.required_paths()
+    }
+
+    /// Whether the folder has that list. A copy of a folder can lack it
+    pub(crate) fn has_list(&self) -> bool {
+        !self.record.is_empty()
+    }
+
     /// Whether no file is there but those that exports keep for themselves
     pub(crate) fn is_empty(&self) -> Result<bool> {
         let own = [RECORD, STAGING].map(|name| self.folder.join(name));

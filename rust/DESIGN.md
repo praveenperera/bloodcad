@@ -143,6 +143,12 @@ Inputs (declared sizes with ranges) + Printer
   the report goes on to name these as defaults
 - `feruscad demo` is an export of `models/tube-clamp.fcad` like any other, with no way around a check. Only it starts another program, the
   browser, and only for somebody at a terminal
+- `viewer.html` plays motions and assembly orders from data: axes, ways, places and steps, which `motion/playback.rs` reads from the requirements.
+  No script of a design ever gets into the page, and `Viewer::render` refuses a track that would leave a part without a place. What the page
+  computes without a screen is in `view/src/viewer/state.js`, which Node tests
+- A preview has only `viewer.html` and a report with `is_preview`. That report replaces the one of an earlier export, so `Design::files_in` calls
+  all older files stale rather than guess, but for those that somebody changed, which the hidden list tells apart. One that is gone does
+  not count
 - A folder of files holds the digest, and the hash of each file. `Design::files_in` compares them later. With
   the hidden list of the folder it tells files of another design or state, or that are gone, from files that somebody changed,
   and names them all. It refuses only a folder that nobody can judge

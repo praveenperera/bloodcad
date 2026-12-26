@@ -223,8 +223,7 @@ impl FilesThere {
 /// The files of an export
 pub struct Written {
     pub folder: PathBuf,
-    /// Whether the caller gave up the places of the export before
-    pub is_anew: bool,
+    pub scope: Scope,
     pub result: Result<Files, Fault>,
     pub time: Duration,
 }
@@ -233,10 +232,14 @@ impl Written {
     /// Files of an earlier export that are still in the folder though the design no longer has them, and what that means
     pub fn left(&self) -> impl Iterator<Item = (PathBuf, &'static str)> {
         // without `--anew` nothing is taken away, and with it only what nobody touched
-        let meaning = if self.is_anew {
-            "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
-        } else {
-            "it is of an earlier export, and this design no longer has it"
+        let meaning = match self.scope {
+            Scope::Anew => {
+                "somebody changed it, so it stays. It belongs to the parts as they lay before, and its part numbers no longer fit, so do not open it together with the new files"
+            }
+            Scope::Next => "it is of an earlier export, and this design no longer has it",
+            Scope::Viewer => {
+                "it is of an earlier export, and a preview does not replace it. Export again before you print"
+            }
         };
         let files = self
             .result
@@ -260,10 +263,20 @@ pub struct StepWritten {
     pub contents: WrittenStep,
 }
 
-/// What a caller wants beside the files for a slicer
+/// Which files a caller wants in a folder
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// All of them, where parts keep the places of the export before
+    Next,
+    /// All of them, as for a first export
+    Anew,
+    /// The viewer and the report alone
+    Viewer,
+}
+
+/// What a caller wants
 pub struct Wanted<'a> {
-    /// Give up the places of the export before
-    pub is_anew: bool,
+    pub scope: Scope,
     /// The STEP file to write
     pub step: Option<&'a Path>,
 }
@@ -286,12 +299,11 @@ impl ReadyFiles {
             }),
             None => None,
         };
-        let leftovers = if wanted.is_anew {
-            Leftovers::Remove
-        } else {
-            Leftovers::Keep
-        };
-        let export = verified.ready_export(folder, leftovers)?;
+        let export = match wanted.scope {
+            Scope::Next => verified.ready_export(folder, Leftovers::Keep),
+            Scope::Anew => verified.ready_export(folder, Leftovers::Remove),
+            Scope::Viewer => verified.ready_preview(folder),
+        }?;
         Ok(Self {
             export,
             folder: folder.into(),
@@ -949,7 +961,11 @@ pub fn export_of(session: &Session, args: &ExportArgs) -> Result<Answer, Answer>
         return Ok(session.answer(results, Command::Export, json, End::Refused));
     }
     let wanted = Wanted {
-        is_anew: args.anew,
+        scope: match (args.viewer_only, args.anew) {
+            (true, _) => Scope::Viewer,
+            (false, true) => Scope::Anew,
+            (false, false) => Scope::Next,
+        },
         step: args.step.as_deref(),
     };
     let (all, end) = session.export_with_certificate(&wanted, args.certificate.as_deref());
@@ -1052,7 +1068,7 @@ pub fn make_all(
             Err(fault) => {
                 let refusal = Written {
                     folder: run.out.clone(),
-                    is_anew: wanted.is_anew,
+                    scope: wanted.scope,
                     result: Err(fault),
                     time: start.elapsed(),
                 };
@@ -1076,7 +1092,7 @@ pub fn write_all(
         let is_written = result.is_ok();
         *written = Some(Written {
             folder: run.out.clone(),
-            is_anew: wanted.is_anew,
+            scope: wanted.scope,
             result,
             time: made + start.elapsed(),
         });

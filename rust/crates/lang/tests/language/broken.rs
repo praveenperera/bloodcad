@@ -220,7 +220,8 @@ fn outcome_of(source: &Source) -> Outcome {
             letters: 100_000,
             triangles: 20_000,
             memory: 1_000_000_000,
-            time: Duration::from_secs(5),
+            // alone each text takes far less. Beside other tests, one that is right may wait for their work
+            time: Duration::from_secs(30),
         },
         read: &|_| Err(std::io::ErrorKind::NotFound.into()),
     })
