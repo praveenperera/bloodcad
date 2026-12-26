@@ -1,0 +1,40 @@
+Reference parts r4
+
+Base commit ab3841d3b8f49624f874734eace5324f226c8dbf
+Code commit 732570992b23bfff044e1ba20a8166609b14fcbf
+
+Fixes
+
+- Use the printed design-part count in parts.json and report.json.
+  The export regression checks that two split pieces and a loose pin
+  have their own STL files and that both JSON files report exactly
+  one printed part and one reference part.
+- Track printed and reference roles in the reference evaluator.
+  At design construction, all-reference designs give BadCount and
+  seats between two printed parts give BadOptions. The seat check
+  uses the roles of the parts in the design. Both refusal cases are
+  covered in the evaluator and live product agreement suites.
+
+Verification
+
+Commands ran from rust/ with CARGO_INCREMENTAL=0 and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+- cargo fmt --check
+  Passed.
+- cargo clippy --locked --workspace --all-targets -- -D warnings
+  Passed.
+- cargo test --locked -p feruscad -p feruscad-cli --no-fail-fast
+  -- --test-threads=2
+  Passed. 899 tests passed, zero failed, and one Docker-dependent
+  OrcaSlicer test was ignored by default.
+- (cd proofs/language/reference && cargo test --locked --no-fail-fast)
+  Passed. 31 tests passed.
+- (cd proofs/language/semantics && cargo run --locked --bin semantics
+  -- stamps)
+  Passed. 0 of 55 functions changed.
+- (cd proofs/language/units && cargo test --locked --no-fail-fast)
+  Passed. 16 tests passed.
+- cargo test --locked -p feruscad-lang --test language
+  agreement::at_the_ends_of_what_is_allowed -- --exact
+  Passed. The live comparison reported zero "refused" mismatches.
