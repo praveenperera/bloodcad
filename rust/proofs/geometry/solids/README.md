@@ -103,8 +103,8 @@ Steps that each reach less than a speck farther than the last are ignored one by
 0.0008 mm were measured. `steps_below_a_speck_add_up_to_a_few_thousandths_at_most` does the worst of them again.
 
 A speck is 0.00002 mm whatever the size of the part. A file in meters that was taken for millimeters, cut, and only then made 1,000 times larger
-has specks of 0.02 mm: round sides with points closer than that still flatten by about a speck (up to 0.021 mm in `tests/units.rs`), though the
-two-speck drift cap keeps runs of short edges from walking farther away. Read with its unit, the same part is cut without that.
+has specks of 0.02 mm: a detail smaller than that can get lost. Round sides with points closer than that stay within 0.001 mm in `tests/units.rs`,
+as the edges between their flat pieces are drawn again when a face is filled anew. Read with its unit, the same part is cut without any of that.
 
 Measured once, and by no test here: cuts moved the surface of text, SVG drawings, repaired scans and hulls by at most 0.000023 mm, and by 0.00013 mm
 in a drawing with an arc of a thousandth of its unit.
