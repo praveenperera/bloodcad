@@ -724,7 +724,7 @@ fn a_report_distinguishes_mesh_checks_bounds_and_probes() {
         (Subject::Overlap, Evidence::Bounded),
         (Subject::Clearance, Evidence::Bounded),
         (Subject::Overhang, Evidence::Exhaustive),
-        (Subject::Reach, Evidence::Sampled),
+        (Subject::Reach, Evidence::Exhaustive),
         (Subject::MidAir, Evidence::Sampled),
         (Subject::BodyWidth, Evidence::Sampled),
     ] {

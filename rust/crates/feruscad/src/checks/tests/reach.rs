@@ -46,6 +46,8 @@ fn one_limit_in_mm_fits_a_shelf_of_any_length() {
             (Subject::Reach, Some(Passed))
         );
         assert!(number(&all[1]).is_some_and(|far| far > 2.98 && far <= 3.0));
+        assert_eq!(all[1].evidence(), crate::Evidence::Sampled);
+        assert!(!all[1].holds_with(crate::Evidence::Bounded));
     }
     let wide = &hanging(up_to(&shelf_of(4.0, 20.0), 3.0))[1];
     assert_eq!(outcome(wide), Some(Failed));
@@ -58,6 +60,7 @@ fn one_limit_in_mm_fits_a_shelf_of_any_length() {
     // nothing hangs, so nothing is far
     let post = hanging(up_to(&span((0.0, 20.0), (0.0, 20.0), (0.0, 30.0)), 0.0));
     assert_is(&post[1], Subject::Reach, Passed, 0.0);
+    assert_eq!(post[1].evidence(), crate::Evidence::Exhaustive);
 }
 
 #[test]

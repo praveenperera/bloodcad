@@ -986,19 +986,23 @@ fn check_reports_evidence_in_text_and_deterministic_json() {
         assert_eq!(exit, 0, "{text}");
         text
     };
-    let stable = |text: &str| {
-        text.lines()
-            .filter(|line| {
-                !["check_ms", "build_ms", "verify_ms"]
-                    .iter()
-                    .any(|key| line.trim_start().starts_with(&format!("\"{key}\":")))
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let first = check();
-    assert_eq!(stable(&first), stable(&check()));
-    let json = parsed(&first);
+    fn remove_timings(value: &mut Value) {
+        match value {
+            Value::Object(fields) => {
+                for key in ["check_ms", "build_ms", "verify_ms"] {
+                    fields.remove(key);
+                }
+                fields.values_mut().for_each(remove_timings);
+            }
+            Value::Array(items) => items.iter_mut().for_each(remove_timings),
+            _ => {}
+        }
+    }
+    let mut json = parsed(&check());
+    let mut second = parsed(&check());
+    remove_timings(&mut json);
+    remove_timings(&mut second);
+    assert_eq!(json, second);
     let answers = json["report"]["answers"].as_array().unwrap();
     for (id, evidence) in [
         ("closed:wall", "exhaustive"),

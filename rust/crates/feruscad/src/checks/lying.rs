@@ -289,11 +289,16 @@ impl Filed<'_> {
         let text = format!(
             "from the walls that carry an overhang to its farthest place, seen from above. A bridge counts half its length.{held}"
         );
+        let basis = if hold.is_some() {
+            Basis::Sampled
+        } else {
+            Basis::Exhaustive
+        };
         Answer {
             measured: far.map(mm),
             limits: Some(Limits::AtMost(mm(limit))),
             place: place.map(Into::into),
-            ..self.answer(outcome, Basis::Sampled, Subject::Reach, text)
+            ..self.answer(outcome, basis, Subject::Reach, text)
         }
     }
 

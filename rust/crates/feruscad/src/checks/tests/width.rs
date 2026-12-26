@@ -124,7 +124,13 @@ fn a_thin_wall_that_is_meant_has_a_limit_of_its_own_and_less_than_that_fails() {
         &cylinder(19.58, 40.0, below).unwrap(),
     );
     assert_eq!(outcome(&part_width(&shade)), Some(Warned));
-    for (width, came) in [(0.4, Passed), (0.0, Passed), (0.45, Failed)] {
+    let waived = at_least(&shade, 0.0);
+    assert_eq!(waived.verdict, Verdict::Skipped);
+    assert_eq!(waived.evidence(), crate::Evidence::None);
+    assert!(!waived.verdict.is_open());
+    assert!(!waived.verdict.is_holds());
+    assert_eq!(least(&waived), Some(0.0));
+    for (width, came) in [(0.4, Passed), (0.45, Failed)] {
         let told = at_least(&shade, width);
         assert_eq!((outcome(&told), least(&told)), (Some(came), Some(width)));
     }

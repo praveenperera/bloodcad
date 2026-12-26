@@ -163,6 +163,7 @@ fn a_search_that_ends_says_that_nothing_is_known() {
     assert_eq!(
         report["parts"][0]["walls"],
         serde_json::json!({
+            "evidence": "none",
             "is_known": false,
             "reason": why,
             "thinnest": null,
