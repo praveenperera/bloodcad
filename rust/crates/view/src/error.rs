@@ -53,6 +53,9 @@ pub enum TrackError {
     /// A part that goes farther for each unit of the drive than the engine takes, or by no number
     #[error("a part of it goes at most a million for each unit of the drive")]
     BadRatio,
+    /// A turn whose axis has a point beyond reach or a non-finite direction
+    #[error("a turn needs an axis through a point within reach and a finite direction")]
+    BadAxis,
     /// A part that does not come from anywhere, or from too far away
     #[error("a part goes in from more than 0 mm and at most 1 km away")]
     BadDistance,

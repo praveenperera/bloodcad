@@ -142,12 +142,21 @@ impl Track {
                 if !is_range {
                     return Err(TrackError::BadRange);
                 }
-                let is_known = |own: &Mover| match &own.track {
-                    PartTrack::Moves(moves) => moves.iter().all(|m| m.ratio().abs() <= REACH),
-                    PartTrack::Path(_) => true,
-                };
-                if !movers.iter().all(is_known) {
-                    return Err(TrackError::BadRatio);
+                for mover in movers {
+                    let PartTrack::Moves(moves) = &mover.track else {
+                        continue;
+                    };
+                    for m in moves {
+                        if !(-REACH..=REACH).contains(&m.ratio()) {
+                            return Err(TrackError::BadRatio);
+                        }
+                        if let PartMove::Turn { around, .. } = m
+                            && (!around.through.is_in_reach()
+                                || !around.direction.vector().is_finite())
+                        {
+                            return Err(TrackError::BadAxis);
+                        }
+                    }
                 }
                 movers.iter().map(|own| own.parts.as_slice()).collect()
             }

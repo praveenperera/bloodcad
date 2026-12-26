@@ -1029,6 +1029,31 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_about_an_axis_out_of_reach_is_refused() {
+        for x in [f64::NAN, f64::INFINITY, feruscad_kernel::REACH + 1.0] {
+            let around = Axis {
+                through: v3(x, 0.0, 0.0),
+                direction: Direction::Z,
+            };
+            let motion = Track::Motion {
+                name: "arm".into(),
+                unit: DriveUnit::Degrees,
+                range: [0.0, 90.0],
+                movers: vec![Mover {
+                    parts: vec![0],
+                    track: PartTrack::Moves(vec![PartMove::Turn { around, ratio: 1.0 }]),
+                }],
+            };
+            let cube = ViewerPart::assembled(cube_part("arm", 10.0, v3(0.0, 0.0, 0.0)));
+            let page = Viewer::new("one", vec![cube]).with_tracks(vec![motion]);
+            assert_eq!(
+                page.render().map(drop),
+                Err(SheetError::BadTrack(TrackError::BadAxis))
+            );
+        }
+    }
+
+    #[test]
     fn a_track_that_leaves_a_part_without_a_place_is_refused() {
         let motion = |range, parts: Vec<usize>, ratio| Track::Motion {
             name: "arm".into(),

@@ -15,6 +15,7 @@ const IN_ORDER: &[&str] = &[
     "hypot",
     "max",
     "min",
+    "motion",
     "pow",
     "rgb",
     "side",
