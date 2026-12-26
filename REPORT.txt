@@ -1,0 +1,115 @@
+Standard hardware and fastener checks
+=====================================
+
+Branch:       cloud/hardware-fasteners
+Code commit:  7a16d93554894a840747e2ffaf61e21551f99260
+Base:         origin/master 76c4bb30e005fcffd06706a98150f26024da132e (it did not move, so nothing had to be merged)
+
+What there is
+-------------
+
+Catalog (crates/feruscad/src/hardware.rs and hardware/)
+- MetricSize M2 to M10, HoleFit Fine/Medium/Coarse
+- Fastener with FastenerKind SocketHeadCap (ISO 4762), ButtonHead (ISO 7380-1, from M3 on), Countersunk (ISO 10642) and HexBolt
+  (ISO 4014, ISO 4017). `solid`, `hole` and `tool_room` give the screw, its cutter and the room of its tool. `place` and `seat_below`
+  put them on a face
+- HexNut (ISO 4032), Washer (ISO 7089), HeatSetInsert (M2 to M8), NemaMotor (14, 17, 23), BallBearing (608, 623 to 626, 6000 to 6004,
+  6800 to 6805) and StandardSpring
+
+Checks (hardware/install.rs, hardware/install/look.rs, hardware/spring.rs)
+- FastenerInstall becomes a Requirement. It answers as Subject::Fastener for head, hole, thread, tip, wall and floor, and as
+  Subject::ToolAccess for the tool against all parts of the design, with the name of each part in the way and the place
+- SpringInstall answers as Subject::Spring: more than 4 mean diameters without a post or a channel fail
+- Both are in report.json and in the digest. The pinned digest of an older design did not change
+
+Helpers
+- thread_flank_clearance, ThreadSize::with_flank_gap and ThreadOptions::half_angle: radial = flank gap / sin(half angle)
+- `feruscad check --features` lists holes, slots, pockets, bosses and the thinnest wall of each part, in text and in `--json`
+- WormOptions.throated, off by default, wraps the teeth of the wheel around the worm
+
+Language and pages
+- screw, bolt, nut, washer, heat_set_insert, nema_motor, ball_bearing, standard_spring, clearance_hole, thread_hole, check_fastener,
+  check_spring, thread_flank_clearance, and `throated: true` in worm_gears
+- docs/hardware.md is new, and its four models run in the tests. The command, language, mechanisms, springs and roadmap pages changed
+
+Verification, from rust/, in this order on the code commit
+----------------------------------------------------------
+
+1. cargo fmt --check                                                     clean
+2. cargo clippy --locked --workspace --all-targets -- -D warnings        clean
+3. cargo test, workspace without stress, lang and cli                    3399 passed, 1 failed, 0 ignored (127 suites)
+4. cargo test -p feruscad-lang -p feruscad-cli                            502 passed, 1 failed, 2 ignored (19 suites)
+
+The two failures come from the machine, whose user was root. Both tests take away the right to write to a folder, which root does not
+need, and neither is about this change:
+- feruscad, print::tests::save::a_failed_or_interrupted_save_loses_nothing
+- feruscad-cli, the_formatter_replaces_a_file_whole_or_not_at_all
+The same two test programs, run again by a usual user, had 298 passed, 0 failed and 33 passed, 0 failed.
+
+A change of an older test
+- broken::every_text_gets_an_answer compares two runs of each random text. The new names of calls change the random texts, and one of
+  them is now a large model that still builds. Beside the other tests it sometimes took longer than the 5 s that a run had there,
+  also with all hardware tests left out. A run has 60 s now. All texts and all assertions are as before
+
+Known limits
+------------
+
+- Walls and holes are measured along 48 ways around the axis and at 12 heights of each zone, so a narrow slit between them can be missed
+- The tool is a straight cylinder. The handle of a driver, the swing of a key and the way of the screw to its hole are not checked, and a
+  washer is not known to the check
+- Nothing is said about the force that a joint holds
+- A nut of ISO 4032 is only about 0.8 diameters high. The check asks for its whole height and not for 1 diameter
+- Most minimum walls are 1.6 mm by default and not 0.5 diameters. An insert wants what its maker says
+- Heat-set inserts have no standard. The table is that of one maker (ruthex), which has no M10
+- The standards themselves are sold, so the tables come from published copies of their sizes. ISO 273 was compared with the metric table
+  of ASME B18.2.8, and the motors with an open library of NEMA sizes. NEMA 23 motors are also sold 56.4 mm wide, and the lengths of
+  bodies and shafts are common ones that a model should name
+- The flanks of a throated wheel are still those of a helical gear, so its teeth touch in points. Its teeth grow only as far as their
+  tips stay a quarter module wide, and it goes in from the side of the worm
+
+Files
+-----
+
+M	rust/crates/cli/src/args.rs
+A	rust/crates/cli/src/features.rs
+M	rust/crates/cli/src/main.rs
+M	rust/crates/cli/src/measure.rs
+M	rust/crates/cli/src/model.rs
+M	rust/crates/cli/src/show.rs
+M	rust/crates/cli/tests/command.rs
+M	rust/crates/cli/tests/pages.rs
+M	rust/crates/feruscad/src/gears/drives.rs
+A	rust/crates/feruscad/src/hardware.rs
+A	rust/crates/feruscad/src/hardware/bearing.rs
+A	rust/crates/feruscad/src/hardware/fastener.rs
+A	rust/crates/feruscad/src/hardware/install.rs
+A	rust/crates/feruscad/src/hardware/install/look.rs
+A	rust/crates/feruscad/src/hardware/lines.rs
+A	rust/crates/feruscad/src/hardware/motor.rs
+A	rust/crates/feruscad/src/hardware/nut.rs
+A	rust/crates/feruscad/src/hardware/size.rs
+A	rust/crates/feruscad/src/hardware/spring.rs
+M	rust/crates/feruscad/src/lib.rs
+M	rust/crates/feruscad/src/report.rs
+M	rust/crates/feruscad/src/require.rs
+M	rust/crates/feruscad/src/thread.rs
+M	rust/crates/feruscad/tests/gears.rs
+A	rust/crates/feruscad/tests/hardware.rs
+M	rust/crates/kernel/src/gear.rs
+M	rust/crates/kernel/src/gear/worm.rs
+M	rust/crates/kernel/tests/gears/drives.rs
+M	rust/crates/lang/src/asks.rs
+M	rust/crates/lang/src/host.rs
+M	rust/crates/lang/src/kinds.rs
+M	rust/crates/lang/src/sdk.rs
+M	rust/crates/lang/src/sdk/gears.rs
+A	rust/crates/lang/src/sdk/hardware.rs
+M	rust/crates/lang/tests/language/broken.rs
+A	rust/crates/lang/tests/language/hardware.rs
+M	rust/crates/lang/tests/language/main.rs
+M	rust/docs/command.md
+A	rust/docs/hardware.md
+M	rust/docs/language.md
+M	rust/docs/mechanisms.md
+M	rust/docs/roadmap.md
+M	rust/docs/springs.md
