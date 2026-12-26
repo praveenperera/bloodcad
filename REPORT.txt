@@ -1,0 +1,58 @@
+FerusCAD ergonomics diff review
+
+Code commit 13beeef6ca4583c6050fbff70806d0d4b34fa613
+Implementation commit 173e0368bc1151c1d45094366872d270c31841ab
+Reviewed commit d547e89c4f223a35ecd189d5c8415f0887c06a44
+
+M1  Report loading accepts only plain files and propagates metadata
+    errors other than missing files.
+    rust/crates/feruscad/src/export/diff.rs:141
+    Export checks folder ownership before comparing reports.
+    rust/crates/feruscad/src/export.rs:136
+M2  Same-box volume changes show distinct values when rough rounding
+    would make them look identical.
+    rust/crates/feruscad/src/export/diff.rs:436
+M3  Report parsing refuses overflowing footprints and totals. Changes
+    with non-finite percentages omit the percentage.
+    rust/crates/feruscad/src/export/diff.rs:82
+    rust/crates/feruscad/src/export/diff.rs:333
+L1  Bounds filter the candidate profiles and each start and curve check
+    uses the budget. A crossing beyond the first profile is reported
+    even when every start lies outside the material.
+    rust/crates/kernel/src/drawing.rs:160
+L2  Rounded negative zero serializes as zero in growth JSON.
+    rust/crates/cli/src/growth.rs:96
+L3  Remove shipped items from Later and retain the with_holes signature.
+    rust/docs/roadmap.md:49
+    rust/crates/lang/src/sdk.rs:783
+
+The standalone reference fixtures now use the distinct volume report IDs
+and check that duplicate IDs are refused.
+rust/proofs/language/reference/tests/evaluator.rs:261
+rust/proofs/language/reference/tests/evaluator.rs:512
+
+Verification from rust/
+cargo fmt --check (passed)
+cargo clippy --locked --workspace --all-targets -- -D warnings (passed)
+cargo test --locked -p feruscad-kernel -p feruscad -p feruscad-lang \
+  -p feruscad-cli --no-fail-fast
+  All targets passed except the language formatter fuzz test, which
+  reported a Geometry diagnostic mismatch in the default parallel run.
+  The full language integration target passed when retried serially:
+  cargo test --locked -p feruscad-kernel -p feruscad -p feruscad-lang \
+    -p feruscad-cli --test language --no-fail-fast -- --test-threads=1
+(cd proofs/language/reference && cargo test --locked --no-fail-fast)
+  (passed)
+
+Tests, including doctests
+Counts use the successful serial retry for the language target.
+Package                       Passed   Failed   Ignored
+feruscad-kernel                 2049        0         0
+feruscad                         731        0         0
+feruscad-lang                    331        0         1
+feruscad-cli                     172        0         1
+Four-package total              3283        0         2
+feruscad-language-reference       29        0         0
+
+All nine added regression tests reproduced the issues before their fixes
+and passed in the final run.
