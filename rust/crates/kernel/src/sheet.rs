@@ -16,6 +16,7 @@ use crate::error::{
 };
 use crate::faces::Faces;
 use crate::faces::blur::Blur;
+use crate::faces::chords::Chords;
 use crate::ids::{Id, PointId, Side, Table};
 use crate::plane::{Axis, Plane};
 use crate::profile::Faceted;
@@ -69,6 +70,7 @@ impl Solid {
         let mut surfaces = Vec::new();
         let mut names = Vec::new();
         let mut blur = Blur::default();
+        let mut chords = Chords::default();
         for p in parts {
             let (first_point, first_side, first_face) =
                 (points.len(), corners.len(), surfaces.len());
@@ -87,6 +89,7 @@ impl Solid {
             surfaces.extend_from_slice(p.faces().surfaces.as_slice());
             names.extend(p.faces().names_behind(first_face));
             blur = blur.followed_by(first_face, &p.faces().blur);
+            chords = chords.followed_by(first_face, p.faces().chords());
         }
         let sides = if let [only] = parts {
             only.faces().sides
@@ -100,7 +103,8 @@ impl Solid {
                 Faces::new(of, surfaces.into())
                     .with_names(names)
                     .with_sides(sides)
-                    .with_blur(blur),
+                    .with_blur(blur)
+                    .with_chords(chords),
             ),
         )
     }
@@ -218,7 +222,7 @@ impl Sheet {
             .profiles()
             .iter()
             .zip(&faceted)
-            .map(|(p, own)| revolve_with(p, own, degrees, steps));
+            .map(|(p, own)| revolve_with(p, own, degrees, steps, tolerance));
         Solid::side_by_side(&turned.collect::<Result<Vec<_>, _>>()?)?.moved(Affine {
             x: out,
             y: up.cross(out),

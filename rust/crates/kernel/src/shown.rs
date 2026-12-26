@@ -127,10 +127,12 @@ impl Solid {
             }
         }
         let blur = old.blur.taken_over(&old.of, &of);
+        let chords = old.chords().taken_over(&old.of, &of, surfaces.len());
         Ok(self.clone().with_faces(
             Faces::new(of, surfaces)
                 .with_names(old.names_gone())
-                .with_blur(blur),
+                .with_blur(blur)
+                .with_chords(chords),
         ))
     }
 

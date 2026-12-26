@@ -1,6 +1,7 @@
 //! Which triangles make up a face of the model, and what keeps a face the same through an edit
 
 pub(crate) mod blur;
+pub(crate) mod chords;
 pub(crate) mod names;
 mod naming;
 mod numbering;
@@ -18,6 +19,7 @@ use crate::tolerance::SPECK;
 use crate::trig::{cos, sin_cos_degrees};
 use crate::vector::V3;
 use blur::Blur;
+use chords::Chords;
 use names::{FaceLink, NamePlace, NameRow, face_areas, numbers_in_use, rows_in_use, rows_joined};
 
 use numbering::Numbering;
@@ -75,13 +77,15 @@ impl FaceNumber {
 ///
 /// `names` holds the names that `Solid::named` and its relatives gave. `sides` is how many walls
 /// the sweep made that built the solid, as long as nothing but moves changed it. An edit makes its
-/// result out of the old value, so that nothing gets lost. `blur` tells which faces a grid made
+/// result out of the old value, so that nothing gets lost. `blur` tells which faces a grid made, and
+/// `chords` how closely the facets of a face follow its curve
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Faces {
     numbering: Numbering,
     pub(crate) names: Vec<NameRow>,
     pub(crate) sides: Option<usize>,
     pub(crate) blur: Blur,
+    chords: Chords,
 }
 
 /// Turns between neighbors up to this many degrees belong to one face when only triangles are known
@@ -98,6 +102,11 @@ struct Leans {
 }
 
 impl Faces {
+    /// How closely the facets of each face follow its curve
+    pub(crate) fn chords(&self) -> &Chords {
+        &self.chords
+    }
+
     /// Groups triangles into faces by how much their neighbors turn
     pub(crate) fn by_angle(
         points: &Table<PointId, V3>,
@@ -192,6 +201,7 @@ impl Faces {
         Self {
             names,
             blur: self.blur.followed_by(self.surfaces.len(), &next.blur),
+            chords: self.chords.followed_by(self.surfaces.len(), &next.chords),
             ..Self::new(of, surfaces)
         }
     }
@@ -211,6 +221,7 @@ impl Faces {
         Self {
             names,
             blur: self.blur.clone(),
+            chords: self.chords.clone(),
             ..Self::new(of, self.surfaces.clone())
         }
     }
@@ -241,6 +252,9 @@ impl Faces {
         Self {
             names: self.names_gone(),
             blur: self.blur.renamed(|f| fresh.get(&f).copied()),
+            chords: self
+                .chords
+                .renamed(self.surfaces.len(), |f| fresh.get(&f).copied()),
             ..Self::new(of, surfaces)
         }
     }
@@ -254,8 +268,11 @@ impl Faces {
         }
         let of = self.of.map(|&f| fresh[f]);
         let surfaces = order.iter().map(|&f| self.surfaces[f]).collect();
+        let used = numbers_in_use(&self.of, self.surfaces.len());
+        let place = |f: FaceNumber| used[f].then(|| fresh[f]);
         Self {
             sides: Some(order.len() - 2),
+            chords: self.chords.renamed(self.surfaces.len(), place),
             ..Self::new(of, surfaces)
         }
     }
@@ -416,6 +433,7 @@ impl Solid {
         self.clone().with_faces(Faces {
             names,
             blur: faces.blur.renamed(|f| Some(root[f])),
+            chords: faces.chords.renamed(root.len(), |f| Some(root[f])),
             ..Faces::new(of, faces.surfaces.clone())
         })
     }
@@ -439,10 +457,14 @@ impl Solid {
             self.rounding(),
         );
         let names = self.faces().names_gone();
-        let blur = self.faces().blur.taken_over(self.face_numbers(), &faces.of);
+        let old = self.faces();
+        let blur = old.blur.taken_over(&old.of, &faces.of);
+        let count = faces.surfaces.len();
+        let chords = old.chords.taken_over(&old.of, &faces.of, count);
         Ok(self.clone().with_faces(Faces {
             names,
             blur,
+            chords,
             ..faces
         }))
     }
@@ -454,6 +476,23 @@ impl Solid {
     /// around, a tip that gets thinner all the way can lose more of its end
     pub fn grid_error(&self, f: FaceNumber) -> f64 {
         self.faces().blur.of(f)
+    }
+
+    /// How far the curved shape of a face may lie off its facets, in mm, where the step that made it
+    /// promised that. No place of the face lies farther off
+    ///
+    /// Walls of prisms, lofts and bodies of revolution have this, and keep it through moves and
+    /// Booleans, where a larger scale makes it larger. `None` means that nobody knows, as for a file, a texture or
+    /// most sweeps along a path. What a grid adds comes on top, as [`Solid::grid_error`]
+    pub fn chord_bound(&self, f: FaceNumber) -> Option<f64> {
+        self.faces().chords.of(f)
+    }
+
+    /// The same solid with this promise about the facets of every face
+    pub(crate) fn with_chords(self, chord: f64) -> Self {
+        let chords = Chords::even(self.face_count(), chord);
+        let faces = self.faces().clone().with_chords(chords);
+        self.with_faces(faces)
     }
 
     /// The largest [`Solid::grid_error`] of all faces that have triangles

@@ -231,8 +231,7 @@ impl Faces {
         let mut out = Vec::new();
         for was in now.ids().filter(|&f| is_chosen[f]) {
             if left[was] > 0 {
-                now[was] = self.add(self.surfaces[was]);
-                self.blur.copy(was, now[was]);
+                now[was] = self.add_part_of(was);
                 // the walls are no longer those that a sweep counted
                 self.sides = None;
             }

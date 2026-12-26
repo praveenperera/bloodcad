@@ -4,6 +4,7 @@ use std::mem::take;
 use std::ops::Deref;
 
 use super::blur::Blur;
+use super::chords::Chords;
 use super::names::NameRow;
 use super::{FaceNumber, Faces};
 use crate::ids::{Id, Table, Triangle};
@@ -53,6 +54,7 @@ impl Faces {
             names: Vec::new(),
             sides: None,
             blur: Blur::default(),
+            chords: Chords::default(),
         }
     }
 
@@ -67,10 +69,15 @@ impl Faces {
         take(&mut self.numbering.of)
     }
 
-    /// The same faces with another surface behind each number
+    /// The same faces with another surface behind each number, of which nobody knows yet how closely
+    /// the facets follow it
     pub(crate) fn with_surfaces(self, surfaces: Table<FaceNumber, Surface>) -> Self {
         let numbering = Numbering::new(self.numbering.of, surfaces);
-        Self { numbering, ..self }
+        Self {
+            numbering,
+            chords: Chords::default(),
+            ..self
+        }
     }
 
     /// The same faces with these names
@@ -83,6 +90,11 @@ impl Faces {
         Self { blur, ..self }
     }
 
+    /// The same faces with these promises about their facets
+    pub(crate) fn with_chords(self, chords: Chords) -> Self {
+        Self { chords, ..self }
+    }
+
     /// The same faces with the walls that a sweep counted, or none where an edit made them
     pub(crate) fn with_sides(self, sides: Option<usize>) -> Self {
         Self { sides, ..self }
@@ -93,15 +105,35 @@ impl Faces {
         self.numbering.surfaces.push(surface)
     }
 
-    /// Puts another surface behind a number
+    /// Gives out a new number for a part of a face, which is as exact as the rest of it
+    pub(crate) fn add_part_of(&mut self, f: FaceNumber) -> FaceNumber {
+        let part = self.add(self.surfaces[f]);
+        self.blur.copy(f, part);
+        self.chords.copy(f, part);
+        part
+    }
+
+    /// Puts another surface behind a number. What was promised about the facets was about the old one
     pub(crate) fn set_surface(&mut self, f: FaceNumber, surface: Surface) {
         self.numbering.surfaces[f] = surface;
+        self.chords.forget(f);
+    }
+
+    /// Turns the surfaces of the faces from number `first` on over, as the second solid of a cut has
+    /// its material on the other side. Their facets follow them as before
+    pub(crate) fn flip_from(&mut self, first: usize) {
+        for f in self.surfaces.ids().skip(first) {
+            self.numbering.surfaces[f] = self.surfaces[f].flipped();
+        }
     }
 
     /// The same faces without the last numbers from `kept` on, which no triangle has any more
     pub(crate) fn without_numbers_from(self, kept: usize) -> Self {
+        let count = self.surfaces.len();
         let surfaces = self.surfaces.iter().take(kept).copied().collect();
-        self.with_surfaces(surfaces)
+        let is_kept = |f: FaceNumber| (f.row() < kept).then_some(f);
+        let chords = self.chords.renamed(count, is_kept);
+        self.with_surfaces(surfaces).with_chords(chords)
     }
 
     /// Makes a triangle a part of the face `f`, which has to have its number already

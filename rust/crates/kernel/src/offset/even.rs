@@ -1,6 +1,7 @@
 //! Layers over a surface without tiny steps
 
 use crate::budget::Limit;
+use crate::faces::chords::Chords;
 use crate::ids::{Id, Table, Triangle};
 use crate::offset::layer::{Layer, LayerSpec};
 use crate::solid::{Draft, Solid};
@@ -95,7 +96,8 @@ impl Layer<'_> {
             .numbered()
             .map(|(t, &f)| if self.kept[t] { f } else { f.later(count) })
             .collect();
-        faces = faces.with_numbers(numbers);
+        // what follows moves points off the surface, so nothing is promised about the facets
+        faces = faces.with_numbers(numbers).with_chords(Chords::default());
         faces.names.clear();
         // the facets of other faces are no more than samples of them
         let stiff = match stay {

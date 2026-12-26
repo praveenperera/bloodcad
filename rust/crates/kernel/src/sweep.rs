@@ -273,7 +273,8 @@ pub fn loft(sections: &[Section], tolerance: Tolerance) -> Result<Solid, ShapeEr
     loft_with(sections, &wanted, tolerance)
 }
 
-/// The same with at least so many facets for each curve
+/// The same with at least so many facets for each curve, which are no fewer than the tolerance asks for
+/// in any section
 pub(crate) fn loft_with(
     sections: &[Section],
     wanted: &FacetCounts,
@@ -380,7 +381,8 @@ pub(crate) fn loft_with(
     if !forward {
         soup.flip();
     }
-    let s = soup.into_solid()?;
+    // the facets of the outline are off by a chord, and those of a wall that twists by half of one
+    let s = soup.into_solid()?.with_chords(tolerance.most_off());
     // sections that turn too far against each other pull the walls through each other
     match if is_prism { None } else { s.self_crossing()? } {
         Some(place) => Err(Tangled.at(place)),
