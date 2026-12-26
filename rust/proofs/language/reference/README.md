@@ -78,7 +78,7 @@ decided yet who is right (currently two `dbg(0)` cases where the bare `0` inheri
 `production` is a small program around the interpreter of the product. It gets a program, the sizes of its caller and the
 limits through a pipe, and gives back all that is compared. So a crash of it is a difference like any other. The first
 thing that differs is told: refused or accepted, the code and place of the error, the lines of `dbg`, how the run ends,
-the warnings, what the run used up, then the design.
+the warnings, what the run used up, then the design. The product runs with its usual build time budget.
 
 **Bounds of the comparison**
 

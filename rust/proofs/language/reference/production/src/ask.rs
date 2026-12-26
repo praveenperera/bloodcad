@@ -1,7 +1,5 @@
 //! Asks the interpreter of the product, and writes its answer in the form that both share
 
-use std::time::Duration;
-
 use feruscad::{Exceptions, Printer};
 use feruscad_lang::source::Source;
 use feruscad_lang::{FileName, Job, Limits, Outcome, run};
@@ -16,12 +14,12 @@ pub fn ask(case: &Case) -> Answer {
         .map(|size| size.split_once('=').unwrap_or((size, "")))
         .map(|(name, value)| (name.into(), value.into()))
         .collect();
+    // The product builds with its usual time budget while the comparison varies counters.
     let usual = Limits::default();
     let limits = Limits {
         steps: case.limits.steps.unwrap_or(usual.steps),
         elements: case.limits.elements.unwrap_or(usual.elements),
         letters: case.limits.letters.unwrap_or(usual.letters),
-        time: Duration::from_secs(20),
         ..usual
     };
     let go = |limits: Limits| {
