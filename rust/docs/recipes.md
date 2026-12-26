@@ -601,7 +601,8 @@ warns hollows:panel: 2 (should be at most 0) warning: sealed, so nobody sees the
 
 ### A limit for weight and size
 
-`mass_at_most` and `fits_in` hold no matter which size somebody asks for, and `ensure` refuses sizes that make no sense.
+`mass_at_most` and `fits_in` hold no matter which size somebody asks for, and a `require` beside the inputs refuses sizes that make no sense before
+anything is built.
 
 ```fcad light.fcad
 //! A tray that has to fit into a drawer and to weigh little
@@ -611,8 +612,9 @@ input width: Length = 80mm in 40mm..=150mm
 /// Of the walls
 input height: Length = 20mm in 10mm..=45mm
 
+require width <= 6 * height, "a tray that is so long needs higher walls"
+
 fn build() -> Result<Design> {
-    ensure(width <= 6 * height, "a tray that is so long needs higher walls")?
     let block = box(width, depth: 60mm, height, center: (0mm, 0mm, height / 2))?
     let tray = part("tray", block.shell(open: faces().facing(Z), wall: 1.6mm)?)?
     let light = mass_at_most(tray, 60g, density: 1.24g/cm3)?

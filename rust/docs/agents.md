@@ -64,7 +64,8 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
 `out/ledge/report.json` has the same answers.
 
 `dbg(value)` prints a value and gives it back. `volume()`, `bounds()` and `find_features(..)` measure a part from inside of the model, and
-`ensure(what, "why not")?` keeps what the request says true at every size.
+`ensure(what, "why not")?` keeps what the request says true at every size. Where inputs alone decide it, write `require what, "why not"` beside them:
+`feruscad list` shows it, and sizes that break it are refused before anything is built.
 
 ## Before you hand it over
 

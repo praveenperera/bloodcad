@@ -24,8 +24,6 @@ What the [language](language.md) may get after the first release. Nothing here w
   step-explode tracks in `viewer.html`
 - **Headless slicer integration.** Starting with OrcaSlicer and the user's printer, filament and process profiles, returning structured estimates
   of filament mass, cost, print time and support use, along with slicer warnings and the profile details used
-- **Rules between inputs.** Today each input has a range of its own, and `ensure` refuses sizes that do not go together once the model runs. A rule
-  such as `require diameter > 2 * wall` beside the inputs would be known before anything is built, so that a caller sees which sizes are allowed
 - **Types with a condition.** A `Length` that is always above zero, or a wall that is never thinner than 0.8 mm, checked once where the value
   is made. Functions could then ask for it by its type
 - **Tests inside of a model.** Sizes to try and what has to come out, beside the model and run by one command. A test asks for volumes, places,
