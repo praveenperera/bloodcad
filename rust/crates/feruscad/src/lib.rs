@@ -57,6 +57,7 @@ mod machining;
 mod measure;
 mod motion;
 mod name;
+pub mod optimize;
 mod painted;
 mod part;
 mod path;
