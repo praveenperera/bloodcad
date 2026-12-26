@@ -51,6 +51,17 @@ pub struct Options {
     pub budget: SearchBudget,
 }
 
+impl Options {
+    /// Check material settings and the objective before spending the search budget.
+    pub fn validate(&self) -> Result<(), ProblemError> {
+        self.material.validate()?;
+        if self.objective == Objective::Cost && self.material.price_per_kg.is_none() {
+            return Err(ProblemError::MissingPrice);
+        }
+        Ok(())
+    }
+}
+
 /// Why the search ended. None of these reasons certifies a global optimum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -188,10 +199,7 @@ pub fn optimize(
 ) -> Result<SearchResult, ProblemError> {
     let start = Instant::now();
     let options = &problem.options;
-    options.material.validate()?;
-    if options.objective == Objective::Cost && options.material.price_per_kg.is_none() {
-        return Err(ProblemError::MissingPrice);
-    }
+    options.validate()?;
     let space = Space::new(problem)?;
     let mut search = Search {
         result: SearchResult {
@@ -405,7 +413,7 @@ fn judge(
                 .answers
                 .iter()
                 .all(|a| a.subject != Subject::Pieces || a.verdict == Verdict::Holds)
-                && slicer.is_none()
+                && !(slicer.is_some() && options.objective.uses_slicer())
                 && !(options.objective == Objective::PrintTime && estimator.is_some())
             {
                 evaluation.metric = options.material.rough(options.objective, refused.pieces());
@@ -442,9 +450,7 @@ fn measure(
 
     let goal = options.objective;
     evaluation.metric = match (&evaluation.slice, goal, estimator) {
-        (Some(slice), Objective::Mass | Objective::Cost | Objective::PrintTime, _) => {
-            options.material.sliced(goal, slice)
-        }
+        (Some(slice), goal, _) if goal.uses_slicer() => options.material.sliced(goal, slice),
         (None, Objective::PrintTime, Some(estimator)) => {
             let answer = estimator.estimate(verified, remaining.saturating_sub(start.elapsed()));
             evaluation.notes.push(answer.detail);

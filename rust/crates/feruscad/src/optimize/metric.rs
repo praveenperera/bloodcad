@@ -23,6 +23,12 @@ pub enum Objective {
     PrintTime,
 }
 
+impl Objective {
+    pub(super) fn uses_slicer(self) -> bool {
+        matches!(self, Self::Mass | Self::Cost | Self::PrintTime)
+    }
+}
+
 /// What an objective measurement is based on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

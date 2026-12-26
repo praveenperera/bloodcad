@@ -10,6 +10,7 @@ use feruscad::optimize::{
     Evaluation, Material, Objective, Options, Orientation, SearchBudget, SearchResult,
 };
 use feruscad::{Density, Verdict};
+use feruscad_lang::diagnostic::Code;
 use feruscad_lang::{FileName, Job, Limits, OptimizeError};
 use serde_json::{Value, json};
 
@@ -18,7 +19,7 @@ use crate::file::read;
 use crate::list::shell_word;
 use crate::model::{design_name, read_model};
 use crate::printer::{Chosen, For};
-use crate::show::{failure_of, report_json};
+use crate::show::{failure, report_json};
 use crate::{Answer, End};
 
 pub fn optimize(args: &OptimizeArgs) -> Answer {
@@ -105,8 +106,8 @@ pub fn optimize(args: &OptimizeArgs) -> Answer {
                 end: End::Refused,
             }
         }
-        Err(OptimizeError::Problem(error)) => failure_of(
-            "bad_optimization",
+        Err(OptimizeError::Problem(error)) => failure(
+            Code::BadCommand,
             &error.to_string(),
             "check the bounds, material density and price",
             args.json,

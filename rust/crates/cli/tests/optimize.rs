@@ -154,6 +154,35 @@ fn budget_stops_name_the_limit_and_keep_completed_results() {
 }
 
 #[test]
+fn invalid_material_and_missing_price_are_explainable_even_with_zero_time() {
+    let folder = Folder::new("invalid-material", &[("block.fcad", BLOCK)]);
+    for (goal, option, message) in [
+        ("mass", Some("--density=NaN"), "density"),
+        ("volume", Some("--price-per-kg=NaN"), "price"),
+        ("cost", None, "--price-per-kg"),
+    ] {
+        let mut args = vec![
+            "optimize",
+            "block.fcad",
+            "--goal",
+            goal,
+            "--seconds",
+            "0",
+            "--json",
+        ];
+        args.extend(option);
+        let (code, rejected) = output(&folder, &args);
+        assert_eq!(code, 2, "{rejected}");
+        let problem = &rejected["problems"][0];
+        assert_has(problem["message"].as_str().unwrap(), &[message]);
+        let diagnostic = problem["code"].as_str().unwrap();
+        assert_eq!(diagnostic, "bad_command");
+        let (code, explanation) = folder.told(&["explain", diagnostic]);
+        assert_eq!(code, 0, "{explanation}");
+    }
+}
+
+#[test]
 fn missing_ranges_and_impossible_searches_are_refused() {
     let unbounded = BLOCK.replace(" in 1mm..=12mm", "");
     let folder = Folder::new(

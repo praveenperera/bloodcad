@@ -84,6 +84,59 @@ fn sliced_mass_ranks_verified_candidates_and_uncertainty_disqualifies() {
 }
 
 #[test]
+fn refused_candidates_keep_geometric_metrics_with_a_slicer() {
+    use feruscad::{Requirement, Volume};
+
+    let solid = Solid::block(mm(6.0), mm(8.0), mm(10.0), (mm(0.0), mm(0.0), mm(5.0))).unwrap();
+    let part = Part::new("block", &solid).unwrap();
+    let limit = Requirement::volume_at_most(&part, Volume::mm3(100.0)).unwrap();
+    let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![limit]).unwrap();
+    for (goal, expected) in [
+        (Objective::Volume, Some(MetricBasis::SolidVolume)),
+        (Objective::Height, Some(MetricBasis::PrintedHeight)),
+        (Objective::Mass, None),
+        (Objective::Cost, None),
+        (Objective::PrintTime, None),
+    ] {
+        let mut problem = problem(goal);
+        problem.parameters.clear();
+        problem.options.material.price_per_kg = Some(20.0);
+        let found = optimize(&problem, |_, _| Ok(design.clone()), None, Some(&Slicer)).unwrap();
+        let refused = found.baseline().unwrap();
+        assert!(!refused.is_feasible());
+        assert!(refused.slice.is_none());
+        assert_eq!(
+            refused.metric.as_ref().map(|m| m.basis),
+            expected,
+            "{goal:?}"
+        );
+    }
+}
+
+#[test]
+fn refinement_preserves_compound_dimensions_between_grid_points() {
+    use feruscad::{Dimension, Quantity};
+
+    let speed = Dimension::LENGTH.over(Dimension::TIME).unwrap();
+    let quantity = |value| Quantity::new(value, speed);
+    let mut problem = problem(Objective::Volume);
+    problem.parameters = vec![Parameter::Quantity {
+        name: "speed".into(),
+        default: quantity(4.0),
+        bounds: [quantity(0.0), quantity(8.0)],
+    }];
+    let found = optimize(&problem, |_, _| Ok(block(6.0)), None, None).unwrap();
+    for value in [3.0, 5.0] {
+        assert!(
+            found
+                .evaluations
+                .iter()
+                .any(|e| e.candidate.overrides[0].1 == quantity(value).to_string())
+        );
+    }
+}
+
+#[test]
 fn strength_and_unmeasured_calibration_are_visible() {
     let mut problem = problem(Objective::Volume);
     problem.options.strength.push("bracket load".into());

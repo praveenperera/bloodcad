@@ -34,7 +34,8 @@ pub fn optimize(
     slicer: Option<&(dyn SlicerCheck + Sync)>,
 ) -> Result<SearchResult, OptimizeError> {
     let start = Instant::now();
-    on_big_stack(|| {
+    options.validate().map_err(OptimizeError::Problem)?;
+    let work = Budget::inherit(|| {
         let budget = options.budget;
         let remaining = || budget.time.saturating_sub(start.elapsed());
         let stopped = |reason| SearchResult {
@@ -113,7 +114,8 @@ pub fn optimize(
         .map_err(OptimizeError::Problem)?;
         found.budget = budget;
         Ok(found)
-    })
+    });
+    on_big_stack(work)
 }
 
 fn domains(program: &Program, job: &Job<'_>) -> Vec<Parameter> {

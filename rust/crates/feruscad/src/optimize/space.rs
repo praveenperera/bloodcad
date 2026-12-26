@@ -278,7 +278,14 @@ impl Parameter {
                 bounds: [low, high],
                 ..
             } if low != high => {
-                let origin = Quantity::parse(text).ok()?.value;
+                // Display separates an unregistered dimension's stored unit with a space.
+                // Its digits are already in base units, unlike literals such as kg.
+                let origin = match text.split_once(' ') {
+                    Some((digits, unit)) if unit == default.dimension.stored_unit() => {
+                        digits.parse::<f64>().ok()?
+                    }
+                    _ => Quantity::parse(text).ok()?.value,
+                };
                 let divisor = f64::from(divisor);
                 let step = high.value / divisor - low.value / divisor;
                 let next = (origin + f64::from(sign) * step).clamp(low.value, high.value);
