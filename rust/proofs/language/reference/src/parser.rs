@@ -160,6 +160,7 @@ impl Parser {
                     "fn" => file.functions.push(self.function()?),
                     "struct" => file.records.push(self.record()?),
                     "enum" => file.enums.push(self.choice()?),
+                    "test" => self.skip_model_test()?,
                     _ => return self.wrong("an item"),
                 },
                 _ => return self.wrong("an item"),
@@ -169,6 +170,23 @@ impl Parser {
                 return self.wrong("the end of the line");
             }
         }
+    }
+
+    // Tests describe separate runs. The reference compares ordinary evaluation.
+    fn skip_model_test(&mut self) -> Parsed<()> {
+        self.next();
+        if !matches!(self.token().word, Word::Text(_)) {
+            return self.wrong("a test name");
+        }
+        self.next();
+        self.need("{")?;
+        while !self.takes("}") {
+            if self.token().word == Word::End {
+                return self.wrong("`}`");
+            }
+            self.next();
+        }
+        Ok(())
     }
 
     fn input(&mut self, told: bool) -> Parsed<Input> {

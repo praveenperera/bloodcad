@@ -48,6 +48,8 @@ pub enum Item {
     Enum(Rc<Enum>),
     /// A scalar type with a condition
     Refined(Rc<Refined>),
+    /// A named example of what a model has to do
+    Test(crate::model_tests::Case),
 }
 
 /// `type Name = Base where condition`

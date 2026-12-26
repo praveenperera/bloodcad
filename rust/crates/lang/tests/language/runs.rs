@@ -978,3 +978,49 @@ let _room = dbg(room.width > left.width() && abs(room.above + room.below - room.
     assert_eq!(told.len(), 6, "{told:?} {:?}", outcome.checked.problems);
     assert!(told.iter().all(|own| own.ends_with(" = true")), "{told:#?}");
 }
+
+#[test]
+fn given_requires_the_declared_literal_kind_before_reading_files() {
+    let model = around(
+        r#"/// A file
+input list: File = "list.txt"
+/// On the block
+input label: Text = "tag" in 1..=10
+/// How many
+input count: Int = 1 in 1..=9
+/// Scale factor
+input scale: Number = 1.5 in 1..=9
+/// Whether to include a lid
+input lid: Bool = true
+/// How two parts meet
+input fit: Fit = .Sliding
+"#,
+    );
+    for (input, valid, invalid) in [
+        ("list", r#""other.txt""#, &["10mm", "true", ".Wide"][..]),
+        ("label", r#""true""#, &["10mm", "true", ".Wide"]),
+        ("count", "2", &[r#""2""#, "2.0"]),
+        ("scale", "2.5", &[r#""2.5""#]),
+        ("width", "20mm", &[r#""20mm""#]),
+        ("lid", "true", &[r#""yes""#]),
+        ("fit", ".Sliding", &[r#""Sliding""#]),
+    ] {
+        let check = |literal| {
+            let text = format!("{model}\ntest \"example\" {{ given {input} = {literal}; holds }}");
+            feruscad_lang::check_only(&Source::new("example.fcad", &text))
+        };
+        let checked = check(valid);
+        assert!(!checked.is_refused(), "{input}: {:?}", checked.problems);
+        for literal in invalid {
+            let checked = check(literal);
+            assert!(
+                checked
+                    .problems
+                    .iter()
+                    .any(|problem| problem.code_text() == "unreadable_size"),
+                "{input} = {literal}: {:?}",
+                checked.problems
+            );
+        }
+    }
+}

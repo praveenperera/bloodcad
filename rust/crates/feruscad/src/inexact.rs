@@ -50,12 +50,12 @@ impl Reach {
     }
 
     /// Around nothing, to add others to
-    const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         least: Bounds::NONE,
         most: Bounds::NONE,
     };
 
-    fn join(self, more: Self) -> Self {
+    pub(crate) fn join(self, more: Self) -> Self {
         Self {
             least: self.least.join(more.least),
             most: self.most.join(more.most),

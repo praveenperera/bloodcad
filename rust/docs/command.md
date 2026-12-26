@@ -9,6 +9,7 @@ feruscad list models/starter.fcad                                    # its sizes
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
 feruscad check models/starter.fcad --file sizes.json                # sizes from a file
 feruscad check models/starter.fcad --ends                           # also with the sizes at the ends of their ranges
+feruscad test blocks.fcad                                           # run the examples from the language guide
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
@@ -192,6 +193,23 @@ Exit code 3 is a mistake in feruscad and says nothing about the model. The answe
 feruscad and the files that were written before it, or that there are none. In the JSON `crashed` is `true`, `files` are what the command
 worked on, and `place`, `problems` and `written` say the rest. A folder where an export failed like this takes the next export as after one
 that was killed.
+
+## Run the tests in a model
+
+```sh
+feruscad test blocks.fcad
+feruscad test blocks.fcad --filter wide --printer printer.json --seconds 30 --json
+```
+
+`test` checks one model file and runs its [declared tests](language.md#tests-inside-a-model) in source order. `--filter` selects
+names containing the given text, with the same case. The printer is chosen as for `check`. The command writes no export files.
+
+Every selected case has one budget from reading its inputs through its final assertions. The default is 120 seconds per case.
+Set `--seconds` to a whole number from 1 to 3600. Unclear, unsupported and budget-ended cases are reported as `not_clear`.
+
+The command exits 0 when every selected case passes, 1 when a case fails or is unclear, and 2 for an invalid model or command,
+unreadable model or printer file, or empty selection. With `--json`, `counts` contains `pass`, `fail` and `not_clear`.
+Each entry in `tests` gives the name, description, line, expectation, status and findings. Source errors are in `problems`.
 
 ## The time of a build
 

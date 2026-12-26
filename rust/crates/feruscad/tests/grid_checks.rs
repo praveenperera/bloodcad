@@ -1,8 +1,8 @@
 //! What checks make of parts that a grid rounded
 
 use feruscad::{
-    Answer, Blend, Density, Design, Direction, Exceptions, Length, Mass, Part, Point3, Printer,
-    Requirement, Sampling, Solid, Subject, Verdict, Volume, mm,
+    Answer, Blend, Density, Design, Direction, Exceptions, FaultCode, Length, Mass, Part, Point3,
+    Printer, Requirement, Sampling, Solid, Subject, Verdict, Volume, mm,
 };
 
 /// A box of 20 mm on cells of 0.5 mm, whose faces may be off by 0.87 mm
@@ -177,5 +177,16 @@ fn a_post_with_a_blend_has_nothing_that_keeps_it_from_printing() {
     }
     for subject in [Subject::Crossing, Subject::Overhang, Subject::MidAir] {
         assert!(report.answers.iter().any(|a| a.subject == subject));
+    }
+}
+
+#[test]
+fn part_gap_checks_both_names_before_grid_error() {
+    let part = Part::new("rough", &rough()).unwrap();
+    let design = Design::new(&Printer::unmeasured(), vec![part], vec![], vec![]).unwrap();
+    for (a, b) in [("rough", "missing"), ("missing", "rough")] {
+        let fault = design.part_gap(a, b).unwrap_err();
+        assert_eq!(fault.code, FaultCode::UnknownPart);
+        assert_eq!(fault.subject, "part gap");
     }
 }

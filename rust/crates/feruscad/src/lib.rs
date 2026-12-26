@@ -102,6 +102,7 @@ pub use certificate::{
     Certificate, CertificateOutcome, CertificateTally, Certificates, Claim, PenetrationWitness,
     Question, Refutation, Unsupported, UnsupportedReason,
 };
+pub use checks::model::{Geometry, PartGap};
 pub use coordinates::{AssemblyFrame, BedFrame, Frame, FrameMove, PartFrame, PointIn, VectorIn};
 pub use design::Design;
 pub use detail::{

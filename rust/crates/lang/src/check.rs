@@ -9,6 +9,7 @@ mod core;
 mod expr;
 mod fit;
 mod input;
+mod model_tests;
 mod named;
 mod operator;
 mod pattern;
@@ -291,6 +292,7 @@ pub struct Program {
     pub inputs: Vec<ProgramInput>,
     /// What their values have to keep to together, in the order of the text
     pub rules: Vec<ProgramRule>,
+    pub(crate) tests: Vec<crate::model_tests::Case>,
     /// The places for inputs and values of the outermost level
     pub(crate) outermost: Places,
     /// Gives the values of the outermost level theirs, in an order that works, once the inputs have theirs
@@ -439,6 +441,7 @@ impl Checker<'_> {
         let mut functions = Vec::new();
         let mut names = Vec::new();
         let mut rules = Vec::new();
+        let mut tests = Vec::new();
         for item in file.items {
             match &item {
                 Item::Function(function) => {
@@ -493,6 +496,11 @@ impl Checker<'_> {
                 Item::Struct(own) => self.add_type(&own.name.clone(), item),
                 Item::Enum(own) => self.add_type(&own.name.clone(), item),
                 Item::Refined(own) => self.add_type(&own.name.clone(), item),
+                Item::Test(_) => {
+                    if let Item::Test(case) = item {
+                        tests.push(case);
+                    }
+                }
             }
         }
         let types: Vec<Rc<str>> = self.types.names().cloned().collect();
@@ -545,6 +553,7 @@ impl Checker<'_> {
             .zip(ruled)
             .map(|(rule, reads)| self.rule(rule, reads?))
             .collect();
+        self.check_tests(&tests);
         let build = self.build(broken);
         self.unread_fields();
         let inputs: Option<Vec<ProgramInput>> =
@@ -557,6 +566,7 @@ impl Checker<'_> {
             about: file.about,
             inputs: inputs?,
             rules: rules.ok()?,
+            tests,
             outermost: std::mem::take(&mut self.global_places),
             globals: std::mem::take(&mut self.global_steps),
             build: build?,

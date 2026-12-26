@@ -11,6 +11,7 @@ mod foot;
 mod gaps;
 mod layout;
 mod lying;
+pub(crate) mod model;
 mod relation;
 mod width;
 

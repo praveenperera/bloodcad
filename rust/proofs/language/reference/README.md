@@ -41,6 +41,8 @@ a wrong type shows in a run too. It has no dependencies, and nothing of the prod
 - **Errors after the first one.** Both report several, and what follows from the first one is a matter of taste
 - **Types with a condition** and their constructors. The production language tests cover these
 - **`feruscad fmt`**, `--json` and the other commands
+- **Model tests.** The reference skips top-level test declarations when comparing an ordinary build. The production
+  language and command tests cover validation, measurements and test outcomes
 - **Limits of time and memory**, as they depend on the machine, and those of triangles
 - **Motion and joints**, which the language does not have yet
 
@@ -78,7 +80,7 @@ decided yet who is right (currently two `dbg(0)` cases where the bare `0` inheri
 `production` is a small program around the interpreter of the product. It gets a program, the sizes of its caller and the
 limits through a pipe, and gives back all that is compared. So a crash of it is a difference like any other. The first
 thing that differs is told: refused or accepted, the code and place of the error, the lines of `dbg`, how the run ends,
-the warnings, what the run used up, then the design.
+the warnings, what the run used up, then the design. The product runs with its usual build time budget.
 
 **Bounds of the comparison**
 

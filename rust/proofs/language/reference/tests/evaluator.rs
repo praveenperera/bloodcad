@@ -49,6 +49,15 @@ fn the_whole_model_of_the_documentation_runs() {
 }
 
 #[test]
+fn test_cases_leave_an_ordinary_build_alone() {
+    let items = r#"test "other sizes" {
+        given width = 10mm
+        refuses "refused"
+    }"#;
+    assert_eq!(log_of(items, "dbg(1)"), ["1"]);
+}
+
+#[test]
 fn shapes_with_a_formula_have_their_size() {
     let told = run(&around("", "dbg(1)"));
     let block = &told.answer.parts[0];

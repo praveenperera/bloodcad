@@ -15,6 +15,7 @@ mod list;
 mod look;
 mod measure;
 mod model;
+mod model_tests;
 mod new;
 mod notices;
 mod picture;
@@ -105,6 +106,7 @@ fn misused(error: &clap::Error) -> Answer {
 fn answer(command: Command) -> Answer {
     match command {
         Command::Check(job) => model::check(&job),
+        Command::Test(job) => model_tests::test(&job),
         Command::Export(job) => model::export(&job),
         Command::Look(job) => picture::look(&job),
         Command::List(job) => list::list(&job),

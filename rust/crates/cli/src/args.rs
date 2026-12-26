@@ -17,6 +17,8 @@ pub struct Args {
 pub enum Command {
     /// Check a model, build it, and look at everything that it has to hold
     Check(CheckArgs),
+    /// Run the tests declared beside a model
+    Test(TestArgs),
     /// The same, and write files for a slicer if all of it holds
     Export(ExportArgs),
     /// Do everything before a print: all checks, the ends of the ranges, and OrcaSlicer without a network. Only then write the files
@@ -80,6 +82,7 @@ impl Command {
     pub fn files(&self) -> Vec<PathBuf> {
         match self {
             Self::Check(own) => vec![own.model.file.clone()],
+            Self::Test(own) => vec![own.file.clone()],
             Self::Export(own) => vec![own.model.file.clone()],
             Self::Ready(own) => vec![own.model.file.clone()],
             Self::Look(own) => vec![own.file.clone()],
@@ -101,6 +104,7 @@ impl Command {
     pub fn is_json(&self) -> bool {
         match self {
             Self::Check(own) => own.model.json,
+            Self::Test(own) => own.json,
             Self::Export(own) => own.model.json,
             Self::Ready(own) => own.model.json,
             Self::Look(own) => own.json,
@@ -118,6 +122,24 @@ impl Command {
             | Self::Calls { json, .. } => *json,
         }
     }
+}
+
+#[derive(ClapArgs)]
+pub struct TestArgs {
+    /// The model, a file that ends in .fcad
+    pub file: PathBuf,
+    /// Only test names containing this text
+    #[arg(long, value_name = "TEXT")]
+    pub filter: Option<String>,
+    /// The profile to use in place of printer.json beside the model
+    #[arg(long, value_name = "FILE")]
+    pub printer: Option<PathBuf>,
+    /// The time allowed per test, from 1 to 3600 seconds
+    #[arg(long, value_name = "N", default_value_t = usual_seconds(), value_parser = value_parser!(u64).range(1..=MOST_SECONDS))]
+    pub seconds: u64,
+    /// Print one JSON object
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(ClapArgs)]

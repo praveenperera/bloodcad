@@ -179,7 +179,6 @@ long
     assert_eq!(formatted(text), neat);
     assert_eq!(formatted(neat), neat);
 }
-
 #[test]
 fn a_unary_sign_stays_attached_after_a_refinement_clause_keyword() {
     let text = "type Count = Int where  - value<0\n\
@@ -197,4 +196,28 @@ fn an_unindented_type_local_can_precede_a_constructor_on_the_next_line() {
     let text = "type Wall = Length where value >= 0.8mm\nfn make(type: Int) -> Wall {\ntype\nWall(1mm)\n}\n";
     let neat = "type Wall = Length where value >= 0.8mm\nfn make(type: Int) -> Wall {\n    type\n    Wall(1mm)\n}\n";
     assert_eq!(formatted(text), neat);
+}
+
+#[test]
+fn signs_stay_with_test_bounds_but_names_can_still_be_operands() {
+    let model = crate::model::around(
+        "let most = width
+let _ = most-1mm",
+    );
+    let text = format!(
+        r#"{model}
+test "bounds" {{
+    holds
+    low x of design at most - 5mm
+    low x of design between - 10mm and - 5mm
+    high x of design at least + 5mm
+}}
+"#
+    );
+    let neat = formatted(&text);
+    assert!(neat.contains("let _ = most - 1mm"));
+    assert!(neat.contains("low x of design at most -5mm"));
+    assert!(neat.contains("low x of design between -10mm and -5mm"));
+    assert!(neat.contains("high x of design at least +5mm"));
+    assert_eq!(formatted(&neat), neat);
 }

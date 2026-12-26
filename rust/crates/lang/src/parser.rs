@@ -2,6 +2,8 @@
 //!
 //! A mistake costs the statement or the item that it stands in. Reading goes on behind it, so that one look finds all of them
 
+mod model_tests;
+
 use std::rc::Rc;
 
 use feruscad_units::Unit;
@@ -30,6 +32,8 @@ pub struct Parsed {
     pub problems: Vec<Diagnostic>,
     /// Where each `<` stands that opens the types inside of another one. All others compare
     pub generics: Vec<Span>,
+    /// Unary signs after contextual words in test ranges, in source order
+    pub range_signs: Vec<Span>,
 }
 
 /// Reads all of a source
@@ -48,6 +52,7 @@ pub fn parse(source: &Source) -> Parsed {
             file: File::default(),
             problems: vec![problem],
             generics: Vec::new(),
+            range_signs: Vec::new(),
         };
     }
     let Lexed {
@@ -64,6 +69,7 @@ pub fn parse(source: &Source) -> Parsed {
         in_brackets: false,
         problems,
         generics: Vec::new(),
+        range_signs: Vec::new(),
     };
     let file = parser.file();
     let mut problems = parser.problems;
@@ -73,6 +79,7 @@ pub fn parse(source: &Source) -> Parsed {
         file,
         problems,
         generics: parser.generics,
+        range_signs: parser.range_signs,
     }
 }
 
@@ -92,6 +99,7 @@ struct Parser<'a> {
     in_brackets: bool,
     problems: Vec<Diagnostic>,
     generics: Vec<Span>,
+    range_signs: Vec<Span>,
 }
 
 /// Words that start a statement elsewhere, with what to write here
@@ -424,7 +432,8 @@ impl<'a> Parser<'a> {
                 Kind::Word(
                     Word::Let | Word::Fn | Word::Struct | Word::Enum | Word::Input | Word::Require,
                 )
-            ) || self.starts_type();
+            ) || self.starts_type()
+                || self.is_test();
             if token.kind == Kind::End || token.starts_line && starts && self.indent(token) == 0 {
                 return;
             }
@@ -507,14 +516,17 @@ impl<'a> Parser<'a> {
             Kind::Name if self.starts_type() => {
                 self.refined().map(|own| Item::Refined(Rc::new(own)))
             }
+            Kind::Name if self.is_test() => self.model_test(doc).map(Item::Test),
             Kind::Name => Err(match self.foreign_word() {
                 Some(told) => told,
                 None => self.expected_hint(
-                    "`input`, `require`, `let`, `fn`, `struct`, `enum` or `type`",
+                    "`input`, `require`, `let`, `fn`, `struct`, `enum`, `type` or `test`",
                     Some("steps stand inside of `fn build() -> Result<Design> { .. }`"),
                 ),
             }),
-            _ => Err(self.expected("`input`, `require`, `let`, `fn`, `struct`, `enum` or `type`")),
+            _ => Err(
+                self.expected("`input`, `require`, `let`, `fn`, `struct`, `enum`, `type` or `test`")
+            ),
         }
     }
 
@@ -2092,6 +2104,7 @@ impl<'a> Parser<'a> {
             in_brackets: true,
             problems,
             generics: Vec::new(),
+            range_signs: Vec::new(),
         };
         let value = inner.expr().and_then(|value| {
             if inner.token().kind == Kind::End {

@@ -30,6 +30,17 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
             }
         })
         .collect();
+    if parsed
+        .file
+        .items
+        .iter()
+        .any(|item| matches!(item, crate::syntax::Item::Test(_)))
+    {
+        let checked = crate::check_only(source);
+        if checked.is_refused() {
+            return Err(checked.problems);
+        }
+    }
     let lexed = lex(source.text(), 0);
     let mut writer = Writer {
         text: source.text(),
@@ -40,6 +51,7 @@ pub fn format(source: &Source) -> Result<String, Vec<Diagnostic>> {
         code: None,
         generics: &parsed.generics,
         where_clauses: &where_clauses,
+        range_signs: &parsed.range_signs,
     };
     writer.run(&lexed.tokens, &lexed.comments);
     Ok(writer.out)
@@ -79,6 +91,7 @@ struct Writer<'a> {
     code: Option<Kind>,
     generics: &'a [Span],
     where_clauses: &'a [Span],
+    range_signs: &'a [Span],
 }
 
 impl Writer<'_> {
@@ -295,7 +308,8 @@ impl Writer<'_> {
             }
             // a sign before a value, as in `-x` and `-(a + b)`
             (Kind::Sign(Sign::Minus | Sign::Plus), _)
-                if !self.before.is_some_and(|before| self.ends_value(before)) =>
+                if !self.before.is_some_and(|before| self.ends_value(before))
+                    || self.range_signs.binary_search(&last.span).is_ok() =>
             {
                 false
             }

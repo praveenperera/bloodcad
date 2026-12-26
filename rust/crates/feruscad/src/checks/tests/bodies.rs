@@ -4,7 +4,7 @@ use feruscad_units::Clearance;
 
 use super::super::Outcome::{Failed, Passed};
 use super::*;
-use crate::Color;
+use crate::{Color, FaultCode, PartGap};
 
 /// A part whose first body is white and whose second one is red
 fn of_two(name: &str, first: (&str, Solid), second: (&str, Solid)) -> Part {
@@ -77,4 +77,31 @@ fn a_gap_between_parts_of_several_bodies_is_measured_as_the_files_round_it() {
         assert_eq!(told.len(), 1);
         assert_is(&told[0], Subject::Clearance, came, 0.031_25);
     }
+}
+
+#[test]
+fn a_definite_overlap_outweighs_contact_on_several_sides_in_either_order() {
+    let sleeve = without(
+        &post(10.0, 10.0),
+        &shifted(&post(4.0, 12.0), 3.0, 3.0, -1.0),
+    );
+    let plug = shifted(&post(4.0, 10.0), 3.0, 3.0, 0.0);
+    let pin = shifted(&post(1.0, 10.0), 1.0, 1.0, 0.0);
+    let gap = |insert| {
+        let parts = vec![part("sleeve", &sleeve), insert];
+        Design::new(&Printer::unmeasured(), parts, vec![], vec![])
+            .unwrap()
+            .part_gap("sleeve", "insert")
+    };
+    assert_eq!(
+        gap(part("insert", &plug)).unwrap_err().code,
+        FaultCode::Undecided
+    );
+    let plug = ("plug", plug);
+    let pin = ("pin", pin);
+    assert_eq!(
+        gap(of_two("insert", plug.clone(), pin.clone())).unwrap(),
+        PartGap::Overlap
+    );
+    assert_eq!(gap(of_two("insert", pin, plug)).unwrap(), PartGap::Overlap);
 }

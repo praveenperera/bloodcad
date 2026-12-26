@@ -42,6 +42,11 @@ fn build() -> Result<Design> {
     dbg(body.find_features(features().holes().through())?.len())
     design(parts: [part("ledge", body)?])
 }
+
+test "default ledge" {
+    holds
+    has part "ledge"
+}
 ```
 
 This shows only the lines that matter:
@@ -81,6 +86,8 @@ moves parts apart and `--hide NAME` leaves one out. `--json` has the path in `pi
 
 ## Before you hand it over
 
+- Add [model tests](language.md#tests-inside-a-model) for named sizes, assembled dimensions, gaps and expected refusals. Run them with
+  `feruscad test ledge.fcad`
 - `feruscad check ledge.fcad --ends` passes: the part works with each size at both ends of its range
 - The sizes, the volume and the number of holes are those that you worked out yourself from the request
 - Every warning has an answer: another way up, `supports:`, a `brim:`, or a reason that you tell the person

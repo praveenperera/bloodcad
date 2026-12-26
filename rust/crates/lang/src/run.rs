@@ -192,7 +192,10 @@ pub fn check_sizes(source: &Source, sizes: &[(String, String)], read: ReadFile<'
             limits: Limits::default(),
             read,
         };
-        if let Some(Err(problems)) = report.program.map(|own| self::sizes(&own, &[], &job)) {
+        if let Some(Err(problems)) = report
+            .program
+            .map(|own| self::sizes(&own, &[], &job, OverrideFiles::Caller))
+        {
             let given = problems
                 .told
                 .into_iter()
@@ -220,7 +223,7 @@ pub fn run(job: &Job<'_>) -> Outcome {
             return outcome;
         };
         let start = Instant::now();
-        match sizes(&program, &program.rules, job) {
+        match sizes(&program, &program.rules, job, OverrideFiles::Caller) {
             Ok((values, inputs, machine)) => {
                 let (design, problems, log) = build(&program, job, values, machine);
                 outcome.log = log;
@@ -238,7 +241,7 @@ pub fn run(job: &Job<'_>) -> Outcome {
     })
 }
 
-fn on_big_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+pub(crate) fn on_big_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     thread::scope(|scope| {
         let worker = thread::Builder::new()
             .stack_size(STACK)
@@ -285,6 +288,12 @@ fn rule(program: &Program, own: &ProgramRule) -> InputRule {
     }
 }
 
+/// Where a run resolves file input overrides.
+pub(crate) enum OverrideFiles {
+    Caller,
+    Model,
+}
+
 fn violation(program: &Program, own: Violation) -> InputRuleViolation {
     let written = |(name, value): (Rc<str>, String)| (name.to_string(), value);
     InputRuleViolation {
@@ -294,10 +303,10 @@ fn violation(program: &Program, own: Violation) -> InputRuleViolation {
 }
 
 /// Why the sizes of a caller do not get as far as the model
-struct Refusal {
-    told: Vec<Diagnostic>,
+pub(crate) struct Refusal {
+    pub(crate) told: Vec<Diagnostic>,
     // the rules among what is told
-    broken: Vec<Violation>,
+    pub(crate) broken: Vec<Violation>,
 }
 
 impl From<Vec<Diagnostic>> for Refusal {
@@ -308,10 +317,15 @@ impl From<Vec<Diagnostic>> for Refusal {
 }
 
 /// Values for all inputs with the places where they go, and the same for the digest and the report
-type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>, Option<Machine>);
+pub(crate) type Sizes = (Vec<(Variable, AnyCode)>, Vec<Input>, Option<Machine>);
 
 /// The values of all inputs, from the caller or from the model, if they keep to these rules
-fn sizes(program: &Program, rules: &[ProgramRule], job: &Job<'_>) -> Result<Sizes, Refusal> {
+pub(crate) fn sizes(
+    program: &Program,
+    rules: &[ProgramRule],
+    job: &Job<'_>,
+    override_files: OverrideFiles,
+) -> Result<Sizes, Refusal> {
     // Use the run's machine for supplied refinements, creating it only when there is work for it.
     let mut machine = None;
     let mut problems = Vec::new();
@@ -367,10 +381,16 @@ fn sizes(program: &Program, rules: &[ProgramRule], job: &Job<'_>) -> Result<Size
     for (input, written) in program.inputs.iter().zip(written) {
         let given = given(input);
         let value = match (&input.kind, written) {
-            (InputKind::File(parse), _) => file(input, parse, given, job).map(|(value, held)| {
+            (InputKind::File(parse), _) => {
                 let text = given.unwrap_or(&input.default);
-                (value, InputValue::File(InputFile::new(text, &held)))
-            }),
+                let name = match (given, &override_files) {
+                    (Some(path), OverrideFiles::Caller) => FileName::OfCaller(path),
+                    (Some(path), OverrideFiles::Model) => FileName::OfModel(path),
+                    (None, _) => FileName::OfModel(&input.default),
+                };
+                file(input, parse, name, job)
+                    .map(|(value, held)| (value, InputValue::File(InputFile::new(text, &held))))
+            }
             (_, Some(written)) => written,
             (_, None) => unreachable!("only the value of a file is not known yet"),
         };
@@ -420,10 +440,9 @@ fn sizes(program: &Program, rules: &[ProgramRule], job: &Job<'_>) -> Result<Size
 fn file(
     input: &ProgramInput,
     parse: &ParseFile,
-    given: Option<&str>,
+    name: FileName<'_>,
     job: &Job<'_>,
 ) -> Result<(AnyCode, Vec<u8>), Box<Diagnostic>> {
-    let name = given.map_or(FileName::OfModel(&input.default), FileName::OfCaller);
     let bytes = (job.read)(name).map_err(|error| {
         let (path, from) = match name {
             FileName::OfModel(path) => (path, "from the folder of the model"),
@@ -456,7 +475,7 @@ fn file(
 type Log = Vec<(Span, String)>;
 
 /// Runs a model. There is a design unless one of the problems is an error
-fn build(
+pub(crate) fn build(
     program: &Program,
     job: &Job<'_>,
     values: Vec<(Variable, AnyCode)>,

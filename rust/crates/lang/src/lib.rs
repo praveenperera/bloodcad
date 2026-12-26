@@ -12,6 +12,7 @@ pub mod json;
 mod kinds;
 mod lexer;
 mod machine;
+mod model_tests;
 pub mod nearest;
 mod parser;
 mod place;
@@ -27,6 +28,7 @@ pub use explain::{Explanation, codes, explain};
 pub use format::format;
 pub use hint::{hint_of, place_text, said_here, without_noise};
 pub use machine::Limits;
+pub use model_tests::{TestFinding, TestJob, TestResult, TestStatus, run_tests};
 pub use run::{
     Checked, FileName, InputInfo, InputRule, InputRuleViolation, Job, Outcome, ReadFile,
     check_only, check_sizes, run,
