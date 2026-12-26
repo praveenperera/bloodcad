@@ -1,0 +1,73 @@
+Tolerance stack R3
+
+Base commit
+45bfdf822426562b791e25b71fb41d75e2c08173
+
+Code commit
+cbbb683387b9de59b1091221db2219f5dc6ebdf3
+
+M1. Refresh the three function stamps
+  rust/proofs/language/semantics/stamps.txt:1,3,18
+  Design::new still checks the parts named by fits and requirements.
+  Design::report still emits their answers in order. Report::open
+  still gates export on the answers and exceptions. Reviewed the
+  ties to Asked.lean, including the existing check-budget condition.
+  Made::about retains the same-call rule for earlier shapes. Stack
+  keys include both the stack name and the order of its parts.
+  rust/proofs/language/semantics/lean/Semantics/Settled.lean:11
+
+L1. Reject ranges with NaN at either end in missed_by
+  rust/crates/feruscad/src/tolerance/report.rs:127,843
+  Regression coverage includes both one-sided failures. An infinite
+  endpoint still permits a decision from the opposite finite end.
+
+L2. Reject unresolved normals and amplify shallow crossings
+  rust/crates/feruscad/src/tolerance/facets.rs:17,181,216,228,519
+  An unresolved normal at a crossing makes facet and support errors
+  unbounded. The smooth cutoff is about 0.00006 degrees.
+  rust/crates/feruscad/tests/tolerance.rs:1137
+  Narrow cuts on Free and Turned walls both yield [NOT PROVEN].
+
+L3. Split first layers only when sampling is needed
+  rust/crates/feruscad/src/tolerance/view.rs:254,275
+  rust/crates/feruscad/src/tolerance/geometric.rs:406,461
+  rust/crates/feruscad/tests/tolerance.rs:1211
+  A decisive bound succeeds at a triangle budget that refuses the
+  split needed to sample an undecided stack.
+
+Proof suite maintenance
+  rust/proofs/language/semantics/Cargo.toml:9,14 and Cargo.lock:390
+  rust/crates/cli/build.rs:8
+  rust/crates/cli/src/guide/pages.rs:291
+  rust/crates/cli/src/notices.rs:65
+  The semantics CLI uses the shared guide and notices build script.
+  rust/proofs/language/semantics/cases/lost-requirements.fcad:108
+  rust/proofs/language/semantics/cases/many-limits.fcad:8
+  rust/proofs/language/semantics/cases/memory.fcad:8
+  Updated the diagnostic fixture and used uniquely named stacks
+  for the stress fixtures, keeping their time and memory limits.
+  rust/proofs/language/reference/tests/evaluator.rs:261,512,693
+  Updated volume IDs and verified duplicate IDs are rejected.
+
+Verification
+  cargo run --locked -- stamps --write passed (three changed stamps).
+  cargo fmt --check passed.
+  cargo clippy --locked --workspace --all-targets -- -D warnings
+  passed.
+
+  Locked package tests with --no-fail-fast
+  Package              Passed  Failed  Ignored
+  feruscad-kernel        2050       0        0
+  feruscad                765       0        0
+  feruscad-cli            174       0        1
+  feruscad-lang           334       0        1
+  Total                  3323       0        2
+
+  Locked proof suite tests with --no-fail-fast
+  Suite                Passed  Failed  Ignored
+  Semantics                65       0        5
+  Reference                29       0        0
+
+  The package run includes 46 passing tolerance integration tests.
+  The ignored tests were already marked ignored in the base.
+  The semantics tests ran with RUST_TEST_THREADS=2.
