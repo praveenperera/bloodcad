@@ -1,0 +1,90 @@
+RIGID ASSEMBLY GROUPS, FIXES AFTER THE REVIEW
+
+SHA to merge: 342c484d8b2790c5bdc944bef91e2c235ba2dec1 (branch cloud/rigid-groups-r2, the commit below this one)
+Reviewed:     06c6df29e46827fa3aa6b53612d7a4820c508ca4 (branch cloud/rigid-groups)
+Base:         origin/master 76c4bb30, which was still the newest when this was written, so nothing had to be merged
+
+IN SHORT
+
+All nine findings are fixed. Every High and Medium one has a test that fails on 06c6df29 and passes now.
+The full test runs were NOT all green on the machine that ran them, see VERIFICATION. The tests that failed there fail on the reviewed
+commit too or need a user who is not root, and each of those in the required suites has also passed on 342c484d
+
+
+FINDINGS
+
+1 High    Motion::with_assembly dropped moves that contradict each other
+          What moves as one, a topmost rigid group or a loose part or group, now gets exactly one way. All names in `moving` for it are
+          compared, in the order of the tree and not of the list. Two ways that differ are `torn`. The same way in other words is fine, which
+          with_joined of the kernel proves. A part without a way takes that of the nearest group around it, as before
+          Test: a_group_in_an_assembly_goes_one_way_whoever_names_it. the_nearest_way_counts_for_a_group_among_others covers what stays as it was
+
+2 High    A design took a motion with only some parts of a group
+          MotionRule::check_bound gets the group, and refuses a motion that has some of its parts and lacks others as `torn`, with one of each
+          in the subject. The groups also go into the proof: their parts are one there, as with a press fit, so none sinks alone. How deep two
+          parts may be in each other by `with_touching` is still proven for gaps. A rest check in which groups leave no part loose is refused
+          when the group is added
+          Tests: a_design_refuses_a_motion_that_leaves_out_a_part_of_a_group, a_design_has_the_parts_of_a_group_as_one_in_its_motions
+
+3 Medium  Mates in a loop said `conflict` where a rigid group was in the way
+          After the two sides of the worst mate, every other rigid node that mates pull at is tried, each once
+          Test: a_loop_names_the_rigid_node_that_is_in_its_way_whichever_mate_misses_most, with the mates in all six orders
+
+4 Medium  A zero with a minus made two equal solids differ
+          RigidGroup::walk takes the place of the root as it is, as the kernel does, and the comparison of solids knows no sign of a zero
+          Test: a_zero_has_no_sign_in_the_place_of_a_group
+
+5 Medium  A hint named a call of Rust to somebody who writes a model
+          It now says to make the group with `rigid_group` and to put it into the `groups` of an `assembly`
+          Test: a_rigid_group_is_not_taken_apart (language), extended
+
+6 Low     The subject of a fault says `rigid group` where the name is that of a group, in RigidGroup and in Design
+          Test: a_fault_says_whether_a_part_or_a_group_has_the_name
+
+7 Low     PartPlay::with_group, without_group and rigid_group of the language no longer copy the parts or prove their places again
+
+8 Low     The hint of a torn play names group_along or group_around by the kind of the way, and without_group where parts were taken out
+          Test: a_torn_play_says_how_to_ask_for_the_whole_group
+
+9 Low     RigidGroup::of(name, parts, groups) is new, and never gives a group without a part. The language uses it. RigidGroup::new stays as the
+          start of a builder, and `moved` and `place_of` now refuse a group without a part as everything else did
+          Test: a_group_without_a_part_is_refused_whatever_it_is_asked
+
+
+CHANGED BEHAVIOR BESIDE THAT
+
+- Motion::with_assembly also refuses two different ways for one name of a loose part or a plain group. The second one was dropped before
+- Two names for one group with the same way in other words both get the words of the first in the tree
+- docs/assemblies.md says what a motion does with a group in both cases. No call of the language has another signature
+
+
+VERIFICATION, on 342c484d, with 4 cores and as root
+
+1. cargo fmt --check                                                    passes
+2. cargo clippy --locked --workspace --all-targets -- -D warnings       passes
+3. cargo test, workspace without stress, lang and cli                   3390 passed, 1 failed, 0 ignored
+4. cargo test, lang and cli, at the same time as 3                      495 passed, 3 failed, 2 ignored
+5. the `language` test of lang by itself, four runs                     306 passed, 0 failed, 1 ignored in one of them
+                                                                        305 passed, 1 failed, 1 ignored in three
+
+Nine tests are new: 1 in the kernel and 8 in the SDK. One of the language has more in it. None was removed or asks for less
+
+The ones that failed:
+- print::tests::save::a_failed_or_interrupted_save_loses_nothing (SDK) and the_formatter_replaces_a_file_whole_or_not_at_all (cli) take
+  the right to write away from a folder, which does not stop root. Both pass without the right of root to pass over that (CAP_DAC_OVERRIDE)
+- broken::every_text_gets_an_answer (lang) gives each text 5 s, and text 425 can take longer while the other tests use all cores. This is the
+  one that failed in three of the four runs. It passes alone, and the reviewed commit failed at it in 2 of 4 runs on the same machine
+- agreement::on_models_and_docs (lang) ran out of its time once, in step 4, when two suites shared the machine. It passed in all four runs of step 5
+
+proofs/language/reference has 27 passed and 2 failed, and the same two fail on 06c6df29: a_design_judges_the_part_that_it_has and
+expected_volume_dup_does_not_mask_later_unexpected_dup. They expect the answer `volume:a`, which is `volume-at-most:a` by now. That is
+not from this work, and they are left alone
+
+feruscad-stress was compiled and linted, and its tests were not run, as asked
+
+
+KNOWN LIMITS
+
+- Mates say `torn` when one rigid group taken apart lets all of them hold. Where two groups are in the way at once, it is still `conflict`
+- Models have no `Motion` and no `PartPlay` yet, so motions and plays of groups are for Rust only
+- docs/roadmap.md still lists rigid assembly groups. It is left alone, since other branches change the same list
