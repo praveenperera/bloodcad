@@ -155,6 +155,7 @@ pub use joints::{
 pub use lap::{Lap, LapGaps, Lapped};
 pub use machining::{Drill, EdgeFinish};
 pub use measure::{Balance, MainBox, Unrolled};
+pub use motion::order::{AssemblyOrder, InsertStep};
 pub use motion::play::{PartPlay, Reach};
 pub use motion::{Approach, Drive, Motion, Play, Pushed, Rest, Stop};
 pub use name::Name;

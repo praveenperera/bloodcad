@@ -76,6 +76,8 @@ pub enum Subject {
     Rest,
     /// How far a part goes before another one stops it
     Play,
+    /// Whether parts go together one after the other, with nothing in the way of any
+    AssemblyOrder,
     /// What it takes to open a latch
     Latch,
 }
@@ -113,6 +115,7 @@ impl Subject {
             Self::Motion => "motion",
             Self::Rest => "rest",
             Self::Play => "play",
+            Self::AssemblyOrder => "assembly-order",
             Self::Latch => "latch",
         }
     }
@@ -159,6 +162,7 @@ impl Group {
             | Subject::Motion
             | Subject::Rest
             | Subject::Play
+            | Subject::AssemblyOrder
             | Subject::Latch => Self::Requirements,
         }
     }

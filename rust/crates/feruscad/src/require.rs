@@ -12,6 +12,7 @@ use crate::fault::{Fault, FaultCode, Result};
 use crate::item::PartItem;
 use crate::joints::latch::LatchRule;
 use crate::measure::MaterialDensity;
+use crate::motion::order::AssemblyOrder;
 use crate::motion::play::PartPlay;
 use crate::motion::rule::MotionRule;
 use crate::name::Name;
@@ -698,7 +699,8 @@ impl PartFit {
 ///
 /// [`Motion::keeps_clear`](crate::Motion::keeps_clear) and
 /// [`Motion::stays_down`](crate::Motion::stays_down) make those for parts that move,
-/// [`PartPlay`](crate::PartPlay) for how far a part can go, and
+/// [`PartPlay`](crate::PartPlay) for how far a part can go,
+/// [`AssemblyOrder`](crate::AssemblyOrder) for how the parts go together, and
 /// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch
 #[derive(Clone, Debug, PartialEq)]
 pub struct Requirement(Asked);
@@ -708,6 +710,7 @@ enum Asked {
     Part(PartRule),
     Motion(Box<MotionRule>),
     Play(PartPlay),
+    Order(AssemblyOrder),
     Latch(LatchRule),
 }
 
@@ -744,6 +747,10 @@ impl Digested for Requirement {
             Asked::Play(play) => {
                 d.text("play");
                 play.digest_into(d);
+            }
+            Asked::Order(order) => {
+                d.text("assembly order");
+                order.digest_into(d);
             }
             Asked::Latch(rule) => {
                 d.text("latch");
@@ -811,17 +818,26 @@ impl Requirement {
         Self(Asked::Play(play))
     }
 
+    pub(crate) fn of_order(order: AssemblyOrder) -> Self {
+        Self(Asked::Order(order))
+    }
+
     pub(crate) fn of_latch(rule: LatchRule) -> Self {
         Self(Asked::Latch(rule))
     }
 
     pub(crate) fn question(&self) -> Option<Question> {
-        let Asked::Part(rule) = &self.0 else {
-            return None;
+        let (subject, parts) = match &self.0 {
+            Asked::Part(rule) => (rule.subject(), vec![(rule.part.clone(), None)]),
+            Asked::Order(order) => {
+                let parts = order.names().map(|name| (name.clone(), None));
+                (Subject::AssemblyOrder, parts.collect())
+            }
+            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => return None,
         };
         Some(Question {
-            subject: rule.subject(),
-            parts: vec![(rule.part.clone(), None)],
+            subject,
+            parts,
             detail: String::new(),
         })
     }
@@ -863,13 +879,13 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part, or none for a motion, which is about several
+    /// The name of the part, or none for a motion or an assembly order, which is about several
     pub fn part(&self) -> Option<&Name> {
         match &self.0 {
             Asked::Part(rule) => Some(&rule.part),
             Asked::Play(play) => Some(play.part()),
             Asked::Latch(rule) => Some(&rule.part),
-            Asked::Motion(_) => None,
+            Asked::Motion(_) | Asked::Order(_) => None,
         }
     }
 
@@ -877,6 +893,7 @@ impl Requirement {
     pub(crate) fn names(&self) -> Vec<&Name> {
         match &self.0 {
             Asked::Play(play) => play.names().collect(),
+            Asked::Order(order) => order.names().collect(),
             _ => self.part().into_iter().collect(),
         }
     }
@@ -887,6 +904,7 @@ impl Requirement {
             Asked::Part(_) => Vec::new(),
             Asked::Motion(motion) => motion.answers(parts, fits),
             Asked::Play(play) => play.answers(parts, fits),
+            Asked::Order(order) => vec![order.answer(parts, fits)],
             Asked::Latch(rule) => vec![rule.answer()],
         }
     }
@@ -894,14 +912,21 @@ impl Requirement {
     pub(crate) fn rule(&self) -> Option<&PartRule> {
         match &self.0 {
             Asked::Part(rule) => Some(rule),
-            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            Asked::Motion(_) | Asked::Play(_) | Asked::Order(_) | Asked::Latch(_) => None,
         }
     }
 
     pub(crate) fn motion(&self) -> Option<&MotionRule> {
         match &self.0 {
             Asked::Motion(motion) => Some(motion),
-            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            Asked::Part(_) | Asked::Play(_) | Asked::Order(_) | Asked::Latch(_) => None,
+        }
+    }
+
+    pub(crate) fn order(&self) -> Option<&AssemblyOrder> {
+        match &self.0 {
+            Asked::Order(order) => Some(order),
+            Asked::Part(_) | Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
         }
     }
 }
