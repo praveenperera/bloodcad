@@ -106,22 +106,43 @@ fn copy_entry(entry: &fs::DirEntry, to: &Path, leaves: &[&str]) -> Result<()> {
     Ok(())
 }
 
-/// Copies the inputs shared by the product and this proof runner
-fn copy_workspace(from: &Path, to: &Path) -> Result<()> {
+fn copy_inputs(from: &Path, to: &Path, inputs: &[&str], leaves: &[&str]) -> Result<()> {
     fs::create_dir_all(to)?;
-    let inputs = [
-        "Cargo.toml",
-        "Cargo.lock",
-        "crates",
-        "docs",
-        "fonts",
-        "models",
-    ];
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         if inputs.iter().any(|name| entry.file_name() == *name) {
-            copy_entry(&entry, to, &["target"])?;
+            copy_entry(&entry, to, leaves)?;
         }
+    }
+    Ok(())
+}
+
+/// Copies the inputs needed to build the proof runner and the product
+fn copy_workspace(from: &Path, to: &Path) -> Result<()> {
+    copy_inputs(
+        from,
+        to,
+        &[
+            "Cargo.toml",
+            "Cargo.lock",
+            "crates",
+            "docs",
+            "fonts",
+            "models",
+        ],
+        &["target"],
+    )?;
+
+    // The product workspace resolves the reference evaluator as a dev dependency of the language
+    let proofs = from.join("proofs");
+    let language = proofs.join("language");
+    if proofs.symlink_metadata()?.is_dir() && language.symlink_metadata()?.is_dir() {
+        copy_inputs(
+            &language,
+            &to.join("proofs/language"),
+            &["reference", "semantics"],
+            &["target", ".lake"],
+        )?;
     }
     Ok(())
 }
@@ -165,7 +186,6 @@ pub fn build() -> Result<usize> {
     }
     copy_workspace(&whole, &rust)?;
     let own = rust.join("proofs/language/semantics");
-    copy_folder(&home(), &own, &["target", ".lake"])?;
     for fault in CODE {
         let question = format!(
             "std::env::var({AWAKE:?}).is_ok_and(|own| own == {:?})",
@@ -238,7 +258,9 @@ mod tests {
         for folder in [
             "crates",
             "crates/.git",
-            "proofs",
+            "proofs/language/reference",
+            "proofs/language/semantics",
+            "proofs/models",
             "_scratch",
             "out",
             "node_modules",
@@ -257,6 +279,8 @@ mod tests {
 
         assert_eq!(fs::read(to.join("Cargo.toml"))?, b"manifest");
         assert!(to.join("crates/file").is_file());
+        assert!(to.join("proofs/language/reference/file").is_file());
+        assert!(to.join("proofs/language/semantics/file").is_file());
         for omitted in [
             "_scratch",
             "out",
@@ -265,7 +289,7 @@ mod tests {
             "crates/.git",
             "docs",
             "crates/link",
-            "proofs",
+            "proofs/models",
         ] {
             assert!(to.join(omitted).symlink_metadata().is_err(), "{omitted}");
         }
