@@ -600,9 +600,11 @@ impl Session {
         if self.certify_motion
             && let Some(design) = build.design()
         {
-            let budget = feruscad_kernel::Budget::new()
-                .time(limits.time)
-                .triangles(limits.triangles);
+            let budget = feruscad_kernel::Budget {
+                time: Some(limits.time),
+                triangles: Some(limits.triangles),
+                ..feruscad_kernel::Budget::default()
+            };
             build.motion_certificates =
                 Some(Certifications(budget.run(|| {
                     design.certify_motion(feruscad::motion_certificate::Options::default())
