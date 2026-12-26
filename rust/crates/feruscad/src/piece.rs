@@ -306,7 +306,7 @@ impl Piece {
         let (model, colors) = joined(&name, bodies)?;
         let step = "print";
         let turned = model.moved(options.print.0).step(step)?;
-        let drop = drop.unwrap_or_else(|| Affine::shift(v3(0.0, 0.0, -turned.bounds().low.z)));
+        let drop = drop.unwrap_or_else(|| drop_of(&turned));
         let lay = |b: &Body| b.moved(options.print.0)?.moved(drop);
         let to_bed = options.print.0.then(drop);
         Ok(Self {
@@ -352,6 +352,11 @@ impl Piece {
     fn without_step_arc(&self) -> &Arc<kernel::Solid> {
         self.before.as_ref().map_or(&self.lying, |b| &b.lying)
     }
+}
+
+/// Lifts or lowers a turned solid until its lowest point is on the bed
+fn drop_of(turned: &kernel::Solid) -> Affine {
+    Affine::shift(v3(0.0, 0.0, -turned.bounds().low.z))
 }
 
 /// The map back, for one that only turns and moves
@@ -471,6 +476,13 @@ impl Part {
     /// All of its bodies together as modeled, before any cut into pieces
     pub(crate) fn whole(&self) -> Result<Arc<kernel::Solid>> {
         Ok(joined(self.name(), &self.bodies())?.0)
+    }
+
+    /// What lays all of it on the bed, before any cut into pieces
+    pub(crate) fn way_to_bed(&self) -> Result<Affine> {
+        let turn = self.options().print.0;
+        let turned = self.whole()?.moved(turn).step("print")?;
+        Ok(turn.then(drop_of(&turned)))
     }
 
     /// The same where it goes in the finished object
