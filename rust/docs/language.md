@@ -104,8 +104,8 @@ input width: Length = 10mm in 5mm..=20mm
 
 fn build() -> Result<Design> {
     ensure(width >= 8mm, "the base needs room for screws")?
-    let base = part("base", box(width, depth: 10mm, height: 4mm)?)?
-    let lid = part("lid", box(width, depth: 10mm, height: 4mm)?, place: (0mm, 0mm, 6mm))?
+    let base = part("base", box(width, depth: 10mm, height: 4mm, center: (0mm, 0mm, 0mm))?)?
+    let lid = part("lid", box(width, depth: 10mm, height: 4mm, center: (0mm, 0mm, 0mm))?, place: (0mm, 0mm, 6mm))?
     design(parts: [base, lid])
 }
 

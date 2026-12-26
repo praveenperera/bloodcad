@@ -13,8 +13,8 @@ input width: Length = 10mm in 5mm..=20mm
 
 fn build() -> Result<Design> {
     ensure(width != 5mm, "the base needs room for screws")?
-    let base = part("base", box(width, depth: 10mm, height: 4mm)?)?
-    let lid = part("lid", box(width, depth: 10mm, height: 4mm)?, place: (0mm, 0mm, 6mm))?
+    let base = part("base", box(width, depth: 10mm, height: 4mm, center: (0mm, 0mm, 0mm))?)?
+    let lid = part("lid", box(width, depth: 10mm, height: 4mm, center: (0mm, 0mm, 0mm))?, place: (0mm, 0mm, 6mm))?
     design(parts: [base, lid])
 }
 
@@ -202,7 +202,7 @@ fn build() -> Result<Design> {
     for i in 0..rounds {
         let _ = sphere(radius: 10mm, center: (0mm, 0mm, i * 1mm))?
     }
-    design(parts: [part("a", box(8mm, depth: 8mm, height: 8mm)?)?])
+    design(parts: [part("a", box(width: 8mm, depth: 8mm, height: 8mm, center: (0mm, 0mm, 0mm))?)?])
 }
 test "slow" { given rounds = 300000; refuses }
 test "next" { holds }
