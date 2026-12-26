@@ -1,0 +1,82 @@
+Motion verification over whole ranges
+
+Code commit
+bdaed65e8f52900713041bc40d2b45df0efff2fa
+
+The branch starts at origin/master. A merge-tree check with
+origin/cloud/geometry-certificates found no conflicts. The motion
+certificate uses the stationary work's outward-rounded separation
+approach with a separate claim about moving facet hulls.
+
+Entry points
+
+  Rust: Motion::certify_clearance, Design::certify_motion, and
+        feruscad::motion_certificate::verify.
+  CLI:  feruscad check MODEL.fcad --certify-motion --json.
+        The proof is embedded in each certified JSON entry.
+  FCAD: slide_clearance and turn_clearance create requirements for a
+        moving part and a stationary part.
+
+Certificate and arithmetic
+
+For each unordered pair, the spans tile the closed drive interval in
+ascending order. Each span supplies a separating normal and the
+midpoint projection gap and projection-loss bounds. The checker
+recomputes them from every vertex. It uses the projected relative
+velocity for slides and the maximum radius times angular travel for
+turns, projected using an upper bound on the normal length. It then
+subtracts loss from separation and compares the remainder to the
+requested gap multiplied by the normal length.
+
+Arithmetic rounds outwards at each operation. Rodrigues rotation uses
+quadrant reduction, a bracket for pi and a Taylor remainder bound.
+Every accepted span covers the endpoints and all positions between
+them. Finding a candidate plane or a possible failing position can
+use ordinary geometry queries. The verifier uses no geometry search.
+
+Coverage
+
+Request                            | Result
+-----------------------------------|-----------------------------------
+Stationary, slide, or turn track   | Full closed range in either order
+Several parts with one track each  | Every unordered pair is checked
+Positive gap / zero gap            | Minimum distance / strict separation
+Compound, sampled, or bent tracks  | Unsupported
+Contact, joins, press fits, rest   | Unsupported
+Interleaved hulls or tight margin  | NotClear if a proof cannot be found
+Work, time, or resolution limit    | NotClear if coverage is incomplete
+
+The proof applies to the convex hulls of the modeled facets. It can
+leave a genuinely clear pair uncertified when the hulls interleave.
+It does not assess exact curves, printing variation, or fitted parts
+absent from the claim. The vertices, tracks, range, and gap must be
+matched to the intended model. A sample diagnostic is not an
+independently verified disproof. Search defaults to 4096 spans per
+motion and depth 24.
+
+Verification
+
+  cargo fmt --check
+  cargo clippy --locked --workspace --all-targets -- -D warnings
+  cargo test --locked -p feruscad-kernel -p feruscad -p feruscad-cli \
+    --no-fail-fast
+
+CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=line-tables-only
+CARGO_BUILD_JOBS=2
+
+The 11 new tests cover the between-sample collision, sliding and
+turning proofs, reverse range and oblique axis, tampered witnesses
+and pair coverage, unsupported tracks and contact, exhausted search,
+and SDK and CLI entry points including independent JSON proof replay.
+
+Final results
+
+Formatting and workspace Clippy passed. Test totals follow.
+
+Package          | Unit | Integration | Doc | Ignored | Failed
+-----------------|------|-------------|-----|---------|-------
+feruscad         |  297 |         361 |  47 |       0 |      0
+feruscad-cli     |   40 |         130 |   0 |       1 |      0
+feruscad-kernel  |  367 |        1687 |   0 |       0 |      0
+Total            |  704 |        2178 |  47 |       1 |      0
