@@ -29,6 +29,7 @@ feruscad export sensorbox.fcad                   # the same as `check`, and then
 The files are in `out/sensorbox`. Look at `pictures/overview.png` first (it marks overhangs and problems), also open `viewer.html` in a browser for an interactive offline 3D preview
 (orbit, build plate view, explode, cross-section), and open `sensorbox.3mf` in OrcaSlicer. For another slicer, take
 `plate-1.3mf`, or the parts one by one from `parts/`. A model with a fault writes no files.
+For a quick look between two checks, `feruscad look sensorbox.fcad --view iso --cut y=0` draws one picture.
 After a change `check` calls the old files stale, so `export` again before you print.
 
 ## A whole model
@@ -113,6 +114,10 @@ fn level(z: Length) -> Result<Plane> { plane(at: (0mm, 0mm, z), facing: Z) }
 - `fit_of` checks the room between the box and the lid. `pulled` lifts the lid by 1 mm first, since the lid lies on the box and there is no
   room between them at all
 
+Use a [type with a condition](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md#types-with-a-condition) for a bound that several functions share.
+`type Wall = Length where value >= 0.8mm` lets a function take `wall: Wall`. Make one with `Wall(size)`, or declare
+`input wall: Wall = 1mm in 0.8mm..=4mm` to check the thickness when the caller gives it.
+
 ## Read the answer
 
 ```sh
@@ -121,8 +126,8 @@ feruscad check sensorbox.fcad
 
 ```text
 printer with defaults, as no printer.json lies beside the model
-part box: size (70mm, 50mm, 25mm), from (-35mm, -25mm, 0mm), volume 17875.328mm3
-part lid: size (70mm, 50mm, 5mm), from (-35mm, -25mm, 22mm), volume 15910.377mm3
+part box: size (70mm, 50mm, 25mm), from (-35mm, -25mm, 0mm), volume 17875.328mm3, rough solid mass 22.2g
+part lid: size (70mm, 50mm, 5mm), from (-35mm, -25mm, 22mm), volume 15910.377mm3, rough solid mass 19.7g
 ..
 holds clearance:box+lid/0,0,1: 0.194528mm (should be from 0.18mm to 0.22mm) wanted 0.2 mm for a sliding fit, ..
 ..
@@ -172,7 +177,7 @@ path(from: Point2) -> Result<Path>
 line(path: Path, to: Point2) -> Result<Path>
 arc(path: Path, through: Point2, to: Point2) -> Result<Path>
 close(path: Path) -> Result<Loop>
-with_holes(outline: Loop, holes: List<Loop>) -> Result<Drawing>
+with_holes(drawing: Drawing, holes: List<Drawing>) -> Result<Drawing>
 join(drawing: Drawing, other: Drawing) -> Result<Drawing>
 cut(drawing: Drawing, other: Drawing) -> Result<Drawing>
 offset(drawing: Drawing, distance: Length) -> Result<Drawing>
@@ -222,7 +227,9 @@ design(parts: List<Part>, fits: Option<List<PartFit>>, requirements: Option<List
 - `sin`, `cos`, `min`, `max` and `abs` are there. `polar(radius: 20mm, angle: 60deg)` is a point on a circle
 - `edges()` narrows down with `.along(Z)`, `.round()`, `.convex()`, `.concave()`, `.with_radius(3mm)` and `.beside(faces)`, and `faces()` with
   `.facing(Z)`, `.flat()`, `.cylinder()` and `.named("post")`
-- `ensure(gap > 1mm, "the holes are too close")?` refuses sizes that do not go together, and `dbg(value)` prints a value and gives it back
+- `require width > 2 * wall, "the walls leave no room"` beside the inputs refuses sizes that do not go together before anything is built.
+  `ensure(gap > 1mm, "the holes are too close")?` does so in a function, for what the model has to work out first, and `dbg(value)` prints a
+  value and gives it back
 
 ## Look up the rest
 
@@ -842,7 +849,8 @@ warns hollows:panel: 2 (should be at most 0) warning: sealed, so nobody sees the
 
 ### A limit for weight and size
 
-`mass_at_most` and `fits_in` hold no matter which size somebody asks for, and `ensure` refuses sizes that make no sense.
+`mass_at_most` and `fits_in` hold no matter which size somebody asks for, and a `require` beside the inputs refuses sizes that make no sense before
+anything is built.
 
 ```fcad light.fcad
 //! A tray that has to fit into a drawer and to weigh little
@@ -852,8 +860,9 @@ input width: Length = 80mm in 40mm..=150mm
 /// Of the walls
 input height: Length = 20mm in 10mm..=45mm
 
+require width <= 6 * height, "a tray that is so long needs higher walls"
+
 fn build() -> Result<Design> {
-    ensure(width <= 6 * height, "a tray that is so long needs higher walls")?
     let block = box(width, depth: 60mm, height, center: (0mm, 0mm, height / 2))?
     let tray = part("tray", block.shell(open: faces().facing(Z), wall: 1.6mm)?)?
     let light = mass_at_most(tray, 60g, density: 1.24g/cm3)?
@@ -1197,7 +1206,7 @@ writes the files for the slicer. If the command is missing, [install it](https:/
 
    Ask `guide` for a task, and `calls` for a word: alone it prints more than 1700 lines. The list at the top of
    [recipes.md](https://github.com/praveenperera/feruscad/blob/master/rust/docs/recipes.md) has the names of all short programs.
-3. **Go on in small steps.** `feruscad new clip` writes a box with a lid to begin with. Make the main body, `check` it, then add one feature after the other.
+3. **Go on in small steps.** `feruscad new clip` writes a box with a lid to begin with, and `feruscad init --list` shows the printers that `init --printer` writes a profile for. Make the main body, `check` it, then add one feature after the other.
 4. **Fix the model, never the check.** The hint of an error is mostly the line to write. `--except` goes on without an answer that you
    could not get. Use it only when the person agrees.
 
@@ -1223,17 +1232,22 @@ fn build() -> Result<Design> {
     dbg(body.find_features(features().holes().through())?.len())
     design(parts: [part("ledge", body)?])
 }
+
+test "default ledge" {
+    holds
+    has part "ledge"
+}
 ```
 
 This shows only the lines that matter:
 
 ```sh
-feruscad check ledge.fcad | grep -E '^(dbg|part|warns|error|fails|not_|refused|ok)'
+feruscad check ledge.fcad | grep -E '^(dbg|part|reference|warns|error|fails|not_|refused|ok)'
 ```
 
 ```text
 dbg ledge.fcad:14: body.find_features(features().holes().through())?.len() = 2
-part ledge: size (60mm, 30mm, 40mm), from (-30mm, 0mm, 0mm), volume 19341.411mm3
+part ledge: size (60mm, 30mm, 40mm), from (-30mm, 0mm, 0mm), volume 19341.411mm3, rough solid mass 24g
 warns foot:ledge: -7.0475deg (should be at least 10deg) warning: is how far it can lean before its own weight tips it over. ..
 warns overhang:ledge: 1529.4314mm2 (should be at most 1mm2) warning: faces down within 40 degrees of level, ..
 ok, with 2 warnings, ..
@@ -1245,10 +1259,25 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
 `out/ledge/report.json` has the same answers.
 
 `dbg(value)` prints a value and gives it back. `volume()`, `bounds()` and `find_features(..)` measure a part from inside of the model, and
-`ensure(what, "why not")?` keeps what the request says true at every size.
+`ensure(what, "why not")?` keeps what the request says true at every size. Where inputs alone decide it, write `require what, "why not"` beside them:
+`feruscad list ledge.fcad` shows it, and sizes that break it are refused before anything is built.
+
+## Look while you work
+
+Numbers do not show a hole on the wrong side. This draws one PNG without a browser or an export, also while `check` still refuses the
+design:
+
+```sh
+feruscad look ledge.fcad --view iso --cut x=0
+```
+
+`--view` takes `front`, `back`, `left`, `right`, `top`, `bottom`, `iso` or `sheet`, which has six views and is the default. `--explode 0.5`
+moves parts apart and `--hide NAME` leaves one out. `--json` has the path in `picture`. It checks nothing, so the numbers are still those of `check`.
 
 ## Before you hand it over
 
+- Add [model tests](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md#tests-inside-a-model) for named sizes, assembled dimensions, gaps and expected refusals. Run them with
+  `feruscad test ledge.fcad`
 - `feruscad check ledge.fcad --ends` passes: the part works with each size at both ends of its range
 - The sizes, the volume and the number of holes are those that you worked out yourself from the request
 - Every warning has an answer: another way up, `supports:`, a `brim:`, or a reason that you tell the person
@@ -1256,10 +1285,18 @@ when all holds, 1 when the model is refused, 2 for a wrong command or a file tha
   names the printer: a `printer.json` beside the model is used by itself
 - `feruscad ready ledge.fcad` runs all checks in one step, and slices the file with OrcaSlicer if Docker is there. Only then it says `READY`
 - You looked at `pictures/overview.png` in `out/ledge`. Each feature of the request is there, on the right side, and open where it should be
-- Every export also writes a self-contained, offline `viewer.html` alongside `pictures/`. Show `viewer.html` inline when your interface supports HTML preview, or point the person to open `out/ledge/viewer.html` in any desktop or mobile browser so they can orbit, explode, and cross-section the 3D design interactively
+- Every export also writes a self-contained, offline `viewer.html` alongside `pictures/`. Show `viewer.html` inline when your interface supports HTML preview, or point the person to open `out/ledge/viewer.html` in any desktop or mobile browser so they can orbit, explode, and cross-section the 3D design interactively. [A link](https://github.com/praveenperera/feruscad/blob/master/rust/docs/pictures.md#links-into-the-viewer) such as `viewer.html#view=front&cut=z:12` opens it at the place that you talk about
 - Tell the person which sizes you chose yourself, which side lies on the bed, and which file to open. Say what
   [no check can know](https://github.com/praveenperera/feruscad/blob/master/rust/docs/limits.md#what-no-check-tells-you), and that fits are guesses until
   [their printer is measured](https://github.com/praveenperera/feruscad/blob/master/rust/docs/start.md#measure-your-printer). `feruscad calibrate` writes the plate for that
+
+## Search for a smaller design
+
+Declare explicit bounds on the dimensions you want to vary and put hard requirements in the model,
+such as `least_width`, a `clearance` fit, and `most_overhang`. Run
+`feruscad optimize ledge.fcad --goal mass --orientations --evaluations 8 --json`. Use the `best` index to read the winning
+entry in `evaluations`, then use `replay` to repeat its verification. Check the objective basis,
+printer defaults, warnings, and stop reason before using the result. See [Optimize a design](https://github.com/praveenperera/feruscad/blob/master/rust/docs/command.md#optimize-a-design).
 
 
 <!-- source: rust/docs/install.md -->
@@ -1275,7 +1312,15 @@ and nothing outside of it changes.
 | macOS 11 or newer | chips of Apple, Intel |
 | Windows 10 or newer | x86_64 |
 
-FerusCAD 0.1.0 has yet to ship. The installers below require a published release. [Build from source](https://github.com/praveenperera/feruscad/blob/master/rust/README.md#build) to try
+There are three ways to get them. Each gives the same command `feruscad`:
+
+| Way | Line | Needs |
+| --- | --- | --- |
+| a script | `curl ... \| sh` or `irm ... \| iex`, as below | nothing else |
+| [Cargo](#with-cargo) | `cargo install --locked feruscad-cli` or `cargo binstall feruscad-cli` | Rust |
+| [npm](#with-npm) | `npm i -g feruscad` or `npx feruscad` | Node 18 or newer |
+
+FerusCAD 0.1.0 has yet to ship. Until the first release is out, none of them finds anything. [Build from source](https://github.com/praveenperera/feruscad/blob/master/rust/README.md#build) to try
 FerusCAD before the release or to use it on another system.
 
 ## Linux and macOS
@@ -1300,48 +1345,39 @@ The folder has to be new or empty, or have an earlier version in it.
 
 ## Windows
 
-Paste this into PowerShell. It does the same by hand:
+Paste this into PowerShell:
 
 ```powershell
-& {
-    $program = "feruscad"
-    $repository = "https://github.com/praveenperera/feruscad"
-    $folder = "$HOME\.$program"
-
-    # the first thing that fails ends it
-    $ErrorActionPreference = "Stop"
-    $ProgressPreference = "SilentlyContinue"
-    $new = "$folder\.new"
-    if (Test-Path $new) { Remove-Item $new -Recurse -Force }
-    New-Item $new -ItemType Directory | Out-Null
-    try {
-        $from = "$repository/releases/latest/download"
-        Invoke-WebRequest "$from/SHA256SUMS" -OutFile "$new\SHA256SUMS" -UseBasicParsing
-        # a line has the checksum and the name of an archive
-        $pattern = "^([0-9a-f]{64})  ($program-[0-9A-Za-z.-]+-windows-x64\.zip)$"
-        $lines = @(Select-String -Path "$new\SHA256SUMS" -Pattern $pattern)
-        if ($lines.Count -eq 0) { throw "that release has nothing for Windows" }
-        if ($lines.Count -gt 1) { throw "that release has more than one archive for Windows" }
-        $wanted = $lines[0].Matches[0].Groups[1].Value
-        $name = $lines[0].Matches[0].Groups[2].Value
-        Invoke-WebRequest "$from/$name" -OutFile "$new\$name" -UseBasicParsing
-        if ((Get-FileHash "$new\$name" -Algorithm SHA256).Hash -ne $wanted) { throw "$name has another checksum. Nothing is installed" }
-        Expand-Archive "$new\$name" $new
-        $unpacked = "$new\$($name -replace '\.zip$')"
-        & "$unpacked\$program.exe" --version
-        if ($LASTEXITCODE -ne 0) { throw "$program does not run on this system. Nothing is installed" }
-        Move-Item "$unpacked\*" $folder -Force
-    } finally {
-        if (Test-Path $new) { Remove-Item $new -Recurse -Force }
-    }
-}
+irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1 | iex
 ```
 
-To call the programs by their names, add the folder to the search path of your account, and open a new window:
+The [script](https://github.com/praveenperera/feruscad/blob/master/rust/release/install.ps1) does the same as the one above, into `.feruscad` in your home, and keeps to the same rules. At the end it
+prints the line that adds the folder to the search path of your account. Another version or folder goes at the end of this one:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", "$HOME\.feruscad;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+& ([scriptblock]::Create((irm https://github.com/praveenperera/feruscad/releases/latest/download/install.ps1))) -Version 0.1.0 -To C:\tools\cad
 ```
+
+## With Cargo
+
+```sh
+cargo binstall feruscad-cli          # takes the program out of the release
+cargo install --locked feruscad-cli  # builds it from its source
+```
+
+The first one needs [cargo-binstall](https://github.com/cargo-bins/cargo-binstall). The second one works on any system that Rust builds for.
+The compiler takes up to 6 GB for it, so add `-j 2` with little memory. The crates `feruscad-check` and `feruscad-view` have the programs that
+judge and draw finished files.
+
+## With npm
+
+```sh
+npm i -g feruscad
+npx feruscad check starter.fcad  # or without an install
+```
+
+npm takes the program for your system out of a package of its own, such as `@feruscad/linux-x64`. That is an optional dependency, so it is missing
+after an install with `--omit=optional`. No script runs at the install, so `--ignore-scripts`, `pnpm` and `bun` work too.
 
 ## Try it
 
@@ -1355,11 +1391,14 @@ feruscad export starter.fcad width=80mm --out box
 
 Look at `box/pictures/overview.png`, also open `box/viewer.html` in a browser, and then open `box/starter.3mf` in OrcaSlicer. [language.md](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md) goes on from there.
 
-## Without the script
+## By hand
 
 Each [release](https://github.com/praveenperera/feruscad/releases) has an archive for each system, and `SHA256SUMS` with their checksums. Put
 both into one folder and compare them, on Linux with `sha256sum --check --ignore-missing SHA256SUMS`, and on macOS with
 `shasum -a 256 --check --ignore-missing SHA256SUMS`. Then unpack the archive wherever you want it.
+
+An archive has four programs: `feruscad`, and three more that judge, compare and draw finished files. The scripts put all of them into the folder.
+Cargo and npm only bring the first one.
 
 The programs are not signed. A browser marks what it downloads, and then macOS and Windows refuse to start them. After you compared the
 checksum, take the mark away with `xattr -dr com.apple.quarantine FOLDER` on macOS, or with `Unblock-File` for the archive on Windows before
@@ -1369,8 +1408,11 @@ A checksum that agrees tells that nothing broke on the way. It comes from the sa
 
 ## Update and remove
 
-Run the installer again for the newest release. The files that you put into the folder yourself stay there. To remove it all, delete the folder,
-and the line in the start file of your shell.
+Run the script again for the newest release. The files that you put into the folder yourself stay there. To remove it all, delete the folder,
+and the line in the start file of your shell or the folder in the search path of your account.
+
+`cargo install` and `cargo binstall` update it when they run again, and `cargo uninstall feruscad-cli` removes it. For npm these are
+`npm i -g feruscad@latest` and `npm rm -g feruscad`.
 
 On Windows an export also leaves an empty file in the temporary folder, whose name begins with `feruscad-` and ends with `.lock`. You can delete it
 while no export runs.
@@ -1383,13 +1425,20 @@ while no export runs.
 Every command and what it is for. `feruscad check --help` lists the options of one.
 
 ```sh
+feruscad demo                                                       # a finished example: a model, its checks, its files and its viewer
+feruscad init --printer bambu-p1s                                   # printer.json, and a first model if the folder has none
 feruscad list models/starter.fcad                                    # its sizes, with defaults, ranges and what they are for
 feruscad check models/starter.fcad width=80mm                       # check, build, and look at what it has to hold
 feruscad check models/starter.fcad --file sizes.json                # sizes from a file
 feruscad check models/starter.fcad --ends                           # also with the sizes at the ends of their ranges
+feruscad test blocks.fcad                                           # run the examples from the language guide
 feruscad export models/starter.fcad width=80mm --out out/starter    # the same, then write the files
+feruscad optimize models/starter.fcad --goal mass --orientations    # find a lighter verified design within a budget
 feruscad ready models/starter.fcad                                   # everything before a print, with OrcaSlicer. Only then the files
 feruscad export models/starter.fcad --step starter.step               # also a STEP file of the finished object, for a CAD program
+feruscad export models/starter.fcad --certificate starter.json        # also proofs of its gaps, which feruscad-check proves again
+feruscad export models/starter.fcad --viewer-only                    # only viewer.html and report.json, for a quick look
+feruscad look models/starter.fcad --view front --cut y=0            # a picture, for a look between two checks
 feruscad calls Solid                                                # what makes a Solid and what works on one
 feruscad explain open_path                                          # what a code in an error means, with an example
 feruscad listing motor.step                                         # what is in a STEP file: bodies, sizes, holes, shafts
@@ -1401,11 +1450,36 @@ feruscad fmt models/starter.fcad                                    # format in 
 feruscad notices                                                    # whose work is in the program, with its licences
 ```
 
+## A finished example
+
+`demo` writes [tube-clamp.fcad](https://github.com/praveenperera/feruscad/blob/master/rust/models/tube-clamp.fcad), a clamp of two halves, into a new folder for temporary files or into `--to FOLDER`.
+It checks and exports the model as any other, with a STEP file beside it, and opens `viewer.html` in the browser. With `--no-open` or
+`--json`, in a pipe, over SSH, in CI and without a screen it opens nothing. It runs again in the same folder, and never replaces a
+`tube-clamp.fcad` that somebody changed.
+
+The JSON has `ok`, `folder`, `model`, `viewer`, `opened`, `out`, `files`, `step`, `pieces`, `counts`, `build_ms`, `verify_ms` and `problems`.
+If a check fails, as with a `printer.json` in the folder whose bed is too small, the answer is that of `export`.
+
+## A folder for a printer
+
+`init [FOLDER]` writes `printer.json`, and `starter.fcad`, a box with a lid, if the folder has no `.fcad` file. `--printer-only` leaves the
+model out. Without a folder it is the one where you are, and one that is not there is made. `--printer` takes one of the printers that
+`init --list` shows, and [printers.md](https://github.com/praveenperera/feruscad/blob/master/rust/docs/printers.md#start-from-a-known-printer) says what a preset knows and what it does not.
+
+Nothing of yours is replaced. A `printer.json` that is there stays, unless `init` wrote it and nobody has changed it since: then
+`--printer` puts another preset in its place.
+
+The JSON has `ok`, `folder`, `printer`, `model`, `next` and `problems`. `state` of `printer` is `written`, `replaced` or `kept`, and that of
+`model` is `written`, `kept` or `left_out`. `preset` is `null` when another profile stays than the one that you named. `unmeasured` lists the
+values of the profile in use that are defaults, and `next` has the commands to go on with. `init --list --json` has `presets`, each with
+`preset`, `name`, `bed_mm`, `nozzle_mm`, `first_layer_mm` and `note`.
+
 ## The printer
 
 `printer.json` beside the model is the profile of a measured printer and is used by itself. `--printer FILE` names another one, which wins.
 The first line of the answer names the printer in use, as does `printer` in the JSON: `chosen` is `by_caller`, `beside_model` or `defaults`,
-beside `file` and `name`. A profile that is there and cannot be read is an error, so a part never comes out for the defaults in silence.
+beside `file` and `name`. `--bed-margin 15` keeps 15 mm free along each edge of the bed in place of the
+[margin of the profile](https://github.com/praveenperera/feruscad/blob/master/rust/docs/printers.md#the-bed-margin-and-what-the-printer-can-do), and `bed_margin` in `printer` has the one in use. A profile that is there and cannot be read is an error, so a part never comes out for the defaults in silence.
 
 `calibrate` writes the [plate that measures a printer](https://github.com/praveenperera/feruscad/blob/master/rust/docs/printers.md#print-the-calibration-plate) into `out/calibration`, with the checks,
 the JSON and the exit codes of `export`. It takes `rod`, `--out`, `--anew`, `--seconds` and `--printer`. It looks for no `printer.json`, as it is
@@ -1413,8 +1487,14 @@ there to find one out.
 
 ## Sizes and variants
 
-`list --json` has `ok`, `file`, `about`, `inputs` and `problems`. Each input has `name`, `doc`, `type`, `default`, `range` with both ends or
-`null`, and `choices`. `inputs` of `check --json` is the same list.
+`list` shows each input, and below them the [rules between them](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md#rules-between-inputs) that say which sizes go together.
+
+`list --json` has `ok`, `file`, `about`, `inputs`, `rules` and `problems`. Each input has `name`, `doc`, `type`, `default`, `range` with both ends or
+`null`, and `choices`. Each rule has its `text`, its `reason` or `null`, the names of the `inputs` that it reads, and its `span`. `inputs` and `rules` of
+`check --json` and `export --json` are the same lists.
+
+Sizes that break a rule are refused before anything is built, with the error `broken_rule` and exit code 1. In the JSON `broken_rules` has each of these
+rules in the shape of `rules`, and `values` with the `name` and the `value` of all that it read. It is empty when none is broken.
 
 `--file VALUES.json` reads sizes from a file, as in `{"sizes": {"width": "80mm", "holes": 3, "post": false}}`. It is read as strictly as the
 command line: a name that the model lacks, a name that is there twice, a missing or wrong unit and a value outside of its range are errors,
@@ -1438,6 +1518,16 @@ One file can hold several sets of sizes. `sizes` goes for all of them:
 `--variant`. In the JSON the answer of each stands in `variants`, in the shape that a single model has and with its name in `variant`,
 beside `ok`, `file`, `values_file` and `problems`.
 
+## Holes and bosses of a model
+
+`check --features` adds a list for each part: its holes with their diameter and depth, whether they go through, and a counterbore or a
+countersink, then slots, pockets, bosses and posts, and the thinnest wall between two faces with its place. A dimension of a drawing is
+compared with it at a glance. In the JSON `features` has the same as numbers, and it is `null` when nobody asked. The `shape` of a pocket
+or a post has `kind`, which is `regular` with `sides` and `across_mm`, `rectangle` with `width_mm` and `length_mm`, or `other` with `sides`
+and the size of the rectangle around it. `thinnest_wall` is `null` when no two faces lie across from each other. It is so too when the search
+took more than 15 seconds, and then `wall_problem` says so, as `problem` does for the features. The list says what is there and judges
+nothing. `measure --features` does it for a file, with rounds and chamfers too.
+
 ## Which size breaks a model
 
 When a step gives no shape and sizes differ from their defaults, the command tries each of them at its default, and says with which one the
@@ -1452,6 +1542,9 @@ puts ends together. All combinations would be too many, so it goes for all pairs
 
 - An `ensure` or a `fault` of the model that ends a build there is an answer and no failure: `the model refuses it with crank=30mm: ..`. The
   model knows that these sizes do not go together. The sizes as given have to hold
+- Sizes that a rule between the inputs does not allow are not built at all: `ruled out by input rule with wall=10mm: require diameter > 2 * wall`. They
+  count neither as built nor as sizes that hold, and the answer has their number. An end that a rule does not allow alone is still tried beside
+  other ends. If the rules allow no end at all, the check fails, as nothing is known about the ends
 - Everything else fails the check: a step that gives no shape, a requirement that does not hold or that nothing can tell, and a limit that
   is used up
 - Of ends that go wrong together it names the fewest that it takes
@@ -1460,27 +1553,114 @@ puts ends together. All combinations would be too many, so it goes for all pairs
 In the JSON `ends` is `null` when nobody asked or the sizes as given do not hold, and else
 
 ```text
-{"alone": [{"sizes": [{"name": "width", "value": "300mm"}], "result": "holds", ..}],
- "together": {"builds": 14, "most_builds": 40, "combinations": 474, "pairs": 50, "pairs_tried": 50, "warned_again": 0, "sets": [..]},
+{"all_ruled_out": false,
+ "evidence": "sampled",
+ "alone": [{"sizes": [{"name": "width", "value": "300mm"}], "result": "holds", "evidence": "sampled", ..}],
+ "together": {"builds": 14, "ruled_out": 3, "most_builds": 40, "combinations": 474, "pairs": 50, "pairs_tried": 48, "pairs_ruled_out": 2,
+              "warned_again": 0, "sets": [..]},
  "warnings": [{"id": "body-width:wall", "times": 3, "of": 9, "first": {"sizes": "as given", ..}, "worst": {"sizes": "wall=0.2mm", ..}}]}
 ```
 
-`result` is `holds`, `model_refuses` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
+`result` is `holds`, `model_refuses`, `ruled_out` or `fails`, and beside it stands what a check has for its own build, from `problems` to `verify_ms`.
+The range summary's `evidence` is `sampled` when it has completed samples and `none` when it has no result from the ends.
+A hold, model refusal, or established check failure gives a sample at those sizes. An inconclusive or interrupted build carries
+`none`. The build's `problems` and individual report answers give the details. Even trying every corner leaves sizes between those corners untested.
 `sets` has all sizes low, all high, and each combination that goes wrong or warns about something new. `warned_again` counts those that only
-repeat a warning. A warning has `times`, the builds with it, `of` as many as came to a design, and `first` and `worst` with the answer
-there.
+repeat a warning. `ruled_out` counts the combinations that were looked at and that a rule does not allow, and `pairs_ruled_out` the pairs
+among them. `all_ruled_out` is true when no end could be built. A warning has `times`, the builds with it, `of` as many as came to a
+design, and `first` and `worst` with the answer there.
+
+## Optimize a design
+
+```sh
+feruscad optimize models/starter.fcad --goal mass --orientations --evaluations 64 --seconds 30
+feruscad optimize models/starter.fcad width=80mm --goal cost --density 1.24 --price-per-kg 25 --json
+```
+
+The baseline uses the model's defaults and its print orientation. Positional `name=value` overrides
+fix those values throughout the search. Numeric bounds come from the model's explicit inclusive
+ranges. Boolean and enum inputs supply finite choices. Text and file inputs keep their starting
+values. Use `--orientations` to include six cardinal orientations, or `--orientation y-up` to
+evaluate only that orientation. A cardinal orientation replaces each part's general print turn.
+Named bed faces remain mandatory and split pieces keep any individual print turns.
+
+| Goal | Score in the command |
+| --- | --- |
+| `volume` | Total facet volume of the printed pieces, in mm³ |
+| `mass` | Rough solid mass in grams, using `--density` in g/cm³ for all filament slots |
+| `cost` | Rough solid mass times `--price-per-kg`, in the currency of that price |
+| `height` | Height of the tallest piece, in mm |
+| `print-time` | Height of the tallest piece as a proxy, in mm |
+
+Each candidate goes through full verification. Every check must hold and the command accepts
+no exceptions. Printer defaults are visible in the report. A named `--strength NAME` requirement
+remains unsupported and blocks feasibility. The command uses geometry metrics. SDK callers can
+provide a slicer hook to check the verified geometry and supply sliced mass and time.
+
+The search counts the baseline against `--evaluations` (default 64). The `--seconds` limit (default 30)
+covers input checking and candidate evaluation. The report compares the baseline with the best
+feasible design found and gives a command to reproduce it with the same source, file inputs and
+printer profile. Exit code 1 means there was no feasible, scored candidate or the model was refused.
+
+The `feruscad-optimization` JSON result has zero-based `baseline` and `best` indices into `evaluations`
+(or `null`), exact overrides, objective basis and unit, all check verdicts, and `replay` as an argument
+array. `stop_reason` is `exhausted` for a fully evaluated finite domain, `converged` when the grid and
+local steps finish at their sampling resolution, `evaluation_limit` or `time_budget` for a cutoff, or
+`no_feasible_found` when the planned search finishes without a feasible score. A cutoff can also
+leave `best` empty. An enclosing SDK budget can also stop an SDK search with `interrupted`.
 
 ## What a check answers
 
 Both name every part with its size, place and volume, and for a split part each piece and pin with its size and plate, the way it prints. In
 the JSON `pieces` lists everything that prints.
 
-A line that begins with `warns` holds, and somebody should look at it before the print. The last line then says so too, as in
-`ok, with 2 warnings, ..`, and the exit code stays 0. In `report` of the JSON such an answer has `is_warning`, and `counts` says how many answers there are of
-each kind: `holds`, `warnings`, `excepted` and `open`. Each answer counts once.
+Behind the volume of each part stands its **rough solid mass**, and a line for `all parts` has both for the whole design:
 
-A requirement that does not hold keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
+```text
+all parts: solid volume 33.8cm3, rough solid mass 41.9g (100% solid, PLA 1.24g/cm3 assumed). It is no sliced print mass, ..
+```
+
+That is what the shapes would weigh if they were full of plastic. Walls, infill, supports and a brim decide what a print weighs, so take that
+number from a slicer or from `ready`. The density comes from the plastic in the name of the filament, as PETG in `"White PETG"`: PLA, PETG,
+PCTG, ABS, ASA, HIPS, TPU, PC, PA or nylon, PP and PVA. Where a part has no filament or its name tells no plastic, PLA stands in and the line says
+`assumed`. Fibers, wood or metal in a filament are not counted. A limit that has to hold is `mass_at_most(part, limit, density)?`, with
+a density of your own. In the JSON each of `parts` has `rough_solid_mass_g`, and `solid` has `volume_mm3`, `rough_solid_mass_g`, `plastics`,
+`is_assumed` and `meaning`, or is `null` without a design.
+
+A line that begins with `warns` flags something to look at before the print. The last line can say `ok, with 2 warnings, ..` and
+still exit 0. JSON marks warnings with `is_warning`. The `report.counts` fields are `holds`, `warnings` (holds with a warning),
+`skipped`, `excepted` and `open`. Each answer counts once.
+
+Every answer in `check`, `check --json` and exported `report.json` version 2 names its evidence. In JSON, `evidence` is one of
+`proof` for an analytic or certified result, `exhaustive` for every discrete case, `bounded` for a conservative bound, `sampled`
+for finite probes or `none` for inconclusive, unsupported or skipped checks. A `holds` verdict is about the check's stated model
+and tolerances. A sampled hold applies to the sampled evidence. An explicit waiver appears as `skipped`, with `none` evidence.
+For clearance with play, `play_evidence` also gives the gap, displacement and pose data for that verdict.
+The notes flag printer defaults that have not been measured.
+
+An open answer keeps files from being written: change the model. Where the report says `not_supported`, nothing can tell
 yet, and `--except ID` goes on without that answer, as in `--except clearance:lid+box`. An ID that no requirement has is an error.
+
+## A picture without a browser
+
+`look` builds a model and draws it as one PNG. It checks nothing, so it also shows a design that `check` refuses, which helps to see why.
+Sizes, `--file`, `--variant`, `--printer` and `--seconds` are those of `check`.
+
+| Option | What it does |
+| --- | --- |
+| `--view NAME` | `front`, `back`, `left`, `right`, `top`, `bottom`, `iso` or `sheet`. A `sheet` is the default and has six views |
+| `--cut AXIS=MM` | Cuts all parts open, as in `z=12`, `Z=12MM` or `x=-3.5`. The half before the viewer goes away, and the cut faces are hatched |
+| `--explode RATIO` | Moves the parts apart: 0 leaves them in place, and 1 is as far as they go |
+| `--hide PART` | Leaves a part out. Write it again for each part. The others keep their places and colors |
+| `--out FILE.png` | Without it, the picture is `out/NAME-look.png`. It replaces a file that is there |
+
+A cut goes through the parts as the picture shows them, so with `--explode` it is a place among the moved parts. A view that looks along the
+cut, such as `--view front --cut z=5`, shows how high the rest is and not the cut face, and `notes` says so.
+
+The JSON has `ok`, `file`, `printer`, `picture` with the path, `width`, `height`, `view`, `cut` with `axis` and `at_mm` or `null`,
+`explode`, `parts`, `hidden`, `notes`, `problems` and `log`. Each part has `name`, `low_mm` and `high_mm` where the picture shows it. `notes` has what
+the heading of the picture says is wrong. An unknown part, a cut that misses, and hiding every part end with 2.
+A model with no drawable geometry ends with 1. If building the model gives no design, the command ends with 1 and the answer of `check`.
 
 ## Exit codes and JSON
 
@@ -1499,9 +1679,26 @@ feruscad and the files that were written before it, or that there are none. In t
 worked on, and `place`, `problems` and `written` say the rest. A folder where an export failed like this takes the next export as after one
 that was killed.
 
+## Run the tests in a model
+
+```sh
+feruscad test blocks.fcad
+feruscad test blocks.fcad --filter wide --printer printer.json --seconds 30 --json
+```
+
+`test` checks one model file and runs its [declared tests](https://github.com/praveenperera/feruscad/blob/master/rust/docs/language.md#tests-inside-a-model) in source order. `--filter` selects
+names containing the given text, with the same case. The printer is chosen as for `check`. The command writes no export files.
+
+Every selected case has one budget from reading its inputs through its final assertions. The default is 120 seconds per case.
+Set `--seconds` to a whole number from 1 to 3600. Unclear, unsupported and budget-ended cases are reported as `not_clear`.
+
+The command exits 0 when every selected case passes, 1 when a case fails or is unclear, and 2 for an invalid model or command,
+unreadable model or printer file, or empty selection. With `--json`, `counts` contains `pass`, `fail` and `not_clear`.
+Each entry in `tests` gives the name, description, line, expectation, status and findings. Source errors are in `problems`.
+
 ## The time of a build
 
-A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export` and `ready` changes that, up to 3600. The limits of
+A build may take 120 s, and its checks as long again. `--seconds N` of `check`, `export`, `ready` and `look` changes that, up to 3600. The limits of
 memory and steps stay.
 
 ## The files of an export
@@ -1510,11 +1707,62 @@ The files go to `out/` and the name of the model, or to `--out FOLDER`. `check` 
 as the model before its last change, and names those that somebody changed by hand. With `--json` it is `state` in `files_there`: `nothing`,
 `of_this_design`, `stale`, `incomplete` where files are gone, `changed`, or `unknown` where nobody can tell, with `reason` and `hint`. The
 lists `stale`, `missing` and `changed` name the files. A second export keeps each part at its place in the files, as projects of OrcaSlicer
-know them by it. `--anew` lays them out as for the first time and removes the files of parts that are gone. A file that somebody changed is
-never replaced: the export is refused then, also where `check` had only called the files stale, as it does not know of files that no export
-has named. Only a changed picture just stays. Lines that begin with `left` name files of an earlier export that are still there. After
-`--anew` such a file no longer fits the new ones, so do not open it together with them.
+know them by it. `--layout repack` [packs all parts again](https://github.com/praveenperera/feruscad/blob/master/rust/docs/printers.md#lay-the-plates-out-again) and still keeps
+each one's place in the list, with `layout` and `moved` in `export` of the JSON. `--layout regenerate`, or `--anew` for short, lays them out as for the
+first time and removes the files of parts that are gone.
 
+An export never replaces a file that somebody changed. It is refused, also where `check` had only called the files stale, as that does not
+know of files that no export has named. There are two exceptions: a changed picture just stays, and `--layout repack` takes over the settings
+of a changed project and keeps yours as a copy beside the new one.
+
+Lines that begin with `left` name files of an earlier export that are still there, and `left` in `export` of the JSON has them too. `repack`
+removes the files of plates that are no longer needed, and `regenerate` all files that are no longer made, but neither removes one that
+somebody changed. Such a file has the parts as they lay before, so do not use it together with the new ones. After `--layout regenerate` or
+`--anew` its part numbers do not fit either.
+
+`--viewer-only` checks the model as always and then writes only `viewer.html` and `report.json`, without files for a slicer and without
+pictures. It does not look at the places of parts from before, and it cannot be used with `--layout`, `--anew`, `--step` or `--certificate`. `is_preview` in `report.json`
+is true then, and `check` calls older files in the folder stale until the next export, or changed where somebody changed them. More is in
+[motion.md](https://github.com/praveenperera/feruscad/blob/master/rust/docs/motion.md#a-quick-look).
+
+## Proofs beside a check or an export
+
+`check` and `export` take `--certificate FILE.json`, and write [proofs for the gaps and contacts](https://github.com/praveenperera/feruscad/blob/master/rust/docs/certificates.md) that `feruscad-check
+certificate` proves again. The answer names each claim that is refuted or unsupported, with the reason, and how many there are of each. That
+changes nothing about whether the design holds or about the exit code, which is 2 only when no certificate could be made or written. The
+search has as much time as the checks. It is for one build, so a file with variants needs one `--variant`.
+
+In the JSON `certificate` is `null` when nobody asked or there is no design, and else has `file`, `certified`, `refuted`, `unsupported`,
+`claims` with `outcome`, `reason` and `text`, and `certify_ms`, or `problem` when it failed.
+
+## What changed since the last export
+
+An export into a folder that has a `report.json` compares the new files with it and says how the design grew or shrank:
+
+```text
+changes since the last export:
+  parts: 4 -> 6 (+2)
+  volume: 19.8 -> 41.2cm3 (+108%)
+  rough solid mass: 24.6 -> 51.1g. That is 100% solid, and no sliced print mass
+  wall-plate: 52 x 84 x 12 -> 78 x 108 x 14mm (+93% footprint area)
+  added: pin, cover
+```
+
+It is there to be seen and holds nothing back. There is no limit for the number of parts, the mass or the growth, so whether a change is
+worth it stays with you.
+
+- Parts are those that print, by their names in the files. A split part counts with each piece and each loose pin, so its volume differs a little
+  from that of `all parts`. A part with a new name is one that was added and one that was removed
+- A part is named when a side of its box changed by 0.1 mm or its volume by 1%. The box is that of the part the way it prints, and the footprint is
+  its area on the bed
+- The same design says `no change`. Where only something else is different, such as the place of a hole, the line says that
+- The first export of a folder has nothing to compare with, and neither has one whose `report.json` is gone. One that cannot be read, as
+  a newer version wrote it, gives a `note` and the export goes on. One that somebody changed by hand is never replaced, as any other file
+
+In the JSON it is `delta` in `export`, or `null`: `is_same_design`, `design`, `parts`, `volume_mm3` and `rough_solid_mass_g` with `before` and
+`after`, the names in `added` and `removed`, `resized` with `name`, `size_mm`, `volume_mm3` and `footprint_percent`, and the lines above in
+`text`. It is not in `report.json`, since the same design gives the same bytes whatever the folder had before. In Rust `Export::delta` has it, and
+`diff_reports` compares the reports of any two folders.
 ## Before a print
 
 `ready` does everything before a print and writes the files only if all of it passes: the checks, the files of the parts as another program
@@ -1551,8 +1799,8 @@ section or quoted text is one of its own. An answer has at most 6000 bytes, and 
 JSON in `left_out`. A topic without an answer names the nearest ones and exits with 2. In the JSON each of `topics` has `topic`, `found`,
 `unknown_words`, `codes`, `advice`, `sections`, `calls` and `more_calls`, and `text` of a section is `null` where only its name fits.
 
-Every page of `rust/docs` is in it as soon as it lies there. The words of a title find its section, and the name of a call those that use it.
-So a page for models needs titles in the words of the task, and examples marked `bcad`: those with examples in Rust alone come later.
+Every page of `rust/docs` is in it as soon as it lies there. An exact title comes first. A call name finds the sections that use it.
+So a page for models needs titles in the words of the task, and examples marked `fcad`: those with examples in Rust alone come later.
 
 `calls WORD` lists the calls with the word in their name, and behind them those whose text has it, in the JSON in `calls` and `mentions`. With
 the name of a type it lists what makes it and what works on it.
@@ -1560,6 +1808,12 @@ the name of a type it lists what makes it and what works on it.
 `notices` prints whose work is in the program, with the licences, as the repository had it when the program was built. A program that
 was built without the file says so and exits with 2. With `--json`, the text is in `notices`. The
 licences of the libraries in the program lie beside it in the archive of a release, in the files that `libraries` names.
+
+## Certify motion clearance
+
+Add `--certify-motion` to `feruscad check` to require independently checkable proofs of motion
+clearance. With `--json`, each certified entry in `motion_certificates` includes the proof.
+See [motion clearance certificates](https://github.com/praveenperera/feruscad/blob/master/rust/docs/motion-certificates.md) for model syntax and coverage.
 
 
 <!-- source: feruscad --help -->
@@ -1573,14 +1827,19 @@ Usage: feruscad <COMMAND>
 
 Commands:
   check      Check a model, build it, and look at everything that it has to hold
+  test       Run the tests declared beside a model
   export     The same, and write files for a slicer if all of it holds
   ready      Do everything before a print: all checks, the ends of the ranges, and OrcaSlicer without a network. Only then write the files
+  look       Draw a picture of a model, from any side, cut open or with its parts apart. It looks at nothing that `check` does
+  optimize   Search declared input ranges for the best design found that passes verification
   list       Say what a model takes: each size with its default, its range and what it is for
   fmt        Format models in place
   explain    Say what a code in an error means, with an example. Without a code, list all of them
   listing    Say what is in a STEP file, such as one of a motor: bodies with their sizes, holes and shafts
   measure    Measure the parts of an STL, 3MF, OBJ, GLB or STEP file: size, volume, thinnest wall and narrowest gap, and between two parts how far apart they are
   guide      Look something up: a task in a few words, a call, an error, or a section of the guide. Without a topic, say what there is
+  init       Set a folder up for a printer: its profile, and a first model if there is none yet
+  demo       Write a clamp for a tube, check it, export it and open its viewer, to see what comes out
   new        Start a model from a box with a lid
   calibrate  Write the files of a plate that measures a printer. What it shows goes into printer.json
   notices    Print the notices of others whose work is in this program, as their licences want
@@ -1607,13 +1866,35 @@ Options:
       --file <VALUES.json>  A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
       --variant <NAME>      Only this one of the variants in VALUES.json. Without it, each of them, in a folder of its own
       --printer <FILE>      The profile of a measured printer. Without it, printer.json beside the model is used if there is one
+      --bed-margin <MM>     Keep this many millimeters free along each edge of the bed, such as 15. It takes the place of the margin in the profile
       --except <ID>         Go on without the answer of this name, such as printing:lid. The report shows it
       --out <FOLDER>        The folder of its files. Without it, out/ and the name of the model. `export` writes there, and `check` says when files there are older than the model
       --seconds <N>         The seconds that one build may take, and after it its checks, from 1 to 3600 [default: 120]
       --json                Print one JSON object
+      --certify-motion      Require independently verified motion clearance certificates. With --json, include the proofs
       --ends                Also build it with each size at both ends of its range, and then with pairs of them. A size that the model itself refuses there is no failure
+      --features            Also list the holes, slots, pockets and bosses of each part with their sizes, and its thinnest wall
       --builds <N>          The most builds of sizes that stand at an end together. Without it, 40
+      --certificate <FILE>  Also write a certificate into this JSON file: proofs for the gaps, the contacts and that no parts overlap, which `feruscad-check certificate` proves again from the files of an export. It replaces a file that is there
   -h, --help                Print help
+```
+
+## feruscad test
+
+```text
+Run the tests declared beside a model
+
+Usage: feruscad test [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The model, a file that ends in .fcad
+
+Options:
+      --filter <TEXT>   Only test names containing this text
+      --printer <FILE>  The profile to use in place of printer.json beside the model
+      --seconds <N>     The time allowed per test, from 1 to 3600 seconds [default: 120]
+      --json            Print one JSON object
+  -h, --help            Print help
 ```
 
 ## feruscad export
@@ -1624,20 +1905,61 @@ The same, and write files for a slicer if all of it holds
 Usage: feruscad export [OPTIONS] <FILE> [NAME=VALUE]...
 
 Arguments:
-  <FILE>           The model, a file that ends in .fcad
-  [NAME=VALUE]...  Sizes that differ from the model, such as width=80mm
+  <FILE>
+          The model, a file that ends in .fcad
+
+  [NAME=VALUE]...
+          Sizes that differ from the model, such as width=80mm
 
 Options:
-      --file <VALUES.json>  A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
-      --variant <NAME>      Only this one of the variants in VALUES.json. Without it, each of them, in a folder of its own
-      --printer <FILE>      The profile of a measured printer. Without it, printer.json beside the model is used if there is one
-      --except <ID>         Go on without the answer of this name, such as printing:lid. The report shows it
-      --out <FOLDER>        The folder of its files. Without it, out/ and the name of the model. `export` writes there, and `check` says when files there are older than the model
-      --seconds <N>         The seconds that one build may take, and after it its checks, from 1 to 3600 [default: 120]
-      --json                Print one JSON object
-      --anew                Lay the parts out as for the first export, and remove the files of parts that are gone. Without it, parts keep their places in the files that this replaces, as projects of OrcaSlicer know them by these
-      --step <FILE>         Also write the finished object into this STEP file, for a CAD program: every part where it goes, with its name and color. It replaces a file that is there
-  -h, --help                Print help
+      --file <VALUES.json>
+          A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
+
+      --variant <NAME>
+          Only this one of the variants in VALUES.json. Without it, each of them, in a folder of its own
+
+      --printer <FILE>
+          The profile of a measured printer. Without it, printer.json beside the model is used if there is one
+
+      --bed-margin <MM>
+          Keep this many millimeters free along each edge of the bed, such as 15. It takes the place of the margin in the profile
+
+      --except <ID>
+          Go on without the answer of this name, such as printing:lid. The report shows it
+
+      --out <FOLDER>
+          The folder of its files. Without it, out/ and the name of the model. `export` writes there, and `check` says when files there are older than the model
+
+      --seconds <N>
+          The seconds that one build may take, and after it its checks, from 1 to 3600
+
+          [default: 120]
+
+      --json
+          Print one JSON object
+
+      --layout <POLICY>
+          What happens to the places that the parts have in the files before, by which projects of OrcaSlicer know them. Without it, `preserve`
+
+          Possible values:
+          - preserve:   Every part stays where it is, or at least on its plate
+          - repack:     All parts are laid out again. Each keeps its place in the list and its settings of the slicer
+          - regenerate: As for the first export, for files that no project of OrcaSlicer uses
+
+      --anew
+          The same as `--layout regenerate`: lay the parts out as for the first export, and remove the files of parts that are gone
+
+      --step <FILE>
+          Also write the finished object into this STEP file, for a CAD program: every part where it goes, with its name and color. It replaces a file that is there
+
+      --certificate <FILE>
+          Also write a certificate into this JSON file: proofs for the gaps, the contacts and that no parts overlap, which `feruscad-check certificate` proves again from the files of an export. It replaces a file that is there
+
+      --viewer-only
+          Write only `viewer.html` and `report.json`, for a quick look while a design still changes. There are no files for a slicer and no pictures, and places in the files of an earlier export do not count
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## feruscad ready
@@ -1648,23 +1970,156 @@ Do everything before a print: all checks, the ends of the ranges, and OrcaSlicer
 Usage: feruscad ready [OPTIONS] <FILE> [NAME=VALUE]...
 
 Arguments:
-  <FILE>           The model, a file that ends in .fcad
-  [NAME=VALUE]...  Sizes that differ from the model, such as width=80mm
+  <FILE>
+          The model, a file that ends in .fcad
+
+  [NAME=VALUE]...
+          Sizes that differ from the model, such as width=80mm
 
 Options:
-      --file <VALUES.json>  A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
-      --variant <NAME>      Only this one of the variants in VALUES.json. Without it, each of them, in a folder of its own
-      --printer <FILE>      The profile of a measured printer. Without it, printer.json beside the model is used if there is one
-      --except <ID>         Go on without the answer of this name, such as printing:lid. The report shows it
-      --out <FOLDER>        The folder of its files. Without it, out/ and the name of the model. `export` writes there, and `check` says when files there are older than the model
-      --seconds <N>         The seconds that one build may take, and after it its checks, from 1 to 3600 [default: 120]
-      --json                Print one JSON object
-      --anew                Lay the parts out as for the first export, and remove the files of parts that are gone
-      --walls <N>           The walls that OrcaSlicer prints for the grams and the time, from 1 to 50 [default: 2]
-      --no-slicer           Do without OrcaSlicer, which runs in Docker. The answer is then never that the part is ready
-      --no-ends             Do not try the sizes at the ends of their ranges
-      --builds <N>          The most builds of sizes that stand at an end together. Without it, 40
-  -h, --help                Print help
+      --file <VALUES.json>
+          A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
+
+      --variant <NAME>
+          Only this one of the variants in VALUES.json. Without it, each of them, in a folder of its own
+
+      --printer <FILE>
+          The profile of a measured printer. Without it, printer.json beside the model is used if there is one
+
+      --bed-margin <MM>
+          Keep this many millimeters free along each edge of the bed, such as 15. It takes the place of the margin in the profile
+
+      --except <ID>
+          Go on without the answer of this name, such as printing:lid. The report shows it
+
+      --out <FOLDER>
+          The folder of its files. Without it, out/ and the name of the model. `export` writes there, and `check` says when files there are older than the model
+
+      --seconds <N>
+          The seconds that one build may take, and after it its checks, from 1 to 3600
+
+          [default: 120]
+
+      --json
+          Print one JSON object
+
+      --layout <POLICY>
+          What happens to the places that the parts have in the files before, by which projects of OrcaSlicer know them. Without it, `preserve`
+
+          Possible values:
+          - preserve:   Every part stays where it is, or at least on its plate
+          - repack:     All parts are laid out again. Each keeps its place in the list and its settings of the slicer
+          - regenerate: As for the first export, for files that no project of OrcaSlicer uses
+
+      --anew
+          The same as `--layout regenerate`: lay the parts out as for the first export, and remove the files of parts that are gone
+
+      --walls <N>
+          The walls that OrcaSlicer prints for the grams and the time, from 1 to 50
+
+          [default: 2]
+
+      --no-slicer
+          Do without OrcaSlicer, which runs in Docker. The answer is then never that the part is ready
+
+      --no-ends
+          Do not try the sizes at the ends of their ranges
+
+      --builds <N>
+          The most builds of sizes that stand at an end together. Without it, 40
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## feruscad look
+
+```text
+Draw a picture of a model, from any side, cut open or with its parts apart. It looks at nothing that `check` does
+
+Usage: feruscad look [OPTIONS] <FILE> [NAME=VALUE]...
+
+Arguments:
+  <FILE>
+          The model, a file that ends in .fcad
+
+  [NAME=VALUE]...
+          Sizes that differ from the model, such as width=80mm
+
+Options:
+      --view <VIEW>
+          Where to look from. A sheet has six views
+
+          Possible values:
+          - front:  From -y
+          - back:   From +y
+          - left:   From -x
+          - right:  From +x
+          - top:    From +z
+          - bottom: From -z
+          - iso:    From above, over the corner between the front and the right side
+          - sheet:  Six views on one picture
+
+          [default: sheet]
+
+      --cut <AXIS=MM>
+          Cut all parts open at a place on an axis, such as z=12 or z=12mm. The half before the viewer goes away
+
+      --explode <RATIO>
+          Move the parts away from each other: 0 leaves them in place, and 1 is as far as they go
+
+          [default: 0]
+
+      --hide <PART>
+          Leave out the part of this name. Write it again for each part
+
+      --out <FILE>
+          The picture, a file that ends in .png. Without it, out/ and the name of the model with -look.png. It replaces a file that is there
+
+      --file <VALUES.json>
+          A JSON file with sizes, as in {"sizes": {"width": "80mm"}}. Those on the command line win
+
+      --variant <NAME>
+          The one of the variants in VALUES.json to draw
+
+      --printer <FILE>
+          The profile of a measured printer. Without it, printer.json beside the model is used if there is one
+
+      --seconds <N>
+          The seconds that the build may take, and after it the picture, from 1 to 3600
+
+          [default: 120]
+
+      --json
+          Print one JSON object
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## feruscad optimize
+
+```text
+Search declared input ranges for the best design found that passes verification
+
+Usage: feruscad optimize [OPTIONS] --goal <GOAL> <FILE> [NAME=VALUE]...
+
+Arguments:
+  <FILE>           The model, a file that ends in .fcad
+  [NAME=VALUE]...  Fix an input during the search, such as width=80mm
+
+Options:
+      --goal <GOAL>                Metric to minimize [possible values: volume, mass, cost, height, print-time]
+      --orientations               Try six cardinal print orientations as well as the modeled one
+      --orientation <ORIENTATION>  Use only this print orientation, for example to replay a candidate [possible values: modeled, x-up, x-down, y-up, y-down, z-up, z-down]
+      --evaluations <EVALUATIONS>  Maximum builds including the baseline [default: 64]
+      --seconds <SECONDS>          Time limit for the whole search [default: 30]
+      --printer <FILE>             Printer profile. Defaults to printer.json beside the model when present
+      --density <G_PER_CM3>        Uniform filament density for rough mass and cost [default: 1.24]
+      --price-per-kg <PRICE>       Material price per kilogram, required for the cost objective
+      --strength <NAME>            Require evidence of strength for a named constraint. Strength verification is unavailable
+      --json                       Print one JSON object with every attempted candidate
+  -h, --help                       Print help
 ```
 
 ## feruscad list
@@ -1690,11 +2145,11 @@ Format models in place
 Usage: feruscad fmt [OPTIONS] <FILES>...
 
 Arguments:
-  <FILES>...  
+  <FILES>...
 
 Options:
       --check  Only tell which ones would change
-      --json   
+      --json
   -h, --help   Print help
 ```
 
@@ -1706,10 +2161,10 @@ Say what a code in an error means, with an example. Without a code, list all of 
 Usage: feruscad explain [OPTIONS] [CODE]
 
 Arguments:
-  [CODE]  
+  [CODE]
 
 Options:
-      --json  
+      --json
   -h, --help  Print help
 ```
 
@@ -1721,11 +2176,11 @@ Say what is in a STEP file, such as one of a motor: bodies with their sizes, hol
 Usage: feruscad listing [OPTIONS] <FILE> [BODY]
 
 Arguments:
-  <FILE>  
+  <FILE>
   [BODY]  More about the body with this name
 
 Options:
-      --json  
+      --json
   -h, --help  Print help
 ```
 
@@ -1759,6 +2214,38 @@ Arguments:
 Options:
       --json  Print one JSON object
   -h, --help  Print help
+```
+
+## feruscad init
+
+```text
+Set a folder up for a printer: its profile, and a first model if there is none yet
+
+Usage: feruscad init [OPTIONS] [FOLDER]
+
+Arguments:
+  [FOLDER]  The folder of your models. It is made if it is not there [default: .]
+
+Options:
+      --printer <PRESET>  The printer, such as bambu-p1s. Without it, the profile has a name and nothing else, and all values are defaults
+      --printer-only      Write no model
+      --list              List the printers and write nothing
+      --json              Print one JSON object
+  -h, --help              Print help
+```
+
+## feruscad demo
+
+```text
+Write a clamp for a tube, check it, export it and open its viewer, to see what comes out
+
+Usage: feruscad demo [OPTIONS]
+
+Options:
+      --to <FOLDER>  The folder of its files, which is made if it is not there. Without it, a new one for temporary files
+      --no-open      Do not open the viewer in a browser. Without a screen or a terminal nothing opens anyway
+      --json         Print one JSON object, and open nothing
+  -h, --help         Print help
 ```
 
 ## feruscad new
@@ -1803,7 +2290,7 @@ Print the notices of others whose work is in this program, as their licences wan
 Usage: feruscad notices [OPTIONS]
 
 Options:
-      --json  
+      --json
   -h, --help  Print help
 ```
 
@@ -1815,9 +2302,9 @@ List what a model can call: all of it, what works on a type such as Solid, or wh
 Usage: feruscad calls [OPTIONS] [WORD]
 
 Arguments:
-  [WORD]  
+  [WORD]
 
 Options:
-      --json  
+      --json
   -h, --help  Print help
 ```

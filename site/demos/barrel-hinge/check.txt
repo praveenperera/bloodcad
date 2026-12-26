@@ -1,20 +1,21 @@
 printer with defaults, as no printer.json lies beside the model
-part hinge: size (64mm, 48mm, 9.996mm), from (-32mm, -24mm, 0mm), volume 13354.185mm3
-holds closed:hinge: 0 (should be at most 0) open edges and flat triangles in the file
-holds crossing:hinge: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together
-holds overlap:hinge: no two pieces share material in the file
-holds bodies:hinge: 2 (should be from 2 to 2) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 37 x 48 x 9.995728 mm around (13.5, 0, 4.997864), with the part turned the way it prints
-holds hollows:hinge: 0 (should be at most 0) sealed, so nobody sees them and no support can leave
-holds contact:hinge: 2721.8548mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side
-holds foot:hinge: 35.5255mm (should be at least 1.99mm) wide is the square foot that would hold as well as what lies on the bed, inside 32 x 48 x 0 mm around (16, 0, 0), with the part turned the way it prints. The part is 10 mm high
-holds overhang:hinge: 0mm2 (should be at most 1mm2) faces down within 40 degrees of level, and 0 mm2 of it may need supports. `print` turns the part another way up, and `supports` turns them on in the 3MF file.
-holds mid-air:hinge: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so
-holds body-gap:hinge: 0.3531mm (should be at least 0.33mm) between hinge body 1 around (-13.5, 0, 4.9979) and hinge body 2 around (13.5, 0, 4.9979) at (-0.4548, -12.6753, 5.8052), where these bodies come closest
-holds first-layer:hinge: 0.2mm (should be at least 0.03mm) left between hinge body 1 around (-13.5, 0, 4.9979) and hinge body 2 around (13.5, 0, 4.9979) in the first layer at (0, -14.55, 0). They are 0.5 mm apart there, and each side spreads by 0.15 mm
-holds body-width:hinge: (should be at least 0.5mm) no wall or stroke is narrower, seen from above
-holds bed:hinge: 0mm (should be at most 0mm) over the edge. The part is 64 x 48 x 9.995728 mm on plate 1, and the bed 256 x 256 mm, 256 mm high
-holds plates: the parts take 1 plate
-note nobody has measured these values of the printer, so they are defaults: bed_mm.width, bed_mm.depth, bed_mm.height, fits_mm.press, fits_mm.snug, fits_mm.sliding, fits_mm.loose, hole_allowance_mm, first_layer.relief_mm, first_layer.height_mm
+part hinge: size (64mm, 48mm, 9.996mm), from (-32mm, -24mm, 0mm), volume 13354.185mm3, rough solid mass 16.6g
+all parts: solid volume 13.4cm3, rough solid mass 16.6g (100% solid, PLA 1.24g/cm3 assumed). It is no sliced print mass, which depends on walls, infill and supports
+holds closed:hinge: 0 (should be at most 0) open edges and flat triangles in the file [evidence: exhaustive]
+holds crossing:hinge: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together [evidence: exhaustive]
+holds overlap:hinge: no two pieces share material in the file [evidence: exhaustive]
+holds bodies:hinge: 2 (should be from 2 to 2) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 37 x 48 x 9.995728 mm around (13.5, 0, 4.997864), with the part turned the way it prints [evidence: exhaustive]
+holds hollows:hinge: 0 (should be at most 0) sealed, so nobody sees them and no support can leave [evidence: exhaustive]
+holds contact:hinge: 2721.8548mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side [evidence: exhaustive]
+holds foot:hinge: 35.5255mm (should be at least 1.99mm) wide is the square foot that would hold as well as what lies on the bed, inside 32 x 48 x 0 mm around (16, 0, 0), with the part turned the way it prints. The part is 10 mm high [evidence: exhaustive]
+holds overhang:hinge: 0mm2 (should be at most 1mm2) faces down within 40 degrees of level, and 0 mm2 of it may need supports. `print` turns the part another way up, and `supports` turns them on in the 3MF file. [evidence: exhaustive]
+holds mid-air:hinge: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so [evidence: sampled]
+holds body-gap:hinge: 0.3531mm (should be at least 0.33mm) between hinge body 1 around (-13.5, 0, 4.9979) and hinge body 2 around (13.5, 0, 4.9979) at (-0.4548, -12.6753, 5.8052), where these bodies come closest [evidence: bounded]
+holds first-layer:hinge: 0.2mm (should be at least 0.03mm) left between hinge body 1 around (-13.5, 0, 4.9979) and hinge body 2 around (13.5, 0, 4.9979) in the first layer at (0, -14.55, 0). They are 0.5 mm apart there, and each side spreads by 0.15 mm [evidence: bounded]
+holds body-width:hinge: (should be at least 0.5mm) no wall or stroke is narrower, seen from above [evidence: sampled]
+holds bed:hinge: 0mm (should be at most 0mm) over the edge. The part is 64 x 48 x 9.995728 mm on plate 1, and the bed 256 x 256 mm, 256 mm high [evidence: bounded]
+holds plates: the parts take 1 plate [evidence: exhaustive]
+note nobody has measured these values of the printer, so they are defaults: bed_mm.width, bed_mm.depth, bed_mm.height, fits_mm.press, fits_mm.snug, fits_mm.sliding, fits_mm.loose, hole_allowance_mm, first_layer.relief_mm, first_layer.height_mm [evidence: none]
 digest 96eaf427b628ba5be76c187f3368070a7d2b46a790005568613d82b073220173
 14 hold
-ok, checked in 2.0 ms, built in 58 ms, verified in 67 ms
+ok, checked in 1.5 ms, built in 37 ms, verified in 32 ms

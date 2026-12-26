@@ -68,6 +68,11 @@ page() {
 
 for folder in "$site"/demos/*/; do demo "${folder%/}"; done
 
+# clap pads lines in the terminal help, including blank lines
+command_help() {
+  "$bin" "$@" --help | sed 's/[[:blank:]]*$//'
+}
+
 echo "llms-full.txt"
 {
   cat <<END
@@ -82,13 +87,13 @@ END
   for name in quick recipes agents install command; do page "docs/$name.md"; done
   printf '\n\n<!-- source: feruscad --help -->\n\n# Options of every command\n'
   # each line of the list of commands begins with two spaces and the name
-  commands=$("$bin" --help | sed -n '/^Commands:/,/^$/s/^  \([a-z][a-z-]*\) .*/\1/p' | grep -vx help)
+  commands=$(command_help | sed -n '/^Commands:/,/^$/s/^  \([a-z][a-z-]*\) .*/\1/p' | grep -vx help)
   [ -n "$commands" ] || { echo "build: feruscad --help lists no commands" >&2; exit 1; }
   # shellcheck disable=SC2016
-  printf '\n```text\n%s\n```\n' "$("$bin" --help)"
+  printf '\n```text\n%s\n```\n' "$(command_help)"
   for command in $commands; do
     # shellcheck disable=SC2016
-    printf '\n## feruscad %s\n\n```text\n%s\n```\n' "$command" "$("$bin" "$command" --help)"
+    printf '\n## feruscad %s\n\n```text\n%s\n```\n' "$command" "$(command_help "$command")"
   done
 } > "$work/llms-full.txt"
 cp "$work/llms-full.txt" "$site/llms-full.txt"

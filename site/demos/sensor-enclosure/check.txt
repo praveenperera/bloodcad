@@ -1,31 +1,32 @@
 printer with defaults, as no printer.json lies beside the model
-part base: size (57mm, 36mm, 22mm), from (-28.5mm, -18mm, 0mm), volume 11336.473mm3
-part lid: size (57mm, 36mm, 12mm), from (-28.5mm, -18mm, 12.3mm), volume 4374.147mm3
-holds closed:base: 0 (should be at most 0) open edges and flat triangles in the file
-holds crossing:base: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together
-holds closed:lid: 0 (should be at most 0) open edges and flat triangles in the file
-holds crossing:lid: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together
-holds bodies:base: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 57 x 36 x 22 mm around (0, 0, 11), with the part turned the way it prints
-holds hollows:base: 0 (should be at most 0) sealed, so nobody sees them and no support can leave
-holds contact:base: 2044.1937mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side
-holds foot:base: 44.7638mm (should be at least 4.4mm) wide is the square foot that would hold as well as what lies on the bed, inside 57 x 36 x 0 mm around (0, 0, 0), with the part turned the way it prints. The part is 22 mm high
-holds overhang:base: 55.2mm2 faces down within 40 degrees of level, and all of it prints without supports, as short ledges, short bridges and small round holes do. Those faces are in 3 places. The largest has 19.2 mm2 and lies inside 9.6 x 2 x 0 mm around (0, -17, 12.1), with the part turned the way it prints
-holds mid-air:base: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so
-holds body-width:base: (should be at least 0.5mm) no wall or stroke is narrower, seen from above
-holds bodies:lid: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 57 x 36 x 12 mm around (0, 0, 6), with the part turned the way it prints
-holds hollows:lid: 0 (should be at most 0) sealed, so nobody sees them and no support can leave
-holds contact:lid: 2044.1937mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side
-holds foot:lid: 44.7638mm (should be at least 2.4mm) wide is the square foot that would hold as well as what lies on the bed, inside 57 x 36 x 0 mm around (0, 0, 0), with the part turned the way it prints. The part is 12 mm high
-holds overhang:lid: 16mm2 faces down within 40 degrees of level, and all of it prints without supports, as short ledges, short bridges and small round holes do. Those faces are in 2 places. The largest has 8 mm2 and lies inside 1 x 8 x 0 mm around (26.7, 0, 7.6), with the part turned the way it prints
-holds mid-air:lid: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so
-holds body-width:lid: (should be at least 0.5mm) no wall or stroke is narrower, seen from above
-holds overlap:base+lid: 0mm3 (should be at most 0mm3) no two parts share material in the finished object, except for pressed ones
-holds clearance:base+lid: 0.299999mm (should be from 0.28mm to 0.32mm) wanted 0.3 mm
-holds bed:base: 0mm (should be at most 0mm) over the edge. The part is 57 x 36 x 22 mm on plate 1, and the bed 256 x 256 mm, 256 mm high
-holds bed:lid: 0mm (should be at most 0mm) over the edge. The part is 57 x 36 x 12 mm on plate 1, and the bed 256 x 256 mm, 256 mm high
-holds plate-gap:base+lid: 5mm (should be at least 1mm) between the two closest parts on plate 1. They may stick together when they are too close
-holds plates: the parts take 1 plate
-note nobody has measured these values of the printer, so they are defaults: bed_mm.width, bed_mm.depth, bed_mm.height, fits_mm.press, fits_mm.snug, fits_mm.sliding, fits_mm.loose, hole_allowance_mm, first_layer.relief_mm, first_layer.height_mm
+part base: size (57mm, 36mm, 22mm), from (-28.5mm, -18mm, 0mm), volume 11336.473mm3, rough solid mass 14.1g
+part lid: size (57mm, 36mm, 12mm), from (-28.5mm, -18mm, 12.3mm), volume 4374.147mm3, rough solid mass 5.4g
+all parts: solid volume 15.7cm3, rough solid mass 19.5g (100% solid, PLA 1.24g/cm3 assumed). It is no sliced print mass, which depends on walls, infill and supports
+holds closed:base: 0 (should be at most 0) open edges and flat triangles in the file [evidence: exhaustive]
+holds crossing:base: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together [evidence: exhaustive]
+holds closed:lid: 0 (should be at most 0) open edges and flat triangles in the file [evidence: exhaustive]
+holds crossing:lid: 0 (should be at most 0) pairs of triangles that pass through each other or lie folded together [evidence: exhaustive]
+holds bodies:base: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 57 x 36 x 22 mm around (0, 0, 11), with the part turned the way it prints [evidence: exhaustive]
+holds hollows:base: 0 (should be at most 0) sealed, so nobody sees them and no support can leave [evidence: exhaustive]
+holds contact:base: 2044.1937mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side [evidence: exhaustive]
+holds foot:base: 44.7638mm (should be at least 4.4mm) wide is the square foot that would hold as well as what lies on the bed, inside 57 x 36 x 0 mm around (0, 0, 0), with the part turned the way it prints. The part is 22 mm high [evidence: exhaustive]
+holds overhang:base: 55.2mm2 faces down within 40 degrees of level, and all of it prints without supports, as short ledges, short bridges and small round holes do. Those faces are in 3 places. The largest has 19.2 mm2 and lies inside 9.6 x 2 x 0 mm around (0, -17, 12.1), with the part turned the way it prints [evidence: sampled]
+holds mid-air:base: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so [evidence: sampled]
+holds body-width:base: (should be at least 0.5mm) no wall or stroke is narrower, seen from above [evidence: sampled]
+holds bodies:lid: 1 (should be from 1 to 1) separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies inside 57 x 36 x 12 mm around (0, 0, 6), with the part turned the way it prints [evidence: exhaustive]
+holds hollows:lid: 0 (should be at most 0) sealed, so nobody sees them and no support can leave [evidence: exhaustive]
+holds contact:lid: 2044.1937mm2 (should be at least 10mm2) lies on the bed. `print` turns a part onto a flat side [evidence: exhaustive]
+holds foot:lid: 44.7638mm (should be at least 2.4mm) wide is the square foot that would hold as well as what lies on the bed, inside 57 x 36 x 0 mm around (0, 0, 0), with the part turned the way it prints. The part is 12 mm high [evidence: exhaustive]
+holds overhang:lid: 16mm2 faces down within 40 degrees of level, and all of it prints without supports, as short ledges, short bridges and small round holes do. Those faces are in 2 places. The largest has 8 mm2 and lies inside 1 x 8 x 0 mm around (26.7, 0, 7.6), with the part turned the way it prints [evidence: sampled]
+holds mid-air:lid: 0 (should be at most 0) start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so [evidence: sampled]
+holds body-width:lid: (should be at least 0.5mm) no wall or stroke is narrower, seen from above [evidence: sampled]
+holds overlap:base+lid: 0mm3 (should be at most 0mm3) no two parts share material in the finished object, except for pressed ones [evidence: bounded]
+holds clearance:base+lid: 0.299999mm (should be from 0.28mm to 0.32mm) wanted 0.3 mm [evidence: bounded]
+holds bed:base: 0mm (should be at most 0mm) over the edge. The part is 57 x 36 x 22 mm on plate 1, and the bed 256 x 256 mm, 256 mm high [evidence: bounded]
+holds bed:lid: 0mm (should be at most 0mm) over the edge. The part is 57 x 36 x 12 mm on plate 1, and the bed 256 x 256 mm, 256 mm high [evidence: bounded]
+holds plate-gap:base+lid: 5mm (should be at least 1mm) between the two closest parts on plate 1. They may stick together when they are too close [evidence: bounded]
+holds plates: the parts take 1 plate [evidence: exhaustive]
+note nobody has measured these values of the printer, so they are defaults: bed_mm.width, bed_mm.depth, bed_mm.height, fits_mm.press, fits_mm.snug, fits_mm.sliding, fits_mm.loose, hole_allowance_mm, first_layer.relief_mm, first_layer.height_mm [evidence: none]
 digest 95cb0f385d5a619d33a04209a9fa45a7604992a34aad50be24ead459c4400cd5
 24 hold
-ok, checked in 2.4 ms, built in 34 ms, verified in 13 ms
+ok, checked in 1.9 ms, built in 41 ms, verified in 14 ms
