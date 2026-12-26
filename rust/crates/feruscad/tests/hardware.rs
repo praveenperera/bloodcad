@@ -384,7 +384,10 @@ fn a_shallow_countersink_lets_the_head_stand_out() {
     assert_fails(&found, &["head"]);
     let (_, text) = told(&found, Subject::Fastener, "/head");
     assert!(text.contains("is how far the head stands out"), "{text}");
-    assert!(text.contains("the countersink in lid 6.9"), "{text}");
+    assert!(
+        text.contains("and 6.9") && text.contains("of the countersink in lid"),
+        "{text}"
+    );
     let measured = found
         .answers
         .iter()

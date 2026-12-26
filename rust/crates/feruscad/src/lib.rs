@@ -225,6 +225,10 @@ struct FeaturesGuide;
 struct MechanismsGuide;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/hardware.md")]
+struct HardwareGuide;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/joints.md")]
 struct JointsGuide;
 

@@ -472,14 +472,14 @@ impl<'a> Look<'a> {
             .map(|own| own.from)
             .fold(f64::INFINITY, f64::min);
         let sizes = format!(
-            "its head is {} wide, and the countersink in {} {} wide at the face",
+            "with {} across the head and {} at the mouth of the countersink in {}",
             mm(2.0 * self.head),
-            part.name,
-            mm(2.0 * mouth)
+            mm(2.0 * mouth),
+            part.name
         );
         let is_flush = out <= FLUSH;
         if !is_flush && !self.install.rules.may_stand_out {
-            let text = format!("is how far the head stands out. {sizes}. Make it deeper");
+            let text = format!("is how far the head stands out, {sizes}. Make that deeper");
             return Found {
                 measured: Some(out),
                 limits: Some([FLUSH]),
@@ -492,14 +492,15 @@ impl<'a> Look<'a> {
         let touching = near.iter().filter(|own| up - **own <= 0.1).count() as f64 / rows;
         if touching < 0.35 {
             let text = format!(
-                "{sizes}, but its sides do not lie on the head. A countersink for ISO 10642 has 90 degrees"
+                "the countersink in {} does not lie on the sides of the head, {sizes}. For ISO 10642 it has 90 degrees",
+                part.name
             );
             return Found::says(false, text).at(at);
         }
         let text = if is_flush {
-            format!("the head lies flush or lower. {sizes}")
+            format!("the head lies flush or lower, {sizes}")
         } else {
-            format!("the head stands {} out, as it may. {sizes}", mm(out))
+            format!("the head stands {} out, as it may, {sizes}", mm(out))
         };
         Found::says(true, text).at(at)
     }

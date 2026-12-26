@@ -52,6 +52,8 @@ fn main() -> feruscad::Result<()> {
 - A torsion spring has two straight legs. Its turns decide the angle between them: after 5.25 turns they stand at a right angle
 - Give the rod and the cutter the same `clearance`. Each takes half of it. It counts from crest to groove, and between the flanks of an ISO
   thread half of it is left: 0.2 mm for a clearance of 0.4 mm. A rod and a hole on the same place are in step
+- `ThreadSize::with_flank_gap` sets the `clearance` for a gap between the flanks, measured square to them, also for a thread with a
+  `depth` of its own. `thread_flank_clearance` is the same for an angle that you know: the gap over the sine of the half angle
 - Threads print best with a pitch of 1.5 mm or more, upright
 - `lead_in` slopes the ends of a thread, so that a nut finds its way
 - `thread_ridge` is only the ridge, for a thread on a cap or a jar. Join it to a round wall, or cut it with `inward`

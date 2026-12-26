@@ -8,9 +8,6 @@ What the [language](language.md) may get after the first release. Nothing here w
   clearly distinguishing sampled combinations from proven bounds
 - **Mechanical play and displacement verification.** Check motion and clearance with bearing play, shaft clearance and load-induced
   displacement, including off-center positions
-- **Standard hardware and fastener checks.** Verified standard hardware variants (fasteners, motors, bearings, springs) with head geometry,
-  countersink depth, thread engagement, minimum surrounding material and tool-access clearance for screws and hex keys, alongside thread
-  flank-clearance helpers, bore and feature size summaries (`check --features`) and optional throated worm wheels
 - **Rigid assembly groups.** Subassemblies that bind attached pins, screws, brackets and moving components together so transforms, motion
   checks, insertion checks and tests move the whole group as one unit
 - **Print plate layout and margins.** Configurable minimum bed-edge margins and explicit options to preserve or regenerate plate layout while

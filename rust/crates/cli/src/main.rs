@@ -5,6 +5,7 @@ mod blame;
 mod calibrate;
 mod crash;
 mod ends;
+mod features;
 mod file;
 mod guide;
 mod list;

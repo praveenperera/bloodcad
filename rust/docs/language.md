@@ -315,6 +315,11 @@ fn build() -> Result<Design> {
 - `compression_spring(wire: 2mm, coil: 16mm, turns: 5, rise: .Length(40mm))?` gives a `Spring`, whose `solid()?` is the part. `free_length()` and
   `solid_length()` tell how far it can go. `extension_spring` has loops, and `torsion_spring` two legs
 
+- `thread_flank_clearance(0.15mm)?` is the `clearance` that leaves this gap between the flanks of a metric thread, and
+  `half_angle: 15deg` goes with trapezoidal ones
+- `screw(.SocketHeadCap, .M4, 16mm)?`, `nut(.M4)`, `heat_set_insert(.M3)?`, `ball_bearing("608")?` and `nema_motor(.Nema17)` have the sizes of
+  their standards. `check_fastener(..)?` asks whether a screw sits right, see [hardware.md](hardware.md)
+
 ## Changes of a finished part
 
 - `part.drill(at: (0mm, 0mm, 5mm), way: -Z, radius: 2.1mm, head: .Countersink(4.2mm, 90deg))?` drills all the way through from where the drill
@@ -471,7 +476,8 @@ Some shapes have no exact step. These work on a grid of cells:
 - `lean: .Helical(20deg, .Right)` runs more quietly, and `.Herringbone(20deg, .Right)` also pushes nothing sideways. A gear with few teeth is
   refused with the `shift` that saves its feet. `undercut: .Allowed` takes it as it is
 - `gear.rack(teeth: 10, rim: 4mm)?`, `bevel_gears(..)?.drive()` and `worm_gears(..)?.drive()` are drives: `.first()` stays around z,
-  `.second()` goes to `.place()`, `.follow()` tells how it moves, and `.assembly("lift")?` has both as parts
+  `.second()` goes to `.place()`, `.follow()` tells how it moves, and `.assembly("lift")?` has both as parts.
+  With `throated: true` the wheel of `worm_gears` wraps around its worm
 - `planetary_gears(..)?` has a sun, planets and a ring that go together after printing, and `planetary_set(..)?.part("gear")?` prints them in
   one piece. `step_drive(steps: 6, distance: 50mm, pin: 6mm, gap: 0.4mm)?` turns a wheel by one step at a time and holds it in between
 
