@@ -10,8 +10,8 @@ A model can give one moving part and one stationary part to either requirement. 
 requirement to the design's `requirements` list.
 
 ```fcad
-slide_clearance(drawer, guide, along: X, from: 0mm, to: 40mm, gap: 0.5mm)
-turn_clearance(lid, frame, around: Z, from: 10deg, to: 100deg, gap: 0.5mm)
+slide_clearance(moving: drawer, still: guide, along: X, from: 0mm, to: 40mm, gap: 0.5mm)
+turn_clearance(moving: lid, still: frame, around: Z, from: 10deg, to: 100deg, gap: 0.5mm)
 ```
 
 For Rust models, call `Motion::certify_clearance(gap, Options::default())` for one motion or

@@ -9,15 +9,17 @@ use serde_json::Value;
 
 const MODEL: &str = r#"
 fn build() -> Result<Design> {
-    let arm = part("arm", box(4mm, depth: 4mm, height: 4mm, center: (8mm, 0mm, 2mm))?)?
-    let guide = part("guide", box(4mm, depth: 4mm, height: 4mm, center: (8mm, 8mm, 2mm))?)?
+    let arm = part("arm", box(width: 4mm, depth: 4mm, height: 4mm, center: (8mm, 0mm, 2mm))?)?
+    let guide = part("guide", box(width: 4mm, depth: 4mm, height: 4mm, center: (8mm, 8mm, 2mm))?)?
     let clearance = MOTION
     design(parts: [arm, guide], requirements: [clearance])
 }
 "#;
 
-const SLIDE: &str = "slide_clearance(arm, guide, along: X, from: 0mm, to: 10mm, gap: 3mm)?";
-const TURN: &str = "turn_clearance(arm, guide, around: Z, from: -80deg, to: 10deg, gap: 1mm)?";
+const SLIDE: &str =
+    "slide_clearance(moving: arm, still: guide, along: X, from: 0mm, to: 10mm, gap: 3mm)?";
+const TURN: &str =
+    "turn_clearance(moving: arm, still: guide, around: Z, from: -80deg, to: 10deg, gap: 1mm)?";
 
 #[test]
 fn cli_proofs_round_trip_through_json() {
