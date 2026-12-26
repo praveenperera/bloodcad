@@ -1,0 +1,57 @@
+Fastener installation review, round 3
+====================================
+
+Base commit      036f65869
+Code branch      cloud/hardware-fasteners-r3
+Code commit      e00a564e
+
+Fixes and regression coverage
+-----------------------------
+
+1. The head check samples the countersunk cone from its neck to its top
+   against every part present at installation. The part under the head
+   still supplies the seating and flushness measurements. Tests cover
+   a third part in the cone, its explicit exclusion, and a thin lid over
+   a base with and without a matching countersink.
+
+2. Tip-room checking samples two rings inside the screw core as well as
+   the axis and reports the highest obstruction in the required room.
+   Tests cover a 118-degree drill point, a deeper drill point with enough
+   room, and a blind floor with a center vent.
+
+3. The clearance-hole and wall checks include material between a recessed
+   heat-set insert and the screw neck. Tests cover an undersized hole in a
+   single-part installation and a thin wall above an insert in a base.
+   The existing flush-insert tests cover the empty clearance zone.
+
+4. Hex nut pockets reject negative gaps with OutOfRange. SDK and language
+   tests exercise the error, and the SDK test covers a permitted zero gap.
+   The existing nut-fit test cuts an undersized solid directly.
+
+Verification
+------------
+
+Ran with Rust 1.101.0, CARGO_INCREMENTAL=0, and
+CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+
+- cargo fmt --check
+  Passed on the final code commit.
+- cargo clippy --locked --workspace --all-targets -- -D warnings
+  Passed on the final code commit.
+- cargo test --locked -p feruscad -p feruscad-lang -p feruscad-cli \
+    --no-fail-fast -- --test-threads=2
+  The full invocation reported 1,268 passed, 2 failed, and 2 ignored.
+  The hardware failure was a legacy fixture that used a negative gap
+  to make an undersized pocket. After updating the fixture, the complete
+  hardware target passed all 49 tests. The only remaining failure was
+  agreement::on_models_and_docs. The product evaluator exceeded its
+  20-second budget in blend operations in two model programs. The case
+  also timed out on both isolated reruns, including with
+  RAYON_NUM_THREADS=2. The R2 report records this failure mode.
+  Across the full invocation and the corrected hardware rerun, 1,269
+  tests passed, 1 remained failing, and 2 were ignored.
+- (cd proofs/language/semantics && cargo run --locked --bin semantics \
+    -- stamps)
+  Passed. Zero of 55 functions changed.
+- (cd proofs/language/units && cargo test --locked --no-fail-fast)
+  Passed. All 16 tests passed with none ignored.
