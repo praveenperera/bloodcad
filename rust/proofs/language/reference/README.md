@@ -24,6 +24,7 @@ a wrong type shows in a run too. It has no dependencies, and nothing of the prod
 | Functions, `return`, `?`, `ensure`, `fault`, `match` on a fault | which failure ends the run, its code, reason and place |
 | Calls | which value goes to which parameter, and the error where that is not clear |
 | Inputs | ranges, defaults, and sizes of the caller |
+| Rules between inputs | what may stand in them, the inputs that only they read, defaults and sizes of the caller that break them, and rules without an answer |
 | `dbg` | each line, its place, and their order, which is that of the evaluation |
 | Limits of steps, elements and letters | which one ends a run, and at which step |
 | Checks | code and place of the first error, and all warnings |
