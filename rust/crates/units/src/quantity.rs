@@ -84,6 +84,23 @@ impl Quantity {
         Self::new(unit.store(count), unit.dimension)
     }
 
+    /// The count and the symbol of the unit that is the usual one for what it measures, which is always
+    /// the same one. What has no unit with a name is told in the stored system
+    ///
+    /// ```
+    /// use feruscad_units::{Angle, Length, Quantity};
+    ///
+    /// let told = |own: Quantity| own.in_usual_unit();
+    /// assert_eq!(told(Length::mm(2.5).into()), (2.5, "mm".to_owned()));
+    /// assert_eq!(told(Angle::degrees(90.0).into()), (90.0, "deg".to_owned()));
+    /// ```
+    pub fn in_usual_unit(self) -> (f64, String) {
+        match Unit::of(self.dimension).next() {
+            Some(unit) => (unit.count(self.value), unit.symbol.to_owned()),
+            None => (self.value, self.dimension.stored_unit()),
+        }
+    }
+
     /// As a type with a fixed dimension, such as [`crate::Length`]
     pub fn typed<Q: Typed>(self) -> Result<Q, Mismatch> {
         self.expect(Q::DIMENSION).map(Q::from_stored)

@@ -525,6 +525,13 @@ coincident(stays: Seat, moves: Seat) -> Result<Mate>
 concentric(stays: Seat, moves: Seat) -> Result<Mate>
 distance(stays: Seat, moves: Seat, gap: Length) -> Result<Mate>
 angle(stays: Seat, moves: Seat, angle: Angle) -> Result<Mate>
+bearing_play(axis: Axis, radial: Length, axial: Option<Length>, tilt: Option<Angle>) -> Result<PlaySource>
+shaft_clearance(axis: Axis, gap: Length, length: Option<Length>, tilt: Option<Angle>) -> Result<PlaySource>
+load_displacement(shift: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource>
+load_displacement_between(least: Point3, most: Point3, around: Option<Axis>, turn_least: Option<Angle>, turn_most: Option<Angle>) -> Result<PlaySource>
+play_of(parts: List<Member>, sources: List<PlaySource>) -> Result<PlayEnvelope>
+check_play_clearance(assembly: Assembly, least: Length, play: List<PlayEnvelope>, touching: Option<List<MemberPair>>) -> Result<()>
+keeps_clear_with_play(parts: List<Part>, least: Length, play: List<PlayEnvelope>, touching: Option<List<MemberPair>>) -> Result<Requirement>
 gear(teeth: Int, module: Length, backlash: Length, thickness: Length, bore: Option<Length>, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear>
 ring_gear(teeth: Int, module: Length, backlash: Length, thickness: Length, rim: Length, lean: Option<ToothLean>, shift: Option<Number>, pressure_angle: Option<Angle>, measured: Option<ToothPlane>, root_clearance: Option<Number>, tip_cut: Option<Number>, undercut: Option<Undercut>) -> Result<Gear>
 mate(gear: Gear, teeth: Int, bore: Option<Length>) -> Result<Gear>

@@ -36,6 +36,21 @@ fn the_page_shows_a_right_model() {
 }
 
 #[test]
+fn the_page_about_play_shows_a_model_that_holds() {
+    let page = include_str!("../../../../docs/displacement.md");
+    let (_, model) = page.split_once("```fcad\n").expect("a model");
+    let model = model.split("```").next().expect("its end");
+    assert_right("displacement.md", model);
+    for (worn, holds) in [("worn=0.1mm", true), ("worn=0.3mm", false)] {
+        let source = Source::new("displacement.md", model);
+        let outcome = run_with(&source, &[worn]);
+        let design = outcome.design.expect("a design");
+        let found = design.verify(&feruscad::Exceptions::none());
+        assert_eq!(found.is_ok(), holds, "{worn}");
+    }
+}
+
+#[test]
 fn the_models_are_right() {
     for (folder, least) in [("models", 15), ("models/ladder", 47)] {
         let path = format!("{}/../../{folder}", env!("CARGO_MANIFEST_DIR"));

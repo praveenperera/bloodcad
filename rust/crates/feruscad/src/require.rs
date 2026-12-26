@@ -8,6 +8,7 @@ use feruscad_kernel::REACH;
 use feruscad_units::{Clearance, Density, Length, Mass, Positive, Typed, Volume};
 
 use crate::digest::{Digested, Digester};
+use crate::displacement::StillRule;
 use crate::fault::{Fault, FaultCode, Result};
 use crate::item::PartItem;
 use crate::joints::latch::LatchRule;
@@ -698,6 +699,8 @@ impl PartFit {
 ///
 /// [`Motion::keeps_clear`](crate::Motion::keeps_clear) and
 /// [`Motion::stays_down`](crate::Motion::stays_down) make those for parts that move,
+/// [`Motion::keeps_clear_with_play`](crate::Motion::keeps_clear_with_play) and
+/// [`Requirement::clearance_with_play`] for parts that are off by play or a load,
 /// [`PartPlay`](crate::PartPlay) for how far a part can go, and
 /// [`SnapLatch::in_part`](crate::SnapLatch::in_part) for the force that opens a latch
 #[derive(Clone, Debug, PartialEq)]
@@ -709,6 +712,8 @@ enum Asked {
     Motion(Box<MotionRule>),
     Play(PartPlay),
     Latch(LatchRule),
+    /// Parts that stand still, each with its play
+    Still(Box<StillRule>),
 }
 
 /// What has to hold for one part
@@ -747,6 +752,10 @@ impl Digested for Requirement {
             }
             Asked::Latch(rule) => {
                 d.text("latch");
+                rule.digest_into(d);
+            }
+            Asked::Still(rule) => {
+                d.text("clearance with play");
                 rule.digest_into(d);
             }
         }
@@ -815,15 +824,32 @@ impl Requirement {
         Self(Asked::Latch(rule))
     }
 
+    pub(crate) fn of_still(rule: StillRule) -> Self {
+        Self(Asked::Still(Box::new(rule)))
+    }
+
     pub(crate) fn question(&self) -> Option<Question> {
-        let Asked::Part(rule) = &self.0 else {
-            return None;
-        };
-        Some(Question {
-            subject: rule.subject(),
-            parts: vec![(rule.part.clone(), None)],
-            detail: String::new(),
-        })
+        match &self.0 {
+            Asked::Part(rule) => Some(Question {
+                subject: rule.subject(),
+                parts: vec![(rule.part.clone(), None)],
+                detail: String::new(),
+            }),
+            Asked::Still(rule) => Some(Question {
+                subject: Subject::PlayClearance,
+                parts: rule.names().iter().map(|n| (n.clone(), None)).collect(),
+                detail: rule.detail().to_string(),
+            }),
+            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+        }
+    }
+
+    /// Refuses what the fits of a design leave no room for
+    pub(crate) fn check_fits(&self, fits: &[PartFit]) -> Result<()> {
+        match &self.0 {
+            Asked::Still(rule) => rule.check_fits(fits),
+            _ => Ok(()),
+        }
     }
 
     /// The part has at most this much material
@@ -863,13 +889,13 @@ impl Requirement {
         Ok(Self::of(part, Rule::FitsIn(room)))
     }
 
-    /// The name of the part, or none for a motion, which is about several
+    /// The name of the part, or none for a motion or a clearance with play, which are about several
     pub fn part(&self) -> Option<&Name> {
         match &self.0 {
             Asked::Part(rule) => Some(&rule.part),
             Asked::Play(play) => Some(play.part()),
             Asked::Latch(rule) => Some(&rule.part),
-            Asked::Motion(_) => None,
+            Asked::Motion(_) | Asked::Still(_) => None,
         }
     }
 
@@ -877,31 +903,33 @@ impl Requirement {
     pub(crate) fn names(&self) -> Vec<&Name> {
         match &self.0 {
             Asked::Play(play) => play.names().collect(),
+            Asked::Still(rule) => rule.names().iter().collect(),
             _ => self.part().into_iter().collect(),
         }
     }
 
-    /// The answers about parts that move, which are none for what is about one part at rest
+    /// The answers about parts that move or have play, which are none for what is about one part at rest
     pub(crate) fn moving_answers(&self, parts: &[Part], fits: &[PartFit]) -> Vec<Answer> {
         match &self.0 {
             Asked::Part(_) => Vec::new(),
             Asked::Motion(motion) => motion.answers(parts, fits),
             Asked::Play(play) => play.answers(parts, fits),
             Asked::Latch(rule) => vec![rule.answer()],
+            Asked::Still(rule) => vec![rule.answer(parts, fits)],
         }
     }
 
     pub(crate) fn rule(&self) -> Option<&PartRule> {
         match &self.0 {
             Asked::Part(rule) => Some(rule),
-            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            Asked::Motion(_) | Asked::Play(_) | Asked::Latch(_) | Asked::Still(_) => None,
         }
     }
 
     pub(crate) fn motion(&self) -> Option<&MotionRule> {
         match &self.0 {
             Asked::Motion(motion) => Some(motion),
-            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) => None,
+            Asked::Part(_) | Asked::Play(_) | Asked::Latch(_) | Asked::Still(_) => None,
         }
     }
 }

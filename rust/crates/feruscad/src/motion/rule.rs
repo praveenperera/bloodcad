@@ -11,6 +11,7 @@ use feruscad_units::{Angle, Length, Volume};
 
 use super::{Drive, Motion, rough};
 use crate::digest::{Digest, Digested, Digester};
+use crate::displacement::{PlayEnvelope, answer_moving, check_joined, refused_moving};
 use crate::fault::{Fault, FaultCode, FaultPlace, Result};
 use crate::name::Name;
 use crate::part::Part;
@@ -47,6 +48,11 @@ const BENT_VOLUME: f64 = 0.05;
 enum Asked {
     KeepsClear {
         gap: Length,
+    },
+    /// The same wherever the play of the parts lets them go
+    KeepsClearWithPlay {
+        gap: Length,
+        play: Vec<PlayEnvelope>,
     },
     StaysDown {
         held: Vec<String>,
@@ -170,6 +176,15 @@ impl<D: Drive> Motion<D> {
         })
     }
 
+    /// The play is known to be about parts of the motion
+    pub(crate) fn asks_with_play(
+        &self,
+        gap: Length,
+        play: Vec<PlayEnvelope>,
+    ) -> Result<Requirement> {
+        self.asks(Asked::KeepsClearWithPlay { gap, play })
+    }
+
     fn asks(&self, asked: Asked) -> Result<Requirement> {
         if self.made.parts().count() < 2 {
             let reason = "a motion needs two parts at least, or nothing can be in the way";
@@ -194,6 +209,14 @@ impl<D: Drive> Motion<D> {
                     String::new(),
                     Self::refused(Subject::Motion, e.clone(), *gap),
                 )]
+            }
+            (Asked::KeepsClearWithPlay { gap, play }, Ok(m)) => {
+                let answer = answer_moving::<D>(&m.made, self.ends(), *gap, play);
+                vec![(String::new(), answer)]
+            }
+            (Asked::KeepsClearWithPlay { gap, play }, Err(e)) => {
+                let refused = Self::refused(Subject::PlayClearance, e.clone(), *gap);
+                vec![(String::new(), refused_moving(refused, play))]
             }
             (Asked::StaysDown { held, ways, climb }, Ok(m)) => {
                 let answer = |way: &WayUp| {
@@ -222,7 +245,9 @@ impl<D: Drive> Motion<D> {
             answer.text = format!("from {from} to {to}, {way}{}", answer.text);
             answer.parts = cast.ours.iter().map(|p| p.name().clone()).collect();
             answer.limits = match asked {
-                Asked::KeepsClear { gap } => Some(Limits::AtLeast((*gap).into())),
+                Asked::KeepsClear { gap } | Asked::KeepsClearWithPlay { gap, .. } => {
+                    Some(Limits::AtLeast((*gap).into()))
+                }
                 Asked::StaysDown { climb, .. } => Some(Limits::AtMost((*climb).into())),
                 Asked::SkipsRest { .. } => None,
             };
@@ -358,10 +383,17 @@ impl<D: Drive> Motion<D> {
 
     /// What the proof takes for granted
     fn tell(&self, asked: &Asked, assumptions: &mut Vec<String>) {
+        // play is what brings a shaft and its bearing together, so it has no part in how deep they may be
+        let as_modeled = match asked {
+            Asked::KeepsClearWithPlay { .. } => {
+                ", and are only compared with that where they are modeled"
+            }
+            _ => "",
+        };
         for ([first, second], may) in self.made.touching() {
             assumptions.push(match may {
                 MayTouch::UpTo(deep) => format!(
-                    "{first} and {second} may touch, and be up to {} deep in each other",
+                    "{first} and {second} may touch, and be up to {} deep in each other{as_modeled}",
                     Length::mm(deep)
                 ),
                 MayTouch::Joined => {
@@ -383,7 +415,7 @@ impl<D: Drive> Motion<D> {
         }
         assumptions.push(match asked {
             Asked::SkipsRest { .. } => return,
-            Asked::KeepsClear { .. } => {
+            Asked::KeepsClear { .. } | Asked::KeepsClearWithPlay { .. } => {
                 "gaps are those of the facets that print, which lie up to 0.01 mm inside of round shapes, and up to 0.02 mm inside of balls and rings".into()
             }
             Asked::StaysDown { .. } => {
@@ -438,12 +470,13 @@ impl MotionRule {
             return Err(Fault::new(FaultCode::UnknownPart, names.join(", "), reason)
                 .hint("give the parts the same names in both"));
         }
+        if let Asked::KeepsClearWithPlay { play, .. } = &self.asked
+            && let Ok(made) = self.pressed(parts, fits)
+        {
+            check_joined(&made, play)?;
+        }
         if let Asked::StaysDown { held, .. } = &self.asked {
-            let cast = Cast::new(self.motion.made(), parts);
-            let pressed = match &self.motion {
-                AnyMotion::Turns(m) => m.pressed(&cast, fits).map(|m| m.made),
-                AnyMotion::Slides(m) => m.pressed(&cast, fits).map(|m| m.made),
-            };
+            let pressed = self.pressed(parts, fits);
             let held: Vec<&str> = held.iter().map(String::as_str).collect();
             if let Ok(made) = pressed
                 && all_held(&made, &held)
@@ -453,6 +486,19 @@ impl MotionRule {
             }
         }
         Ok(())
+    }
+
+    /// The motion with the press fits of a design
+    fn pressed(
+        &self,
+        parts: &[Part],
+        fits: &[PartFit],
+    ) -> std::result::Result<kernel::Motion, MotionError> {
+        let cast = Cast::new(self.motion.made(), parts);
+        match &self.motion {
+            AnyMotion::Turns(m) => m.pressed(&cast, fits).map(|m| m.made),
+            AnyMotion::Slides(m) => m.pressed(&cast, fits).map(|m| m.made),
+        }
     }
 
     /// Proves it for the parts of a design, which passed [`MotionRule::check_parts`]
@@ -494,6 +540,11 @@ impl Digested for Asked {
             Self::KeepsClear { gap } => {
                 d.text("keeps clear");
                 gap.digest_into(d);
+            }
+            Self::KeepsClearWithPlay { gap, play } => {
+                d.text("keeps clear with play");
+                gap.digest_into(d);
+                play.digest_into(d);
             }
             Self::StaysDown { held, ways, climb } => {
                 d.text("stays down");

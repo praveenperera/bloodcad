@@ -1,4 +1,4 @@
-Asked feruscad/src/design.rs new 895845baf1601e57
+Asked feruscad/src/design.rs new 6260b6d4836c3916
 Asked feruscad/src/verify.rs verify 3bc05d42399b03f6
 Asked feruscad/src/verify.rs report 01b79d4139db550b
 Asked feruscad/src/verify.rs not_judged f7a73f58ccd24014

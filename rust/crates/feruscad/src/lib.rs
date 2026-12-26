@@ -29,6 +29,7 @@ mod design;
 mod detail;
 mod digest;
 mod directions;
+mod displacement;
 mod drawing;
 mod edge;
 mod export;
@@ -101,6 +102,10 @@ pub use detail::{
 };
 pub use digest::Digest;
 pub use directions::{DirectionGain, DirectionOptions, PrintDirection, PrintDirections, PrintGoal};
+pub use displacement::{
+    BearingPlay, LoadDisplacement, MotionWithPlay, OffCenterPose, PartOffset, PlayEnvelope,
+    PlayEvidence, PlayFrame, PlayParts, PlaySource, PlaySources, ShaftClearance,
+};
 pub use drawing::{Drawing, Loop};
 pub use edge::{Across, RadiusAt, RoundRoom};
 pub use export::{Export, FilesIn, ReadyExport};
@@ -217,6 +222,10 @@ struct FeaturesGuide;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/mechanisms.md")]
 struct MechanismsGuide;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/displacement.md")]
+struct DisplacementGuide;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/joints.md")]

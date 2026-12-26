@@ -424,6 +424,8 @@ kinds! { $
         Mate Mates mate all_mate: shared feruscad::Mate,
         Member Members member all_member: shared crate::sdk::Member,
         MemberPair MemberPairs member_pair all_member_pair: shared crate::sdk::MemberPair,
+        PlaySource PlaySources play_source all_play_source: copied feruscad::PlaySource,
+        PlayEnvelope PlayEnvelopes play_envelope all_play_envelope: shared feruscad::PlayEnvelope,
         EdgeChoice EdgeChoices edge_choice all_edge_choice: shared crate::sdk::EdgeChoice,
         FaceChoice FaceChoices face_choice all_face_choice: shared crate::sdk::FaceChoice,
         EdgeRound EdgeRounds edge_round all_edge_round: shared crate::sdk::EdgeRound,

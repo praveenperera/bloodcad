@@ -38,6 +38,7 @@ pub enum Sort {
     VolumeAtLeast,
     MassAtMost,
     FitsIn,
+    PlayClearance,
 }
 
 /// A fit or a requirement in a running model. Only a call that says which parts it is about can make one
@@ -62,6 +63,15 @@ impl<T> About<T> {
             ask,
             sort,
             parts: parts.map(Shape::of).into(),
+        }
+    }
+
+    /// The same of as many parts as a model has
+    pub fn of_all(ask: T, sort: Sort, parts: &[&Part]) -> Self {
+        Self {
+            ask,
+            sort,
+            parts: parts.iter().map(|part| Shape::of(part)).collect(),
         }
     }
 }
@@ -97,7 +107,7 @@ impl Ask {
             }
             Self::Requirement(own) => (
                 own.part().map_or_else(
-                    || "the requirement on a motion".into(),
+                    || "the clearance with play".into(),
                     |part| format!("the requirement on `{part}`"),
                 ),
                 "requirements: [..]",

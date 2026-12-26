@@ -8,6 +8,7 @@ mod choosing;
 mod counted;
 mod details;
 mod directions;
+mod displacement;
 mod docs;
 mod edges;
 mod editing;

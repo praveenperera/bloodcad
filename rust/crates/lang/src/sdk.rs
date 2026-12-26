@@ -6,6 +6,7 @@
 mod assemblies;
 mod details;
 mod directions;
+mod displacement;
 mod edges;
 mod editing;
 mod features;
@@ -527,6 +528,7 @@ pub fn registry() -> Registry {
     inlays::register(&mut all);
     frames::register(&mut all);
     assemblies::register(&mut all);
+    displacement::register(&mut all);
     gears::register(&mut all);
     editing::register(&mut all);
     repairs::register(&mut all);

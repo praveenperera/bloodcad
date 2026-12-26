@@ -514,6 +514,9 @@ Some shapes have no exact step. These work on a grid of cells:
   `top.distance(under, gap: 0.3mm)?`, `top.angle(side, angle: 90deg)?`
 - `mated.freedom_of(wheel)?` counts the ways that a part can still move, of six. A wheel on its pin has one
 - `mated.assembly().check_clearance(least: 0.15mm, touching: [pair(lid, box)])?` refuses parts that overlap or come too close
+- `mated.assembly().check_play_clearance(least: 0.15mm, play: [play_of([wheel], sources: [Z.bearing_play(radial: 0.1mm)?])?])?` asks the same
+  wherever the play of a bearing, the room in a bore or a load lets the parts go, and `keeps_clear_with_play` asks it of a design. See
+  [displacement.md](displacement.md)
 - A part stands for its name in all of these. Give a rough `place:` where several places would be right
 
 A design also has to name how its parts meet, and `check` measures that in the finished object:
